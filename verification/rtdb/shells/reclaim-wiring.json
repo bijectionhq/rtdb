@@ -7,9 +7,7 @@
         "rust/crates/erasure/src/progress.rs",
         "rust/crates/erasure/src/footprint.rs",
         "rust/crates/erasure/src/passes/*.rs",
-        "rust/crates/erasure/src/passes/collection/coverage.rs",
-        "rust/crates/erasure/src/passes/collection/loss.rs",
-        "rust/crates/erasure/src/passes/collection/retirement_seals.rs",
+        "rust/crates/gc/src/**/*.rs",
         "rust/crates/erasure/src/passes/collection/root_objects.rs",
         "rust/crates/erasure/src/passes/erasure/*.rs",
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
@@ -53,12 +51,12 @@
         "rust/crates/erasure/src/passes/collection/root_objects.rs"
       ],
       "require": {
-        "root objects are kept while a stored generation is uncertified and retire only on the kernel ranking": "if\\s+super::coverage::StoredGenerations::read\\(store\\.as_ref\\(\\),\\s+domain,\\s+db\\)\\.await\\?\\.stored\\(\\)\\s+!=\\s+Coverage::Known\\s+\\{\\s+return\\s+Ok\\(0\\);\\s+\\}[\\s\\S]*?for\\s+superseded\\s+in\\s+superseded_roots\\(\\&ranking\\)\\.into_iter\\(\\)\\.chain\\(damaged\\)\\s+\\{"
+        "root objects are kept while a stored generation is uncertified and retire only on the kernel ranking": "if\\s+StoredGenerations::read\\(store\\.as_ref\\(\\),\\s+domain,\\s+db\\)\\.await\\?\\.stored\\(\\)\\s+!=\\s+Coverage::Known\\s+\\{\\s+return\\s+Ok\\(0\\);\\s+\\}[\\s\\S]*?for\\s+superseded\\s+in\\s+superseded_roots\\(\\&ranking\\)\\.into_iter\\(\\)\\.chain\\(damaged\\)\\s+\\{"
       }
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/collection/coverage.rs"
+        "rust/crates/gc/src/coverage.rs"
       ],
       "require": {
         "only a dropped ending names a position for an unread incident": "fn ending_kind\\(ending: DisposalEnd\\) -> step::Ending \\{\\s*match ending \\{\\s*DisposalEnd::Dropped \\{ end \\} => step::Ending::Drop\\(end\\),\\s*DisposalEnd::UnsealedFork \\{ \\.\\. \\} \\| DisposalEnd::Unborn \\| DisposalEnd::DeclaredLoss => step::Ending::Other,\\s*\\}\\s*\\}",

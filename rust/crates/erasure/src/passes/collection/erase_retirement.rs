@@ -6,13 +6,8 @@ use uuid::Uuid;
 
 use super::{Collected, CollectionRecords, Reclamation};
 use crate::passes::erasure::ErasureIncident;
-use members::{Closing, closing, shared};
+use rtdb_gc::{retirement_members::{Closing, closing, shared}, retirement_review_step::{self as review_step, Told}};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod members;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod review_step;
-use review_step::Told;
 
 /// What the next erase in the order waits for.
 #[derive(Clone, Copy, Debug)]

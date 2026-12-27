@@ -16,9 +16,9 @@
   "proof::send_run::begin": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
   "proof::send_run::SendRun::on": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
   "proof::send_run::SendRun::step": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
-  "proof::end_run::begin": "rust/crates/erasure/src/passes/collection/end_run.rs",
-  "proof::end_run::EndRun::on": "rust/crates/erasure/src/passes/collection/end_run.rs",
-  "proof::end_run::EndRun::step": "rust/crates/erasure/src/passes/collection/end_run.rs",
+  "proof::end_run::begin": "rust/crates/gc/src/end_run.rs",
+  "proof::end_run::EndRun::on": "rust/crates/gc/src/end_run.rs",
+  "proof::end_run::EndRun::step": "rust/crates/gc/src/end_run.rs",
   "proof::laws::a_new_issuer_is_sound": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::no_swap_lands_after_the_disposal": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::an_attempt_that_begins_keeps_it": "verification/verus/swap_or_mark/laws.rs",
@@ -106,19 +106,19 @@
    "defect": "The contract and the step of a disposal that found no reader list the intents without writing the mark.",
    "mutate": [
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "find": "if read { next(Act::List, Stage::Listing { marks: false }) } else { next(Act::Mark, Stage::Marking) },",
      "replace": "next(Act::List, Stage::Listing { marks: !read }),"
     },
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "find": "(Stage::Looking, Told::Read(false)) => Next::Ask(Act::Mark, EndRun { stage: Stage::Marking }),",
      "replace": "(Stage::Looking, Told::Read(false)) => Next::Ask(Act::List, EndRun { stage: Stage::Listing { marks: true } }),"
     }
    ],
    "expect": [
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "function": "on",
      "category": "postcondition not satisfied"
     },
@@ -133,19 +133,19 @@
    "defect": "The contract and the last step of a disposal go on to delete although a swap can still land.",
    "mutate": [
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "find": "if all { Next::Done(Ok((listed, marks))) } else { Next::Done(Err(Unfinished::Unclosed)) },",
      "replace": "Next::Done(Ok((listed, marks))),"
     },
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "find": "(Stage::Closing { marks, listed }, Told::Closed(true)) => Next::Done(Ok((listed, marks))),\n            (Stage::Settling | Stage::Closing { .. }, Told::Closed(false)) => Next::Done(Err(Unfinished::Unclosed)),",
      "replace": "(Stage::Closing { marks, listed }, Told::Closed(_)) => Next::Done(Ok((listed, marks))),\n            (Stage::Settling, Told::Closed(false)) => Next::Done(Err(Unfinished::Unclosed)),"
     }
    ],
    "expect": [
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "function": "on",
      "category": "postcondition not satisfied"
     },
@@ -160,19 +160,19 @@
    "defect": "The contract and the first step of a disposal ask for a reader before the left swaps are closed, so one can land after the look.",
    "mutate": [
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "find": "else { next(Act::Settle, Stage::Settling) }",
      "replace": "else { next(Act::Look, Stage::Looking) }"
     },
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "find": "        Next::Ask(Act::Settle, EndRun { stage: Stage::Settling })\n",
      "replace": "        Next::Ask(Act::Look, EndRun { stage: Stage::Looking })\n"
     }
    ],
    "expect": [
     {
-     "file": "rust/crates/erasure/src/passes/collection/end_run.rs",
+     "file": "rust/crates/gc/src/end_run.rs",
      "function": "begin",
      "category": "postcondition not satisfied"
     },

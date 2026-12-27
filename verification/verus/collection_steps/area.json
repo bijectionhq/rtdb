@@ -33,35 +33,35 @@
     "proof::drop_step::needs_tombstone_acknowledgement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::may_settle_from_journal": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::ring_step::saturating_micros": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::admit_entry_budget": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::claim_matches_seal": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::add_collected_counts": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::judge_swap_exclusive": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::is_leased_swap_expiry": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::swap_claim_matches_owned": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::missing_rooted_seal": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::include_sealed_root": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::lost_since_requires_probe": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::probe_bytes_within_limit": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::accumulate_candidate_bytes": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::needs_lease_write": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::ring_step::catalog_name_budget_exceeded": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-    "proof::disposal_plan::judge_disposed_progress": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::judge_disposed_error": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::judge_damage_incident": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::register_matches_cut": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::judge_birth_reference": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::judge_condemned_deadline": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::earliest_timestamp": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::later_timestamp": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::judge_stray_head": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::stray_candidate_kept": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::member_missing_birth_record": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::should_stream_reach": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::lineage_holds_present": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::next_disposal_micros": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::graph_member_entries": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+    "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::admit_entry_budget": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::claim_matches_seal": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::add_collected_counts": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::judge_swap_exclusive": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::is_leased_swap_expiry": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::swap_claim_matches_owned": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::missing_rooted_seal": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::include_sealed_root": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::lost_since_requires_probe": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::probe_bytes_within_limit": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::accumulate_candidate_bytes": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::needs_lease_write": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::catalog_name_budget_exceeded": "rust/crates/gc/src/ring_step.rs",
+    "proof::disposal_plan::judge_disposed_progress": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::judge_disposed_error": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::judge_damage_incident": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::register_matches_cut": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::judge_birth_reference": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::judge_condemned_deadline": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::earliest_timestamp": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::later_timestamp": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::judge_stray_head": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::stray_candidate_kept": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::member_missing_birth_record": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::should_stream_reach": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::lineage_holds_present": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::next_disposal_micros": "rust/crates/gc/src/disposal_plan.rs",
+    "proof::disposal_plan::graph_member_entries": "rust/crates/gc/src/disposal_plan.rs",
     "proof::laws::ledger_key_and_format_guards": "verification/verus/collection_steps/laws.rs",
     "proof::laws::drop_window_and_settlement_laws": "verification/verus/collection_steps/laws.rs",
     "proof::laws::ring_budget_and_seal_laws": "verification/verus/collection_steps/laws.rs",
@@ -463,14 +463,14 @@
       "defect": "Microsecond durations above i64::MAX clamp to zero instead of i64::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "find": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        i64::MAX\n    }",
           "replace": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "saturating_micros",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "An entry budget at exact limit is rejected.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "find": "    if held <= limit && additional <= limit - held {\n        Some(held + additional)\n    }",
           "replace": "    if held < limit && additional <= limit - held {\n        Some(held + additional)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "admit_entry_budget",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "A claim under another keyring is treated as answered by the stored seal.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(crate) fn claim_matches_seal(has_ring: bool, seal_matches_ring: bool) -> bool {\n    !has_ring || seal_matches_ring\n}",
-          "replace": "pub(crate) fn claim_matches_seal(has_ring: bool, seal_matches_ring: bool) -> bool {\n    has_ring || seal_matches_ring\n}"
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub fn claim_matches_seal(has_ring: bool, seal_matches_ring: bool) -> bool {\n    !has_ring || seal_matches_ring\n}",
+          "replace": "pub fn claim_matches_seal(has_ring: bool, seal_matches_ring: bool) -> bool {\n    has_ring || seal_matches_ring\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "claim_matches_seal",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Adding pass counts drops the pending increment.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "find": "    let next_pending = if add_pending <= usize::MAX - pending {\n        pending + add_pending\n    } else {\n        usize::MAX\n    };",
           "replace": "    let next_pending = pending;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "add_collected_counts",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "A swap upload whose stored seal belongs to another keyring is treated as exclusive.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "find": "    if has_owners && all_owned && !seal_conflicts {\n        SwapDiscardCheck::Exclusive\n    }",
           "replace": "    if has_owners && all_owned {\n        SwapDiscardCheck::Exclusive\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "judge_swap_exclusive",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "Zero expiry is treated as a leased swap claim.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(crate) fn is_leased_swap_expiry(expires: u64) -> bool {\n    expires != 0\n}",
-          "replace": "pub(crate) fn is_leased_swap_expiry(expires: u64) -> bool {\n    expires == 0\n}"
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub fn is_leased_swap_expiry(expires: u64) -> bool {\n    expires != 0\n}",
+          "replace": "pub fn is_leased_swap_expiry(expires: u64) -> bool {\n    expires == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "is_leased_swap_expiry",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "A claim under a different keyring matches an owned swap claim.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "find": "    same_db && same_claimant && same_ring && same_object",
           "replace": "    same_db && same_claimant && same_object"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "swap_claim_matches_owned",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "A non-unit rooted object is refused for having no seal.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(crate) fn missing_rooted_seal(seal_absent: bool, is_unit: bool, has_ring_claim: bool) -> bool {\n    seal_absent && is_unit && has_ring_claim\n}",
-          "replace": "pub(crate) fn missing_rooted_seal(seal_absent: bool, is_unit: bool, has_ring_claim: bool) -> bool {\n    seal_absent && has_ring_claim\n}"
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub fn missing_rooted_seal(seal_absent: bool, is_unit: bool, has_ring_claim: bool) -> bool {\n    seal_absent && is_unit && has_ring_claim\n}",
+          "replace": "pub fn missing_rooted_seal(seal_absent: bool, is_unit: bool, has_ring_claim: bool) -> bool {\n    seal_absent && has_ring_claim\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "missing_rooted_seal",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Rooted objects without claims are included in keyring cover.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(crate) fn include_sealed_root(has_claims: bool, has_seal: bool) -> bool {\n    has_claims && has_seal\n}",
-          "replace": "pub(crate) fn include_sealed_root(has_claims: bool, has_seal: bool) -> bool {\n    has_seal\n}"
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub fn include_sealed_root(has_claims: bool, has_seal: bool) -> bool {\n    has_claims && has_seal\n}",
+          "replace": "pub fn include_sealed_root(has_claims: bool, has_seal: bool) -> bool {\n    has_seal\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "include_sealed_root",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "Unfollowed objects are probed as missing since the walk.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "find": "    is_unit && !in_seals && !in_claims && !unfollowed",
           "replace": "    is_unit && !in_seals && !in_claims"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "lost_since_requires_probe",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "Probing the exact cap of candidate objects aborts the byte count.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(crate) fn probe_bytes_within_limit(seen_len: usize, max_probes: usize) -> bool {\n    seen_len <= max_probes\n}",
-          "replace": "pub(crate) fn probe_bytes_within_limit(seen_len: usize, max_probes: usize) -> bool {\n    seen_len < max_probes\n}"
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub fn probe_bytes_within_limit(seen_len: usize, max_probes: usize) -> bool {\n    seen_len <= max_probes\n}",
+          "replace": "pub fn probe_bytes_within_limit(seen_len: usize, max_probes: usize) -> bool {\n    seen_len < max_probes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "probe_bytes_within_limit",
           "category": "postcondition not satisfied"
         }
@@ -650,14 +650,14 @@
       "defect": "Accumulating physical candidate bytes ignores the new object size.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "find": "    if bytes <= u64::MAX - total {\n        Some(total + bytes)\n    }",
           "replace": "    if bytes <= u64::MAX - total {\n        Some(total)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "accumulate_candidate_bytes",
           "category": "postcondition not satisfied"
         }
@@ -667,14 +667,14 @@
       "defect": "Non-empty retirement lease scopes skip writing witnessed leases.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(crate) fn needs_lease_write(scopes_empty: bool) -> bool {\n    !scopes_empty\n}",
-          "replace": "pub(crate) fn needs_lease_write(scopes_empty: bool) -> bool {\n    scopes_empty\n}"
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub fn needs_lease_write(scopes_empty: bool) -> bool {\n    !scopes_empty\n}",
+          "replace": "pub fn needs_lease_write(scopes_empty: bool) -> bool {\n    scopes_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "needs_lease_write",
           "category": "postcondition not satisfied"
         }
@@ -684,14 +684,14 @@
       "defect": "A root with exactly MAX_NAMES_OF_ROOT names is evicted as too large.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(crate) fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {\n    len > max_names\n}",
-          "replace": "pub(crate) fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {\n    len >= max_names\n}"
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {\n    len > max_names\n}",
+          "replace": "pub fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {\n    len >= max_names\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "file": "rust/crates/gc/src/ring_step.rs",
           "function": "catalog_name_budget_exceeded",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "A disposed database reports Gone while disposing children remain.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    } else if has_disposing_children {\n        DisposedOutcome::RemainingChildren\n    }",
           "replace": "    } else if has_disposing_children {\n        DisposedOutcome::Gone\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "judge_disposed_progress",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "DISPOSAL_AWAIT is propagated as a hard failure instead of deferred.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    if uncertified || disposal_await || not_disposed || mark_lost {\n        DisposedErrorKind::Defer\n    }",
           "replace": "    if uncertified || not_disposed || mark_lost {\n        DisposedErrorKind::Defer\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "judge_disposed_error",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "A malformed unit error produces no operator incident.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    if !is_damaged && !is_malformed {\n        DamageAction::Ignore\n    }",
           "replace": "    if !is_damaged {\n        DamageAction::Ignore\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "judge_damage_incident",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "A root register from another writer epoch is accepted for the cut.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-          "find": "pub(crate) fn register_matches_cut(reg_epoch: u64, cut_epoch: u64, max_eq_target: bool) -> bool {\n    reg_epoch == cut_epoch && max_eq_target\n}",
-          "replace": "pub(crate) fn register_matches_cut(reg_epoch: u64, cut_epoch: u64, max_eq_target: bool) -> bool {\n    max_eq_target\n}"
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "pub fn register_matches_cut(reg_epoch: u64, cut_epoch: u64, max_eq_target: bool) -> bool {\n    reg_epoch == cut_epoch && max_eq_target\n}",
+          "replace": "pub fn register_matches_cut(reg_epoch: u64, cut_epoch: u64, max_eq_target: bool) -> bool {\n    max_eq_target\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "register_matches_cut",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "A birth already marked refused is queued instead of refused directly.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    if birth_refused {\n        BirthRefAction::RefuseDirectly\n    }",
           "replace": "    if birth_refused {\n        BirthRefAction::QueueUnadmitted\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "judge_birth_reference",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "A condemned file reached by a live database past erase_by raises no incident.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    } else if past_deadline && has_live_reader {\n        CondemnedVerdict::IncidentAndRecord\n    }",
           "replace": "    } else if past_deadline && has_live_reader {\n        CondemnedVerdict::RecordOnly\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "judge_condemned_deadline",
           "category": "postcondition not satisfied"
         }
@@ -803,14 +803,14 @@
       "defect": "Tracking the earliest deadline picks the later timestamp instead of the earlier one.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "            if prev < candidate {\n                prev\n            } else {\n                candidate\n            }",
           "replace": "            if prev > candidate {\n                prev\n            } else {\n                candidate\n            }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "earliest_timestamp",
           "category": "postcondition not satisfied"
         }
@@ -820,14 +820,14 @@
       "defect": "Disposal remaining-until picks the earlier timestamp instead of the later one.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    if lease_micros >= next_pass_micros {\n        lease_micros\n    } else {\n        next_pass_micros\n    }",
           "replace": "    if lease_micros < next_pass_micros {\n        lease_micros\n    } else {\n        next_pass_micros\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "later_timestamp",
           "category": "postcondition not satisfied"
         }
@@ -837,14 +837,14 @@
       "defect": "A present or corrupt stray object is ignored as missing.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    if is_present_or_corrupt {\n        StrayHeadVerdict::Present\n    }",
           "replace": "    if is_present_or_corrupt {\n        StrayHeadVerdict::Missing\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "judge_stray_head",
           "category": "postcondition not satisfied"
         }
@@ -854,14 +854,14 @@
       "defect": "Reachable objects remain in the stray candidate set.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-          "find": "pub(crate) fn stray_candidate_kept(in_accounted: bool, in_reach: bool) -> bool {\n    !in_accounted && !in_reach\n}",
-          "replace": "pub(crate) fn stray_candidate_kept(in_accounted: bool, in_reach: bool) -> bool {\n    !in_accounted\n}"
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "pub fn stray_candidate_kept(in_accounted: bool, in_reach: bool) -> bool {\n    !in_accounted && !in_reach\n}",
+          "replace": "pub fn stray_candidate_kept(in_accounted: bool, in_reach: bool) -> bool {\n    !in_accounted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "stray_candidate_kept",
           "category": "postcondition not satisfied"
         }
@@ -871,14 +871,14 @@
       "defect": "A spent family member raises a spurious BirthRecordLost incident.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-          "find": "pub(crate) fn member_missing_birth_record(spent: bool, recorded: bool, rooted: bool, begun: bool) -> bool {\n    !spent && !recorded && (rooted || begun)\n}",
-          "replace": "pub(crate) fn member_missing_birth_record(spent: bool, recorded: bool, rooted: bool, begun: bool) -> bool {\n    !recorded && (rooted || begun)\n}"
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "pub fn member_missing_birth_record(spent: bool, recorded: bool, rooted: bool, begun: bool) -> bool {\n    !spent && !recorded && (rooted || begun)\n}",
+          "replace": "pub fn member_missing_birth_record(spent: bool, recorded: bool, rooted: bool, begun: bool) -> bool {\n    !recorded && (rooted || begun)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "member_missing_birth_record",
           "category": "postcondition not satisfied"
         }
@@ -888,14 +888,14 @@
       "defect": "Streaming reachability runs even when the retirement is unsettled.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-          "find": "pub(crate) fn should_stream_reach(coverage_known: bool, unsettled: bool) -> bool {\n    coverage_known && !unsettled\n}",
-          "replace": "pub(crate) fn should_stream_reach(coverage_known: bool, unsettled: bool) -> bool {\n    coverage_known\n}"
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "pub fn should_stream_reach(coverage_known: bool, unsettled: bool) -> bool {\n    coverage_known && !unsettled\n}",
+          "replace": "pub fn should_stream_reach(coverage_known: bool, unsettled: bool) -> bool {\n    coverage_known\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "should_stream_reach",
           "category": "postcondition not satisfied"
         }
@@ -905,14 +905,14 @@
       "defect": "A successor owing erases beside a declared loss reports no lineage holds.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    live_children || pending_edit || has_edges || owes_loss",
           "replace": "    live_children || pending_edit || has_edges"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "lineage_holds_present",
           "category": "postcondition not satisfied"
         }
@@ -922,14 +922,14 @@
       "defect": "Next disposal pass timestamp ignores the positive pace increment.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "        if now_micros <= i64::MAX - pace_micros {\n            now_micros + pace_micros\n        }",
           "replace": "        if now_micros <= i64::MAX - pace_micros {\n            now_micros\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "next_disposal_micros",
           "category": "postcondition not satisfied"
         }
@@ -939,14 +939,14 @@
       "defect": "Member graph entry cost omits the base entry for the member itself.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    Some(1 + 3 * sum)",
           "replace": "    Some(3 * sum)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
           "function": "graph_member_entries",
           "category": "postcondition not satisfied"
         }

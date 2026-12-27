@@ -262,9 +262,13 @@
         "rust/crates/host/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
+        "rust/crates/restore-plan/src/**/*.rs",
+        "rust/crates/dues/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/maintenance/src/**/*.rs",
+        "rust/crates/file-rewrite/src/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/gc/src/**/*.rs",
         "rust/crates/fold-persisted/src/**/*.rs"
       ],
       "forbid": {

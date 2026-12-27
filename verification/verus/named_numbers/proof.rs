@@ -11,7 +11,7 @@ pub use walked::Walked;
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
 
-#[path = "../../../rust/crates/erasure/src/passes/collection/root_names/number_set.rs"]
+#[path = "../../../rust/crates/gc/src/root_names/number_set.rs"]
 mod number_set;
 
 mod laws;

@@ -208,7 +208,7 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/collection/retirement_seals.rs"
+        "rust/crates/gc/src/retirement_seals.rs"
       ],
       "require": {
         "every recorded object follows sealed successors in the retry order": "fn settlement_order\\([\\s\\S]*?seals\\.iter\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\)\\s*\\.filter\\(\\|key\\| !recorded\\.contains\\(key\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*ordered\\.append\\(&mut recorded\\);[\\s\\S]*?postorder\\(&ordered, &replacements\\)\\s*\\}\\s*fn postorder\\([\\s\\S]*?for key in ordered \\{\\s*let mut stack = vec!\\[\\(key, false\\)\\];\\s*while let Some\\(\\(key, followed\\)\\) = stack\\.pop\\(\\) \\{\\s*match step::visit\\(followed, opened\\.insert\\(key\\)\\) \\{\\s*Visit::Emit => replacements_first\\.push\\(key\\.clone\\(\\)\\),\\s*Visit::Skip => \\{\\}\\s*Visit::Descend => \\{\\s*stack\\.push\\(\\(key, true\\)\\);\\s*stack\\.extend\\(replacements\\.get\\(key\\)"
@@ -228,7 +228,7 @@
     {
       "paths": [
         "rust/crates/erasure/src/passes/collection/late_erase.rs",
-        "rust/crates/erasure/src/passes/collection/withdrawal.rs"
+        "rust/crates/gc/src/withdrawal.rs"
       ],
       "require": {
         "an erase near its deadline takes objects only once no complete point needs them": "let live = current_roots_unbounded\\(store\\.as_ref\\(\\), db, false\\)\\.await\\?\\.cut\\.live;\\s*let roots = Roots::of\\(db, inventory, newest, &live\\);\\s*let Some\\(&\\(oldest, _\\)\\) = roots\\.kept\\.first\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let mut going: BTreeSet<ObjectKey> = records\\.claims\\(db\\)\\.await\\?\\.into_keys\\(\\)\\.collect\\(\\);\\s*for \\(_, record\\) in records\\.retirements\\(db\\)\\.await\\? \\{\\s*if falls_under\\(record\\.at, oldest\\) \\{ going\\.extend\\(record\\.retired_keys\\(\\)\\); \\}\\s*\\}\\s*let mut reached = BTreeSet::new\\(\\);\\s*let walked: Vec<_> = live\\.iter\\(\\)\\.map\\(\\|&\\(owner, at, digest\\)\\| db_root\\(owner, at, digest\\)\\)\\.collect\\(\\);\\s*self\\.reach\\(&walked, &mut reached\\)\\.await\\?;\\s*going\\.retain\\(\\|key\\| superseded\\(reached\\.contains\\(key\\), durable_roots::root_key_position\\(db, key\\)\\.is_some\\(\\)\\)\\);\\s*let released = released_by_custody\\(db\\.as_u128\\(\\)\\);\\s*let mut next = step\\(late, !going\\.is_empty\\(\\), released, self\\.point_needs\\(db, &roots, &going\\)\\.await\\?\\);\\s*if next == Step::Withdraw \\{\\s*self\\.withdraw_points\\(db, &roots\\)\\.await\\?;\\s*next = step\\(late, !going\\.is_empty\\(\\), released, self\\.point_needs\\(db, &roots, &going\\)\\.await\\?\\);\\s*\\}\\s*if next == Step::Collect \\{ self\\.collect_superseded\\(log, head, oldest\\)\\.await\\?; \\}",

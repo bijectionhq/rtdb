@@ -4,7 +4,7 @@
     "rust/crates/cell/src/lifecycle/acts/on_writer.rs",
     "rust/crates/value/src/error/after_apply.rs",
     "rust/crates/cell/src/lifecycle/birth_deadlines.rs",
-    "rust/crates/erasure/src/passes/collection/loss.rs",
+    "rust/crates/gc/src/loss.rs",
     "rust/crates/log/src/head_annex/standing.rs",
     "rust/crates/aws-dr/src/witness_registers.rs"
   ],

@@ -27,7 +27,7 @@ mod founder_step;
 mod verdict_step;
 #[path = "../../../rust/crates/adapter-api/src/status/admission/step.rs"]
 mod status_admission;
-#[path = "../../../rust/crates/erasure/src/passes/collector/collector_step.rs"]
+#[path = "../../../rust/crates/gc/src/collector_step.rs"]
 mod collector_step;
 
 #[path = "../../../rust/crates/typed/src/place_census/place_census_step.rs"]

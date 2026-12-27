@@ -2,6 +2,8 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/dues/src/**/*.rs",
+        "rust/crates/restore-plan/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs"
       ],
       "forbid": {

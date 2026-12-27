@@ -4,7 +4,7 @@
 mod admission;
 #[path = "../../../rust/crates/typed/src/query/spatial_join/spatial_join_step.rs"]
 mod spatial_join_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs"]
+#[path = "../../../rust/crates/gc/src/unrooted_step.rs"]
 mod unrooted_step;
 #[path = "../../../rust/crates/typed/src/judge/bounds/movement.rs"]
 mod movement;

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs"]
 mod ranked_change_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/pass_step.rs"]
+#[path = "../../../rust/crates/gc/src/pass_step.rs"]
 mod pass_step;
 #[path = "../../../rust/crates/lang/src/functions/period/period_step.rs"]
 mod period_step;

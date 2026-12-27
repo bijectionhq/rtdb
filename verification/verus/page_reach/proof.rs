@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/erasure/src/passes/collection/catalog_candidates.rs"]
+#[path = "../../../rust/crates/gc/src/catalog_candidates.rs"]
 mod catalog_candidates;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
 mod tasks;

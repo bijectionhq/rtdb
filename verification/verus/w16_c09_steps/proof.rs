@@ -27,7 +27,7 @@ mod feed_step;
 mod window;
 #[path = "../../../rust/crates/native-api/src/transact_step.rs"]
 mod transact_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs"]
+#[path = "../../../rust/crates/gc/src/disposal_evidence_step.rs"]
 mod disposal_evidence_step;
 #[path = "../../../rust/crates/geometry/src/predicates/box_relation_step.rs"]
 mod box_relation_step;

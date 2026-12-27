@@ -20,10 +20,10 @@
     "proof::journal_step::is_root": "rust/crates/journal/src/journal_step.rs",
     "proof::journal_step::holds_checkpoint": "rust/crates/journal/src/journal_step.rs",
     "proof::journal_step::names_write": "rust/crates/journal/src/journal_step.rs",
-    "proof::collection_w32_step::is_object_of": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-    "proof::collection_w32_step::is_founder": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-    "proof::collection_w32_step::is_other": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-    "proof::collection_w32_step::is_swept": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+    "proof::collection_w32_step::is_object_of": "rust/crates/gc/src/collection_w32_step.rs",
+    "proof::collection_w32_step::is_founder": "rust/crates/gc/src/collection_w32_step.rs",
+    "proof::collection_w32_step::is_other": "rust/crates/gc/src/collection_w32_step.rs",
+    "proof::collection_w32_step::is_swept": "rust/crates/gc/src/collection_w32_step.rs",
     "proof::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
     "proof::writer_w32_step::has_epoch": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
     "proof::writer_w32_step::is_successor": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
@@ -136,14 +136,14 @@
       "defect": "Without a root, an object that names none counts as its object.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "find": "    asked && same\n",
           "replace": "    same\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "function": "is_object_of",
           "category": "postcondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "A member counts as the founder of its family where it is not.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "find": "-> bool {\n    founder == database\n",
           "replace": "-> bool {\n    founder >= database\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "function": "is_founder",
           "category": "postcondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "The database that ends counts as another member.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "find": "    member != database\n",
           "replace": "    member >= database\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "function": "is_other",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "A database whose root register stands counts as gone.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "find": "    !kept && !registered\n",
           "replace": "    !kept\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
           "function": "is_swept",
           "category": "postcondition not satisfied"
         }

@@ -25,8 +25,8 @@
     "proof::iam_w41_step::takes_control": "rust/crates/iam/src/iam_w41_step.rs",
     "proof::iam_w41_step::resource_key": "rust/crates/iam/src/iam_w41_step.rs",
     "proof::submit_w41_step::binding": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
-    "proof::root_objects_w41_step::is_birth_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
-    "proof::root_objects_w41_step::inherits": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+    "proof::root_objects_w41_step::is_birth_root": "rust/crates/gc/src/root_objects_w41_step.rs",
+    "proof::root_objects_w41_step::inherits": "rust/crates/gc/src/root_objects_w41_step.rs",
     "proof::keyed_page_w41_step::sole": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
     "proof::keyed_page_w41_step::page_bytes": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
     "proof::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
@@ -150,14 +150,14 @@
       "defect": "Ranks a birth as a published root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "file": "rust/crates/gc/src/root_objects_w41_step.rs",
           "find": "        Content::Empty | Content::Forked | Content::Imported => true,",
           "replace": "        Content::Empty | Content::Forked | Content::Imported => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "file": "rust/crates/gc/src/root_objects_w41_step.rs",
           "function": "is_birth_root",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Takes the birth of an empty database for one that reads another history.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "file": "rust/crates/gc/src/root_objects_w41_step.rs",
           "find": "        Content::Published | Content::Empty => false,",
           "replace": "        Content::Published => false,\n        Content::Empty => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "file": "rust/crates/gc/src/root_objects_w41_step.rs",
           "function": "inherits",
           "category": "postcondition not satisfied"
         }

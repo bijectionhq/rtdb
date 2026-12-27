@@ -1,4 +1,4 @@
-#[path = "../../../rust/crates/erasure/src/passes/collection/withdrawal.rs"]
+#[path = "../../../rust/crates/gc/src/withdrawal.rs"]
 mod production;
 
 use production::Step;

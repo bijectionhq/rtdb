@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/tx/src/unexplained.rs",
     "rust/crates/typed/src/series_resample.rs",
-    "rust/crates/erasure/src/passes/collection/retirement_seals.rs",
+    "rust/crates/gc/src/retirement_seals.rs",
     "rust/crates/typed/src/changes/transition.rs",
     "rust/crates/typed/src/read/analytics.rs"
   ],
@@ -32,14 +32,14 @@
     "proof::series_resample_step::fraction": "rust/crates/typed/src/series_resample_step.rs",
     "proof::series_resample_step::grid_payload": "rust/crates/typed/src/series_resample_step.rs",
     "proof::series_resample_step::held_bytes": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::retirement_seals_step::holds": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-    "proof::retirement_seals_step::lost": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-    "proof::retirement_seals_step::visited": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-    "proof::retirement_seals_step::initial": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-    "proof::retirement_seals_step::with_wait": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-    "proof::retirement_seals_step::with_loss": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-    "proof::retirement_seals_step::mark_for": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-    "proof::retirement_seals_step::advance": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+    "proof::retirement_seals_step::holds": "rust/crates/gc/src/retirement_seals_step.rs",
+    "proof::retirement_seals_step::lost": "rust/crates/gc/src/retirement_seals_step.rs",
+    "proof::retirement_seals_step::visited": "rust/crates/gc/src/retirement_seals_step.rs",
+    "proof::retirement_seals_step::initial": "rust/crates/gc/src/retirement_seals_step.rs",
+    "proof::retirement_seals_step::with_wait": "rust/crates/gc/src/retirement_seals_step.rs",
+    "proof::retirement_seals_step::with_loss": "rust/crates/gc/src/retirement_seals_step.rs",
+    "proof::retirement_seals_step::mark_for": "rust/crates/gc/src/retirement_seals_step.rs",
+    "proof::retirement_seals_step::advance": "rust/crates/gc/src/retirement_seals_step.rs",
     "proof::transition_step::stable_number": "rust/crates/typed/src/changes/transition_step.rs",
     "proof::transition_step::stable_point": "rust/crates/typed/src/changes/transition_step.rs",
     "proof::transition_step::stable_member": "rust/crates/typed/src/changes/transition_step.rs",
@@ -362,14 +362,14 @@
       "defect": "Treats unmarked objects as held.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "        None | Some(Mark::Unfollowed) => false,\n",
           "replace": "        None | Some(Mark::Unfollowed) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -379,14 +379,14 @@
       "defect": "Forgets a missing successor.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "        Some(Mark::Unfollowed) | Some(Mark::Both) => true,\n",
           "replace": "        Some(Mark::Unfollowed) | Some(Mark::Both) => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "lost",
           "category": "postcondition not satisfied"
         }
@@ -396,14 +396,14 @@
       "defect": "Stops a wait traversal at an unrelated loss.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "        Reason::Wait => holds(mark),\n",
           "replace": "        Reason::Wait => lost(mark),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "visited",
           "category": "postcondition not satisfied"
         }
@@ -413,14 +413,14 @@
       "defect": "Seeds a missing chain as a temporary wait.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "        Reason::Loss => Mark::Unfollowed,\n",
           "replace": "        Reason::Loss => Mark::Waiting,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "initial",
           "category": "postcondition not satisfied"
         }
@@ -430,14 +430,14 @@
       "defect": "Adding a wait clears loss evidence.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "    if lost(mark) { Mark::Both } else { initial(Reason::Wait) }\n",
           "replace": "    Mark::Waiting\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "with_wait",
           "category": "postcondition not satisfied"
         }
@@ -447,14 +447,14 @@
       "defect": "Adding loss clears a wait.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "    if holds(mark) { Mark::Both } else { initial(Reason::Loss) }\n",
           "replace": "    Mark::Unfollowed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "with_loss",
           "category": "postcondition not satisfied"
         }
@@ -464,14 +464,14 @@
       "defect": "Extends a loss path with the wrong reason.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "        Reason::Loss => with_loss(previous),\n",
           "replace": "        Reason::Loss => with_wait(previous),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "mark_for",
           "category": "postcondition not satisfied"
         }
@@ -481,14 +481,14 @@
       "defect": "Expands visited nodes and stops at fresh ones.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "    if visited(previous, reason) { return None; }\n",
           "replace": "    if !visited(previous, reason) { return None; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -804,14 +804,14 @@
       "defect": "Skips descending into a fresh object.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "find": "else if fresh { Visit::Descend }",
           "replace": "else if !fresh { Visit::Descend }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
           "function": "visit",
           "category": "postcondition not satisfied"
         }

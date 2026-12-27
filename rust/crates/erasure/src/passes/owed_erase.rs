@@ -3,17 +3,11 @@
 //! A writer that stops between the commit of an erase and its mark leaves the erase owed. The next writer publishes it, but a
 //! drop can end the log first. The disposal is then the last one that can: once the mark is closed, the erase reaches nobody.
 
-#[path = "owed_erase_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod owed_erase_step;
-#[path = "owed_erase_w34_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod owed_erase_w34_step;
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures::future::BoxFuture;
 use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, failed_read::FailedRead, masking_mark::{ClosedMark, MarkStanding}};
+use rtdb_gc::{coverage::StoredGenerations, owed_erase_step, owed_erase_w34_step};
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_lineage::birth_records;
 use rtdb_lineage::lineage::{self, fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
@@ -25,7 +19,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, ordered_hex::hex_byte
 use uuid::Uuid;
 
 use super::{
-    collection::{coverage::StoredGenerations, disposal_evidence::{Relatives, UnreadWait, readers, relatives, unreadable}},
+    collection::{disposal_evidence::{Relatives, UnreadWait, readers, relatives, unreadable}},
     collector::{Collector, DropOrder}, erasure::ErasureIncident,
 };
 
@@ -45,7 +39,7 @@ impl OwedErases for NoPublisher {
 }
 
 fn kept(reason: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE, format!("The database is kept. {reason}"))
+    Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE, format!("The database is kept. {reason}"))
 }
 
 /// The erases of `database` past `published` that the ledger describes. An entry is written before its mark rises, so an

@@ -228,6 +228,7 @@ rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
 rtdb-columnar.workspace = true
 rtdb-crypto = { workspace = true, features = ["test-support"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }
+rtdb-gc.workspace = true
 rtdb-eval.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-row-deadlines.workspace = true

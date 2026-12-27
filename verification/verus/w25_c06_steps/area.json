@@ -34,12 +34,12 @@
     "proof::laws::array_slots_are_counted_before_their_children": "verification/verus/w25_c06_steps/laws.rs",
     "proof::admission_step::is_unrecorded": "rust/crates/session/src/scoped_writer/admission_step.rs",
     "proof::admission_step::admitted": "rust/crates/session/src/scoped_writer/admission_step.rs",
-    "proof::review_step::is_passed": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-    "proof::review_step::passed_entries": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-    "proof::review_step::is_late": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-    "proof::review_step::is_proven": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-    "proof::review_step::read_beside": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-    "proof::review_step::telling": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+    "proof::review_step::is_passed": "rust/crates/gc/src/retirement_review_step.rs",
+    "proof::review_step::passed_entries": "rust/crates/gc/src/retirement_review_step.rs",
+    "proof::review_step::is_late": "rust/crates/gc/src/retirement_review_step.rs",
+    "proof::review_step::is_proven": "rust/crates/gc/src/retirement_review_step.rs",
+    "proof::review_step::read_beside": "rust/crates/gc/src/retirement_review_step.rs",
+    "proof::review_step::telling": "rust/crates/gc/src/retirement_review_step.rs",
     "proof::laws::an_ended_version_stays_behind": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::joined_windows_hold_an_instant": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::charges_add_up": "verification/verus/w25_c06_steps/laws.rs",
@@ -269,14 +269,14 @@
       "defect": "Reviews the erase at the frontier again.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "find": "Some(through) => position <= through, None => false }\n}\n\n/// How many",
           "replace": "Some(through) => position < through, None => false }\n}\n\n/// How many"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "function": "is_passed",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "Removes nothing where the frontier ends inside the ledger.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "find": "{ return count; }",
           "replace": "{ return 0; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "function": "passed_entries",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "Takes every database for counted where the receipt has no settlement.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "find": "{ Some(counted) => !counted, None => true }",
           "replace": "{ Some(counted) => !counted, None => false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "function": "is_late",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "Asks for a walk of a database that the passes found clean.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "find": "    clean || walked\n",
           "replace": "    walked\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "function": "is_proven",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +337,14 @@
       "defect": "Reads the images beside the reviewed erase though an earlier one proved the birth.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "find": "{ Some(at) => at, None => position }",
           "replace": "{ Some(_) => position, None => position }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "function": "read_beside",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "Tells a failed review as settled.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "find": "        None => if reviewed { Told::Settled } else { Told::Nothing },\n    }\n}\n\n#[cfg(test)]",
           "replace": "        None => Told::Settled,\n    }\n}\n\n#[cfg(test)]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
           "function": "telling",
           "category": "postcondition not satisfied"
         }

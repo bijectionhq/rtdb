@@ -24,7 +24,8 @@ use logkeeper_contract::{
 };
 use rtdb_log::{ended::{HeadEnd, head_end}, lost_end::LostEnd};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
-use rtdb_erasure::{Collector, LossReleaseRefusal};
+use rtdb_erasure::Collector;
+use rtdb_gc::loss::LossReleaseRefusal;
 use rtdb_reclaim::AwaitReason;
 use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords};
 use rtdb_cell::decide::LossEvidence;

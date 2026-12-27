@@ -1,27 +1,27 @@
 {
   "summary": "When the stored evidence of an ended database is all of it, and which generations nothing certifies. Known has one meaning over the manifest: the retired prefix and the packs are in order and don't overlap, each generation from the first one owed to the last one asked for is retired, packed or below the newest root, and nothing certified lies past the end. Every answer of Certified is Known exactly then, except that a root past the end of a declared loss is no contradiction: the answer names it as a leftover. any_past says whether a root past the start of the successor is left, on which the collection of the lost database waits for the decision about legal holds. gaps names every position up to the end that no range holds, and over ranges in ascending order no other one, up to the largest position. Evidence past the end excuses nothing. That the caller of gaps in StoredGenerations::uncovered sorts its ranges, and that a root, a pack or the retired prefix certifies what it names, stays with StoredGenerations and the archive.",
   "caller_sources": [
-    "rust/crates/erasure/src/passes/collection/coverage.rs"
+    "rust/crates/gc/src/coverage.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::gaps::one_more": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-    "proof::gaps::gaps": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-    "proof::gaps::stays_within": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-    "proof::gaps::last_segment": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-    "proof::certified::the_ranges_hold_what_is_certified": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::the_ranges_ascend": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::prefix": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::sealed_through": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::ranges": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::ordered": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::reaches": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::stored": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::through_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::through_loss": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::certified::Certified::through_held_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+    "proof::gaps::one_more": "rust/crates/gc/src/coverage/gaps.rs",
+    "proof::gaps::gaps": "rust/crates/gc/src/coverage/gaps.rs",
+    "proof::gaps::stays_within": "rust/crates/gc/src/coverage/gaps.rs",
+    "proof::gaps::last_segment": "rust/crates/gc/src/coverage/gaps.rs",
+    "proof::certified::the_ranges_hold_what_is_certified": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::the_ranges_ascend": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::prefix": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::sealed_through": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::ranges": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::ordered": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::reaches": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::stored": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::through_end": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::through_loss": "rust/crates/gc/src/coverage/certified.rs",
+    "proof::certified::Certified::through_held_end": "rust/crates/gc/src/coverage/certified.rs",
     "proof::laws::an_uncertified_position_is_named": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::no_gap_means_that_everything_is_certified": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::a_generation_is_covered_once": "verification/verus/generation_gaps/laws.rs",
@@ -37,14 +37,14 @@
       "defect": "The last position of a log that nothing certifies is destroyed without a word.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "find": "    if next <= end {\n        let gap = (next, end);",
           "replace": "    if next < end {\n        let gap = (next, end);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "function": "gaps",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "A gap before a pack of one generation is not named.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "find": "if first > next && next <= end {",
           "replace": "if first < last && first > next && next <= end {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "function": "gaps",
           "category": "assertion failed"
         }
@@ -71,14 +71,14 @@
       "defect": "A range that ends before an earlier one takes certified positions back.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "find": "if last >= next { next =",
           "replace": "if last >= first { next ="
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "function": "gaps",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -88,14 +88,14 @@
       "defect": "A root past the end of the log contradicts no end.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "find": "Some(root) => sealed_through <= through && root <= through,",
           "replace": "Some(_) => sealed_through <= through,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "function": "stays_within",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "A segment without a certified start counts as opened.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "find": "if first != 0 && first <= end { Some(",
           "replace": "if first <= end { Some("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "function": "last_segment",
           "category": "postcondition not satisfied"
         }
@@ -122,19 +122,19 @@
       "defect": "A range that reaches the largest position leaves it named as a gap, so a whole database is never destroyed.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "find": "            if last == u64::MAX { return gaps; }\n",
           "replace": ""
         },
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "find": "next = last + 1; }",
           "replace": "next = if last < u64::MAX { last + 1 } else { last }; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
           "function": "gaps",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -144,14 +144,14 @@
       "defect": "Packs that overlap count as a manifest in order, so a range they cover twice is Known.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "if first <= above || last < first {",
           "replace": "if last < first {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "ordered",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -161,14 +161,14 @@
       "defect": "A checked end asks only from the first pack that is left, so what is missing below it is destroyed without a word.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "        self.reaches(1, through, through)\n",
           "replace": "        self.reaches(if self.root.is_none() && !self.packs.is_empty() { self.packs[0].0 } else { 1 }, through, through)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "through_end",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "A gap of one generation counts as certified.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "if first <= end && from <= end {",
           "replace": "if first < end && from <= end {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "reaches",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -195,14 +195,14 @@
       "defect": "The newest root is not counted, so a prefix that it certifies is owed.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "Some(through) => if through < self.retired { self.retired } else { through },",
           "replace": "Some(_) => self.retired,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "prefix",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "The archive is taken to reach only as far as its first pack.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "self.packs[self.packs.len() - 1].1 }",
           "replace": "self.packs[0].1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "sealed_through",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "The ranges leave out the prefix, so every generation below the first pack is owed.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "ranges.push((1, self.prefix()));",
           "replace": "ranges.push((1, 0));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "ranges",
           "category": "invariant not satisfied before loop"
         }
@@ -246,14 +246,14 @@
       "defect": "The packs past the newest root are not asked for, so a gap behind it is Known.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "let through = if prefix < sealed_through { sealed_through } else { prefix };",
           "replace": "let through = if prefix < sealed_through { prefix } else { prefix };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "stored",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "A root past the end of a declared loss is destroyed, or stays, without a word.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "Some(at) => if at > end { Some(at) } else { None },\n                None",
           "replace": "Some(_) => None,\n                None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "through_loss",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "A root past the end of a declared loss keeps the lost database for ever.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "self.reaches(1, live_through, stored_through)",
           "replace": "self.reaches(1, live_through, end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "through_loss",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "Evidence past the end of a database that was not lost is no contradiction.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "self.reaches(1, through, through)",
           "replace": "self.reaches(1, through, u64::MAX)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "through_end",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "The generation in front of the opened segment is not asked for.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "find": "{ sealed_through } else { first - 1 }, end)",
           "replace": "{ sealed_through } else { sealed_through }, end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
           "function": "through_held_end",
           "category": "postcondition not satisfied"
         }

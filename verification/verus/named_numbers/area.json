@@ -1,18 +1,18 @@
 {
   "summary": "The names that one catalog holds, as numbers in packed words. A number that was added is found, none is lost by a later one, and no other is found. A cached walk preserves any gap, including for names without an assigned number. The caller must keep each name under one number while a set is held.",
   "caller_sources": [
-    "rust/crates/erasure/src/passes/collection/root_names.rs"
+    "rust/crates/gc/src/root_names.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-    "proof::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-    "proof::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-    "proof::number_set::answer": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-    "proof::number_set::cache_walk": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-    "proof::number_set::reset_required": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+    "proof::number_set::NumberSet::empty": "rust/crates/gc/src/root_names/number_set.rs",
+    "proof::number_set::NumberSet::add": "rust/crates/gc/src/root_names/number_set.rs",
+    "proof::number_set::NumberSet::holds": "rust/crates/gc/src/root_names/number_set.rs",
+    "proof::number_set::answer": "rust/crates/gc/src/root_names/number_set.rs",
+    "proof::number_set::cache_walk": "rust/crates/gc/src/root_names/number_set.rs",
+    "proof::number_set::reset_required": "rust/crates/gc/src/root_names/number_set.rs",
     "proof::word_bits::marked": "rust/crates/scalar/src/word_bits.rs",
     "proof::word_bits::no_bit_of_zero": "rust/crates/scalar/src/word_bits.rs",
     "proof::laws::a_walk_is_remembered_as_it_was": "verification/verus/named_numbers/laws.rs",
@@ -24,14 +24,14 @@
       "defect": "A partial catalog is stored as a complete one.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "find": "Some(Walked::Gapped(names, gap))",
           "replace": "Some(Walked::Whole(names))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "function": "cache_walk",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "Lookup treats a gapped walk as complete.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "find": "Walked::Gapped(_, ()) => Walked::Gapped(found, ())",
           "replace": "Walked::Gapped(_, ()) => Walked::Whole(found)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "function": "answer",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "An exhausted word budget admits another catalog.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "find": "incoming > names_limit - held || words >= words_limit",
           "replace": "incoming > names_limit - held || words > words_limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "function": "reset_required",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "A number is written over the 63 others of its word, and objects that a root names are deleted.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "find": "self.words[word] | (1u64 << place)",
           "replace": "1u64 << place"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "function": "add",
           "category": "assertion failed"
         }
@@ -109,14 +109,14 @@
       "defect": "The bit of the neighbour is set, so the added name is not found.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "find": "let place = (number % 64) as u64;",
           "replace": "let place = ((number / 64) % 64) as u64;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "function": "add",
           "category": "assertion failed"
         }
@@ -126,14 +126,14 @@
       "defect": "Names whose number lies in the last word are not found.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "find": "word < self.words.len() && (self",
           "replace": "word + 1 < self.words.len() && (self"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "An empty number set holds zero.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-          "find": "pub(super) fn empty() -> Self { Self { words: Vec::new() } }",
-          "replace": "pub(super) fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "pub fn empty() -> Self { Self { words: Vec::new() } }",
+          "replace": "pub fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
           "function": "empty",
           "category": "postcondition not satisfied"
         }

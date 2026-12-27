@@ -1,4 +1,5 @@
-use super::super::{collection::Disposal, reach::{BirthEdges, OutsideReads, outside_scope}};
+use rtdb_gc::reach::{BirthEdges, OutsideReads, outside_scope};
+use super::super::collection::Disposal;
 use rtdb_reclaim::{CatalogRoot, OutsideMember, PunctureScope};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};

@@ -4,11 +4,11 @@ Erasure reports deadline and custody incidents through the generic `IncidentSink
 The storage domain requires that sink at construction.
 The host registers the stable incident metric names and anomaly codes before opening the domain.
 
-Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RTDB.Reclamation` · Crates: `rtdb-reclaim`, `rtdb-erasure`.
+Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RTDB.Reclamation` · Crates: `rtdb-reclaim`, `rtdb-gc`, `rtdb-erasure`.
 
 ## Scope and invariants
 
-`rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts (only its `Gone` verdict authorizes key-series destruction); `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
+`rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts (only its `Gone` verdict authorizes key-series destruction); `rtdb-gc` decides for one database what is certified, who still reads a file and what a pass or a disposal does next; `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
 [`rank_root_objects`](../../rust/crates/reclaim/src/removal.rs) orders a listing by physical position, epoch and key.
@@ -427,7 +427,7 @@ Each row names a kind of copy of an erased row, what removes it, and what checks
 What an audit proved counts only while each audit that failed has an answer from a later one that passed. `Audits` in `erasure/src/audits.rs` holds both, so no reader sees the one without the other. Verus area `erase_audits` proves it.
 `erasure/src/overlooked.rs` decides which file an erase passes over and which declared loss raises an alert. Verus area `overlooked_erase` proves both.
 `erase-ledger/src/finished.rs` decides by which answers of the ledger an erase counts as finished. Verus area `finished_erase` proves that nothing unsettled lies below the position that a node remembers as settled.
-`erasure/src/passes/collection/coverage/gaps.rs` names the generations of an ended database that nothing certifies. Verus area `generation_gaps` proves that each position up to the end is certified or named.
+`gc/src/coverage/gaps.rs` names the generations of an ended database that nothing certifies. Verus area `generation_gaps` proves that each position up to the end is certified or named.
 `coverage/certified.rs` beside it states what Known coverage means over the manifest of the archive and the newest root, and the same area proves that each answer is Known exactly then.
 `erase-ledger/src/closed_units/` decides which runs of closed units answer for a ledger and what their pages say. Verus area `closed_units` proves that a unit which a settled erase closed is always found, and that a page which was not read never says otherwise.
 `erase-ledger/src/retirement/window.rs` decides when the entry of an erase may be retired. Verus area `retirement_window` proves that no witness, lease or captured answer from before the erase is left then, and that no entry is skipped.

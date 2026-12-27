@@ -1733,7 +1733,8 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
 #[tokio::test]
 async fn a_lost_replacement_without_a_root_keeps_its_files_for_the_successor_that_reads_them() {
     use logkeeper_contract::{Next, SealEnvelope, Sealed};
-    use rtdb_erasure::{LossReleaseRefusal, Reclamation};
+    use rtdb_erasure::Reclamation;
+    use rtdb_gc::loss::LossReleaseRefusal;
     use rtdb_fold_persisted::durable_roots::{durable_point, put_unflushed_loss_successor};
     use rtdb_reclaim_ledger::collection::CollectionRecords;
     use crate::test_support::CHILD;

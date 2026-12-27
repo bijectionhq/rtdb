@@ -14,14 +14,9 @@
 //! later names an object without a current reader only after a claim on it, and a claim opens the name of the object again,
 //! so the deletion does not close it.
 
-#[path = "family_points_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod family_points_step;
-
 use super::*;
-use super::announcement::{answer_holds, can_claim, point_holds};
 use super::late_erase::{Roots, warn_held};
-use super::withdrawal::{Step, released_by_custody, step};
+use rtdb_gc::{announcement::{answer_holds, can_claim, point_holds}, family_points_step, withdrawal::{Step, needs_points, released_by_custody, step}};
 
 /// What the recovery history can say of the points of one database, read after its register.
 #[derive(Default)]
@@ -65,7 +60,7 @@ impl Reclamation<'_> {
     ///
     /// Ask this last, because it withdraws the claim where an erase is near its deadline and the custodian let the point go.
     pub(super) async fn outlives_points(&self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<bool> {
-        if !super::withdrawal::needs_points(
+        if !needs_points(
             self.storage.store().has_recovery_history(), rtdb_unit_store::unit_name::exclusive_database(key).is_some(),
         ) {
             return Ok(true);

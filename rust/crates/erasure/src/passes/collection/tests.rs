@@ -3727,7 +3727,7 @@ mod erase_retirement {
         let records = CollectionRecords::new(cell.store.as_ref());
         for ending in [DisposalEnd::Dropped { end: 9 }, DisposalEnd::UnsealedFork { end: 9 }, DisposalEnd::DeclaredLoss] {
             let refused = cell.reclamation(CHILD).record_disposal(CHILD, ending, true).await.unwrap_err();
-            assert_eq!(refused.code, crate::errors::UNCERTIFIED_COVERAGE, "{ending:?}");
+            assert_eq!(refused.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE, "{ending:?}");
             assert!(!records.has_final_retirement(CHILD).await.unwrap(), "{ending:?}");
         }
         cell.reclamation(CHILD).record_disposal(CHILD, DisposalEnd::Unborn, true).await.unwrap();

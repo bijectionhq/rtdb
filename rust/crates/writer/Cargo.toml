@@ -82,6 +82,7 @@ rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }
+rtdb-gc.workspace = true
 async-trait.workspace = true
 keyhome.workspace = true
 logkeeper-proto.workspace = true

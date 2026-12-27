@@ -4570,6 +4570,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-frame-evidence",
+ "rtdb-gc",
  "rtdb-history",
  "rtdb-index",
  "rtdb-ipc",
@@ -4845,6 +4846,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-gc"
+version = "0.1.0"
+dependencies = [
+ "rtdb-blob",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-fold-persisted",
+ "rtdb-keys",
+ "rtdb-lineage",
+ "rtdb-log",
+ "rtdb-reclaim",
+ "rtdb-reclaim-ledger",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-gcs"
 version = "0.1.0"
 dependencies = [
@@ -5029,6 +5050,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-frame-evidence",
+ "rtdb-gc",
  "rtdb-grpc",
  "rtdb-guidance",
  "rtdb-history",
@@ -6567,6 +6589,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-frame-evidence",
+ "rtdb-gc",
  "rtdb-history",
  "rtdb-index",
  "rtdb-ipc",

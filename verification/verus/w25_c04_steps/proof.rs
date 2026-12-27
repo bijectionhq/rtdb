@@ -13,7 +13,7 @@ mod kek_order_step;
 
 #[path = "../../../rust/crates/text/src/score/operand_step.rs"]
 mod operand_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs"]
+#[path = "../../../rust/crates/gc/src/root_objects_step.rs"]
 mod root_objects_step;
 #[path = "../../../rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs"]
 mod placement_step;

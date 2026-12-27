@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/erasure/src/passes/collection/erase_retirement/members.rs"]
+#[path = "../../../rust/crates/gc/src/retirement_members.rs"]
 mod members;
 
 mod laws;

@@ -41,9 +41,9 @@
     "proof::cut_evidence_w29_step::is_unread": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
     "proof::fork_w29_step::owes_staging": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
     "proof::fork_w29_step::next_write": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
-    "proof::disposal_evidence_w29_step::same_admission": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-    "proof::disposal_evidence_w29_step::retirement_agrees": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-    "proof::disposal_evidence_w29_step::is_placed": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+    "proof::disposal_evidence_w29_step::same_admission": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+    "proof::disposal_evidence_w29_step::retirement_agrees": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+    "proof::disposal_evidence_w29_step::is_placed": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
     "proof::laws::a_position_names_one_leaf": "verification/verus/w29_c07_steps/laws.rs",
     "proof::laws::batches_do_not_overlap": "verification/verus/w29_c07_steps/laws.rs",
     "proof::laws::the_genesis_cut_is_empty": "verification/verus/w29_c07_steps/laws.rs",
@@ -500,14 +500,14 @@
       "defect": "Takes two tombstones under different parents for one admission.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
           "find": "    same_ending && same_parent\n",
           "replace": "    same_ending\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
           "function": "same_admission",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "Accepts a retirement of another ending.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
           "find": "        Some(same) => same,\n",
           "replace": "        Some(_) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
           "function": "retirement_agrees",
           "category": "postcondition not satisfied"
         }
@@ -534,14 +534,14 @@
       "defect": "Asks again about a relative that is known to live.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
           "find": "    ended || living\n",
           "replace": "    ended\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
           "function": "is_placed",
           "category": "postcondition not satisfied"
         }

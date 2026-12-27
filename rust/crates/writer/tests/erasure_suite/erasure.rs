@@ -4266,7 +4266,7 @@ async fn a_fork_born_during_the_disposal_of_its_parent_gets_the_owed_erase() {
 
         let birth = BirthDuringPublication { cell: &cell, at, root };
         let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder { owed: &birth, ..DropOrder::unknown() }).await.unwrap_err();
-        assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+        assert_eq!(kept.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
         assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
 
         let publisher = OpenerPublisher(&cell.storage);
@@ -4316,7 +4316,7 @@ async fn the_owed_erase_is_published_before_the_mark_closes(quarantined: bool) {
     let storage = cell.erasure();
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await.unwrap_err();
-    assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+    assert_eq!(kept.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
     let standing = || async { marks.standing(cell.store.as_ref(), ended).await.unwrap() };
     assert!(matches!(standing().await, MarkStanding::Open(mark) if mark.erase.is_none()), "the mark cannot close over an owed erase");
 
@@ -4379,7 +4379,7 @@ async fn a_refused_publication_over_a_whole_log_only_makes_the_disposal_wait() {
         // The statement about the keepers changes nothing while they answer and the log opens.
         let order = DropOrder { owed: &RefusingPublisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
         let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
-        assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+        assert_eq!(kept.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
         assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
         assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
         assert!(OwedErase::flagged(store, CHILD).await.unwrap().is_empty());
@@ -4416,7 +4416,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
 
     let publisher = OpenerPublisher(&cell.storage);
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await.unwrap_err();
-    assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+    assert_eq!(kept.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(_)), "a store that may return proves no loss");
     assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
 
@@ -4503,7 +4503,7 @@ async fn a_pass_that_loses_the_race_for_the_mark_records_no_lost_erase() {
     let raced = RacedPublisher { collector: &collector, retirement: &cell.key_retirement, winner: OpenerPublisher(&cell.storage), logs: &cell.logs };
     let order = DropOrder { owed: &raced, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
-    assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+    assert_eq!(kept.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
     assert!(kept.message.as_deref().is_some_and(|message| message.contains("Another disposal pass closed it meanwhile")), "{kept:?}");
 
     let marks = cell.storage.masking_marks().cloned().unwrap();

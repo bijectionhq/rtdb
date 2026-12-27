@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/adapter-server/src/protocol/release_step.rs"]
 mod release_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/last_word_step.rs"]
+#[path = "../../../rust/crates/gc/src/last_word_step.rs"]
 mod last_word_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"]
 mod store_step;

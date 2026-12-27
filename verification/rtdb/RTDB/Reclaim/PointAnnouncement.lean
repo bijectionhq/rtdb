@@ -14,7 +14,7 @@ register, then the announcements. It keeps that answer for the later decisions o
 Every read and write here is one step of a register that orders all of them, or a listing that names each entry present
 throughout it.
 
-`answerCovers` and `claimsBeside` are the contracts of `erasure/src/passes/collection/announcement.rs`, by the link area
+`answerCovers` and `claimsBeside` are the contracts of `gc/src/announcement.rs`, by the link area
 `point_announcement`. The order of the steps is `shells/shared-reach.json`.
 -/
 

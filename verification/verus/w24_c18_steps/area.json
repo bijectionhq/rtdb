@@ -36,14 +36,14 @@
     "proof::layout_step::epoch_suffix": "rust/crates/unit-store/src/layout_step.rs",
     "proof::layout_step::partition_directory": "rust/crates/unit-store/src/layout_step.rs",
     "proof::layout_step::use_prefix": "rust/crates/unit-store/src/layout_step.rs",
-    "proof::late_erase_step::same_database": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-    "proof::late_erase_step::kept_root": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-    "proof::late_erase_step::by_position": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-    "proof::late_erase_step::prefer_next": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-    "proof::late_erase_step::newest_root": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-    "proof::late_erase_step::take_error": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-    "proof::late_erase_step::take_result": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-    "proof::late_erase_step::point_lost": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+    "proof::late_erase_step::same_database": "rust/crates/gc/src/late_erase_step.rs",
+    "proof::late_erase_step::kept_root": "rust/crates/gc/src/late_erase_step.rs",
+    "proof::late_erase_step::by_position": "rust/crates/gc/src/late_erase_step.rs",
+    "proof::late_erase_step::prefer_next": "rust/crates/gc/src/late_erase_step.rs",
+    "proof::late_erase_step::newest_root": "rust/crates/gc/src/late_erase_step.rs",
+    "proof::late_erase_step::take_error": "rust/crates/gc/src/late_erase_step.rs",
+    "proof::late_erase_step::take_result": "rust/crates/gc/src/late_erase_step.rs",
+    "proof::late_erase_step::point_lost": "rust/crates/gc/src/late_erase_step.rs",
     "proof::edits_step::definition_floor": "rust/crates/fold-persisted/src/history/edits_step.rs",
     "proof::edits_step::has_definitions": "rust/crates/fold-persisted/src/history/edits_step.rs",
     "proof::edits_step::table_fields": "rust/crates/fold-persisted/src/history/edits_step.rs",
@@ -450,14 +450,14 @@
       "defect": "Selects roots belonging to other databases.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    owner == db\n",
           "replace": "    owner != db\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "same_database",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Retains a foreign root in the local set.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    if same_database(owner, db) { Some(root) } else { None }\n",
           "replace": "    Some(root)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "kept_root",
           "category": "postcondition not satisfied"
         }
@@ -484,14 +484,14 @@
       "defect": "Reverses the publication order.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    if at == next { None } else { Some(next > at) }\n",
           "replace": "    if at == next { None } else { Some(next < at) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "by_position",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Reverses digest order for tied positions.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    match by_position(at, next) { Some(later) => later, None => digest_ge }\n",
           "replace": "    match by_position(at, next) { Some(later) => later, None => !digest_ge }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "prefer_next",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Drops a later publication.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    if prefer_next(held.0, next.0, digest_ge) { next } else { held }\n",
           "replace": "    held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "newest_root",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Downgrades an unrelated storage failure to a warning.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    if damaged { Ok(Some(error)) } else { Err(error) }\n",
           "replace": "    Ok(Some(error))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "take_error",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "Propagates damage instead of reporting the wait.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    match taken { Ok(()) => Ok(None), Err(error) => take_error(error, damaged) }\n",
           "replace": "    match taken { Ok(()) => Ok(None), Err(error) => Err(error) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "take_result",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "Reports a loss only while a complete point remains.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "find": "    match complete { Some(_) => false, None => true }\n",
           "replace": "    match complete { Some(_) => true, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
           "function": "point_lost",
           "category": "postcondition not satisfied"
         }

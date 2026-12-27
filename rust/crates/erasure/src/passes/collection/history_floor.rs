@@ -6,10 +6,7 @@ use rtdb_value::coord::Version;
 
 use super::*;
 
-#[path = "history_floor_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod history_floor_step;
-use history_floor_step::{JournalCheck, RetainedCopy, prune_journal};
+use rtdb_gc::history_floor_step::{self, JournalCheck, RetainedCopy, prune_journal};
 
 fn certified_collection_version(
     candidate: Version, already_collected: Version, settled: rtdb_log::physical::Lsn, bound: rtdb_log::physical::Lsn,

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/reclaim/src/outside.rs",
     "rust/crates/reclaim/src/readings.rs",
-    "rust/crates/erasure/src/passes/reach.rs",
+    "rust/crates/gc/src/reach.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs"
   ],
@@ -15,8 +15,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::reach_step::may_read": "rust/crates/erasure/src/passes/reach_step.rs",
-    "proof::reach_step::sharing_probe": "rust/crates/erasure/src/passes/reach_step.rs",
+    "proof::reach_step::may_read": "rust/crates/gc/src/reach_step.rs",
+    "proof::reach_step::sharing_probe": "rust/crates/gc/src/reach_step.rs",
     "proof::outside_step::noted": "rust/crates/reclaim/src/outside_step.rs",
     "proof::outside_step::cut": "rust/crates/reclaim/src/outside_step.rs",
     "proof::reading_order::onward": "rust/crates/reclaim/src/reading_order.rs",
@@ -31,14 +31,14 @@
       "defect": "A second reading can drop a relative whose birth catalog no longer shares a file.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "file": "rust/crates/gc/src/reach_step.rs",
           "find": "if known { None } else { root }",
           "replace": "root"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "file": "rust/crates/gc/src/reach_step.rs",
           "function": "sharing_probe",
           "category": "postcondition not satisfied"
         }
@@ -48,14 +48,14 @@
       "defect": "A named new catalog is followed without checking whether it shares the file.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "file": "rust/crates/gc/src/reach_step.rs",
           "find": "if known { None } else { root }",
           "replace": "if known { None } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "file": "rust/crates/gc/src/reach_step.rs",
           "function": "sharing_probe",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
       "defect": "The first new reader past the limit is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "file": "rust/crates/gc/src/reach_step.rs",
           "find": "known || members < limit",
           "replace": "known || members <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "file": "rust/crates/gc/src/reach_step.rs",
           "function": "may_read",
           "category": "postcondition not satisfied"
         }

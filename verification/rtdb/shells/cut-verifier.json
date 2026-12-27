@@ -36,6 +36,8 @@
       "paths": [
         "rust/crates/adapter-server/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
+        "rust/crates/restore-plan/src/**/*.rs",
+        "rust/crates/dues/src/**/*.rs",
         "rust/crates/typed/src/**/*.rs",
         "rust/crates/typed-memory/src/**/*.rs"
       ],

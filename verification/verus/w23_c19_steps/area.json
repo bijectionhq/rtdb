@@ -41,14 +41,14 @@
     "proof::loss_step::custody_word": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
     "proof::loss_step::flags": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
     "proof::loss_step::trailer": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-    "proof::family_points_step::unlisted": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-    "proof::family_points_step::additional_root": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-    "proof::family_points_step::read_error": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-    "proof::family_points_step::read_bytes": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-    "proof::family_points_step::root_valid": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-    "proof::family_points_step::validated_bytes": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-    "proof::family_points_step::complete_copy": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-    "proof::family_points_step::history_answer": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+    "proof::family_points_step::unlisted": "rust/crates/gc/src/family_points_step.rs",
+    "proof::family_points_step::additional_root": "rust/crates/gc/src/family_points_step.rs",
+    "proof::family_points_step::read_error": "rust/crates/gc/src/family_points_step.rs",
+    "proof::family_points_step::read_bytes": "rust/crates/gc/src/family_points_step.rs",
+    "proof::family_points_step::root_valid": "rust/crates/gc/src/family_points_step.rs",
+    "proof::family_points_step::validated_bytes": "rust/crates/gc/src/family_points_step.rs",
+    "proof::family_points_step::complete_copy": "rust/crates/gc/src/family_points_step.rs",
+    "proof::family_points_step::history_answer": "rust/crates/gc/src/family_points_step.rs",
     "proof::scan_step::ordered": "rust/crates/log/src/segment_log/scan_step.rs",
     "proof::scan_step::positions": "rust/crates/log/src/segment_log/scan_step.rs",
     "proof::scan_step::first_position": "rust/crates/log/src/segment_log/scan_step.rs",
@@ -481,14 +481,14 @@
       "defect": "Drops a complete point absent from the arrivals.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    if present { None } else { Some(root) }\n",
           "replace": "    if present { Some(root) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "unlisted",
           "category": "postcondition not satisfied"
         }
@@ -498,14 +498,14 @@
       "defect": "Requests duplicate insertion of an arriving root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    match candidate { Some((root, present)) => unlisted(root, present), None => None }\n",
           "replace": "    match candidate { Some((root, _)) => Some(root), None => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "additional_root",
           "category": "postcondition not satisfied"
         }
@@ -515,14 +515,14 @@
       "defect": "Hides unavailable storage as an absent root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    if missing { Ok(None) } else { Err(error) }\n",
           "replace": "    if missing { Err(error) } else { Ok(None) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "read_error",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Treats a successful fresh read as absent.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    match read { Ok(bytes) => Ok(Some(bytes)), Err(e) => read_error(e, missing) }\n",
           "replace": "    match read { Ok(_) => Ok(None), Err(e) => read_error(e, missing) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "read_bytes",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "Accepts failed root validation.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    match checked { Ok(_) => true, Err(_) => false }\n",
           "replace": "    match checked { Ok(_) => false, Err(_) => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "root_valid",
           "category": "postcondition not satisfied"
         }
@@ -566,14 +566,14 @@
       "defect": "Hashes bytes from an invalid root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    if root_valid(checked) { Some(bytes) } else { None }\n",
           "replace": "    if root_valid(checked) { None } else { Some(bytes) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "validated_bytes",
           "category": "postcondition not satisfied"
         }
@@ -583,14 +583,14 @@
       "defect": "Reports a partial shipment as complete.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    if !whole { None } else { Some(object) }\n",
           "replace": "    if !whole { Some(object) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "complete_copy",
           "category": "postcondition not satisfied"
         }
@@ -600,14 +600,14 @@
       "defect": "Loses a history read error.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "find": "    match answer { Ok(whole) => Ok(complete_copy(object, whole)), Err(e) => Err(e) }\n",
           "replace": "    match answer { Ok(whole) => Ok(complete_copy(object, whole)), Err(_) => Ok(None) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
+          "file": "rust/crates/gc/src/family_points_step.rs",
           "function": "history_answer",
           "category": "postcondition not satisfied"
         }

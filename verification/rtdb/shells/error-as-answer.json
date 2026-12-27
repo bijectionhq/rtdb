@@ -97,6 +97,8 @@
         "rust/crates/cell-records/src/**/*.rs",
         "rust/crates/erase-ledger/src/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/gc/src/**/*.rs",
+        "rust/crates/file-rewrite/src/**/*.rs",
         "rust/crates/fold-persisted/src/**/*.rs",
         "rust/crates/history/src/**/*.rs",
         "rust/crates/keys/src/**/*.rs",
@@ -105,7 +107,9 @@
         "rust/crates/reclaim/src/**/*.rs",
         "rust/crates/reclaim-ledger/src/**/*.rs",
         "rust/crates/store/src/**/*.rs",
-        "rust/crates/unit-store/src/**/*.rs"
+        "rust/crates/unit-store/src/**/*.rs",
+        "rust/crates/record-payload/src/**/*.rs",
+        "rust/crates/token-issuer/src/**/*.rs"
       ],
       "exclude": [
         "rust/crates/cell-records/src/records/members.rs",

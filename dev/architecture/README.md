@@ -19,7 +19,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
-| `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
+| `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-gc`, `rtdb-erasure`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
@@ -368,7 +368,7 @@ The control plane implements the port in `rtdb-cell-due`, which names no writer.
 
 ## 6. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-file-rewrite`, `rtdb-maintenance`, `rtdb-restore-plan`, `rtdb-tx`, `rtdb-writer`.
+**Crates.** `rtdb-erasure`, `rtdb-file-rewrite`, `rtdb-gc`, `rtdb-maintenance`, `rtdb-restore-plan`, `rtdb-tx`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
@@ -385,7 +385,9 @@ It downloads objects and rewrites pages through scratch files on the caller’s 
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance, and names the incidents that its jobs raise.
 `rtdb_maintenance::typed_projections` says which index sections the definitions of a database maintain, and `rtdb-engine` installs it.
 It declares the `JobWorkers` port that the cell implements for remote job dispatch.
-`rtdb-erasure` carries out physical erasure, collection and key retirement using the decisions from `rtdb-reclaim`.
+`rtdb-gc` owns what garbage collection decides for a database: which generations are certified, which readers a file still has, what a disposal and a pass do next, and which objects a pass may take.
+It judges over the evidence that `rtdb-reclaim` defines and deletes nothing.
+`rtdb-erasure` carries out physical erasure, collection and key retirement using the decisions from `rtdb-reclaim` and `rtdb-gc`.
 `rtdb_erasure::domain_collection` joins that executor to one storage domain.
 It answers the port `DomainReclaim`, through which a writer asks for a pass, and reads a parked database through `DomainFloor`, which the writer answers.
 Both ports stand in `rtdb_fold_persisted::domain_reclaim`, so the writer and the erasure name each other nowhere outside tests.
@@ -405,6 +407,8 @@ The writer takes a transaction that is already resolved.
 - `rtdb-writer -> rtdb-recovery-proof` for the held rows that an exported image states.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
   `rtdb-adapter-server` and `rtdb-conformance` install it directly only in tests.
+- `rtdb-erasure -> rtdb-gc` to carry out what collection decides.
+  `rtdb-gc` may use Foundation, Storage and log, and Index.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence.
   It names no maintenance: both rewrite files through `rtdb-file-rewrite`, and it answers the ports `ErasureCoverage`, `SuccessorSource` and `DomainReclaim` of the Index band.
 
@@ -825,7 +829,7 @@ No entry under [Known violations](#known-violations) can exempt one.
 The crates below have no normal or build edge to `keyhome`, `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

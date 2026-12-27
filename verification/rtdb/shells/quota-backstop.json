@@ -43,6 +43,8 @@
         "rust/crates/host/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
+        "rust/crates/restore-plan/src/**/*.rs",
+        "rust/crates/dues/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-records/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",

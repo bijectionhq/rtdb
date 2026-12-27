@@ -8,14 +8,14 @@
     "rust/crates/erasure/src/passes/collection/family_points.rs"
   ],
   "required_functions": {
-    "proof::production::released_by_custody": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-    "proof::production::superseded": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "proof::production::released_by_custody": "rust/crates/gc/src/withdrawal.rs",
+    "proof::production::superseded": "rust/crates/gc/src/withdrawal.rs",
     "proof::the_live_database_cannot_release_a_recovery_point": "verification/verus/point_withdrawal/proof.rs",
-    "proof::production::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-    "proof::production::may_need": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "proof::production::withdrawable": "rust/crates/gc/src/withdrawal.rs",
+    "proof::production::may_need": "rust/crates/gc/src/withdrawal.rs",
     "proof::collection_requires_a_complete_disjoint_listing": "verification/verus/point_withdrawal/proof.rs",
-    "proof::production::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-    "proof::production::falls_under": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "proof::production::step": "rust/crates/gc/src/withdrawal.rs",
+    "proof::production::falls_under": "rust/crates/gc/src/withdrawal.rs",
     "proof::no_object_goes_while_a_point_claims_it": "verification/verus/point_withdrawal/proof.rs",
     "proof::nothing_goes_without_the_custodian": "verification/verus/point_withdrawal/proof.rs",
     "proof::a_pass_after_a_withdrawal_goes_on": "verification/verus/point_withdrawal/proof.rs",
@@ -25,26 +25,26 @@
   "controls": {
     "a_live_database_releases_its_own_point": {
       "defect": "A late erase may delete objects without a recorded hold decision.",
-      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "find": "fn released_by_custody(_db: u128) -> bool { false }", "replace": "fn released_by_custody(_db: u128) -> bool { true }"}],
-      "expect": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "function": "released_by_custody", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/gc/src/withdrawal.rs", "find": "fn released_by_custody(_db: u128) -> bool { false }", "replace": "fn released_by_custody(_db: u128) -> bool { true }"}],
+      "expect": [{"file": "rust/crates/gc/src/withdrawal.rs", "function": "released_by_custody", "category": "postcondition not satisfied"}]
     },
     "a_reached_object_counts_as_superseded": {
       "defect": "A live object is counted as waiting for collection.",
-      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "find": "!reached && !root", "replace": "!root"}],
-      "expect": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "function": "superseded", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/gc/src/withdrawal.rs", "find": "!reached && !root", "replace": "!root"}],
+      "expect": [{"file": "rust/crates/gc/src/withdrawal.rs", "function": "superseded", "category": "postcondition not satisfied"}]
     },
     "withdrawable": {
       "defect": "The newest point can be withdrawn.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "!newest && !kept",
           "replace": "!kept"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "withdrawable",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "An incomplete listing releases a claim.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "!whole || overlap",
           "replace": "overlap"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "may_need",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +70,14 @@
     "take_long_before_the_deadline": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "    if !late || !waits || !released { return Step::Hold; }",
           "replace": "    if !waits || !released { return Step::Hold; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
     "withdraw_for_no_object": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "    if !late || !waits || !released { return Step::Hold; }",
           "replace": "    if !late || !released { return Step::Hold; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
     "take_without_the_custodian": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "    if !late || !waits || !released { return Step::Hold; }",
           "replace": "    if !late || !waits { return Step::Hold; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
     "take_before_the_withdrawal": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "    if claimed { Step::Withdraw } else { Step::Collect }",
           "replace": "    Step::Collect"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
     "take_what_a_later_root_retired": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "-> bool { at <= oldest }",
           "replace": "-> bool { at >= oldest }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "falls_under",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Requires points for an exclusive withdrawal with history.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "find": "    !exclusive && history\n",
           "replace": "    !exclusive || history\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "file": "rust/crates/gc/src/withdrawal.rs",
           "function": "needs_points",
           "category": "postcondition not satisfied"
         }

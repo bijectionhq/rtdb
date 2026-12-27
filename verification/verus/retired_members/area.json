@@ -7,8 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
-    "proof::members::closing": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+    "proof::members::shared": "rust/crates/gc/src/retirement_members.rs",
+    "proof::members::closing": "rust/crates/gc/src/retirement_members.rs",
     "proof::laws::no_fork_is_born_on_the_shared_prefix": "verification/verus/retired_members/laws.rs",
     "proof::laws::later_history_stays_open": "verification/verus/retired_members/laws.rs",
     "proof::laws::an_unknown_branch_holds_the_entry_until_it_ends": "verification/verus/retired_members/laws.rs"
@@ -18,14 +18,14 @@
       "defect": "A fork at the last shared version is still born, and it shows the erased rows without an entry that names them.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "file": "rust/crates/gc/src/retirement_members.rs",
           "find": "Closing::Fence(if through < u64::MAX { through + 1 } else { through })",
           "replace": "Closing::Fence(through)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "file": "rust/crates/gc/src/retirement_members.rs",
           "function": "closing",
           "category": "postcondition not satisfied"
         }
@@ -35,14 +35,14 @@
       "defect": "A database is fenced past what it shares, and forks of its own history are refused.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "file": "rust/crates/gc/src/retirement_members.rs",
           "find": "if through < held { through } else { held }",
           "replace": "if through < held { held } else { through }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "file": "rust/crates/gc/src/retirement_members.rs",
           "function": "shared",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "A database whose shared versions are not known and that lives on lets the entry leave.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "file": "rust/crates/gc/src/retirement_members.rs",
           "find": "None => if ended { Closing::Gone } else { Closing::Waits },",
           "replace": "None => Closing::Gone,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+          "file": "rust/crates/gc/src/retirement_members.rs",
           "function": "closing",
           "category": "postcondition not satisfied"
         }

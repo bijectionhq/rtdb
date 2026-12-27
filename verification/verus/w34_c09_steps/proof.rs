@@ -8,7 +8,7 @@ mod pool_heads_w34_step;
 mod residency_w34_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs"]
 mod witness_w34_step;
-#[path = "../../../rust/crates/erasure/src/passes/owed_erase_w34_step.rs"]
+#[path = "../../../rust/crates/gc/src/owed_erase_w34_step.rs"]
 mod owed_erase_w34_step;
 
 mod laws;

@@ -8,7 +8,7 @@ mod witness_step;
 mod census_pages_step;
 #[path = "../../../rust/crates/pg-codec/src/output/arrow/arrow_step.rs"]
 mod arrow_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/collection_step.rs"]
+#[path = "../../../rust/crates/gc/src/collection_step.rs"]
 mod collection_step;
 #[path = "../../../rust/crates/telemetry/src/metrics/trace/trace_step.rs"]
 mod trace_step;

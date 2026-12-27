@@ -5,12 +5,8 @@
 //! No flag records that a point was withdrawn. The tombstone in the recovery history does: a pass that follows a crash
 //! finds no complete point any more, and goes on with the objects.
 
-#[path = "late_erase_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod late_erase_step;
-
 use super::*;
-use super::withdrawal::{Step, falls_under, may_need, released_by_custody, step, superseded, withdrawable};
+use rtdb_gc::{late_erase_step, withdrawal::{Step, falls_under, may_need, released_by_custody, step, superseded, withdrawable}};
 
 /// Tells the operator what ends the wait of an erase near its deadline for a newer recovery point of `db`.
 pub(super) fn warn_held(db: Uuid) {

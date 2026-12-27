@@ -29,18 +29,18 @@
     "proof::ranked_change_step::entry_added": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
     "proof::ranked_change_step::fused_entry_bytes": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
     "proof::ranked_change_step::copied_bytes": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::pass_step::runs_again": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::audited": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::is_appended": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::settles_nothing": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::has_begun": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::is_floored": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::is_allocated": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::finds": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+    "proof::pass_step::runs_again": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::audited": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::is_appended": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::settles_nothing": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::has_begun": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::is_floored": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::is_allocated": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::finds": "rust/crates/gc/src/pass_step.rs",
     "proof::laws::only_a_historical_walk_can_continue": "verification/verus/w18_c03_steps/laws.rs",
-    "proof::pass_step::page_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::leaves_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-    "proof::pass_step::is_settled": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+    "proof::pass_step::page_gap": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::leaves_gap": "rust/crates/gc/src/pass_step.rs",
+    "proof::pass_step::is_settled": "rust/crates/gc/src/pass_step.rs",
     "proof::period_step::takes": "rust/crates/lang/src/functions/period/period_step.rs",
     "proof::period_step::one_answer": "rust/crates/lang/src/functions/period/period_step.rs",
     "proof::period_step::pair_answer": "rust/crates/lang/src/functions/period/period_step.rs",
@@ -323,14 +323,14 @@
       "defect": "Lets a condemned object put the next pass off.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "        Some(at) => if at < next { at } else { next },\n",
           "replace": "        Some(at) => at,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "runs_again",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "Notes a database without an entry and leaves one with a single entry out.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    if count == 0 { None } else { Some(count) }\n",
           "replace": "    if count == 1 { None } else { Some(count) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "audited",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "Takes every other segment for the one that a writer appends to.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "        Some(segment) => segment == pack,\n",
           "replace": "        Some(segment) => segment != pack,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "is_appended",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "Forgets the published roots that took over from a claim.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    records == 0 && published == 0\n",
           "replace": "    records == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "settles_nothing",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "Lets no pass stop after its first deletion.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    deleted > 0\n",
           "replace": "    deleted > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "has_begun",
           "category": "postcondition not satisfied"
         }
@@ -408,14 +408,14 @@
       "defect": "Takes the floor at the first commit for none.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    position != 0\n",
           "replace": "    position > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "is_floored",
           "category": "postcondition not satisfied"
         }
@@ -425,14 +425,14 @@
       "defect": "Takes a name of another family for a published object.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    published && follows\n",
           "replace": "    published || follows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "is_allocated",
           "category": "postcondition not satisfied"
         }
@@ -442,14 +442,14 @@
       "defect": "Forgets the object once the walk meets another one.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    found || met\n",
           "replace": "    met\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "finds",
           "category": "postcondition not satisfied"
         }
@@ -458,12 +458,12 @@
     "w18_c03_current_passes_a_lost_page": {
       "defect": "A current catalog walk continues after the page loses its key.",
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "file": "rust/crates/gc/src/pass_step.rs",
         "find": "match follow {\n        Names::Current => false,",
         "replace": "match follow {\n        Names::Current => went,"
       }],
       "expect": [{
-        "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "file": "rust/crates/gc/src/pass_step.rs",
         "function": "page_gap",
         "category": "postcondition not satisfied"
       }]
@@ -472,14 +472,14 @@
       "defect": "Refuses a walk for a page that went whole.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    damaged || went\n",
           "replace": "    damaged && went\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "leaves_gap",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Calls a retirement settled while one object is pending.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "find": "    pending == 0\n",
           "replace": "    pending <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "file": "rust/crates/gc/src/pass_step.rs",
           "function": "is_settled",
           "category": "postcondition not satisfied"
         }

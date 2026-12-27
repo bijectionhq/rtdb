@@ -75,17 +75,17 @@
     "proof::transact_step::one_cell": "rust/crates/native-api/src/transact_step.rs",
     "proof::transact_step::states_expression": "rust/crates/native-api/src/transact_step.rs",
     "proof::transact_step::wire_index": "rust/crates/native-api/src/transact_step.rs",
-    "proof::disposal_evidence_step::fork": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::may_be_unborn": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::import": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::stopped": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::of_end": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::incident_stands": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::accounted_before": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::owes_erase": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::declared_lost": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::ending_differs": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::is_read": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::fork": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::may_be_unborn": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::import": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::stopped": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::of_end": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::incident_stands": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::accounted_before": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::owes_erase": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::declared_lost": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::ending_differs": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::disposal_evidence_step::is_read": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::box_relation_step::climbs": "rust/crates/geometry/src/predicates/box_relation_step.rs",
     "proof::box_relation_step::falls": "rust/crates/geometry/src/predicates/box_relation_step.rs",
     "proof::box_relation_step::may_rise": "rust/crates/geometry/src/predicates/box_relation_step.rs",
@@ -1057,14 +1057,14 @@
       "defect": "Does not ask for the forks of an ended fork.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "        Fork::Ended\n    }",
           "replace": "        Fork::Known\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -1074,14 +1074,14 @@
       "defect": "Takes a fork for an import that was never born.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "    imported && !parented\n",
           "replace": "    imported\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "may_be_unborn",
           "category": "postcondition not satisfied"
         }
@@ -1091,14 +1091,14 @@
       "defect": "An import that lost its birth record reads nothing.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "if recorded || rooted {",
           "replace": "if recorded {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "import",
           "category": "postcondition not satisfied"
         }
@@ -1108,14 +1108,14 @@
       "defect": "Waits for a parent that a member does not name.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "        None => false,\n    }\n}\n\n/// Whether a record is",
           "replace": "        None => true,\n    }\n}\n\n/// Whether a record is"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "stopped",
           "category": "postcondition not satisfied"
         }
@@ -1125,14 +1125,14 @@
       "defect": "Takes a record of a later end for the one that is judged.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "=> recorded == end,",
           "replace": "=> recorded >= end,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "of_end",
           "category": "postcondition not satisfied"
         }
@@ -1142,14 +1142,14 @@
       "defect": "Keeps an incident that another mark closed.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "    covers && decision && mark\n",
           "replace": "    covers && decision\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "incident_stands",
           "category": "postcondition not satisfied"
         }
@@ -1159,14 +1159,14 @@
       "defect": "Trusts a statement about a store that may be back.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "    stands && !rests_on_statement\n",
           "replace": "    stands\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "accounted_before",
           "category": "postcondition not satisfied"
         }
@@ -1176,14 +1176,14 @@
       "defect": "Waits for an erase that is on record.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "    read && !flagged && holds\n",
           "replace": "    read && holds\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "owes_erase",
           "category": "postcondition not satisfied"
         }
@@ -1193,14 +1193,14 @@
       "defect": "Forgets a loss that only its ending says.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "    ending || admitted\n",
           "replace": "    admitted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "declared_lost",
           "category": "postcondition not satisfied"
         }
@@ -1210,14 +1210,14 @@
       "defect": "Takes a tombstone of another ending.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "    foreign || !retirement || !tombstones\n",
           "replace": "    foreign || !retirement\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "ending_differs",
           "category": "postcondition not satisfied"
         }
@@ -1227,14 +1227,14 @@
       "defect": "One relative is nobody.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "find": "    relatives > 0\n",
           "replace": "    relatives > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "is_read",
           "category": "postcondition not satisfied"
         }

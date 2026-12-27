@@ -8,7 +8,7 @@ mod feed_w41_step;
 mod iam_w41_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs"]
 mod submit_w41_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs"]
+#[path = "../../../rust/crates/gc/src/root_objects_w41_step.rs"]
 mod root_objects_w41_step;
 #[path = "../../../rust/crates/format/src/keyed_page/keyed_page_w41_step.rs"]
 mod keyed_page_w41_step;

@@ -41,6 +41,7 @@
         "rtdb_file_rewrite": [],
         "rtdb_format": [],
         "rtdb_frame_evidence": [],
+        "rtdb_gc": [],
         "rtdb_gcs": [],
         "rtdb_geometry": [],
         "rtdb_grpc": [],

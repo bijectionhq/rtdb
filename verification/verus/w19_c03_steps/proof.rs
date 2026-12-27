@@ -6,7 +6,7 @@ mod audit_step;
 mod catalog_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/patch/patch_step.rs"]
 mod patch_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/checkpoint_step.rs"]
+#[path = "../../../rust/crates/gc/src/checkpoint_step.rs"]
 mod checkpoint_step;
 #[path = "../../../rust/crates/database/src/feeds/adapter_read/plan_page_step.rs"]
 mod plan_page_step;

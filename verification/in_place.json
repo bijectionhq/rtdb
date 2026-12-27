@@ -36860,221 +36860,6 @@
         "rtdb_erasure::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::unread_entry": "rust/crates/erasure/src/overlooked.rs",
-        "rtdb_erasure::passes::collection::announcement::answer_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
-        "rtdb_erasure::passes::collection::announcement::can_claim": "rust/crates/erasure/src/passes/collection/announcement.rs",
-        "rtdb_erasure::passes::collection::announcement::point_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
-        "rtdb_erasure::passes::collection::catalog_candidates::checked": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-        "rtdb_erasure::passes::collection::catalog_candidates::congruent": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-        "rtdb_erasure::passes::collection::catalog_candidates::exclude": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-        "rtdb_erasure::passes::collection::catalog_candidates::include": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-        "rtdb_erasure::passes::collection::catalog_candidates::more": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-        "rtdb_erasure::passes::collection::catalog_candidates::protect": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-        "rtdb_erasure::passes::collection::catalog_candidates::unaccounted": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-        "rtdb_erasure::passes::collection::checkpoint_step::stands_for": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::awaits_close": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::begins_kept": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::competes": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::is_past": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::is_unstored_upload": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::later_of": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::needs_birth": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::needs_copy": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::owes_retirement": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::raises_floor": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::root_miss": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::still_seeks": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_step::walks_on": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-        "rtdb_erasure::passes::collection::collection_w32_step::is_founder": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-        "rtdb_erasure::passes::collection::collection_w32_step::is_object_of": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-        "rtdb_erasure::passes::collection::collection_w32_step::is_other": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-        "rtdb_erasure::passes::collection::collection_w32_step::is_swept": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::ordered": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::prefix": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::ranges": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::reaches": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::sealed_through": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::stored": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::through_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::through_held_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::Certified::through_loss": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::the_ranges_ascend": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::certified::the_ranges_hold_what_is_certified": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::after_tombstone": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::drop_end": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::has_gap": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::incident_matches": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::needs_ending": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::needs_sort": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::range_ordered": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::coverage_step::search_gaps": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-        "rtdb_erasure::passes::collection::coverage::gaps::gaps": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-        "rtdb_erasure::passes::collection::coverage::gaps::last_segment": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-        "rtdb_erasure::passes::collection::coverage::gaps::one_more": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-        "rtdb_erasure::passes::collection::coverage::gaps::stays_within": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::accounted_before": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::declared_lost": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::ending_differs": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::fork": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::import": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::incident_stands": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::inventory_empty": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::is_read": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::may_be_unborn": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::of_end": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::owes_erase": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::stopped": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w29_step::is_placed": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w29_step::retirement_agrees": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w29_step::same_admission": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::earliest_timestamp": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::graph_member_entries": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::judge_birth_reference": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::judge_condemned_deadline": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::judge_damage_incident": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::judge_disposed_error": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::judge_disposed_progress": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::judge_stray_head": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::later_timestamp": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::lineage_holds_present": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::member_missing_birth_record": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::next_disposal_micros": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::register_matches_cut": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::should_stream_reach": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::disposal_plan::stray_candidate_kept": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-        "rtdb_erasure::passes::collection::end_run::EndRun::on": "rust/crates/erasure/src/passes/collection/end_run.rs",
-        "rtdb_erasure::passes::collection::end_run::EndRun::step": "rust/crates/erasure/src/passes/collection/end_run.rs",
-        "rtdb_erasure::passes::collection::end_run::begin": "rust/crates/erasure/src/passes/collection/end_run.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::members::closing": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::check_unit_survival": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::is_late": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::is_passed": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::is_proven": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::passed_entries": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::read_beside": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::reviews_named_departure": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::erase_retirement::review_step::telling": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::additional_root": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::complete_copy": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::history_answer": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::read_bytes": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::read_error": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::root_valid": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::unlisted": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::family_points::family_points_step::validated_bytes": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::archive_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::can_review_history": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::caught_up": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::collection_target": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::inventory_incomplete": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::needs_collection": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::older_copy_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::prune_journal": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::required_position": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::retained_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::still_owed": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::history_floor::history_floor_step::writer_must_prune": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-        "rtdb_erasure::passes::collection::last_word::last_word_step::joined": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-        "rtdb_erasure::passes::collection::last_word::last_word_step::nothing_open": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-        "rtdb_erasure::passes::collection::last_word::last_word_step::relative": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-        "rtdb_erasure::passes::collection::last_word::last_word_step::settled_end": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-        "rtdb_erasure::passes::collection::last_word::last_word_step::unless_absent": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-        "rtdb_erasure::passes::collection::last_word::word::include_relative": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::issuer_destroyed": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::past_deadline": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::repair": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::review_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::waits": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::last_word::word::word": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::by_position": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::kept_root": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::newest_root": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::point_lost": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::prefer_next": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::same_database": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::take_error": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::late_erase::late_erase_step::take_result": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::audited": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::claim_blocks_sweep": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::finds": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::has_begun": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::is_allocated": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::is_appended": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::is_floored": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::is_settled": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::leaves_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::may_delete_before_roots": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::needs_withdrawn_roots": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::page_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::reject_image": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::runs_again": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::pass_step::settles_nothing": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::advance": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::holds": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::initial": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::lost": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::mark_for": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visit": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visited": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::with_loss": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::with_wait": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::accumulate_candidate_bytes": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::add_collected_counts": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::admit_entry_budget": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::catalog_name_budget_exceeded": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::claim_matches_seal": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::include_sealed_root": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::is_leased_swap_expiry": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::judge_swap_exclusive": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::lost_inventory": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::lost_since_requires_probe": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::missing_rooted_seal": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::needs_lease_write": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::probe_bytes_within_limit": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::probe_lost_name": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::saturating_micros": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::swap_claim_matches_owned": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::ring_step::withdraw_beside_claims": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-        "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-        "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-        "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-        "rtdb_erasure::passes::collection::root_names::number_set::answer": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-        "rtdb_erasure::passes::collection::root_names::number_set::cache_walk": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-        "rtdb_erasure::passes::collection::root_names::number_set::reset_required": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-        "rtdb_erasure::passes::collection::root_objects::root_objects_step::below_cut": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-        "rtdb_erasure::passes::collection::root_objects::root_objects_step::is_checkpoint": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-        "rtdb_erasure::passes::collection::root_objects::root_objects_step::keeps_birth_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-        "rtdb_erasure::passes::collection::root_objects::root_objects_step::reference_of": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-        "rtdb_erasure::passes::collection::root_objects::root_objects_step::unreferenced_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-        "rtdb_erasure::passes::collection::root_objects::root_objects_w41_step::inherits": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
-        "rtdb_erasure::passes::collection::root_objects::root_objects_w41_step::is_birth_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
-        "rtdb_erasure::passes::collection::rooted::custody::reader_takes": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-        "rtdb_erasure::passes::collection::rooted::custody::standing": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-        "rtdb_erasure::passes::collection::rooted::custody::still_published": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-        "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::earliest": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-        "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::known_time": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-        "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::lease_end": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-        "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::lease_is_over": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-        "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::may_wait": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-        "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::next_look": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-        "rtdb_erasure::passes::collection::withdrawal::falls_under": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-        "rtdb_erasure::passes::collection::withdrawal::may_need": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-        "rtdb_erasure::passes::collection::withdrawal::needs_points": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-        "rtdb_erasure::passes::collection::withdrawal::released_by_custody": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-        "rtdb_erasure::passes::collection::withdrawal::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-        "rtdb_erasure::passes::collection::withdrawal::superseded": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-        "rtdb_erasure::passes::collection::withdrawal::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-        "rtdb_erasure::passes::collector::collector_step::check_unconfirmed_holds": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::hold_released": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::is_admitted_incident": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::is_outstanding": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::may_lack_birth": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::needs_admission": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::needs_custodian": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::same_database": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-        "rtdb_erasure::passes::collector::collector_step::wait_told": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::erasure::answers::retirement::addressed": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
         "rtdb_erasure::passes::erasure::answers::retirement::complete": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
         "rtdb_erasure::passes::erasure::answers::retirement::home": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
@@ -37325,19 +37110,6 @@
         "rtdb_erasure::passes::erasure::walks::walk_step::joins_clean": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
         "rtdb_erasure::passes::erasure::walks::walk_step::opens_listed": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
         "rtdb_erasure::passes::erasure::walks::walk_step::stands_again": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::already_recorded": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::first_lost": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::flagged_family": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::holds_pending": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::ledger_floor": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::lost_start": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::named_loss": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_step::unpublished": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_w34_step::masked_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_w34_step::told_wait": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-        "rtdb_erasure::passes::owed_erase::owed_erase_w34_step::unnamed_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-        "rtdb_erasure::passes::reach::reach_step::may_read": "rust/crates/erasure/src/passes/reach_step.rs",
-        "rtdb_erasure::passes::reach::reach_step::sharing_probe": "rust/crates/erasure/src/passes/reach_step.rs",
         "rtdb_erasure::pending_retirements::late::first_late": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::is_late": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::observe": "rust/crates/erasure/src/pending_retirements/late.rs",
@@ -37425,12 +37197,6 @@
           "find": "if let Self::Loaded(_) = self { *self = Self::Complete; }",
           "replace": "*self = Self::Complete;"
         },
-        "a_cached_gap_is_lost": {
-          "function": "rtdb_erasure::passes::collection::root_names::number_set::cache_walk",
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-          "find": "Some(Walked::Gapped(names, gap))",
-          "replace": "Some(Walked::Whole(names))"
-        },
         "a_claim_clears_nothing_and_the_file_passes": {
           "function": "rtdb_erasure::passes::erasure::upload_claim::one_proves",
           "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
@@ -37455,35 +37221,11 @@
           "find": "settled || matches!(ended_roots, Some(false))",
           "replace": "settled || ended_roots.is_some()"
         },
-        "a_fork_pin_fails_to_hold_the_root": {
-          "function": "rtdb_erasure::passes::collection::rooted::custody::standing",
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-          "find": "else if live || pinned || birth { Standing::Hold }",
-          "replace": "else if live || birth { Standing::Hold }"
-        },
-        "a_gap_at_the_beginning_is_known": {
-          "function": "rtdb_erasure::passes::collection::coverage::certified::Certified::through_end",
-          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-          "find": "        self.reaches(1, through, through)\n",
-          "replace": "        self.reaches(if self.root.is_none() && !self.packs.is_empty() { self.packs[0].0 } else { 1 }, through, through)\n"
-        },
-        "a_hold_is_ended_by_the_deadline": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::word",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "    if asked.held || !asked.destroyed { return Word::Wait; }\n",
-          "replace": "    if (asked.held && !asked.late) || !asked.destroyed { return Word::Wait; }\n"
-        },
         "a_judged_database_counts_as_open": {
           "function": "rtdb_erasure::passes::erasure::searched_step::was_judged",
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "assert(judged@[next as int].database == database); }\n            return true;",
           "replace": "assert(judged@[next as int].database == database); }\n            return false;"
-        },
-        "a_known_recovery_claim_releases_the_key": {
-          "function": "rtdb_erasure::passes::collection::announcement::point_holds",
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
-          "find": "!matches!(named, Some(false))",
-          "replace": "named.is_none()"
         },
         "a_late_report_forgets_its_issuer_history": {
           "function": "rtdb_erasure::pending_retirements::late::observe",
@@ -37526,12 +37268,6 @@
           "file": "rust/crates/erasure/src/progress/reader_lease.rs",
           "find": "pub(crate) fn in_step(keyrings: usize, punctured: u64, until: Option<i64>) -> bool {\n    if keyrings == 0 { return punctured == 0; }",
           "replace": "pub(crate) fn in_step(keyrings: usize, punctured: u64, until: Option<i64>) -> bool {\n    if keyrings == 0 { return true; }"
-        },
-        "a_missing_root_matches_on_epoch_alone": {
-          "function": "rtdb_erasure::passes::collection::rooted::custody::still_published",
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-          "find": "    observed == registered && published",
-          "replace": "    observed == registered"
         },
         "a_missing_slice_disappears_before_epoch": {
           "function": "rtdb_erasure::passes::erasure::line_step::starts_at",
@@ -37581,12 +37317,6 @@
           "find": "        !answered\n",
           "replace": "        answered\n"
         },
-        "a_reader_releases_an_unpublished_claim": {
-          "function": "rtdb_erasure::passes::collection::rooted::custody::reader_takes",
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-          "find": "    birth || pinned || (owner == reader && published)",
-          "replace": "    birth || pinned || owner == reader"
-        },
         "a_restored_file_is_searched_in_part": {
           "function": "rtdb_erasure::passes::erasure::plan::search_step::searched_below",
           "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
@@ -37611,13 +37341,6 @@
           "find": "        i += 1;\n    }\n    false\n",
           "replace": "        i += 1;\n    }\n    true\n"
         },
-        "a_settled_journal_can_have_a_gap": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::prune_journal",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "=> !tiled || !settled,",
-          "replace": "=> !settled,",
-          "defect": "Settled rows silence the writer even when the parked predecessor prefix has a gap."
-        },
         "a_version_at_the_erase_is_passed_over": {
           "function": "rtdb_erasure::overlooked::reaches_back",
           "file": "rust/crates/erasure/src/overlooked.rs",
@@ -37637,24 +37360,11 @@
           "replace": "Some(left) => left == 0, None => true",
           "defect": "A member with no image can release the postings."
         },
-        "an_archived_copy_allows_collection": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::retained_blocks",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "RetainedCopy::Pruned { archive_below: held } => held,",
-          "replace": "RetainedCopy::Pruned { archive_below: _ } => false,",
-          "defect": "A pruned live catalog clears a retained archive containing older history."
-        },
         "an_empty_audit_fabricates_a_search": {
           "function": "rtdb_erasure::passes::erasure::searched_step::search_credit",
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "    if !passed { return None; }\n    read",
           "replace": "    if !passed { return Some(0); }\n    read"
-        },
-        "an_empty_number_set_holds_zero": {
-          "function": "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::empty",
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-          "find": "pub(super) fn empty() -> Self { Self { words: Vec::new() } }",
-          "replace": "pub(super) fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
         },
         "an_undated_carried_receipt_gets_epoch_zero": {
           "function": "rtdb_erasure::settlement::source_region::carried_observation",
@@ -37693,12 +37403,6 @@
           "find": "ResolutionReading::Current(false) => None,",
           "replace": "ResolutionReading::Current(false) => Some(before - 1),",
           "defect": "An unreflected resolution spends its own entry."
-        },
-        "an_unseen_name_is_taken_for_absent": {
-          "function": "rtdb_erasure::passes::collection::root_names::number_set::answer",
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-          "find": "Walked::Gapped(_, ()) => Walked::Gapped(found, ())",
-          "replace": "Walked::Gapped(_, ()) => Walked::Whole(found)"
         },
         "audit_footer_after_any_error": {
           "function": "rtdb_erasure::passes::erasure::audit::content_step::require_lost_route",
@@ -37742,20 +37446,6 @@
           "find": "(Ok(so_far), Ok(next)) => Ok(so_far && next),",
           "replace": "(Ok(so_far), Ok(next)) => Ok(so_far || next),"
         },
-        "collector_skips_drop_admission": {
-          "function": "rtdb_erasure::passes::collector::collector_step::needs_admission",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "match fork { Some(admitted) => admitted, None => true }",
-          "replace": "match fork { Some(admitted) => admitted, None => false }",
-          "defect": "The missing birth of a dropped database skips the admission reading."
-        },
-        "collector_uses_absent_admission": {
-          "function": "rtdb_erasure::passes::collector::collector_step::may_lack_birth",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "!needs_admission(fork) || matches!(disposal, Some(true))",
-          "replace": "!needs_admission(fork) || !matches!(disposal, Some(false))",
-          "defect": "A skipped disposal reading excuses a known birth."
-        },
         "confirm_after_failed_closing": {
           "function": "rtdb_erasure::progress::closing_step::closure_barrier",
           "file": "rust/crates/erasure/src/progress/closing_step.rs",
@@ -37780,65 +37470,11 @@
           "find": "Some(false) | None => None,",
           "replace": "Some(false) | None => Some((database, end)),"
         },
-        "deadline_equality_expires_wait": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::past_deadline",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "Some(at) => at > deadline, None => false",
-          "replace": "Some(at) => at >= deadline, None => false"
-        },
-        "disposed_progress_reports_gone_with_children": {
-          "function": "rtdb_erasure::passes::collection::disposal_plan::judge_disposed_progress",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-          "find": "    } else if has_disposing_children {\n        DisposedOutcome::RemainingChildren\n    }",
-          "replace": "    } else if has_disposing_children {\n        DisposedOutcome::Gone\n    }"
-        },
-        "drop_known_relative": {
-          "function": "rtdb_erasure::passes::reach::reach_step::sharing_probe",
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
-          "find": "if known { None } else { root }",
-          "replace": "root"
-        },
         "earlier_rewrite_lends_claim": {
           "function": "rtdb_erasure::receipt::window::attributed",
           "file": "rust/crates/erasure/src/receipt/window.rs",
           "find": "source == erase || (source > erase && named && covers)",
           "replace": "source == erase || (named && covers)"
-        },
-        "erase_last_word_include_relative": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::include_relative",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "prior && settled",
-          "replace": "settled"
-        },
-        "erase_last_word_issuer_destroyed": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::issuer_destroyed",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "gone && !lost_region",
-          "replace": "gone"
-        },
-        "erase_last_word_may_judge": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::may_judge",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "    !held && gone\n",
-          "replace": "    gone\n"
-        },
-        "erase_last_word_publication_need": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::publication_need",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "if issuer { Needs::Issuer } else { Needs::Pass }",
-          "replace": "Needs::Issuer"
-        },
-        "erase_last_word_repair": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::repair",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "if damaged || lost { Some(Repair::RestoreCopy) }",
-          "replace": "if damaged { Some(Repair::RestoreCopy) }"
-        },
-        "erase_last_word_review_need": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::review_need",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "if issuer { Needs::OwnReview } else { Needs::Elsewhere }",
-          "replace": "Needs::OwnReview"
         },
         "erased_census_holds_unread": {
           "function": "rtdb_erasure::passes::erasure::expiry_names::expiry_step::holds_unread",
@@ -37884,87 +37520,12 @@
           "replace": "pub(super) fn attests_mask(audited: bool, passed: bool) -> bool {\n    passed\n}",
           "defect": "Forgets a previously audited mask."
         },
-        "erasure_check_unconfirmed_holds": {
-          "function": "rtdb_erasure::passes::collector::collector_step::check_unconfirmed_holds",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    destroys && marked\n}",
-          "replace": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    marked\n}",
-          "defect": "Attempts to release holds during a waiting verdict."
-        },
-        "erasure_check_unit_survival": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::check_unit_survival",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "pub(super) fn check_unit_survival(closed: bool, retiring: bool) -> bool {\n    closed && retiring\n}",
-          "replace": "pub(super) fn check_unit_survival(closed: bool, retiring: bool) -> bool {\n    retiring\n}",
-          "defect": "Checks survival despite a failed close."
-        },
-        "erasure_claim_blocks_sweep": {
-          "function": "rtdb_erasure::passes::collection::pass_step::claim_blocks_sweep",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {\n    probed && claimed\n}",
-          "replace": "pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {\n    probed || claimed\n}",
-          "defect": "Keeps every probed object even without a new claim."
-        },
-        "erasure_hold_released": {
-          "function": "rtdb_erasure::passes::collector::collector_step::hold_released",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone || destroyed\n}",
-          "replace": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone && destroyed\n}",
-          "defect": "Requires both forms of release evidence."
-        },
-        "erasure_inventory_empty": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::inventory_empty",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {\n    objects == 0 && progress == 0 && ledger == 0\n}",
-          "replace": "pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {\n    objects == 0 && progress == 0\n}",
-          "defect": "Ignores remaining ledger objects during disposal."
-        },
-        "erasure_keeps_birth_root": {
-          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_step::keeps_birth_root",
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-          "find": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read | Reference::Orphaned => true, Reference::Unread => false }\n}",
-          "replace": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read => true, Reference::Orphaned | Reference::Unread => false }\n}",
-          "defect": "Drops the root of an orphaned child."
-        },
-        "erasure_lost_inventory": {
-          "function": "rtdb_erasure::passes::collection::ring_step::lost_inventory",
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named && recorded\n}",
-          "replace": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named\n}",
-          "defect": "Reports a missing key for an unrecorded ring."
-        },
-        "erasure_may_delete_before_roots": {
-          "function": "rtdb_erasure::passes::collection::pass_step::may_delete_before_roots",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {\n    root || !root_remains\n}",
-          "replace": "pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {\n    !root_remains\n}",
-          "defect": "Blocks deletion of roots while another root remains."
-        },
-        "erasure_needs_birth": {
-          "function": "rtdb_erasure::passes::collection::collection_step::needs_birth",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "!disposed && published == 0",
-          "replace": "!disposed || published == 0"
-        },
         "erasure_needs_open": {
           "function": "rtdb_erasure::passes::erasure::audit::content_step::needs_open",
           "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
           "find": "pub(super) fn needs_open(puncturable: bool, held: bool) -> bool {\n    puncturable && !held\n}",
           "replace": "pub(super) fn needs_open(puncturable: bool, held: bool) -> bool {\n    puncturable\n}",
           "defect": "Reopens objects already known to hold erased content."
-        },
-        "erasure_needs_points": {
-          "function": "rtdb_erasure::passes::collection::withdrawal::needs_points",
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-          "find": "    !exclusive && history\n",
-          "replace": "    !exclusive || history\n"
-        },
-        "erasure_needs_withdrawn_roots": {
-          "function": "rtdb_erasure::passes::collection::pass_step::needs_withdrawn_roots",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {\n    !loaded && !root\n}",
-          "replace": "pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {\n    !loaded\n}",
-          "defect": "Loads withdrawn roots while processing a root itself."
         },
         "erasure_owes_discharge": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::owes_discharge",
@@ -37986,26 +37547,12 @@
           "find": "    below && !issuer\n",
           "replace": "    below || !issuer\n"
         },
-        "erasure_probe_lost_name": {
-          "function": "rtdb_erasure::passes::collection::ring_step::probe_lost_name",
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent && opens\n}",
-          "replace": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent\n}",
-          "defect": "Probes names the ring cannot open."
-        },
         "erasure_recovery_confirmed": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::recovery_confirmed",
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "pub(super) fn recovery_confirmed(same_digest: bool, settled: bool) -> bool {\n    same_digest && settled\n}",
           "replace": "pub(super) fn recovery_confirmed(same_digest: bool, settled: bool) -> bool {\n    settled\n}",
           "defect": "Accepts recovery for different keyrings."
-        },
-        "erasure_reject_image": {
-          "function": "rtdb_erasure::passes::collection::pass_step::reject_image",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {\n    stored && through != registered\n}",
-          "replace": "pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {\n    through != registered\n}",
-          "defect": "Rejects an unstored image solely on its position."
         },
         "erasure_requires_publisher": {
           "function": "rtdb_erasure::passes::erasure::swap::swap_step::requires_publisher",
@@ -38035,19 +37582,6 @@
           "replace": "pub(super) fn retry_moved(moved: bool, unknown: bool, rebuilds: usize, limit: usize) -> bool {\n    moved && !unknown && rebuilds <= limit\n}",
           "defect": "Allows an extra rebuild at the retry limit."
         },
-        "erasure_reviews_named_departure": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::reviews_named_departure",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "pub(super) fn reviews_named_departure(retiring: bool, named: bool) -> bool {\n    retiring && named\n}",
-          "replace": "pub(super) fn reviews_named_departure(retiring: bool, named: bool) -> bool {\n    retiring\n}",
-          "defect": "Requests a second reading even without named rows."
-        },
-        "erasure_root_miss": {
-          "function": "rtdb_erasure::passes::collection::collection_step::root_miss",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "Admission::Open if listed => RootMiss::Refuse,",
-          "replace": "Admission::Open => RootMiss::Refuse,"
-        },
         "erasure_stable_coverage": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::stable_coverage",
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -38055,37 +37589,11 @@
           "replace": "pub(super) fn stable_coverage(covered: bool, losses: bool, origins: bool) -> bool {\n    covered && origins\n}",
           "defect": "Accepts a changed set of lost databases."
         },
-        "erasure_visit": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visit",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "else if fresh { Visit::Descend }",
-          "replace": "else if !fresh { Visit::Descend }"
-        },
-        "erasure_withdraw_beside_claims": {
-          "function": "rtdb_erasure::passes::collection::ring_step::withdraw_beside_claims",
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    named && late != 0\n}",
-          "replace": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    late != 0\n}",
-          "defect": "Withdraws unnamed late uploads beside unresolved claims."
-        },
         "expiry_review_substitutes_a_different_end": {
           "function": "rtdb_erasure::passes::erasure::named_rows::named_end",
           "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
           "find": "NamedEnd { at, left, asked: asks_live_end(taken) }",
           "replace": "NamedEnd { at: 0, left, asked: asks_live_end(taken) }"
-        },
-        "forgotten": {
-          "function": "rtdb_erasure::passes::collection::catalog_candidates::protect",
-          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
-          "find": "    let _removed = keys.remove(key);",
-          "replace": "    if !keys.is_empty() { return Ok(true); }\n    let _removed = keys.remove(key);"
-        },
-        "fork_edge_allows_history_review": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::can_review_history",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "!fork_edge && pending == 0",
-          "replace": "pending == 0",
-          "defect": "A member still serving a fork can certify its own floor."
         },
         "generation_absence_keeps_the_old_bound": {
           "function": "rtdb_erasure::passes::erasure::unseen::oldest_generation",
@@ -38110,12 +37618,6 @@
           "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
           "find": "Some(newest) => at <= newest }",
           "replace": "Some(newest) => true }"
-        },
-        "keep_an_answer_for_another_root_at_the_position": {
-          "function": "rtdb_erasure::passes::collection::announcement::answer_holds",
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
-          "find": "    if newest == read_for { return same; }",
-          "replace": "    if newest == read_for { return true; }"
         },
         "lost_idle_claim_gets_sweep": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::record_sweep",
@@ -38146,12 +37648,6 @@
           "file": "rust/crates/erasure/src/receipt/window.rs",
           "find": "Some(lost) => !lost && !staged,\n        None => false,",
           "replace": "Some(lost) => !lost && !staged,\n        None => !staged,"
-        },
-        "missing_witness_expires_wait": {
-          "function": "rtdb_erasure::passes::collection::last_word::word::past_deadline",
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-          "find": "Some(at) => at > deadline, None => false",
-          "replace": "Some(at) => at > deadline, None => true"
         },
         "named_rows_asks_live_end": {
           "function": "rtdb_erasure::passes::erasure::named_rows::asks_live_end",
@@ -38184,12 +37680,6 @@
           "find": "logged: left.logged && right.logged,",
           "replace": "logged: left.logged || right.logged,"
         },
-        "one_more_relative": {
-          "function": "rtdb_erasure::passes::reach::reach_step::may_read",
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
-          "find": "known || members < limit",
-          "replace": "known || members <= limit"
-        },
         "overlooked_erase_sweep_begun": {
           "function": "rtdb_erasure::overlooked::sweep_begun",
           "file": "rust/crates/erasure/src/overlooked.rs",
@@ -38208,18 +37698,6 @@
           "find": "    if permanent { Ok(None) } else { Err(error) }",
           "replace": "    Ok(None)"
         },
-        "page_gap_passes_current_failures": {
-          "function": "rtdb_erasure::passes::collection::pass_step::page_gap",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "match follow {\n        Names::Current => false,",
-          "replace": "match follow {\n        Names::Current => true,"
-        },
-        "page_gap_passes_damaged_birth_pages": {
-          "function": "rtdb_erasure::passes::collection::pass_step::page_gap",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "match follow {\n        Names::Current => false,\n        Names::Birth => went,",
-          "replace": "match follow {\n        Names::Current => false,\n        Names::Birth => damaged || went,"
-        },
         "partial_statements_clear_import": {
           "function": "rtdb_erasure::settlement::source_region::carried_standing",
           "file": "rust/crates/erasure/src/settlement/source_region.rs",
@@ -38237,30 +37715,6 @@
           "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
           "find": "pub(super) fn of(left: VecDeque<T>) -> Self { Self { left } }",
           "replace": "pub(super) fn of(_left: VecDeque<T>) -> Self { Self { left: VecDeque::new() } }"
-        },
-        "point_withdrawal_counts_a_root": {
-          "function": "rtdb_erasure::passes::collection::withdrawal::superseded",
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-          "find": "!reached && !root",
-          "replace": "!reached"
-        },
-        "point_withdrawal_may_need": {
-          "function": "rtdb_erasure::passes::collection::withdrawal::may_need",
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-          "find": "!whole || overlap",
-          "replace": "overlap"
-        },
-        "point_withdrawal_withdrawable": {
-          "function": "rtdb_erasure::passes::collection::withdrawal::withdrawable",
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-          "find": "!newest && !kept",
-          "replace": "!kept"
-        },
-        "point_withdrawal_without_hold_evidence": {
-          "function": "rtdb_erasure::passes::collection::withdrawal::released_by_custody",
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-          "find": "fn released_by_custody(_db: u128) -> bool { false }",
-          "replace": "fn released_by_custody(_db: u128) -> bool { true }"
         },
         "purge_closes_over_one_unproven_join": {
           "function": "rtdb_erasure::passes::erasure::answers::retirement::complete",
@@ -38304,53 +37758,17 @@
           "find": "if now > due { Some(Wait",
           "replace": "if now >= due { Some(Wait"
         },
-        "saturating_micros_truncates_instead_of_clamping": {
-          "function": "rtdb_erasure::passes::collection::ring_step::saturating_micros",
-          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
-          "find": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        i64::MAX\n    }",
-          "replace": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        0\n    }"
-        },
-        "skip_new_catalog": {
-          "function": "rtdb_erasure::passes::reach::reach_step::sharing_probe",
-          "file": "rust/crates/erasure/src/passes/reach_step.rs",
-          "find": "if known { None } else { root }",
-          "replace": "if known { None } else { None }"
-        },
         "stay_silent_without_a_witness": {
           "function": "rtdb_erasure::passes::erasure::deadline::pages",
           "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
           "find": "            Some(upper) => from <= upper,\n            None => true,\n        },\n        None => true,\n    }\n}",
           "replace": "            Some(upper) => from <= upper,\n            None => false,\n        },\n        None => true,\n    }\n}"
         },
-        "take_long_before_the_deadline": {
-          "function": "rtdb_erasure::passes::collection::withdrawal::step",
-          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
-          "find": "    if !late || !waits || !released { return Step::Hold; }",
-          "replace": "    if !waits || !released { return Step::Hold; }"
-        },
         "the_clock_beats_the_floor": {
           "function": "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::lease",
           "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
           "find": "if natural < self.0 { self.0 } else { natural }",
           "replace": "if natural < self.0 { natural } else { natural }"
-        },
-        "the_last_shared_version_stays_open": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::members::closing",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
-          "find": "Closing::Fence(if through < u64::MAX { through + 1 } else { through })",
-          "replace": "Closing::Fence(through)"
-        },
-        "the_last_word_does_not_reset": {
-          "function": "rtdb_erasure::passes::collection::root_names::number_set::reset_required",
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-          "find": "incoming > names_limit - held || words >= words_limit",
-          "replace": "incoming > names_limit - held || words > words_limit"
-        },
-        "the_last_word_is_not_asked": {
-          "function": "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::holds",
-          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-          "find": "word < self.words.len() && (self",
-          "replace": "word + 1 < self.words.len() && (self"
         },
         "the_margin_starts_at_the_deadline": {
           "function": "rtdb_erasure::passes::erasure::member_due::due",
@@ -38363,12 +37781,6 @@
           "file": "rust/crates/erasure/src/pending_retirements/late.rs",
           "find": "if prior.1.due > next.1.due",
           "replace": "if prior.1.due < next.1.due"
-        },
-        "the_rest_of_the_log_is_not_named": {
-          "function": "rtdb_erasure::passes::collection::coverage::gaps::gaps",
-          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
-          "find": "    if next <= end {\n        let gap = (next, end);",
-          "replace": "    if next < end {\n        let gap = (next, end);"
         },
         "unfinished_search_forgets_a_miss": {
           "function": "rtdb_erasure::passes::erasure::searched_step::shared_findings",
@@ -38875,138 +38287,6 @@
           "find": "    left.checked_add(right)\n",
           "replace": "    let _ = right;\n    Some(left)\n"
         },
-        "w16_c08_collection_awaits_close": {
-          "function": "rtdb_erasure::passes::collection::collection_step::awaits_close",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ expires > 0 && !closed }",
-          "replace": "{ let _ = expires; !closed }"
-        },
-        "w16_c08_collection_begins_kept": {
-          "function": "rtdb_erasure::passes::collection::collection_step::begins_kept",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ ledger || damaged > 0 }",
-          "replace": "{ let _ = damaged; ledger }"
-        },
-        "w16_c08_collection_competes": {
-          "function": "rtdb_erasure::passes::collection::collection_step::competes",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "Some(same) => !same, None => false",
-          "replace": "Some(same) => !same, None => true"
-        },
-        "w16_c08_collection_is_past": {
-          "function": "rtdb_erasure::passes::collection::collection_step::is_past",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "lower > deadline, None => false",
-          "replace": "lower > deadline, None => true"
-        },
-        "w16_c08_collection_is_unstored_upload": {
-          "function": "rtdb_erasure::passes::collection::collection_step::is_unstored_upload",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ unit && !sealed && ringed }",
-          "replace": "{ let _ = sealed; unit && ringed }"
-        },
-        "w16_c08_collection_later_of": {
-          "function": "rtdb_erasure::passes::collection::collection_step::later_of",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ if a < b { b } else { a } }",
-          "replace": "{ if a < b { a } else { b } }"
-        },
-        "w16_c08_collection_needs_copy": {
-          "function": "rtdb_erasure::passes::collection::collection_step::needs_copy",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ !held && !seen }",
-          "replace": "{ let _ = seen; !held }"
-        },
-        "w16_c08_collection_owes_retirement": {
-          "function": "rtdb_erasure::passes::collection::collection_step::owes_retirement",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ records > 0 || terminal }",
-          "replace": "{ let _ = terminal; records > 0 }"
-        },
-        "w16_c08_collection_raises_floor": {
-          "function": "rtdb_erasure::passes::collection::collection_step::raises_floor",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ candidate > held }",
-          "replace": "{ candidate >= held }"
-        },
-        "w16_c08_collection_still_seeks": {
-          "function": "rtdb_erasure::passes::collection::collection_step::still_seeks",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ answered < wanted }",
-          "replace": "{ answered <= wanted }"
-        },
-        "w16_c08_collection_walks_on": {
-          "function": "rtdb_erasure::passes::collection::collection_step::walks_on",
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ collects || !found }",
-          "replace": "{ let _ = collects; !found }"
-        },
-        "w16_c09_disposal_accounted_before": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::accounted_before",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "    stands && !rests_on_statement\n",
-          "replace": "    stands\n"
-        },
-        "w16_c09_disposal_declared_lost": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::declared_lost",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "    ending || admitted\n",
-          "replace": "    admitted\n"
-        },
-        "w16_c09_disposal_ending_differs": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::ending_differs",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "    foreign || !retirement || !tombstones\n",
-          "replace": "    foreign || !retirement\n"
-        },
-        "w16_c09_disposal_fork": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::fork",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "        Fork::Ended\n    }",
-          "replace": "        Fork::Known\n    }"
-        },
-        "w16_c09_disposal_import": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::import",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "if recorded || rooted {",
-          "replace": "if recorded {"
-        },
-        "w16_c09_disposal_incident_stands": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::incident_stands",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "    covers && decision && mark\n",
-          "replace": "    covers && decision\n"
-        },
-        "w16_c09_disposal_is_read": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::is_read",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "    relatives > 0\n",
-          "replace": "    relatives > 1\n"
-        },
-        "w16_c09_disposal_may_be_unborn": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::may_be_unborn",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "    imported && !parented\n",
-          "replace": "    imported\n"
-        },
-        "w16_c09_disposal_of_end": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::of_end",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "=> recorded == end,",
-          "replace": "=> recorded >= end,"
-        },
-        "w16_c09_disposal_owes_erase": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::owes_erase",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "    read && !flagged && holds\n",
-          "replace": "    read && holds\n"
-        },
-        "w16_c09_disposal_stopped": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::stopped",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
-          "find": "        None => false,\n    }\n}\n\n/// Whether a record is",
-          "replace": "        None => true,\n    }\n}\n\n/// Whether a record is"
-        },
         "w17_c03_fold_believes_metadata": {
           "function": "rtdb_erasure::passes::erasure::fold::fold_step::believes_metadata",
           "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
@@ -39133,66 +38413,6 @@
           "find": "if bounded { Hold::Unrewritten } else { Hold::Unpublished }",
           "replace": "if bounded { Hold::Unrewritten } else { Hold::Unrewritten }"
         },
-        "w18_c03_pass_audited": {
-          "function": "rtdb_erasure::passes::collection::pass_step::audited",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    if count == 0 { None } else { Some(count) }\n",
-          "replace": "    if count == 1 { None } else { Some(count) }\n"
-        },
-        "w18_c03_pass_finds": {
-          "function": "rtdb_erasure::passes::collection::pass_step::finds",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    found || met\n",
-          "replace": "    met\n"
-        },
-        "w18_c03_pass_has_begun": {
-          "function": "rtdb_erasure::passes::collection::pass_step::has_begun",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    deleted > 0\n",
-          "replace": "    deleted > 1\n"
-        },
-        "w18_c03_pass_is_allocated": {
-          "function": "rtdb_erasure::passes::collection::pass_step::is_allocated",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    published && follows\n",
-          "replace": "    published || follows\n"
-        },
-        "w18_c03_pass_is_appended": {
-          "function": "rtdb_erasure::passes::collection::pass_step::is_appended",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "        Some(segment) => segment == pack,\n",
-          "replace": "        Some(segment) => segment != pack,\n"
-        },
-        "w18_c03_pass_is_floored": {
-          "function": "rtdb_erasure::passes::collection::pass_step::is_floored",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    position != 0\n",
-          "replace": "    position > 1\n"
-        },
-        "w18_c03_pass_is_settled": {
-          "function": "rtdb_erasure::passes::collection::pass_step::is_settled",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    pending == 0\n",
-          "replace": "    pending <= 1\n"
-        },
-        "w18_c03_pass_leaves_gap": {
-          "function": "rtdb_erasure::passes::collection::pass_step::leaves_gap",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    damaged || went\n",
-          "replace": "    damaged && went\n"
-        },
-        "w18_c03_pass_runs_again": {
-          "function": "rtdb_erasure::passes::collection::pass_step::runs_again",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "        Some(at) => if at < next { at } else { next },\n",
-          "replace": "        Some(at) => at,\n"
-        },
-        "w18_c03_pass_settles_nothing": {
-          "function": "rtdb_erasure::passes::collection::pass_step::settles_nothing",
-          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
-          "find": "    records == 0 && published == 0\n",
-          "replace": "    records == 0\n"
-        },
         "w19_c02_walks_debt": {
           "function": "rtdb_erasure::passes::erasure::walks::walk_step::debt",
           "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
@@ -39228,12 +38448,6 @@
           "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
           "find": "    !reached && !answered\n",
           "replace": "    !answered\n"
-        },
-        "w19_c03_checkpoint_stands_for": {
-          "function": "rtdb_erasure::passes::collection::checkpoint_step::stands_for",
-          "file": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
-          "find": "        Some(at) => same && names && at == through,\n",
-          "replace": "        Some(at) => same && at == through,\n"
         },
         "w19_c03_patch_format_bytes": {
           "function": "rtdb_erasure::passes::erasure::patch::patch_step::format_bytes",
@@ -39295,41 +38509,6 @@
           "find": "        held + 512 + marked\n",
           "replace": "        held + marked\n"
         },
-        "w19_c05_collector_is_admitted_incident": {
-          "function": "rtdb_erasure::passes::collector::collector_step::is_admitted_incident",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "Found::Incident => same_database(admitted, database),",
-          "replace": "Found::Incident => true,",
-          "defect": "Takes the incident of another database."
-        },
-        "w19_c05_collector_is_outstanding": {
-          "function": "rtdb_erasure::passes::collector::collector_step::is_outstanding",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "    regions != 0\n",
-          "replace": "    true\n",
-          "defect": "Tells of lost regions where there is none."
-        },
-        "w19_c05_collector_needs_custodian": {
-          "function": "rtdb_erasure::passes::collector::collector_step::needs_custodian",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "    !decided && waits\n",
-          "replace": "    waits\n",
-          "defect": "Waits for a decision that was made."
-        },
-        "w19_c05_collector_same_database": {
-          "function": "rtdb_erasure::passes::collector::collector_step::same_database",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "    admitted == database\n",
-          "replace": "    admitted != database\n",
-          "defect": "Takes the admission of another database."
-        },
-        "w19_c05_collector_wait_told": {
-          "function": "rtdb_erasure::passes::collector::collector_step::wait_told",
-          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
-          "find": "{ WaitTold::ForkStaging } else { WaitTold::Unknown }",
-          "replace": "{ WaitTold::ForkStaging } else { WaitTold::ForkStaging }",
-          "defect": "Tells of a staging that no verdict waits for."
-        },
         "w19_c13_storage_archive_inputs": {
           "function": "rtdb_erasure::storage::storage_step::archive_inputs",
           "file": "rust/crates/erasure/src/storage_step.rs",
@@ -39389,336 +38568,6 @@
           "file": "rust/crates/erasure/src/storage_step.rs",
           "find": "    (positions, false)\n",
           "replace": "    (positions, true)\n"
-        },
-        "w19_c16_owed_erase_already_recorded": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::already_recorded",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    matches!(same, Some(true))\n}",
-          "replace": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    !matches!(same, Some(false))\n}"
-        },
-        "w19_c16_owed_erase_first_lost": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::first_lost",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => if last == u64::MAX { last } else { last + 1 },\n    }\n}",
-          "replace": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => last,\n    }\n}"
-        },
-        "w19_c16_owed_erase_flagged_family": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::flagged_family",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => false }\n}",
-          "replace": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => true }\n}"
-        },
-        "w19_c16_owed_erase_holds_pending": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::holds_pending",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds != 0\n}",
-          "replace": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds > 1\n}"
-        },
-        "w19_c16_owed_erase_ledger_floor": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::ledger_floor",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
-          "replace": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
-        },
-        "w19_c16_owed_erase_lost_start": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::lost_start",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
-          "replace": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
-        },
-        "w19_c16_owed_erase_named_loss": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::named_loss",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 0\n}",
-          "replace": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 1\n}"
-        },
-        "w19_c16_owed_erase_unpublished": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::unpublished",
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position > published\n}",
-          "replace": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position >= published\n}"
-        },
-        "w22_c05_unrooted_earliest": {
-          "function": "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::earliest",
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-          "find": "        Some(held) if held <= next => held,\n",
-          "replace": "        Some(held) if held >= next => held,\n"
-        },
-        "w22_c05_unrooted_known_time": {
-          "function": "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::known_time",
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-          "find": "{ Some(time as u64) } else { None }",
-          "replace": "{ Some(time as u64) } else { Some(0) }"
-        },
-        "w22_c05_unrooted_lease_end": {
-          "function": "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::lease_end",
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-          "find": "{ expires as i64 } else { i64::MAX }",
-          "replace": "{ expires as i64 } else { 0 }"
-        },
-        "w22_c05_unrooted_lease_is_over": {
-          "function": "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::lease_is_over",
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-          "find": "    epoch < registered || lapsed\n",
-          "replace": "    epoch <= registered || lapsed\n"
-        },
-        "w22_c05_unrooted_may_wait": {
-          "function": "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::may_wait",
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-          "find": "    epoch != 0 && lease_is_over(epoch, registered, lapsed)\n",
-          "replace": "    lease_is_over(epoch, registered, lapsed)\n"
-        },
-        "w22_c05_unrooted_next_look": {
-          "function": "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::next_look",
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-          "find": "    if told { later } else { due }\n",
-          "replace": "    due\n"
-        },
-        "w22_c17_coverage_after_tombstone": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::after_tombstone",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "    None => Lookup::Retirement,\n        Some(_) => Lookup::Resolved(drop_end",
-          "replace": "    None => Lookup::Resolved(None),\n        Some(_) => Lookup::Resolved(drop_end"
-        },
-        "w22_c17_coverage_drop_end": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::drop_end",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "        Some(Ending::Drop(end)) => Some(end),\n        Some(Ending::Other)",
-          "replace": "        Some(Ending::Drop(end)) => None,\n        Some(Ending::Other)"
-        },
-        "w22_c17_coverage_has_gap": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::has_gap",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "    count != 0",
-          "replace": "    count == 0"
-        },
-        "w22_c17_coverage_incident_matches": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::incident_matches",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "Some(at) => at == end",
-          "replace": "Some(at) => at != end"
-        },
-        "w22_c17_coverage_needs_ending": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::needs_ending",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "    !known",
-          "replace": "    known"
-        },
-        "w22_c17_coverage_needs_sort": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::needs_sort",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "if ranges.len() < 2 { return false; }",
-          "replace": "if ranges.len() < 2 { return true; }"
-        },
-        "w22_c17_coverage_range_ordered": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::range_ordered",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "{ left.1 <= right.1 }",
-          "replace": "{ left.1 > right.1 }"
-        },
-        "w22_c17_coverage_search_gaps": {
-          "function": "rtdb_erasure::passes::collection::coverage::coverage_step::search_gaps",
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-          "find": "    inside && end != 0",
-          "replace": "    inside || end != 0"
-        },
-        "w23_c19_family_points_step_additional_root": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::additional_root",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    match candidate { Some((root, present)) => unlisted(root, present), None => None }\n",
-          "replace": "    match candidate { Some((root, _)) => Some(root), None => None }\n"
-        },
-        "w23_c19_family_points_step_complete_copy": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::complete_copy",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    if !whole { None } else { Some(object) }\n",
-          "replace": "    if !whole { Some(object) } else { None }\n"
-        },
-        "w23_c19_family_points_step_history_answer": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::history_answer",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    match answer { Ok(whole) => Ok(complete_copy(object, whole)), Err(e) => Err(e) }\n",
-          "replace": "    match answer { Ok(whole) => Ok(complete_copy(object, whole)), Err(_) => Ok(None) }\n"
-        },
-        "w23_c19_family_points_step_read_bytes": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::read_bytes",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    match read { Ok(bytes) => Ok(Some(bytes)), Err(e) => read_error(e, missing) }\n",
-          "replace": "    match read { Ok(_) => Ok(None), Err(e) => read_error(e, missing) }\n"
-        },
-        "w23_c19_family_points_step_read_error": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::read_error",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    if missing { Ok(None) } else { Err(error) }\n",
-          "replace": "    if missing { Err(error) } else { Ok(None) }\n"
-        },
-        "w23_c19_family_points_step_root_valid": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::root_valid",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    match checked { Ok(_) => true, Err(_) => false }\n",
-          "replace": "    match checked { Ok(_) => false, Err(_) => true }\n"
-        },
-        "w23_c19_family_points_step_unlisted": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::unlisted",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    if present { None } else { Some(root) }\n",
-          "replace": "    if present { Some(root) } else { None }\n"
-        },
-        "w23_c19_family_points_step_validated_bytes": {
-          "function": "rtdb_erasure::passes::collection::family_points::family_points_step::validated_bytes",
-          "file": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
-          "find": "    if root_valid(checked) { Some(bytes) } else { None }\n",
-          "replace": "    if root_valid(checked) { None } else { Some(bytes) }\n"
-        },
-        "w24_c17_history_floor_archive_blocks": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::archive_blocks",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    !holds_none_below",
-          "replace": "    holds_none_below"
-        },
-        "w24_c17_history_floor_caught_up": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::caught_up",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    active == collected",
-          "replace": "    active != collected"
-        },
-        "w24_c17_history_floor_collection_target": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::collection_target",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "if needs_collection(required, collected) { Some(required) }",
-          "replace": "if needs_collection(required, collected) { Some(active) }"
-        },
-        "w24_c17_history_floor_inventory_incomplete": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::inventory_incomplete",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    missing != 0 || damaged != 0",
-          "replace": "    missing != 0 && damaged != 0"
-        },
-        "w24_c17_history_floor_needs_collection": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::needs_collection",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    required > collected",
-          "replace": "    required >= collected"
-        },
-        "w24_c17_history_floor_older_copy_blocks": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::older_copy_blocks",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    writer_floor < required",
-          "replace": "    writer_floor <= required"
-        },
-        "w24_c17_history_floor_required_position": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::required_position",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    if raised < active { raised }",
-          "replace": "    if raised < active { active }"
-        },
-        "w24_c17_history_floor_still_owed": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::still_owed",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    settled < required",
-          "replace": "    settled > required"
-        },
-        "w24_c17_history_floor_writer_must_prune": {
-          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::writer_must_prune",
-          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
-          "find": "    !serves || fork",
-          "replace": "    !serves && fork"
-        },
-        "w24_c18_late_erase_by_position": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::by_position",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    if at == next { None } else { Some(next > at) }\n",
-          "replace": "    if at == next { None } else { Some(next < at) }\n"
-        },
-        "w24_c18_late_erase_kept_root": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::kept_root",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    if same_database(owner, db) { Some(root) } else { None }\n",
-          "replace": "    Some(root)\n"
-        },
-        "w24_c18_late_erase_newest_root": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::newest_root",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    if prefer_next(held.0, next.0, digest_ge) { next } else { held }\n",
-          "replace": "    held\n"
-        },
-        "w24_c18_late_erase_point_lost": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::point_lost",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    match complete { Some(_) => false, None => true }\n",
-          "replace": "    match complete { Some(_) => true, None => false }\n"
-        },
-        "w24_c18_late_erase_prefer_next": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::prefer_next",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    match by_position(at, next) { Some(later) => later, None => digest_ge }\n",
-          "replace": "    match by_position(at, next) { Some(later) => later, None => !digest_ge }\n"
-        },
-        "w24_c18_late_erase_same_database": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::same_database",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    owner == db\n",
-          "replace": "    owner != db\n"
-        },
-        "w24_c18_late_erase_take_error": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::take_error",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    if damaged { Ok(Some(error)) } else { Err(error) }\n",
-          "replace": "    Ok(Some(error))\n"
-        },
-        "w24_c18_late_erase_take_result": {
-          "function": "rtdb_erasure::passes::collection::late_erase::late_erase_step::take_result",
-          "file": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
-          "find": "    match taken { Ok(()) => Ok(None), Err(error) => take_error(error, damaged) }\n",
-          "replace": "    match taken { Ok(()) => Ok(None), Err(error) => Err(error) }\n"
-        },
-        "w24_c19_retirement_seals_advance": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::advance",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "    if visited(previous, reason) { return None; }\n",
-          "replace": "    if !visited(previous, reason) { return None; }\n"
-        },
-        "w24_c19_retirement_seals_holds": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::holds",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "        None | Some(Mark::Unfollowed) => false,\n",
-          "replace": "        None | Some(Mark::Unfollowed) => true,\n"
-        },
-        "w24_c19_retirement_seals_initial": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::initial",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "        Reason::Loss => Mark::Unfollowed,\n",
-          "replace": "        Reason::Loss => Mark::Waiting,\n"
-        },
-        "w24_c19_retirement_seals_lost": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::lost",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "        Some(Mark::Unfollowed) | Some(Mark::Both) => true,\n",
-          "replace": "        Some(Mark::Unfollowed) | Some(Mark::Both) => false,\n"
-        },
-        "w24_c19_retirement_seals_mark_for": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::mark_for",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "        Reason::Loss => with_loss(previous),\n",
-          "replace": "        Reason::Loss => with_wait(previous),\n"
-        },
-        "w24_c19_retirement_seals_visited": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visited",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "        Reason::Wait => holds(mark),\n",
-          "replace": "        Reason::Wait => lost(mark),\n"
-        },
-        "w24_c19_retirement_seals_with_loss": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::with_loss",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "    if holds(mark) { Mark::Both } else { initial(Reason::Loss) }\n",
-          "replace": "    Mark::Unfollowed\n"
-        },
-        "w24_c19_retirement_seals_with_wait": {
-          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::with_wait",
-          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
-          "find": "    if lost(mark) { Mark::Both } else { initial(Reason::Wait) }\n",
-          "replace": "    Mark::Waiting\n"
         },
         "w24_c20_missing_candidate": {
           "function": "rtdb_erasure::settlement::missing::missing_step::candidate",
@@ -39780,114 +38629,6 @@
           "find": "    lines == 0\n",
           "replace": "    lines <= 1\n"
         },
-        "w25_c04_roots_below_cut": {
-          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_step::below_cut",
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-          "find": "Some(at) => at < before,",
-          "replace": "Some(at) => at <= before,"
-        },
-        "w25_c04_roots_is_checkpoint": {
-          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_step::is_checkpoint",
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-          "find": "    held == through && same_root\n}",
-          "replace": "    held == through\n}"
-        },
-        "w25_c04_roots_reference_of": {
-          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_step::reference_of",
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-          "find": "Some(false) => Reference::Orphaned,",
-          "replace": "Some(false) => Reference::Unread,"
-        },
-        "w25_c04_roots_unreferenced_root": {
-          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_step::unreferenced_root",
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-          "find": "if owned { Ok(Some(root)) } else { Ok(None) }",
-          "replace": "Ok(Some(root))"
-        },
-        "w25_c05_last_word_joined": {
-          "function": "rtdb_erasure::passes::collection::last_word::last_word_step::joined",
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-          "find": "pass: held.pass || found.pass",
-          "replace": "pass: found.pass"
-        },
-        "w25_c05_last_word_nothing_open": {
-          "function": "rtdb_erasure::passes::collection::last_word::last_word_step::nothing_open",
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-          "find": "-> Open {\n    Open { issuer: false, pass: false, elsewhere: false }\n}\n\n/// One more",
-          "replace": "-> Open {\n    Open { issuer: false, pass: true, elsewhere: false }\n}\n\n/// One more"
-        },
-        "w25_c05_last_word_relative": {
-          "function": "rtdb_erasure::passes::collection::last_word::last_word_step::relative",
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-          "find": "if database != issuer {",
-          "replace": "if database == issuer {"
-        },
-        "w25_c05_last_word_settled_end": {
-          "function": "rtdb_erasure::passes::collection::last_word::last_word_step::settled_end",
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-          "find": "Some(until) => Some((end, until))",
-          "replace": "Some(_) => None"
-        },
-        "w25_c05_last_word_unless_absent": {
-          "function": "rtdb_erasure::passes::collection::last_word::last_word_step::unless_absent",
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-          "find": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n    }\n}\n\n/// A lost",
-          "replace": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Err(error) } else { Ok(None) },\n    }\n}\n\n/// A lost"
-        },
-        "w25_c06_review_is_late": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::is_late",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "{ Some(counted) => !counted, None => true }",
-          "replace": "{ Some(counted) => !counted, None => false }"
-        },
-        "w25_c06_review_is_passed": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::is_passed",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "Some(through) => position <= through, None => false }\n}\n\n/// How many",
-          "replace": "Some(through) => position < through, None => false }\n}\n\n/// How many"
-        },
-        "w25_c06_review_is_proven": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::is_proven",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "    clean || walked\n",
-          "replace": "    walked\n"
-        },
-        "w25_c06_review_passed_entries": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::passed_entries",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "{ return count; }",
-          "replace": "{ return 0; }"
-        },
-        "w25_c06_review_read_beside": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::read_beside",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "{ Some(at) => at, None => position }",
-          "replace": "{ Some(_) => position, None => position }"
-        },
-        "w25_c06_review_telling": {
-          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::telling",
-          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
-          "find": "        None => if reviewed { Told::Settled } else { Told::Nothing },\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        None => Told::Settled,\n    }\n}\n\n#[cfg(test)]"
-        },
-        "w29_c07_disposal_is_placed": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w29_step::is_placed",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-          "find": "    ended || living\n",
-          "replace": "    ended\n"
-        },
-        "w29_c07_disposal_retirement_agrees": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w29_step::retirement_agrees",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-          "find": "        Some(same) => same,\n",
-          "replace": "        Some(_) => true,\n"
-        },
-        "w29_c07_disposal_same_admission": {
-          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w29_step::same_admission",
-          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
-          "find": "    same_ending && same_parent\n",
-          "replace": "    same_ending\n"
-        },
         "w29_c13_swap_all_judged": {
           "function": "rtdb_erasure::passes::erasure::swap::swap_w29_step::all_judged",
           "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
@@ -39944,52 +38685,6 @@
           "find": "    punctured > 0\n}",
           "replace": "    punctured > 1\n}"
         },
-        "w32_c08_collection_is_founder": {
-          "function": "rtdb_erasure::passes::collection::collection_w32_step::is_founder",
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-          "find": "-> bool {\n    founder == database\n",
-          "replace": "-> bool {\n    founder >= database\n",
-          "defect": "A member counts as the founder of its family where it is not."
-        },
-        "w32_c08_collection_is_object_of": {
-          "function": "rtdb_erasure::passes::collection::collection_w32_step::is_object_of",
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-          "find": "    asked && same\n",
-          "replace": "    same\n",
-          "defect": "Without a root, an object that names none counts as its object."
-        },
-        "w32_c08_collection_is_other": {
-          "function": "rtdb_erasure::passes::collection::collection_w32_step::is_other",
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-          "find": "    member != database\n",
-          "replace": "    member >= database\n",
-          "defect": "The database that ends counts as another member."
-        },
-        "w32_c08_collection_is_swept": {
-          "function": "rtdb_erasure::passes::collection::collection_w32_step::is_swept",
-          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
-          "find": "    !kept && !registered\n",
-          "replace": "    !kept\n",
-          "defect": "A database whose root register stands counts as gone."
-        },
-        "w34_c09_owed_erase_masked_above": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_w34_step::masked_above",
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-          "find": "last_masking > rooted\n",
-          "replace": "last_masking >= rooted\n"
-        },
-        "w34_c09_owed_erase_told_wait": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_w34_step::told_wait",
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-          "find": "if impossible { wait } else { owed }",
-          "replace": "if impossible { owed } else { wait }"
-        },
-        "w34_c09_owed_erase_unnamed_above": {
-          "function": "rtdb_erasure::passes::owed_erase::owed_erase_w34_step::unnamed_above",
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-          "find": "if at > rooted { at } else { rooted }",
-          "replace": "if at > rooted { rooted } else { at }"
-        },
         "w34_c10_images_first_kept": {
           "function": "rtdb_erasure::passes::erasure::images::images_w34_step::first_kept",
           "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
@@ -40038,18 +38733,6 @@
           "find": "    rings > 1\n}",
           "replace": "    rings > 2\n}",
           "defect": "Sends to the first of two rings before the floor of the second is read."
-        },
-        "w41-c02-root-objects-inherits": {
-          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_w41_step::inherits",
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
-          "find": "        Content::Published | Content::Empty => false,",
-          "replace": "        Content::Published => false,\n        Content::Empty => true,"
-        },
-        "w41-c02-root-objects-is-birth-root": {
-          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_w41_step::is_birth_root",
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
-          "find": "        Content::Empty | Content::Forked | Content::Imported => true,",
-          "replace": "        Content::Empty | Content::Forked | Content::Imported => false,"
         },
         "w9_erasure_disposal_accounts_ignores_mode": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::disposal_walk_accounts_for",
@@ -57075,6 +55758,1329 @@
           "find": "    high as usize * 256 + low as usize\n",
           "replace": "    low as usize\n",
           "defect": "Reads only the last byte of a length."
+        }
+      }
+    },
+    "rust/crates/gc": {
+      "required": {
+        "rtdb_gc::announcement::answer_holds": "rust/crates/gc/src/announcement.rs",
+        "rtdb_gc::announcement::can_claim": "rust/crates/gc/src/announcement.rs",
+        "rtdb_gc::announcement::point_holds": "rust/crates/gc/src/announcement.rs",
+        "rtdb_gc::catalog_candidates::checked": "rust/crates/gc/src/catalog_candidates.rs",
+        "rtdb_gc::catalog_candidates::congruent": "rust/crates/gc/src/catalog_candidates.rs",
+        "rtdb_gc::catalog_candidates::exclude": "rust/crates/gc/src/catalog_candidates.rs",
+        "rtdb_gc::catalog_candidates::include": "rust/crates/gc/src/catalog_candidates.rs",
+        "rtdb_gc::catalog_candidates::more": "rust/crates/gc/src/catalog_candidates.rs",
+        "rtdb_gc::catalog_candidates::protect": "rust/crates/gc/src/catalog_candidates.rs",
+        "rtdb_gc::catalog_candidates::unaccounted": "rust/crates/gc/src/catalog_candidates.rs",
+        "rtdb_gc::checkpoint_step::stands_for": "rust/crates/gc/src/checkpoint_step.rs",
+        "rtdb_gc::collection_step::awaits_close": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::begins_kept": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::competes": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::is_past": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::is_unstored_upload": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::later_of": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::needs_birth": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::needs_copy": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::owes_retirement": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::raises_floor": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::root_miss": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::still_seeks": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_step::walks_on": "rust/crates/gc/src/collection_step.rs",
+        "rtdb_gc::collection_w32_step::is_founder": "rust/crates/gc/src/collection_w32_step.rs",
+        "rtdb_gc::collection_w32_step::is_object_of": "rust/crates/gc/src/collection_w32_step.rs",
+        "rtdb_gc::collection_w32_step::is_other": "rust/crates/gc/src/collection_w32_step.rs",
+        "rtdb_gc::collection_w32_step::is_swept": "rust/crates/gc/src/collection_w32_step.rs",
+        "rtdb_gc::collector_step::check_unconfirmed_holds": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::hold_released": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::is_admitted_incident": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::is_outstanding": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::may_lack_birth": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::needs_admission": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::needs_custodian": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::same_database": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::collector_step::wait_told": "rust/crates/gc/src/collector_step.rs",
+        "rtdb_gc::coverage::certified::Certified::ordered": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::prefix": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::ranges": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::reaches": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::sealed_through": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::stored": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::through_end": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::through_held_end": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::Certified::through_loss": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::the_ranges_ascend": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::certified::the_ranges_hold_what_is_certified": "rust/crates/gc/src/coverage/certified.rs",
+        "rtdb_gc::coverage::coverage_step::after_tombstone": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::coverage_step::drop_end": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::coverage_step::has_gap": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::coverage_step::incident_matches": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::coverage_step::needs_ending": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::coverage_step::needs_sort": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::coverage_step::range_ordered": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::coverage_step::search_gaps": "rust/crates/gc/src/coverage_step.rs",
+        "rtdb_gc::coverage::gaps::gaps": "rust/crates/gc/src/coverage/gaps.rs",
+        "rtdb_gc::coverage::gaps::last_segment": "rust/crates/gc/src/coverage/gaps.rs",
+        "rtdb_gc::coverage::gaps::one_more": "rust/crates/gc/src/coverage/gaps.rs",
+        "rtdb_gc::coverage::gaps::stays_within": "rust/crates/gc/src/coverage/gaps.rs",
+        "rtdb_gc::disposal_evidence_step::accounted_before": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::declared_lost": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::ending_differs": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::fork": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::import": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::incident_stands": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::inventory_empty": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::is_read": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::may_be_unborn": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::of_end": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::owes_erase": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_step::stopped": "rust/crates/gc/src/disposal_evidence_step.rs",
+        "rtdb_gc::disposal_evidence_w29_step::is_placed": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+        "rtdb_gc::disposal_evidence_w29_step::retirement_agrees": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+        "rtdb_gc::disposal_evidence_w29_step::same_admission": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+        "rtdb_gc::disposal_plan::earliest_timestamp": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::graph_member_entries": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::judge_birth_reference": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::judge_condemned_deadline": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::judge_damage_incident": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::judge_disposed_error": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::judge_disposed_progress": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::judge_stray_head": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::later_timestamp": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::lineage_holds_present": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::member_missing_birth_record": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::next_disposal_micros": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::register_matches_cut": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::should_stream_reach": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::disposal_plan::stray_candidate_kept": "rust/crates/gc/src/disposal_plan.rs",
+        "rtdb_gc::end_run::EndRun::on": "rust/crates/gc/src/end_run.rs",
+        "rtdb_gc::end_run::EndRun::step": "rust/crates/gc/src/end_run.rs",
+        "rtdb_gc::end_run::begin": "rust/crates/gc/src/end_run.rs",
+        "rtdb_gc::family_points_step::additional_root": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::family_points_step::complete_copy": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::family_points_step::history_answer": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::family_points_step::read_bytes": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::family_points_step::read_error": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::family_points_step::root_valid": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::family_points_step::unlisted": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::family_points_step::validated_bytes": "rust/crates/gc/src/family_points_step.rs",
+        "rtdb_gc::history_floor_step::archive_blocks": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::can_review_history": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::caught_up": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::collection_target": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::inventory_incomplete": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::needs_collection": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::older_copy_blocks": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::prune_journal": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::required_position": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::retained_blocks": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::still_owed": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::history_floor_step::writer_must_prune": "rust/crates/gc/src/history_floor_step.rs",
+        "rtdb_gc::last_word::include_relative": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::issuer_destroyed": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::may_judge": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::past_deadline": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::publication_need": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::repair": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::review_need": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::waits": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word::word": "rust/crates/gc/src/last_word.rs",
+        "rtdb_gc::last_word_step::joined": "rust/crates/gc/src/last_word_step.rs",
+        "rtdb_gc::last_word_step::nothing_open": "rust/crates/gc/src/last_word_step.rs",
+        "rtdb_gc::last_word_step::relative": "rust/crates/gc/src/last_word_step.rs",
+        "rtdb_gc::last_word_step::settled_end": "rust/crates/gc/src/last_word_step.rs",
+        "rtdb_gc::last_word_step::unless_absent": "rust/crates/gc/src/last_word_step.rs",
+        "rtdb_gc::late_erase_step::by_position": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::late_erase_step::kept_root": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::late_erase_step::newest_root": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::late_erase_step::point_lost": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::late_erase_step::prefer_next": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::late_erase_step::same_database": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::late_erase_step::take_error": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::late_erase_step::take_result": "rust/crates/gc/src/late_erase_step.rs",
+        "rtdb_gc::owed_erase_step::already_recorded": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_step::first_lost": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_step::flagged_family": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_step::holds_pending": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_step::ledger_floor": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_step::lost_start": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_step::named_loss": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_step::unpublished": "rust/crates/gc/src/owed_erase_step.rs",
+        "rtdb_gc::owed_erase_w34_step::masked_above": "rust/crates/gc/src/owed_erase_w34_step.rs",
+        "rtdb_gc::owed_erase_w34_step::told_wait": "rust/crates/gc/src/owed_erase_w34_step.rs",
+        "rtdb_gc::owed_erase_w34_step::unnamed_above": "rust/crates/gc/src/owed_erase_w34_step.rs",
+        "rtdb_gc::pass_step::audited": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::claim_blocks_sweep": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::finds": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::has_begun": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::is_allocated": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::is_appended": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::is_floored": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::is_settled": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::leaves_gap": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::may_delete_before_roots": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::needs_withdrawn_roots": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::page_gap": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::reject_image": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::runs_again": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::pass_step::settles_nothing": "rust/crates/gc/src/pass_step.rs",
+        "rtdb_gc::reach::reach_step::may_read": "rust/crates/gc/src/reach_step.rs",
+        "rtdb_gc::reach::reach_step::sharing_probe": "rust/crates/gc/src/reach_step.rs",
+        "rtdb_gc::retirement_members::closing": "rust/crates/gc/src/retirement_members.rs",
+        "rtdb_gc::retirement_members::shared": "rust/crates/gc/src/retirement_members.rs",
+        "rtdb_gc::retirement_review_step::check_unit_survival": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_review_step::is_late": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_review_step::is_passed": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_review_step::is_proven": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_review_step::passed_entries": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_review_step::read_beside": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_review_step::reviews_named_departure": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_review_step::telling": "rust/crates/gc/src/retirement_review_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::advance": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::holds": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::initial": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::lost": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::mark_for": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::visit": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::visited": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::with_loss": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::retirement_seals::retirement_seals_step::with_wait": "rust/crates/gc/src/retirement_seals_step.rs",
+        "rtdb_gc::ring_step::accumulate_candidate_bytes": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::add_collected_counts": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::admit_entry_budget": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::catalog_name_budget_exceeded": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::claim_matches_seal": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::include_sealed_root": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::is_leased_swap_expiry": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::judge_swap_exclusive": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::lost_inventory": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::lost_since_requires_probe": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::missing_rooted_seal": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::needs_lease_write": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::probe_bytes_within_limit": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::probe_lost_name": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::swap_claim_matches_owned": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::withdraw_beside_claims": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::root_custody::reader_takes": "rust/crates/gc/src/root_custody.rs",
+        "rtdb_gc::root_custody::standing": "rust/crates/gc/src/root_custody.rs",
+        "rtdb_gc::root_custody::still_published": "rust/crates/gc/src/root_custody.rs",
+        "rtdb_gc::root_names::number_set::NumberSet::add": "rust/crates/gc/src/root_names/number_set.rs",
+        "rtdb_gc::root_names::number_set::NumberSet::empty": "rust/crates/gc/src/root_names/number_set.rs",
+        "rtdb_gc::root_names::number_set::NumberSet::holds": "rust/crates/gc/src/root_names/number_set.rs",
+        "rtdb_gc::root_names::number_set::answer": "rust/crates/gc/src/root_names/number_set.rs",
+        "rtdb_gc::root_names::number_set::cache_walk": "rust/crates/gc/src/root_names/number_set.rs",
+        "rtdb_gc::root_names::number_set::reset_required": "rust/crates/gc/src/root_names/number_set.rs",
+        "rtdb_gc::root_objects_step::below_cut": "rust/crates/gc/src/root_objects_step.rs",
+        "rtdb_gc::root_objects_step::is_checkpoint": "rust/crates/gc/src/root_objects_step.rs",
+        "rtdb_gc::root_objects_step::keeps_birth_root": "rust/crates/gc/src/root_objects_step.rs",
+        "rtdb_gc::root_objects_step::reference_of": "rust/crates/gc/src/root_objects_step.rs",
+        "rtdb_gc::root_objects_step::unreferenced_root": "rust/crates/gc/src/root_objects_step.rs",
+        "rtdb_gc::root_objects_w41_step::inherits": "rust/crates/gc/src/root_objects_w41_step.rs",
+        "rtdb_gc::root_objects_w41_step::is_birth_root": "rust/crates/gc/src/root_objects_w41_step.rs",
+        "rtdb_gc::unrooted_step::earliest": "rust/crates/gc/src/unrooted_step.rs",
+        "rtdb_gc::unrooted_step::known_time": "rust/crates/gc/src/unrooted_step.rs",
+        "rtdb_gc::unrooted_step::lease_end": "rust/crates/gc/src/unrooted_step.rs",
+        "rtdb_gc::unrooted_step::lease_is_over": "rust/crates/gc/src/unrooted_step.rs",
+        "rtdb_gc::unrooted_step::may_wait": "rust/crates/gc/src/unrooted_step.rs",
+        "rtdb_gc::unrooted_step::next_look": "rust/crates/gc/src/unrooted_step.rs",
+        "rtdb_gc::withdrawal::falls_under": "rust/crates/gc/src/withdrawal.rs",
+        "rtdb_gc::withdrawal::may_need": "rust/crates/gc/src/withdrawal.rs",
+        "rtdb_gc::withdrawal::needs_points": "rust/crates/gc/src/withdrawal.rs",
+        "rtdb_gc::withdrawal::released_by_custody": "rust/crates/gc/src/withdrawal.rs",
+        "rtdb_gc::withdrawal::step": "rust/crates/gc/src/withdrawal.rs",
+        "rtdb_gc::withdrawal::superseded": "rust/crates/gc/src/withdrawal.rs",
+        "rtdb_gc::withdrawal::withdrawable": "rust/crates/gc/src/withdrawal.rs"
+      },
+      "controls": {
+        "a_cached_gap_is_lost": {
+          "function": "rtdb_gc::root_names::number_set::cache_walk",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "Some(Walked::Gapped(names, gap))",
+          "replace": "Some(Walked::Whole(names))"
+        },
+        "a_fork_pin_fails_to_hold_the_root": {
+          "function": "rtdb_gc::root_custody::standing",
+          "file": "rust/crates/gc/src/root_custody.rs",
+          "find": "else if live || pinned || birth { Standing::Hold }",
+          "replace": "else if live || birth { Standing::Hold }"
+        },
+        "a_gap_at_the_beginning_is_known": {
+          "function": "rtdb_gc::coverage::certified::Certified::through_end",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "        self.reaches(1, through, through)\n",
+          "replace": "        self.reaches(if self.root.is_none() && !self.packs.is_empty() { self.packs[0].0 } else { 1 }, through, through)\n"
+        },
+        "a_hold_is_ended_by_the_deadline": {
+          "function": "rtdb_gc::last_word::word",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "    if asked.held || !asked.destroyed { return Word::Wait; }\n",
+          "replace": "    if (asked.held && !asked.late) || !asked.destroyed { return Word::Wait; }\n"
+        },
+        "a_known_recovery_claim_releases_the_key": {
+          "function": "rtdb_gc::announcement::point_holds",
+          "file": "rust/crates/gc/src/announcement.rs",
+          "find": "!matches!(named, Some(false))",
+          "replace": "named.is_none()"
+        },
+        "a_missing_root_matches_on_epoch_alone": {
+          "function": "rtdb_gc::root_custody::still_published",
+          "file": "rust/crates/gc/src/root_custody.rs",
+          "find": "    observed == registered && published",
+          "replace": "    observed == registered"
+        },
+        "a_reader_releases_an_unpublished_claim": {
+          "function": "rtdb_gc::root_custody::reader_takes",
+          "file": "rust/crates/gc/src/root_custody.rs",
+          "find": "    birth || pinned || (owner == reader && published)",
+          "replace": "    birth || pinned || owner == reader"
+        },
+        "a_settled_journal_can_have_a_gap": {
+          "function": "rtdb_gc::history_floor_step::prune_journal",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "=> !tiled || !settled,",
+          "replace": "=> !settled,",
+          "defect": "Settled rows silence the writer even when the parked predecessor prefix has a gap."
+        },
+        "an_archived_copy_allows_collection": {
+          "function": "rtdb_gc::history_floor_step::retained_blocks",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "RetainedCopy::Pruned { archive_below: held } => held,",
+          "replace": "RetainedCopy::Pruned { archive_below: _ } => false,",
+          "defect": "A pruned live catalog clears a retained archive containing older history."
+        },
+        "an_empty_number_set_holds_zero": {
+          "function": "rtdb_gc::root_names::number_set::NumberSet::empty",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "pub(super) fn empty() -> Self { Self { words: Vec::new() } }",
+          "replace": "pub(super) fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
+        },
+        "an_unseen_name_is_taken_for_absent": {
+          "function": "rtdb_gc::root_names::number_set::answer",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "Walked::Gapped(_, ()) => Walked::Gapped(found, ())",
+          "replace": "Walked::Gapped(_, ()) => Walked::Whole(found)"
+        },
+        "collector_skips_drop_admission": {
+          "function": "rtdb_gc::collector_step::needs_admission",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "match fork { Some(admitted) => admitted, None => true }",
+          "replace": "match fork { Some(admitted) => admitted, None => false }",
+          "defect": "The missing birth of a dropped database skips the admission reading."
+        },
+        "collector_uses_absent_admission": {
+          "function": "rtdb_gc::collector_step::may_lack_birth",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "!needs_admission(fork) || matches!(disposal, Some(true))",
+          "replace": "!needs_admission(fork) || !matches!(disposal, Some(false))",
+          "defect": "A skipped disposal reading excuses a known birth."
+        },
+        "deadline_equality_expires_wait": {
+          "function": "rtdb_gc::last_word::past_deadline",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "Some(at) => at > deadline, None => false",
+          "replace": "Some(at) => at >= deadline, None => false"
+        },
+        "disposed_progress_reports_gone_with_children": {
+          "function": "rtdb_gc::disposal_plan::judge_disposed_progress",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    } else if has_disposing_children {\n        DisposedOutcome::RemainingChildren\n    }",
+          "replace": "    } else if has_disposing_children {\n        DisposedOutcome::Gone\n    }"
+        },
+        "drop_known_relative": {
+          "function": "rtdb_gc::reach::reach_step::sharing_probe",
+          "file": "rust/crates/gc/src/reach_step.rs",
+          "find": "if known { None } else { root }",
+          "replace": "root"
+        },
+        "erase_last_word_include_relative": {
+          "function": "rtdb_gc::last_word::include_relative",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "prior && settled",
+          "replace": "settled"
+        },
+        "erase_last_word_issuer_destroyed": {
+          "function": "rtdb_gc::last_word::issuer_destroyed",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "gone && !lost_region",
+          "replace": "gone"
+        },
+        "erase_last_word_may_judge": {
+          "function": "rtdb_gc::last_word::may_judge",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "    !held && gone\n",
+          "replace": "    gone\n"
+        },
+        "erase_last_word_publication_need": {
+          "function": "rtdb_gc::last_word::publication_need",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "if issuer { Needs::Issuer } else { Needs::Pass }",
+          "replace": "Needs::Issuer"
+        },
+        "erase_last_word_repair": {
+          "function": "rtdb_gc::last_word::repair",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "if damaged || lost { Some(Repair::RestoreCopy) }",
+          "replace": "if damaged { Some(Repair::RestoreCopy) }"
+        },
+        "erase_last_word_review_need": {
+          "function": "rtdb_gc::last_word::review_need",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "if issuer { Needs::OwnReview } else { Needs::Elsewhere }",
+          "replace": "Needs::OwnReview"
+        },
+        "erasure_check_unconfirmed_holds": {
+          "function": "rtdb_gc::collector_step::check_unconfirmed_holds",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    destroys && marked\n}",
+          "replace": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    marked\n}",
+          "defect": "Attempts to release holds during a waiting verdict."
+        },
+        "erasure_check_unit_survival": {
+          "function": "rtdb_gc::retirement_review_step::check_unit_survival",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "pub(super) fn check_unit_survival(closed: bool, retiring: bool) -> bool {\n    closed && retiring\n}",
+          "replace": "pub(super) fn check_unit_survival(closed: bool, retiring: bool) -> bool {\n    retiring\n}",
+          "defect": "Checks survival despite a failed close."
+        },
+        "erasure_claim_blocks_sweep": {
+          "function": "rtdb_gc::pass_step::claim_blocks_sweep",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {\n    probed && claimed\n}",
+          "replace": "pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {\n    probed || claimed\n}",
+          "defect": "Keeps every probed object even without a new claim."
+        },
+        "erasure_hold_released": {
+          "function": "rtdb_gc::collector_step::hold_released",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone || destroyed\n}",
+          "replace": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone && destroyed\n}",
+          "defect": "Requires both forms of release evidence."
+        },
+        "erasure_inventory_empty": {
+          "function": "rtdb_gc::disposal_evidence_step::inventory_empty",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {\n    objects == 0 && progress == 0 && ledger == 0\n}",
+          "replace": "pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {\n    objects == 0 && progress == 0\n}",
+          "defect": "Ignores remaining ledger objects during disposal."
+        },
+        "erasure_keeps_birth_root": {
+          "function": "rtdb_gc::root_objects_step::keeps_birth_root",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read | Reference::Orphaned => true, Reference::Unread => false }\n}",
+          "replace": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read => true, Reference::Orphaned | Reference::Unread => false }\n}",
+          "defect": "Drops the root of an orphaned child."
+        },
+        "erasure_lost_inventory": {
+          "function": "rtdb_gc::ring_step::lost_inventory",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named && recorded\n}",
+          "replace": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named\n}",
+          "defect": "Reports a missing key for an unrecorded ring."
+        },
+        "erasure_may_delete_before_roots": {
+          "function": "rtdb_gc::pass_step::may_delete_before_roots",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {\n    root || !root_remains\n}",
+          "replace": "pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {\n    !root_remains\n}",
+          "defect": "Blocks deletion of roots while another root remains."
+        },
+        "erasure_needs_birth": {
+          "function": "rtdb_gc::collection_step::needs_birth",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "!disposed && published == 0",
+          "replace": "!disposed || published == 0"
+        },
+        "erasure_needs_points": {
+          "function": "rtdb_gc::withdrawal::needs_points",
+          "file": "rust/crates/gc/src/withdrawal.rs",
+          "find": "    !exclusive && history\n",
+          "replace": "    !exclusive || history\n"
+        },
+        "erasure_needs_withdrawn_roots": {
+          "function": "rtdb_gc::pass_step::needs_withdrawn_roots",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {\n    !loaded && !root\n}",
+          "replace": "pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {\n    !loaded\n}",
+          "defect": "Loads withdrawn roots while processing a root itself."
+        },
+        "erasure_probe_lost_name": {
+          "function": "rtdb_gc::ring_step::probe_lost_name",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent && opens\n}",
+          "replace": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent\n}",
+          "defect": "Probes names the ring cannot open."
+        },
+        "erasure_reject_image": {
+          "function": "rtdb_gc::pass_step::reject_image",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {\n    stored && through != registered\n}",
+          "replace": "pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {\n    through != registered\n}",
+          "defect": "Rejects an unstored image solely on its position."
+        },
+        "erasure_reviews_named_departure": {
+          "function": "rtdb_gc::retirement_review_step::reviews_named_departure",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "pub(super) fn reviews_named_departure(retiring: bool, named: bool) -> bool {\n    retiring && named\n}",
+          "replace": "pub(super) fn reviews_named_departure(retiring: bool, named: bool) -> bool {\n    retiring\n}",
+          "defect": "Requests a second reading even without named rows."
+        },
+        "erasure_root_miss": {
+          "function": "rtdb_gc::collection_step::root_miss",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "Admission::Open if listed => RootMiss::Refuse,",
+          "replace": "Admission::Open => RootMiss::Refuse,"
+        },
+        "erasure_visit": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::visit",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "else if fresh { Visit::Descend }",
+          "replace": "else if !fresh { Visit::Descend }"
+        },
+        "erasure_withdraw_beside_claims": {
+          "function": "rtdb_gc::ring_step::withdraw_beside_claims",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    named && late != 0\n}",
+          "replace": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    late != 0\n}",
+          "defect": "Withdraws unnamed late uploads beside unresolved claims."
+        },
+        "forgotten": {
+          "function": "rtdb_gc::catalog_candidates::protect",
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "    let _removed = keys.remove(key);",
+          "replace": "    if !keys.is_empty() { return Ok(true); }\n    let _removed = keys.remove(key);"
+        },
+        "fork_edge_allows_history_review": {
+          "function": "rtdb_gc::history_floor_step::can_review_history",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "!fork_edge && pending == 0",
+          "replace": "pending == 0",
+          "defect": "A member still serving a fork can certify its own floor."
+        },
+        "keep_an_answer_for_another_root_at_the_position": {
+          "function": "rtdb_gc::announcement::answer_holds",
+          "file": "rust/crates/gc/src/announcement.rs",
+          "find": "    if newest == read_for { return same; }",
+          "replace": "    if newest == read_for { return true; }"
+        },
+        "missing_witness_expires_wait": {
+          "function": "rtdb_gc::last_word::past_deadline",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "Some(at) => at > deadline, None => false",
+          "replace": "Some(at) => at > deadline, None => true"
+        },
+        "one_more_relative": {
+          "function": "rtdb_gc::reach::reach_step::may_read",
+          "file": "rust/crates/gc/src/reach_step.rs",
+          "find": "known || members < limit",
+          "replace": "known || members <= limit"
+        },
+        "page_gap_passes_current_failures": {
+          "function": "rtdb_gc::pass_step::page_gap",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "match follow {\n        Names::Current => false,",
+          "replace": "match follow {\n        Names::Current => true,"
+        },
+        "page_gap_passes_damaged_birth_pages": {
+          "function": "rtdb_gc::pass_step::page_gap",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "match follow {\n        Names::Current => false,\n        Names::Birth => went,",
+          "replace": "match follow {\n        Names::Current => false,\n        Names::Birth => damaged || went,"
+        },
+        "point_withdrawal_counts_a_root": {
+          "function": "rtdb_gc::withdrawal::superseded",
+          "file": "rust/crates/gc/src/withdrawal.rs",
+          "find": "!reached && !root",
+          "replace": "!reached"
+        },
+        "point_withdrawal_may_need": {
+          "function": "rtdb_gc::withdrawal::may_need",
+          "file": "rust/crates/gc/src/withdrawal.rs",
+          "find": "!whole || overlap",
+          "replace": "overlap"
+        },
+        "point_withdrawal_withdrawable": {
+          "function": "rtdb_gc::withdrawal::withdrawable",
+          "file": "rust/crates/gc/src/withdrawal.rs",
+          "find": "!newest && !kept",
+          "replace": "!kept"
+        },
+        "point_withdrawal_without_hold_evidence": {
+          "function": "rtdb_gc::withdrawal::released_by_custody",
+          "file": "rust/crates/gc/src/withdrawal.rs",
+          "find": "fn released_by_custody(_db: u128) -> bool { false }",
+          "replace": "fn released_by_custody(_db: u128) -> bool { true }"
+        },
+        "saturating_micros_truncates_instead_of_clamping": {
+          "function": "rtdb_gc::ring_step::saturating_micros",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        i64::MAX\n    }",
+          "replace": "    if raw <= i64::MAX as u128 {\n        raw as i64\n    } else {\n        0\n    }"
+        },
+        "skip_new_catalog": {
+          "function": "rtdb_gc::reach::reach_step::sharing_probe",
+          "file": "rust/crates/gc/src/reach_step.rs",
+          "find": "if known { None } else { root }",
+          "replace": "if known { None } else { None }"
+        },
+        "take_long_before_the_deadline": {
+          "function": "rtdb_gc::withdrawal::step",
+          "file": "rust/crates/gc/src/withdrawal.rs",
+          "find": "    if !late || !waits || !released { return Step::Hold; }",
+          "replace": "    if !waits || !released { return Step::Hold; }"
+        },
+        "the_last_shared_version_stays_open": {
+          "function": "rtdb_gc::retirement_members::closing",
+          "file": "rust/crates/gc/src/retirement_members.rs",
+          "find": "Closing::Fence(if through < u64::MAX { through + 1 } else { through })",
+          "replace": "Closing::Fence(through)"
+        },
+        "the_last_word_does_not_reset": {
+          "function": "rtdb_gc::root_names::number_set::reset_required",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "incoming > names_limit - held || words >= words_limit",
+          "replace": "incoming > names_limit - held || words > words_limit"
+        },
+        "the_last_word_is_not_asked": {
+          "function": "rtdb_gc::root_names::number_set::NumberSet::holds",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "word < self.words.len() && (self",
+          "replace": "word + 1 < self.words.len() && (self"
+        },
+        "the_rest_of_the_log_is_not_named": {
+          "function": "rtdb_gc::coverage::gaps::gaps",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
+          "find": "    if next <= end {\n        let gap = (next, end);",
+          "replace": "    if next < end {\n        let gap = (next, end);"
+        },
+        "w16_c08_collection_awaits_close": {
+          "function": "rtdb_gc::collection_step::awaits_close",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ expires > 0 && !closed }",
+          "replace": "{ let _ = expires; !closed }"
+        },
+        "w16_c08_collection_begins_kept": {
+          "function": "rtdb_gc::collection_step::begins_kept",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ ledger || damaged > 0 }",
+          "replace": "{ let _ = damaged; ledger }"
+        },
+        "w16_c08_collection_competes": {
+          "function": "rtdb_gc::collection_step::competes",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "Some(same) => !same, None => false",
+          "replace": "Some(same) => !same, None => true"
+        },
+        "w16_c08_collection_is_past": {
+          "function": "rtdb_gc::collection_step::is_past",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "lower > deadline, None => false",
+          "replace": "lower > deadline, None => true"
+        },
+        "w16_c08_collection_is_unstored_upload": {
+          "function": "rtdb_gc::collection_step::is_unstored_upload",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ unit && !sealed && ringed }",
+          "replace": "{ let _ = sealed; unit && ringed }"
+        },
+        "w16_c08_collection_later_of": {
+          "function": "rtdb_gc::collection_step::later_of",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ if a < b { b } else { a } }",
+          "replace": "{ if a < b { a } else { b } }"
+        },
+        "w16_c08_collection_needs_copy": {
+          "function": "rtdb_gc::collection_step::needs_copy",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ !held && !seen }",
+          "replace": "{ let _ = seen; !held }"
+        },
+        "w16_c08_collection_owes_retirement": {
+          "function": "rtdb_gc::collection_step::owes_retirement",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ records > 0 || terminal }",
+          "replace": "{ let _ = terminal; records > 0 }"
+        },
+        "w16_c08_collection_raises_floor": {
+          "function": "rtdb_gc::collection_step::raises_floor",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ candidate > held }",
+          "replace": "{ candidate >= held }"
+        },
+        "w16_c08_collection_still_seeks": {
+          "function": "rtdb_gc::collection_step::still_seeks",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ answered < wanted }",
+          "replace": "{ answered <= wanted }"
+        },
+        "w16_c08_collection_walks_on": {
+          "function": "rtdb_gc::collection_step::walks_on",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "{ collects || !found }",
+          "replace": "{ let _ = collects; !found }"
+        },
+        "w16_c09_disposal_accounted_before": {
+          "function": "rtdb_gc::disposal_evidence_step::accounted_before",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    stands && !rests_on_statement\n",
+          "replace": "    stands\n"
+        },
+        "w16_c09_disposal_declared_lost": {
+          "function": "rtdb_gc::disposal_evidence_step::declared_lost",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    ending || admitted\n",
+          "replace": "    admitted\n"
+        },
+        "w16_c09_disposal_ending_differs": {
+          "function": "rtdb_gc::disposal_evidence_step::ending_differs",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    foreign || !retirement || !tombstones\n",
+          "replace": "    foreign || !retirement\n"
+        },
+        "w16_c09_disposal_fork": {
+          "function": "rtdb_gc::disposal_evidence_step::fork",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "        Fork::Ended\n    }",
+          "replace": "        Fork::Known\n    }"
+        },
+        "w16_c09_disposal_import": {
+          "function": "rtdb_gc::disposal_evidence_step::import",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "if recorded || rooted {",
+          "replace": "if recorded {"
+        },
+        "w16_c09_disposal_incident_stands": {
+          "function": "rtdb_gc::disposal_evidence_step::incident_stands",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    covers && decision && mark\n",
+          "replace": "    covers && decision\n"
+        },
+        "w16_c09_disposal_is_read": {
+          "function": "rtdb_gc::disposal_evidence_step::is_read",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    relatives > 0\n",
+          "replace": "    relatives > 1\n"
+        },
+        "w16_c09_disposal_may_be_unborn": {
+          "function": "rtdb_gc::disposal_evidence_step::may_be_unborn",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    imported && !parented\n",
+          "replace": "    imported\n"
+        },
+        "w16_c09_disposal_of_end": {
+          "function": "rtdb_gc::disposal_evidence_step::of_end",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "=> recorded == end,",
+          "replace": "=> recorded >= end,"
+        },
+        "w16_c09_disposal_owes_erase": {
+          "function": "rtdb_gc::disposal_evidence_step::owes_erase",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    read && !flagged && holds\n",
+          "replace": "    read && holds\n"
+        },
+        "w16_c09_disposal_stopped": {
+          "function": "rtdb_gc::disposal_evidence_step::stopped",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "        None => false,\n    }\n}\n\n/// Whether a record is",
+          "replace": "        None => true,\n    }\n}\n\n/// Whether a record is"
+        },
+        "w18_c03_pass_audited": {
+          "function": "rtdb_gc::pass_step::audited",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    if count == 0 { None } else { Some(count) }\n",
+          "replace": "    if count == 1 { None } else { Some(count) }\n"
+        },
+        "w18_c03_pass_finds": {
+          "function": "rtdb_gc::pass_step::finds",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    found || met\n",
+          "replace": "    met\n"
+        },
+        "w18_c03_pass_has_begun": {
+          "function": "rtdb_gc::pass_step::has_begun",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    deleted > 0\n",
+          "replace": "    deleted > 1\n"
+        },
+        "w18_c03_pass_is_allocated": {
+          "function": "rtdb_gc::pass_step::is_allocated",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    published && follows\n",
+          "replace": "    published || follows\n"
+        },
+        "w18_c03_pass_is_appended": {
+          "function": "rtdb_gc::pass_step::is_appended",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "        Some(segment) => segment == pack,\n",
+          "replace": "        Some(segment) => segment != pack,\n"
+        },
+        "w18_c03_pass_is_floored": {
+          "function": "rtdb_gc::pass_step::is_floored",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    position != 0\n",
+          "replace": "    position > 1\n"
+        },
+        "w18_c03_pass_is_settled": {
+          "function": "rtdb_gc::pass_step::is_settled",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    pending == 0\n",
+          "replace": "    pending <= 1\n"
+        },
+        "w18_c03_pass_leaves_gap": {
+          "function": "rtdb_gc::pass_step::leaves_gap",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    damaged || went\n",
+          "replace": "    damaged && went\n"
+        },
+        "w18_c03_pass_runs_again": {
+          "function": "rtdb_gc::pass_step::runs_again",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "        Some(at) => if at < next { at } else { next },\n",
+          "replace": "        Some(at) => at,\n"
+        },
+        "w18_c03_pass_settles_nothing": {
+          "function": "rtdb_gc::pass_step::settles_nothing",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "    records == 0 && published == 0\n",
+          "replace": "    records == 0\n"
+        },
+        "w19_c03_checkpoint_stands_for": {
+          "function": "rtdb_gc::checkpoint_step::stands_for",
+          "file": "rust/crates/gc/src/checkpoint_step.rs",
+          "find": "        Some(at) => same && names && at == through,\n",
+          "replace": "        Some(at) => same && at == through,\n"
+        },
+        "w19_c05_collector_is_admitted_incident": {
+          "function": "rtdb_gc::collector_step::is_admitted_incident",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "Found::Incident => same_database(admitted, database),",
+          "replace": "Found::Incident => true,",
+          "defect": "Takes the incident of another database."
+        },
+        "w19_c05_collector_is_outstanding": {
+          "function": "rtdb_gc::collector_step::is_outstanding",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "    regions != 0\n",
+          "replace": "    true\n",
+          "defect": "Tells of lost regions where there is none."
+        },
+        "w19_c05_collector_needs_custodian": {
+          "function": "rtdb_gc::collector_step::needs_custodian",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "    !decided && waits\n",
+          "replace": "    waits\n",
+          "defect": "Waits for a decision that was made."
+        },
+        "w19_c05_collector_same_database": {
+          "function": "rtdb_gc::collector_step::same_database",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "    admitted == database\n",
+          "replace": "    admitted != database\n",
+          "defect": "Takes the admission of another database."
+        },
+        "w19_c05_collector_wait_told": {
+          "function": "rtdb_gc::collector_step::wait_told",
+          "file": "rust/crates/gc/src/collector_step.rs",
+          "find": "{ WaitTold::ForkStaging } else { WaitTold::Unknown }",
+          "replace": "{ WaitTold::ForkStaging } else { WaitTold::ForkStaging }",
+          "defect": "Tells of a staging that no verdict waits for."
+        },
+        "w19_c16_owed_erase_already_recorded": {
+          "function": "rtdb_gc::owed_erase_step::already_recorded",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    matches!(same, Some(true))\n}",
+          "replace": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    !matches!(same, Some(false))\n}"
+        },
+        "w19_c16_owed_erase_first_lost": {
+          "function": "rtdb_gc::owed_erase_step::first_lost",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => if last == u64::MAX { last } else { last + 1 },\n    }\n}",
+          "replace": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => last,\n    }\n}"
+        },
+        "w19_c16_owed_erase_flagged_family": {
+          "function": "rtdb_gc::owed_erase_step::flagged_family",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => false }\n}",
+          "replace": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => true }\n}"
+        },
+        "w19_c16_owed_erase_holds_pending": {
+          "function": "rtdb_gc::owed_erase_step::holds_pending",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds != 0\n}",
+          "replace": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds > 1\n}"
+        },
+        "w19_c16_owed_erase_ledger_floor": {
+          "function": "rtdb_gc::owed_erase_step::ledger_floor",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
+          "replace": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
+        },
+        "w19_c16_owed_erase_lost_start": {
+          "function": "rtdb_gc::owed_erase_step::lost_start",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
+          "replace": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
+        },
+        "w19_c16_owed_erase_named_loss": {
+          "function": "rtdb_gc::owed_erase_step::named_loss",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 0\n}",
+          "replace": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 1\n}"
+        },
+        "w19_c16_owed_erase_unpublished": {
+          "function": "rtdb_gc::owed_erase_step::unpublished",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position > published\n}",
+          "replace": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position >= published\n}"
+        },
+        "w22_c05_unrooted_earliest": {
+          "function": "rtdb_gc::unrooted_step::earliest",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "        Some(held) if held <= next => held,\n",
+          "replace": "        Some(held) if held >= next => held,\n"
+        },
+        "w22_c05_unrooted_known_time": {
+          "function": "rtdb_gc::unrooted_step::known_time",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "{ Some(time as u64) } else { None }",
+          "replace": "{ Some(time as u64) } else { Some(0) }"
+        },
+        "w22_c05_unrooted_lease_end": {
+          "function": "rtdb_gc::unrooted_step::lease_end",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "{ expires as i64 } else { i64::MAX }",
+          "replace": "{ expires as i64 } else { 0 }"
+        },
+        "w22_c05_unrooted_lease_is_over": {
+          "function": "rtdb_gc::unrooted_step::lease_is_over",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "    epoch < registered || lapsed\n",
+          "replace": "    epoch <= registered || lapsed\n"
+        },
+        "w22_c05_unrooted_may_wait": {
+          "function": "rtdb_gc::unrooted_step::may_wait",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "    epoch != 0 && lease_is_over(epoch, registered, lapsed)\n",
+          "replace": "    lease_is_over(epoch, registered, lapsed)\n"
+        },
+        "w22_c05_unrooted_next_look": {
+          "function": "rtdb_gc::unrooted_step::next_look",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "    if told { later } else { due }\n",
+          "replace": "    due\n"
+        },
+        "w22_c17_coverage_after_tombstone": {
+          "function": "rtdb_gc::coverage::coverage_step::after_tombstone",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "    None => Lookup::Retirement,\n        Some(_) => Lookup::Resolved(drop_end",
+          "replace": "    None => Lookup::Resolved(None),\n        Some(_) => Lookup::Resolved(drop_end"
+        },
+        "w22_c17_coverage_drop_end": {
+          "function": "rtdb_gc::coverage::coverage_step::drop_end",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "        Some(Ending::Drop(end)) => Some(end),\n        Some(Ending::Other)",
+          "replace": "        Some(Ending::Drop(end)) => None,\n        Some(Ending::Other)"
+        },
+        "w22_c17_coverage_has_gap": {
+          "function": "rtdb_gc::coverage::coverage_step::has_gap",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "    count != 0",
+          "replace": "    count == 0"
+        },
+        "w22_c17_coverage_incident_matches": {
+          "function": "rtdb_gc::coverage::coverage_step::incident_matches",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "Some(at) => at == end",
+          "replace": "Some(at) => at != end"
+        },
+        "w22_c17_coverage_needs_ending": {
+          "function": "rtdb_gc::coverage::coverage_step::needs_ending",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "    !known",
+          "replace": "    known"
+        },
+        "w22_c17_coverage_needs_sort": {
+          "function": "rtdb_gc::coverage::coverage_step::needs_sort",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "if ranges.len() < 2 { return false; }",
+          "replace": "if ranges.len() < 2 { return true; }"
+        },
+        "w22_c17_coverage_range_ordered": {
+          "function": "rtdb_gc::coverage::coverage_step::range_ordered",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "{ left.1 <= right.1 }",
+          "replace": "{ left.1 > right.1 }"
+        },
+        "w22_c17_coverage_search_gaps": {
+          "function": "rtdb_gc::coverage::coverage_step::search_gaps",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "    inside && end != 0",
+          "replace": "    inside || end != 0"
+        },
+        "w23_c19_family_points_step_additional_root": {
+          "function": "rtdb_gc::family_points_step::additional_root",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    match candidate { Some((root, present)) => unlisted(root, present), None => None }\n",
+          "replace": "    match candidate { Some((root, _)) => Some(root), None => None }\n"
+        },
+        "w23_c19_family_points_step_complete_copy": {
+          "function": "rtdb_gc::family_points_step::complete_copy",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    if !whole { None } else { Some(object) }\n",
+          "replace": "    if !whole { Some(object) } else { None }\n"
+        },
+        "w23_c19_family_points_step_history_answer": {
+          "function": "rtdb_gc::family_points_step::history_answer",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    match answer { Ok(whole) => Ok(complete_copy(object, whole)), Err(e) => Err(e) }\n",
+          "replace": "    match answer { Ok(whole) => Ok(complete_copy(object, whole)), Err(_) => Ok(None) }\n"
+        },
+        "w23_c19_family_points_step_read_bytes": {
+          "function": "rtdb_gc::family_points_step::read_bytes",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    match read { Ok(bytes) => Ok(Some(bytes)), Err(e) => read_error(e, missing) }\n",
+          "replace": "    match read { Ok(_) => Ok(None), Err(e) => read_error(e, missing) }\n"
+        },
+        "w23_c19_family_points_step_read_error": {
+          "function": "rtdb_gc::family_points_step::read_error",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    if missing { Ok(None) } else { Err(error) }\n",
+          "replace": "    if missing { Err(error) } else { Ok(None) }\n"
+        },
+        "w23_c19_family_points_step_root_valid": {
+          "function": "rtdb_gc::family_points_step::root_valid",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    match checked { Ok(_) => true, Err(_) => false }\n",
+          "replace": "    match checked { Ok(_) => false, Err(_) => true }\n"
+        },
+        "w23_c19_family_points_step_unlisted": {
+          "function": "rtdb_gc::family_points_step::unlisted",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    if present { None } else { Some(root) }\n",
+          "replace": "    if present { Some(root) } else { None }\n"
+        },
+        "w23_c19_family_points_step_validated_bytes": {
+          "function": "rtdb_gc::family_points_step::validated_bytes",
+          "file": "rust/crates/gc/src/family_points_step.rs",
+          "find": "    if root_valid(checked) { Some(bytes) } else { None }\n",
+          "replace": "    if root_valid(checked) { None } else { Some(bytes) }\n"
+        },
+        "w24_c17_history_floor_archive_blocks": {
+          "function": "rtdb_gc::history_floor_step::archive_blocks",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    !holds_none_below",
+          "replace": "    holds_none_below"
+        },
+        "w24_c17_history_floor_caught_up": {
+          "function": "rtdb_gc::history_floor_step::caught_up",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    active == collected",
+          "replace": "    active != collected"
+        },
+        "w24_c17_history_floor_collection_target": {
+          "function": "rtdb_gc::history_floor_step::collection_target",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "if needs_collection(required, collected) { Some(required) }",
+          "replace": "if needs_collection(required, collected) { Some(active) }"
+        },
+        "w24_c17_history_floor_inventory_incomplete": {
+          "function": "rtdb_gc::history_floor_step::inventory_incomplete",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    missing != 0 || damaged != 0",
+          "replace": "    missing != 0 && damaged != 0"
+        },
+        "w24_c17_history_floor_needs_collection": {
+          "function": "rtdb_gc::history_floor_step::needs_collection",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    required > collected",
+          "replace": "    required >= collected"
+        },
+        "w24_c17_history_floor_older_copy_blocks": {
+          "function": "rtdb_gc::history_floor_step::older_copy_blocks",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    writer_floor < required",
+          "replace": "    writer_floor <= required"
+        },
+        "w24_c17_history_floor_required_position": {
+          "function": "rtdb_gc::history_floor_step::required_position",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    if raised < active { raised }",
+          "replace": "    if raised < active { active }"
+        },
+        "w24_c17_history_floor_still_owed": {
+          "function": "rtdb_gc::history_floor_step::still_owed",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    settled < required",
+          "replace": "    settled > required"
+        },
+        "w24_c17_history_floor_writer_must_prune": {
+          "function": "rtdb_gc::history_floor_step::writer_must_prune",
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "    !serves || fork",
+          "replace": "    !serves && fork"
+        },
+        "w24_c18_late_erase_by_position": {
+          "function": "rtdb_gc::late_erase_step::by_position",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    if at == next { None } else { Some(next > at) }\n",
+          "replace": "    if at == next { None } else { Some(next < at) }\n"
+        },
+        "w24_c18_late_erase_kept_root": {
+          "function": "rtdb_gc::late_erase_step::kept_root",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    if same_database(owner, db) { Some(root) } else { None }\n",
+          "replace": "    Some(root)\n"
+        },
+        "w24_c18_late_erase_newest_root": {
+          "function": "rtdb_gc::late_erase_step::newest_root",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    if prefer_next(held.0, next.0, digest_ge) { next } else { held }\n",
+          "replace": "    held\n"
+        },
+        "w24_c18_late_erase_point_lost": {
+          "function": "rtdb_gc::late_erase_step::point_lost",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    match complete { Some(_) => false, None => true }\n",
+          "replace": "    match complete { Some(_) => true, None => false }\n"
+        },
+        "w24_c18_late_erase_prefer_next": {
+          "function": "rtdb_gc::late_erase_step::prefer_next",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    match by_position(at, next) { Some(later) => later, None => digest_ge }\n",
+          "replace": "    match by_position(at, next) { Some(later) => later, None => !digest_ge }\n"
+        },
+        "w24_c18_late_erase_same_database": {
+          "function": "rtdb_gc::late_erase_step::same_database",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    owner == db\n",
+          "replace": "    owner != db\n"
+        },
+        "w24_c18_late_erase_take_error": {
+          "function": "rtdb_gc::late_erase_step::take_error",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    if damaged { Ok(Some(error)) } else { Err(error) }\n",
+          "replace": "    Ok(Some(error))\n"
+        },
+        "w24_c18_late_erase_take_result": {
+          "function": "rtdb_gc::late_erase_step::take_result",
+          "file": "rust/crates/gc/src/late_erase_step.rs",
+          "find": "    match taken { Ok(()) => Ok(None), Err(error) => take_error(error, damaged) }\n",
+          "replace": "    match taken { Ok(()) => Ok(None), Err(error) => Err(error) }\n"
+        },
+        "w24_c19_retirement_seals_advance": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::advance",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "    if visited(previous, reason) { return None; }\n",
+          "replace": "    if !visited(previous, reason) { return None; }\n"
+        },
+        "w24_c19_retirement_seals_holds": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::holds",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "        None | Some(Mark::Unfollowed) => false,\n",
+          "replace": "        None | Some(Mark::Unfollowed) => true,\n"
+        },
+        "w24_c19_retirement_seals_initial": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::initial",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "        Reason::Loss => Mark::Unfollowed,\n",
+          "replace": "        Reason::Loss => Mark::Waiting,\n"
+        },
+        "w24_c19_retirement_seals_lost": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::lost",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "        Some(Mark::Unfollowed) | Some(Mark::Both) => true,\n",
+          "replace": "        Some(Mark::Unfollowed) | Some(Mark::Both) => false,\n"
+        },
+        "w24_c19_retirement_seals_mark_for": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::mark_for",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "        Reason::Loss => with_loss(previous),\n",
+          "replace": "        Reason::Loss => with_wait(previous),\n"
+        },
+        "w24_c19_retirement_seals_visited": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::visited",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "        Reason::Wait => holds(mark),\n",
+          "replace": "        Reason::Wait => lost(mark),\n"
+        },
+        "w24_c19_retirement_seals_with_loss": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::with_loss",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "    if holds(mark) { Mark::Both } else { initial(Reason::Loss) }\n",
+          "replace": "    Mark::Unfollowed\n"
+        },
+        "w24_c19_retirement_seals_with_wait": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::with_wait",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "    if lost(mark) { Mark::Both } else { initial(Reason::Wait) }\n",
+          "replace": "    Mark::Waiting\n"
+        },
+        "w25_c04_roots_below_cut": {
+          "function": "rtdb_gc::root_objects_step::below_cut",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "Some(at) => at < before,",
+          "replace": "Some(at) => at <= before,"
+        },
+        "w25_c04_roots_is_checkpoint": {
+          "function": "rtdb_gc::root_objects_step::is_checkpoint",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "    held == through && same_root\n}",
+          "replace": "    held == through\n}"
+        },
+        "w25_c04_roots_reference_of": {
+          "function": "rtdb_gc::root_objects_step::reference_of",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "Some(false) => Reference::Orphaned,",
+          "replace": "Some(false) => Reference::Unread,"
+        },
+        "w25_c04_roots_unreferenced_root": {
+          "function": "rtdb_gc::root_objects_step::unreferenced_root",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "if owned { Ok(Some(root)) } else { Ok(None) }",
+          "replace": "Ok(Some(root))"
+        },
+        "w25_c05_last_word_joined": {
+          "function": "rtdb_gc::last_word_step::joined",
+          "file": "rust/crates/gc/src/last_word_step.rs",
+          "find": "pass: held.pass || found.pass",
+          "replace": "pass: found.pass"
+        },
+        "w25_c05_last_word_nothing_open": {
+          "function": "rtdb_gc::last_word_step::nothing_open",
+          "file": "rust/crates/gc/src/last_word_step.rs",
+          "find": "-> Open {\n    Open { issuer: false, pass: false, elsewhere: false }\n}\n\n/// One more",
+          "replace": "-> Open {\n    Open { issuer: false, pass: true, elsewhere: false }\n}\n\n/// One more"
+        },
+        "w25_c05_last_word_relative": {
+          "function": "rtdb_gc::last_word_step::relative",
+          "file": "rust/crates/gc/src/last_word_step.rs",
+          "find": "if database != issuer {",
+          "replace": "if database == issuer {"
+        },
+        "w25_c05_last_word_settled_end": {
+          "function": "rtdb_gc::last_word_step::settled_end",
+          "file": "rust/crates/gc/src/last_word_step.rs",
+          "find": "Some(until) => Some((end, until))",
+          "replace": "Some(_) => None"
+        },
+        "w25_c05_last_word_unless_absent": {
+          "function": "rtdb_gc::last_word_step::unless_absent",
+          "file": "rust/crates/gc/src/last_word_step.rs",
+          "find": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n    }\n}\n\n/// A lost",
+          "replace": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Err(error) } else { Ok(None) },\n    }\n}\n\n/// A lost"
+        },
+        "w25_c06_review_is_late": {
+          "function": "rtdb_gc::retirement_review_step::is_late",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "{ Some(counted) => !counted, None => true }",
+          "replace": "{ Some(counted) => !counted, None => false }"
+        },
+        "w25_c06_review_is_passed": {
+          "function": "rtdb_gc::retirement_review_step::is_passed",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "Some(through) => position <= through, None => false }\n}\n\n/// How many",
+          "replace": "Some(through) => position < through, None => false }\n}\n\n/// How many"
+        },
+        "w25_c06_review_is_proven": {
+          "function": "rtdb_gc::retirement_review_step::is_proven",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "    clean || walked\n",
+          "replace": "    walked\n"
+        },
+        "w25_c06_review_passed_entries": {
+          "function": "rtdb_gc::retirement_review_step::passed_entries",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "{ return count; }",
+          "replace": "{ return 0; }"
+        },
+        "w25_c06_review_read_beside": {
+          "function": "rtdb_gc::retirement_review_step::read_beside",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "{ Some(at) => at, None => position }",
+          "replace": "{ Some(_) => position, None => position }"
+        },
+        "w25_c06_review_telling": {
+          "function": "rtdb_gc::retirement_review_step::telling",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "        None => if reviewed { Told::Settled } else { Told::Nothing },\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        None => Told::Settled,\n    }\n}\n\n#[cfg(test)]"
+        },
+        "w29_c07_disposal_is_placed": {
+          "function": "rtdb_gc::disposal_evidence_w29_step::is_placed",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+          "find": "    ended || living\n",
+          "replace": "    ended\n"
+        },
+        "w29_c07_disposal_retirement_agrees": {
+          "function": "rtdb_gc::disposal_evidence_w29_step::retirement_agrees",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(_) => true,\n"
+        },
+        "w29_c07_disposal_same_admission": {
+          "function": "rtdb_gc::disposal_evidence_w29_step::same_admission",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+          "find": "    same_ending && same_parent\n",
+          "replace": "    same_ending\n"
+        },
+        "w32_c08_collection_is_founder": {
+          "function": "rtdb_gc::collection_w32_step::is_founder",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
+          "find": "-> bool {\n    founder == database\n",
+          "replace": "-> bool {\n    founder >= database\n",
+          "defect": "A member counts as the founder of its family where it is not."
+        },
+        "w32_c08_collection_is_object_of": {
+          "function": "rtdb_gc::collection_w32_step::is_object_of",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
+          "find": "    asked && same\n",
+          "replace": "    same\n",
+          "defect": "Without a root, an object that names none counts as its object."
+        },
+        "w32_c08_collection_is_other": {
+          "function": "rtdb_gc::collection_w32_step::is_other",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
+          "find": "    member != database\n",
+          "replace": "    member >= database\n",
+          "defect": "The database that ends counts as another member."
+        },
+        "w32_c08_collection_is_swept": {
+          "function": "rtdb_gc::collection_w32_step::is_swept",
+          "file": "rust/crates/gc/src/collection_w32_step.rs",
+          "find": "    !kept && !registered\n",
+          "replace": "    !kept\n",
+          "defect": "A database whose root register stands counts as gone."
+        },
+        "w34_c09_owed_erase_masked_above": {
+          "function": "rtdb_gc::owed_erase_w34_step::masked_above",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
+          "find": "last_masking > rooted\n",
+          "replace": "last_masking >= rooted\n"
+        },
+        "w34_c09_owed_erase_told_wait": {
+          "function": "rtdb_gc::owed_erase_w34_step::told_wait",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
+          "find": "if impossible { wait } else { owed }",
+          "replace": "if impossible { owed } else { wait }"
+        },
+        "w34_c09_owed_erase_unnamed_above": {
+          "function": "rtdb_gc::owed_erase_w34_step::unnamed_above",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
+          "find": "if at > rooted { at } else { rooted }",
+          "replace": "if at > rooted { rooted } else { at }"
+        },
+        "w41-c02-root-objects-inherits": {
+          "function": "rtdb_gc::root_objects_w41_step::inherits",
+          "file": "rust/crates/gc/src/root_objects_w41_step.rs",
+          "find": "        Content::Published | Content::Empty => false,",
+          "replace": "        Content::Published => false,\n        Content::Empty => true,"
+        },
+        "w41-c02-root-objects-is-birth-root": {
+          "function": "rtdb_gc::root_objects_w41_step::is_birth_root",
+          "file": "rust/crates/gc/src/root_objects_w41_step.rs",
+          "find": "        Content::Empty | Content::Forked | Content::Imported => true,",
+          "replace": "        Content::Empty | Content::Forked | Content::Imported => false,"
         }
       }
     },

@@ -23,6 +23,7 @@ verus = [
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format/verus",
+    "rtdb-gc/verus",
     "rtdb-history/verus",
     "rtdb-ipc/verus",
     "rtdb-log/verus",
@@ -62,6 +63,7 @@ bytes.workspace = true
 ciborium.workspace = true
 futures.workspace = true
 rtdb-format.workspace = true
+rtdb-gc.workspace = true
 rtdb-ipc.workspace = true
 rtdb-history.workspace = true
 rtdb-file-rewrite.workspace = true

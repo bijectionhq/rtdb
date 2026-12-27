@@ -10,7 +10,7 @@ mod column_step;
 mod name_step;
 #[path = "../../../rust/crates/cell/src/keeper_releases_step.rs"]
 mod keeper_releases_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/coverage_step.rs"]
+#[path = "../../../rust/crates/gc/src/coverage_step.rs"]
 mod coverage_step;
 
 mod laws;

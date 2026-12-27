@@ -12,7 +12,8 @@ use rtdb_value::{error::AnomalyCategory, id::{EntityId, TableRef}, ordered::Stru
 use sha2::{Digest, Sha256};
 
 use super::*;
-use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, LossReleaseRefusal, Reclamation};
+use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, Reclamation};
+use rtdb_gc::loss::LossReleaseRefusal;
 use rtdb_fold_persisted::durable_roots::ForkCut;
 use crate::test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all, open_leaf};
 

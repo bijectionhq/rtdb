@@ -10,7 +10,7 @@ mod encounters_w29_step;
 mod cut_evidence_w29_step;
 #[path = "../../../rust/crates/writer/src/pipeline/fork/fork_w29_step.rs"]
 mod fork_w29_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs"]
+#[path = "../../../rust/crates/gc/src/disposal_evidence_w29_step.rs"]
 mod disposal_evidence_w29_step;
 
 mod laws;

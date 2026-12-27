@@ -17,7 +17,7 @@ mod outside_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/joins.rs"]
 mod joins;
 
-#[path = "../../../rust/crates/erasure/src/passes/reach_step.rs"]
+#[path = "../../../rust/crates/gc/src/reach_step.rs"]
 mod reach_step;
 
 mod laws;

@@ -16,10 +16,10 @@
   ],
   "required_functions": {
     "proof::operand_step::weigh_operand": "rust/crates/text/src/score/operand_step.rs",
-    "proof::root_objects_step::below_cut": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-    "proof::root_objects_step::is_checkpoint": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-    "proof::root_objects_step::reference_of": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
-    "proof::root_objects_step::unreferenced_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+    "proof::root_objects_step::below_cut": "rust/crates/gc/src/root_objects_step.rs",
+    "proof::root_objects_step::is_checkpoint": "rust/crates/gc/src/root_objects_step.rs",
+    "proof::root_objects_step::reference_of": "rust/crates/gc/src/root_objects_step.rs",
+    "proof::root_objects_step::unreferenced_root": "rust/crates/gc/src/root_objects_step.rs",
     "proof::placement_step::locality_key": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
     "proof::placement_step::placed_or_home": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
     "proof::placement_step::stated": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
@@ -150,14 +150,14 @@
       "defect": "Takes the root at the position that a bounded pass must keep.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "find": "Some(at) => at < before,",
           "replace": "Some(at) => at <= before,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "function": "below_cut",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Takes a checkpoint of another root at the same position for the newest root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "find": "    held == through && same_root\n}",
           "replace": "    held == through\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "function": "is_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Gives up the root of a born child that lost its records.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "find": "Some(false) => Reference::Orphaned,",
           "replace": "Some(false) => Reference::Unread,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "function": "reference_of",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Keeps the root of another database as one of this database.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "find": "if owned { Ok(Some(root)) } else { Ok(None) }",
           "replace": "Ok(Some(root))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
           "function": "unreferenced_root",
           "category": "postcondition not satisfied"
         }

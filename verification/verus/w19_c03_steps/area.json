@@ -41,7 +41,7 @@
     "proof::patch_step::loses_none": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::has_fixed_pages": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::names_patches": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
-    "proof::checkpoint_step::stands_for": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
+    "proof::checkpoint_step::stands_for": "rust/crates/gc/src/checkpoint_step.rs",
     "proof::laws::a_changed_digest_rejects_the_descriptor": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::crossed_bounds_are_empty": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::missed_erase_search": "verification/verus/w19_c03_steps/laws.rs",
@@ -572,14 +572,14 @@
       "defect": "Carries a checkpoint of another root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
+          "file": "rust/crates/gc/src/checkpoint_step.rs",
           "find": "        Some(at) => same && names && at == through,\n",
           "replace": "        Some(at) => same && at == through,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
+          "file": "rust/crates/gc/src/checkpoint_step.rs",
           "function": "stands_for",
           "category": "postcondition not satisfied"
         }

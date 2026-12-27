@@ -9,9 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::custody::reader_takes": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-    "proof::custody::standing": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
-    "proof::custody::still_published": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+    "proof::custody::reader_takes": "rust/crates/gc/src/root_custody.rs",
+    "proof::custody::standing": "rust/crates/gc/src/root_custody.rs",
+    "proof::custody::still_published": "rust/crates/gc/src/root_custody.rs",
     "proof::laws::a_custodian_blocks_name_release": "verification/verus/upload_claim/laws.rs",
     "proof::laws::a_provisional_reader_only_holds": "verification/verus/upload_claim/laws.rs",
     "proof::laws::a_new_epoch_requires_a_new_read": "verification/verus/upload_claim/laws.rs",
@@ -27,14 +27,14 @@
       "defect": "A foreign root with the same coordinates can take custody without a pin or birth.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "file": "rust/crates/gc/src/root_custody.rs",
           "find": "    birth || pinned || (owner == reader && published)",
           "replace": "    birth || pinned || published"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "file": "rust/crates/gc/src/root_custody.rs",
           "function": "reader_takes",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "A provisional reader loses protection before publication.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "file": "rust/crates/gc/src/root_custody.rs",
           "find": "else if live || pinned || birth { Standing::Hold }",
           "replace": "else if pinned || birth { Standing::Hold }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "file": "rust/crates/gc/src/root_custody.rs",
           "function": "standing",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "An intervening writer epoch counts as the pass's own register.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "file": "rust/crates/gc/src/root_custody.rs",
           "find": "    observed == registered && published",
           "replace": "    observed >= registered && published"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/rooted/custody.rs",
+          "file": "rust/crates/gc/src/root_custody.rs",
           "function": "still_published",
           "category": "postcondition not satisfied"
         }

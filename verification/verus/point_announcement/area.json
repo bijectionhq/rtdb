@@ -7,10 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::announcement::answer_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
-    "proof::announcement::point_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "proof::announcement::answer_holds": "rust/crates/gc/src/announcement.rs",
+    "proof::announcement::point_holds": "rust/crates/gc/src/announcement.rs",
     "proof::laws::a_candidate_requires_a_known_miss": "verification/verus/point_announcement/laws.rs",
-    "proof::announcement::can_claim": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "proof::announcement::can_claim": "rust/crates/gc/src/announcement.rs",
     "proof::laws::an_answer_counts_for_every_earlier_root": "verification/verus/point_announcement/laws.rs",
     "proof::laws::no_older_point_claims_either": "verification/verus/point_announcement/laws.rs"
   },
@@ -19,14 +19,14 @@
       "defect": "A damaged catalog is treated as a confirmed miss.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "find": "!matches!(named, Some(false))",
           "replace": "matches!(named, Some(true))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "function": "point_holds",
           "category": "postcondition not satisfied"
         }
@@ -36,14 +36,14 @@
       "defect": "A pass deletes what a point names that was announced after the answer was read.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "find": "    if newest == read_for { return same; }",
           "replace": "    if newest == read_for { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "function": "answer_holds",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +53,14 @@
       "defect": "The member published a newer root since, and the pass does not ask for its announcement.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "find": "    newest < read_for\n}",
           "replace": "    newest != read_for\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "function": "answer_holds",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +70,14 @@
       "defect": "The first point of a database is sent, and a pass over a relative deletes one of its objects.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "find": "        None => true,\n    }\n}\n\n#[cfg(test)]",
           "replace": "        None => false,\n    }\n}\n\n#[cfg(test)]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "file": "rust/crates/gc/src/announcement.rs",
           "function": "can_claim",
           "category": "postcondition not satisfied"
         }

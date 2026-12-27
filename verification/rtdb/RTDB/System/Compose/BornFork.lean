@@ -28,7 +28,7 @@ object of the fork after that instant.
 A pass does not read both at once, so its readings need an order: whoever has no root is read after everyone who could have
 let its files go (`a_fork_without_a_root_is_read_after_its_parent`). Every walk keeps that order by one function
 (`rtdb_reclaim::reading_order::onward`, Verus `reclaim_kernel_step`: `Settled` only of readings `in_order`), wherever it starts
-(`rtdb_reclaim::reach`, `passes::reach::reader_of`, `rtdb_reclaim::OutsideWalk`): a member without a root counts only
+(`rtdb_reclaim::reach`, `rtdb_gc::reach::reader_of`, `rtdb_reclaim::OutsideWalk`): a member without a root counts only
 if its reading began after that of every visited member with a root had ended, and is read again otherwise. An erase starts a
 walk at every member of its scope, so it can read the fork first, and the next file is judged over what that walk read. The
 control `a_fork_read_before_its_parent_is_missed` is that sequence. The same function

@@ -4,7 +4,7 @@
 mod receipt_admission_step;
 #[path = "../../../rust/crates/unit-store/src/publication/ending_step.rs"]
 mod ending_step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/history_floor_step.rs"]
+#[path = "../../../rust/crates/gc/src/history_floor_step.rs"]
 mod history_floor_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/fence_edits_step.rs"]
 mod fence_edits_step;

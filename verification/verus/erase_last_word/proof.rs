@@ -10,7 +10,7 @@ pub mod register {
 
 #[path = "../../../rust/crates/erase-ledger/src/purge_archive/receipt_step.rs"]
 mod step;
-#[path = "../../../rust/crates/erasure/src/passes/collection/last_word/word.rs"]
+#[path = "../../../rust/crates/gc/src/last_word.rs"]
 mod word;
 
 mod laws;

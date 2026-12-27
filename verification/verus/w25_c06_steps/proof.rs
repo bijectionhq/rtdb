@@ -13,7 +13,7 @@ mod admission_step;
 mod join_step;
 #[path = "../../../rust/crates/tx-contract/src/diagnostic/charges.rs"]
 mod charges;
-#[path = "../../../rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs"]
+#[path = "../../../rust/crates/gc/src/retirement_review_step.rs"]
 mod review_step;
 
 mod laws;

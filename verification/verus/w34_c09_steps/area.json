@@ -26,9 +26,9 @@
     "proof::witness_w34_step::asks_every_place": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
     "proof::witness_w34_step::guard_ends": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
     "proof::witness_w34_step::live_generation": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
-    "proof::owed_erase_w34_step::masked_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-    "proof::owed_erase_w34_step::unnamed_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-    "proof::owed_erase_w34_step::told_wait": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+    "proof::owed_erase_w34_step::masked_above": "rust/crates/gc/src/owed_erase_w34_step.rs",
+    "proof::owed_erase_w34_step::unnamed_above": "rust/crates/gc/src/owed_erase_w34_step.rs",
+    "proof::owed_erase_w34_step::told_wait": "rust/crates/gc/src/owed_erase_w34_step.rs",
     "proof::laws::a_page_that_goes_on_names_no_position": "verification/verus/w34_c09_steps/laws.rs",
     "proof::laws::an_unnamed_erase_is_above_mark_and_root": "verification/verus/w34_c09_steps/laws.rs",
     "proof::laws::more_places_never_count_less": "verification/verus/w34_c09_steps/laws.rs"
@@ -208,14 +208,14 @@
       "defect": "An erase at the newest root counts as unpublished.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
           "find": "last_masking > rooted\n",
           "replace": "last_masking >= rooted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
           "function": "masked_above",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "The names start at the lower of the mark and the root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
           "find": "if at > rooted { at } else { rooted }",
           "replace": "if at > rooted { rooted } else { at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
           "function": "unnamed_above",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "A family that settles nothing is told as the wait.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
           "find": "if impossible { wait } else { owed }",
           "replace": "if impossible { owed } else { wait }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
           "function": "told_wait",
           "category": "postcondition not satisfied"
         }

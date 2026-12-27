@@ -122,7 +122,7 @@
   "tempfile": []
  },
  "L-observe": {
-  "tracing": ["adapter-server", "auth", "cell", "cell-due", "collection", "database", "erase-ledger", "erasure", "fold-persisted", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "session", "trust", "tx", "writer"]
+  "tracing": ["adapter-server", "auth", "cell", "cell-due", "collection", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "session", "trust", "tx", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]

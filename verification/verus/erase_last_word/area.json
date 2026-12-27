@@ -14,13 +14,13 @@
     "laws"
   ],
   "required_functions": {
-    "proof::word::past_deadline": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::past_deadline": "rust/crates/gc/src/last_word.rs",
     "proof::laws::outside_evidence_waits_for_a_strict_witness": "verification/verus/erase_last_word/laws.rs",
-    "proof::word::issuer_destroyed": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-    "proof::word::include_relative": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::issuer_destroyed": "rust/crates/gc/src/last_word.rs",
+    "proof::word::include_relative": "rust/crates/gc/src/last_word.rs",
     "proof::laws::doubt_survives_settlement": "verification/verus/erase_last_word/laws.rs",
-    "proof::word::word": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-    "proof::word::waits": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::word": "rust/crates/gc/src/last_word.rs",
+    "proof::word::waits": "rust/crates/gc/src/last_word.rs",
     "proof::laws::a_hold_keeps_the_ledger": "verification/verus/erase_last_word/laws.rs",
     "proof::laws::the_deadline_ends_the_wait": "verification/verus/erase_last_word/laws.rs",
     "proof::laws::a_relative_does_not_keep_a_hopeless_wait": "verification/verus/erase_last_word/laws.rs",
@@ -37,10 +37,10 @@
     "proof::laws::a_debt_after_the_last_word_is_told": "verification/verus/erase_last_word/laws.rs",
     "proof::step::proposing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
     "proof::laws::no_proposal_passes_over_a_debt": "verification/verus/erase_last_word/laws.rs",
-    "proof::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-    "proof::word::review_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-    "proof::word::repair": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-    "proof::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::publication_need": "rust/crates/gc/src/last_word.rs",
+    "proof::word::review_need": "rust/crates/gc/src/last_word.rs",
+    "proof::word::repair": "rust/crates/gc/src/last_word.rs",
+    "proof::word::may_judge": "rust/crates/gc/src/last_word.rs",
     "proof::laws::no_earlier_judgment_reopens": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
@@ -48,14 +48,14 @@
       "defect": "An exact lower bound at the deadline ends a wait too early.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "Some(at) => at > deadline, None => false",
           "replace": "Some(at) => at >= deadline, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "past_deadline",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
       "defect": "Keeper silence is treated as proof the legal deadline passed.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "Some(at) => at > deadline, None => false",
           "replace": "Some(at) => at > deadline, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "past_deadline",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +82,14 @@
       "defect": "A lost region is ignored.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "gone && !lost_region",
           "replace": "gone"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "issuer_destroyed",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "The last settlement clears earlier doubt.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "prior && settled",
           "replace": "settled"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "include_relative",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Past the legal deadline a customer is told that the content is destroyed although a legal hold keeps it.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "    if asked.held || !asked.destroyed { return Word::Wait; }\n",
           "replace": "    if (asked.held && !asked.late) || !asked.destroyed { return Word::Wait; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "The record is stored while objects or keys of the ended database are left.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "    if asked.held || !asked.destroyed { return Word::Wait; }\n",
           "replace": "    if asked.held { return Word::Wait; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "A relative lives on, and no audit says that its files are clean, yet the content is told as destroyed.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "    if asked.read && (asked.needs_pass || asked.open_elsewhere) { return Word::Wait; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "A line that waits for the ended issuer itself keeps the erase pending.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "if asked.needs_issuer || asked.needs_pass || asked.late { Word::Unproven }",
           "replace": "if asked.needs_pass || asked.late { Word::Unproven }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "One erase that waits is passed over, and the ledger goes.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "if matches!(words[at], Word::Wait) { return true; }",
           "replace": "if matches!(words[at], Word::Wait) { return at == 0; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "waits",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +274,14 @@
       "defect": "A pass stops after it gave the receipt up, the open line closes, and the erase waits past the legal deadline for a receipt that can not come.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "    if asked.given_up { return Word::Unproven; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +359,14 @@
       "defect": "A relative's publication is declared impossible.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "if issuer { Needs::Issuer } else { Needs::Pass }",
           "replace": "Needs::Issuer"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "publication_need",
           "category": "postcondition not satisfied"
         }
@@ -376,14 +376,14 @@
       "defect": "A relative's log is treated as the issuer's remains.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "if issuer { Needs::OwnReview } else { Needs::Elsewhere }",
           "replace": "Needs::OwnReview"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "review_need",
           "category": "postcondition not satisfied"
         }
@@ -393,14 +393,14 @@
       "defect": "Loss of the sealing key is treated as a retryable read.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "if damaged || lost { Some(Repair::RestoreCopy) }",
           "replace": "if damaged { Some(Repair::RestoreCopy) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "repair",
           "category": "postcondition not satisfied"
         }
@@ -410,14 +410,14 @@
       "defect": "The pass judges missing lines despite a legal hold.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "find": "    !held && gone\n",
           "replace": "    gone\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "file": "rust/crates/gc/src/last_word.rs",
           "function": "may_judge",
           "category": "postcondition not satisfied"
         }

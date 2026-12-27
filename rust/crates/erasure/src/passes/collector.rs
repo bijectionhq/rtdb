@@ -13,9 +13,7 @@ use uuid::Uuid;
 use super::collection::{DisposalProgress, Reclamation, disposal_evidence::{self, Finding, UnreadInquiry, UnreadWait}};
 use super::owed_erase::{NoPublisher, OwedErases};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod collector_step;
-use collector_step::{Found, WaitTold};
+use rtdb_gc::collector_step::{self, Found, WaitTold};
 
 /// What the order of a drop lets its disposal conclude when part of the log is not certified.
 pub struct DropOrder<'a> {
@@ -164,7 +162,7 @@ impl Collector {
             let Some(Finding::Incident(incident)) = finding.filter(|finding| {
                 collector_step::is_admitted_incident(found(Some(finding)), admission.database().as_u128(), database.as_u128())
             }) else {
-                return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE, "The admitted unread range has no incident"));
+                return Err(Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE, "The admitted unread range has no incident"));
             };
             // The alert goes first. A stored record admits the disposal, so a pass that stops between the two repeats the alert.
             super::erasure::ErasureIncident::DisposedUnread { incident: incident.clone() }.raise(self.storage.incidents());
@@ -236,7 +234,7 @@ impl Collector {
         if let Some(wait) = wait {
             super::erasure::ErasureIncident::DisposalWaits { database, wait }.raise(self.storage.incidents());
         }
-        Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+        Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
             format!("The database's generation range is not certified for disposal{reason}"))
     }
 

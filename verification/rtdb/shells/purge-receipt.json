@@ -88,7 +88,9 @@
       "rust/crates/cell-records/src/**/*.rs",
       "rust/crates/cell-membership/src/**/*.rs",
       "rust/crates/cell-due/src/**/*.rs",
-      "rust/crates/writer/src/**/*.rs"
+      "rust/crates/writer/src/**/*.rs",
+      "rust/crates/restore-plan/src/**/*.rs",
+      "rust/crates/dues/src/**/*.rs"
     ],
     "forbid": {
       "the family wake due, its DueKind and its reserved decode shims are deleted outright (a hard cutover, no reader of pre-cutover state), and the peer ResolveFamily: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)": "\\b(?:arm_family_resolution|resolve_family_member|resolve_family_in_pool|resolve_family_here|DuePurpose::ResolveFamily|DueKey::ResolveFamily|Request::ResolveFamily)\\b|\\bfamily_resolution\\(|\\bResolveFamily \\{ member:|\\bResolveFamily\\b|\\bRetiredPurpose\\b|\\blive_entries\\b|\\bReportedPurpose\\b|\\bfamily_erase_position\\b"

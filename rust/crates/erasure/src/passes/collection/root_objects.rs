@@ -32,13 +32,7 @@ use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod root_objects_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod root_objects_w41_step;
-
-use root_objects_step::{Reference, Unnamed};
-use root_objects_w41_step::{Content, inherits, is_birth_root};
+use rtdb_gc::{coverage::StoredGenerations, root_objects_step::{self, Reference, Unnamed}, root_objects_w41_step::{Content, inherits, is_birth_root}};
 
 /// How many closed names one pass pays for at once.
 const RESUMED_AT_ONCE: usize = 16;
@@ -78,7 +72,7 @@ pub(super) async fn retire_root_objects(
         return Ok(0);
     }
     // Root objects are kept while any generation the database still stores is uncertified (Pass D law 5).
-    if super::coverage::StoredGenerations::read(store.as_ref(), domain, db).await?.stored() != Coverage::Known {
+    if StoredGenerations::read(store.as_ref(), domain, db).await?.stored() != Coverage::Known {
         return Ok(0);
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through, newest.root_publish.root), store.clone(), names, cache, codec).await?;

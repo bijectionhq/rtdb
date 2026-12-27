@@ -1,6 +1,6 @@
 //! Storage projection for the reclamation kernel's disposal decision.
 
-use super::{Reclamation, coverage::StoredGenerations, lineage};
+use super::{Reclamation, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
@@ -17,14 +17,7 @@ use rtdb_unit_store::{collection_kind::{CollectionKind, OnDisposal}, scoped_path
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-#[path = "disposal_evidence_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod disposal_evidence_step;
-use disposal_evidence_step::{self as step, Fork, Import};
-#[path = "disposal_evidence_w29_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod disposal_evidence_w29_step;
-use disposal_evidence_w29_step as records_step;
+use rtdb_gc::{coverage::StoredGenerations, disposal_evidence_step::{self as step, Fork, Import}, disposal_evidence_w29_step as records_step};
 
 #[derive(Clone, Copy)]
 pub(in crate::passes) enum Ending {

@@ -12,7 +12,7 @@ mod number_bound;
 mod physical_step;
 #[path = "../../../rust/crates/plan/src/sorted_prefix.rs"]
 mod sorted_prefix;
-#[path = "../../../rust/crates/erasure/src/passes/owed_erase_step.rs"]
+#[path = "../../../rust/crates/gc/src/owed_erase_step.rs"]
 mod owed_erase_step;
 #[path = "../../../rust/crates/index/src/derive_step.rs"]
 mod derive_step;

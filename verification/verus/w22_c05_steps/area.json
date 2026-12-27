@@ -29,12 +29,12 @@
     "proof::spatial_join_step::left_page_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::nearest_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::join_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::unrooted_step::lease_end": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-    "proof::unrooted_step::lease_is_over": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-    "proof::unrooted_step::may_wait": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-    "proof::unrooted_step::known_time": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-    "proof::unrooted_step::next_look": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
-    "proof::unrooted_step::earliest": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+    "proof::unrooted_step::lease_end": "rust/crates/gc/src/unrooted_step.rs",
+    "proof::unrooted_step::lease_is_over": "rust/crates/gc/src/unrooted_step.rs",
+    "proof::unrooted_step::may_wait": "rust/crates/gc/src/unrooted_step.rs",
+    "proof::unrooted_step::known_time": "rust/crates/gc/src/unrooted_step.rs",
+    "proof::unrooted_step::next_look": "rust/crates/gc/src/unrooted_step.rs",
+    "proof::unrooted_step::earliest": "rust/crates/gc/src/unrooted_step.rs",
     "proof::predicates_step::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::spatial_read_step::distance_request": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
     "proof::spatial_read_step::is_readable": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
@@ -230,14 +230,14 @@
       "defect": "Ends a lease past the last instant at the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "find": "{ expires as i64 } else { i64::MAX }",
           "replace": "{ expires as i64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "function": "lease_end",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Takes the registered epoch for an ended one.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "find": "    epoch < registered || lapsed\n",
           "replace": "    epoch <= registered || lapsed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "function": "lease_is_over",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Lets the birth of a fork wait for a root.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "find": "    epoch != 0 && lease_is_over(epoch, registered, lapsed)\n",
           "replace": "    lease_is_over(epoch, registered, lapsed)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "function": "may_wait",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Tells a time before the epoch as the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "find": "{ Some(time as u64) } else { None }",
           "replace": "{ Some(time as u64) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "function": "known_time",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "Looks again at once at an upload that it has told of.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "find": "    if told { later } else { due }\n",
           "replace": "    due\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "function": "next_look",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Keeps the later of two looks.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "find": "        Some(held) if held <= next => held,\n",
           "replace": "        Some(held) if held >= next => held,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
+          "file": "rust/crates/gc/src/unrooted_step.rs",
           "function": "earliest",
           "category": "postcondition not satisfied"
         }

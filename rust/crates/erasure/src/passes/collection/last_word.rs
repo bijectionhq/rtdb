@@ -5,13 +5,6 @@
 //! come, and stores for the rest that the content is destroyed and which line is not proved. Once everything is gone, it never waits
 //! past the legal deadline of the erase. A legal hold and content that is left are never ended by time.
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod word;
-#[path = "last_word_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod last_word_step;
-use last_word_step as step;
-
 use std::collections::BTreeSet;
 
 use rtdb_erase_ledger::{failed_read::FailedRead, purge_archive::GaveUp};
@@ -21,7 +14,7 @@ use rtdb_typed::purge::MissingLine;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
-use self::word::{Asked, Needs, Word, waits, word};
+use rtdb_gc::{last_word::{self as word, Asked, Needs, Word, waits, word}, last_word_step as step};
 use super::{Reclamation, disposal_evidence, is_damaged};
 use crate::settlement::{CommittedErase, ErasureRecords};
 

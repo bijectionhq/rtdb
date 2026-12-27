@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/erasure/src/passes/collection/end_run.rs"]
+#[path = "../../../rust/crates/gc/src/end_run.rs"]
 mod end_run;
 #[path = "../../../rust/crates/erasure/src/progress/closing_step.rs"]
 mod closing_step;

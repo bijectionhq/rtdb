@@ -19,11 +19,11 @@
     "proof::release_step::with_release": "rust/crates/adapter-server/src/protocol/release_step.rs",
     "proof::release_step::holds_release": "rust/crates/adapter-server/src/protocol/release_step.rs",
     "proof::release_step::taken": "rust/crates/adapter-server/src/protocol/release_step.rs",
-    "proof::last_word_step::nothing_open": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-    "proof::last_word_step::joined": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-    "proof::last_word_step::relative": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-    "proof::last_word_step::unless_absent": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
-    "proof::last_word_step::settled_end": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+    "proof::last_word_step::nothing_open": "rust/crates/gc/src/last_word_step.rs",
+    "proof::last_word_step::joined": "rust/crates/gc/src/last_word_step.rs",
+    "proof::last_word_step::relative": "rust/crates/gc/src/last_word_step.rs",
+    "proof::last_word_step::unless_absent": "rust/crates/gc/src/last_word_step.rs",
+    "proof::last_word_step::settled_end": "rust/crates/gc/src/last_word_step.rs",
     "proof::store_step::root_add": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::root_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::root_excess": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -133,14 +133,14 @@
       "defect": "Waits for a pass although no line is open.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "find": "-> Open {\n    Open { issuer: false, pass: false, elsewhere: false }\n}\n\n/// One more",
           "replace": "-> Open {\n    Open { issuer: false, pass: true, elsewhere: false }\n}\n\n/// One more"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "function": "nothing_open",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Forgets that an earlier line waits for a pass.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "find": "pass: held.pass || found.pass",
           "replace": "pass: found.pass"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Takes the issuer for its relative.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "find": "if database != issuer {",
           "replace": "if database == issuer {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "function": "relative",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Reads any failure as absence.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "find": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n    }\n}\n\n/// A lost",
           "replace": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Err(error) } else { Ok(None) },\n    }\n}\n\n/// A lost"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "function": "unless_absent",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Loses the deadline of a settled log.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "find": "Some(until) => Some((end, until))",
           "replace": "Some(_) => None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/last_word_step.rs",
+          "file": "rust/crates/gc/src/last_word_step.rs",
           "function": "settled_end",
           "category": "postcondition not satisfied"
         }

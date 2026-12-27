@@ -8,7 +8,7 @@ control	verification/verus/join_key/proof.rs	accepted	F64::get		Stands for the f
 control	verification/verus/typed_value_order/model.rs	accepted	F64::get		Stands for the float reader in `typed/src/model.rs`. The body never answers here and names the float it holds, so no wrong body can break the promise.
 control	verification/verus/typed_value_order/outside.rs	accepted	unkeyed		The body never answers, so no wrong body can break the promise. It says only that the derived order of `Value` is a function of the two values.
 control	verification/verus/value_bytes/model.rs	accepted	F64::get		Stands for the float reader in `typed/src/model.rs`. The body never answers here and names the float it holds, so no wrong body can break the promise.
-ensures	rust/crates/erasure/src/passes/collection/root_names/number_set.rs	accepted	NumberSet::words		Diagnostic size helper with no contract; no proof calls it or takes anything from its result.
+ensures	rust/crates/gc/src/root_names/number_set.rs	accepted	NumberSet::words		Diagnostic size helper with no contract; no proof calls it or takes anything from its result.
 ensures	rust/crates/fold-persisted/src/live/coverage.rs	accepted	Leaving::unpublished		Compiled only for tests or with `test-support`, which no Verus area sets.
 ensures	rust/crates/log/src/released_record.rs	accepted	ReleasedRecord::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
 ensures	rust/crates/log/src/seat/held.rs	accepted	PacketsHeldNow::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.

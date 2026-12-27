@@ -57,17 +57,17 @@
     "proof::arrow_step::needs_comma": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
     "proof::arrow_step::tags_set": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
     "proof::arrow_step::drops_zone": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
-    "proof::collection_step::raises_floor": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::still_seeks": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::walks_on": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::competes": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::needs_copy": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::is_unstored_upload": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::awaits_close": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::is_past": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::later_of": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::begins_kept": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::owes_retirement": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+    "proof::collection_step::raises_floor": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::still_seeks": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::walks_on": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::competes": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::needs_copy": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::is_unstored_upload": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::awaits_close": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::is_past": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::later_of": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::begins_kept": "rust/crates/gc/src/collection_step.rs",
+    "proof::collection_step::owes_retirement": "rust/crates/gc/src/collection_step.rs",
     "proof::trace_step::span_charge": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
     "proof::trace_step::queue_charge": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
     "proof::trace_step::payload_charge": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
@@ -792,14 +792,14 @@
       "defect": "Raises a floor to where it stands.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ candidate > held }",
           "replace": "{ candidate >= held }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "raises_floor",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "Goes on once every object is answered.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ answered < wanted }",
           "replace": "{ answered <= wanted }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "still_seeks",
           "category": "postcondition not satisfied"
         }
@@ -826,14 +826,14 @@
       "defect": "Ends a walk that still collects names.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ collects || !found }",
           "replace": "{ let _ = collects; !found }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "walks_on",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "Nothing competes with the first image.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "Some(same) => !same, None => false",
           "replace": "Some(same) => !same, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "competes",
           "category": "postcondition not satisfied"
         }
@@ -860,14 +860,14 @@
       "defect": "Ships an object whose copy was seen.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ !held && !seen }",
           "replace": "{ let _ = seen; !held }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "needs_copy",
           "category": "postcondition not satisfied"
         }
@@ -877,14 +877,14 @@
       "defect": "Tells a stored object as one that is missing.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ unit && !sealed && ringed }",
           "replace": "{ let _ = sealed; unit && ringed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "is_unstored_upload",
           "category": "postcondition not satisfied"
         }
@@ -894,14 +894,14 @@
       "defect": "Closes the swaps of a claim without a lease.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ expires > 0 && !closed }",
           "replace": "{ let _ = expires; !closed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "awaits_close",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "A deadline passes without a witness.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "lower > deadline, None => false",
           "replace": "lower > deadline, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "is_past",
           "category": "postcondition not satisfied"
         }
@@ -928,14 +928,14 @@
       "defect": "Waits for the earlier of two times.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ if a < b { b } else { a } }",
           "replace": "{ if a < b { a } else { b } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "later_of",
           "category": "postcondition not satisfied"
         }
@@ -945,14 +945,14 @@
       "defect": "Completes a disposal past a damaged object.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ ledger || damaged > 0 }",
           "replace": "{ let _ = damaged; ledger }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "begins_kept",
           "category": "postcondition not satisfied"
         }
@@ -962,14 +962,14 @@
       "defect": "Forgets the final retirement of a database.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "{ records > 0 || terminal }",
           "replace": "{ let _ = terminal; records > 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "owes_retirement",
           "category": "postcondition not satisfied"
         }
@@ -1166,14 +1166,14 @@
       "defect": "Refuses a missing root even if it is absent from the open listing.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "Admission::Open if listed => RootMiss::Refuse,",
           "replace": "Admission::Open => RootMiss::Refuse,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "root_miss",
           "category": "postcondition not satisfied"
         }
@@ -1183,14 +1183,14 @@
       "defect": "Requires a birth read even after publication.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "find": "!disposed && published == 0",
           "replace": "!disposed || published == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "file": "rust/crates/gc/src/collection_step.rs",
           "function": "needs_birth",
           "category": "postcondition not satisfied"
         }

@@ -6,7 +6,7 @@
     "rust/crates/pg-codec/src/text/column.rs",
     "rust/crates/attachment/src/timer.rs",
     "rust/crates/cell/src/keeper_releases.rs",
-    "rust/crates/erasure/src/passes/collection/coverage.rs"
+    "rust/crates/gc/src/coverage.rs"
   ],
   "flags": [
     "--edition",
@@ -40,14 +40,14 @@
     "proof::keeper_releases_step::accumulate": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::outstanding": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::inspect_ledger": "rust/crates/cell/src/keeper_releases_step.rs",
-    "proof::coverage_step::needs_ending": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-    "proof::coverage_step::drop_end": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-    "proof::coverage_step::after_tombstone": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-    "proof::coverage_step::incident_matches": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-    "proof::coverage_step::search_gaps": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-    "proof::coverage_step::range_ordered": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-    "proof::coverage_step::needs_sort": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
-    "proof::coverage_step::has_gap": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+    "proof::coverage_step::needs_ending": "rust/crates/gc/src/coverage_step.rs",
+    "proof::coverage_step::drop_end": "rust/crates/gc/src/coverage_step.rs",
+    "proof::coverage_step::after_tombstone": "rust/crates/gc/src/coverage_step.rs",
+    "proof::coverage_step::incident_matches": "rust/crates/gc/src/coverage_step.rs",
+    "proof::coverage_step::search_gaps": "rust/crates/gc/src/coverage_step.rs",
+    "proof::coverage_step::range_ordered": "rust/crates/gc/src/coverage_step.rs",
+    "proof::coverage_step::needs_sort": "rust/crates/gc/src/coverage_step.rs",
+    "proof::coverage_step::has_gap": "rust/crates/gc/src/coverage_step.rs",
     "proof::column_step::layout": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::use_text": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::text_array": "rust/crates/pg-codec/src/text/column_step.rs",
@@ -402,14 +402,14 @@
       "defect": "Consults incidents only for already certified data.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "    !known",
           "replace": "    known"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "needs_ending",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "Loses a checked drop position.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "        Some(Ending::Drop(end)) => Some(end),\n        Some(Ending::Other)",
           "replace": "        Some(Ending::Drop(end)) => None,\n        Some(Ending::Other)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "drop_end",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "Skips the final retirement when no tombstone stands.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "    None => Lookup::Retirement,\n        Some(_) => Lookup::Resolved(drop_end",
           "replace": "    None => Lookup::Resolved(None),\n        Some(_) => Lookup::Resolved(drop_end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "after_tombstone",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "Takes evidence for another ending.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "Some(at) => at == end",
           "replace": "Some(at) => at != end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "incident_matches",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "Excuses evidence beyond the stored cut.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "    inside && end != 0",
           "replace": "    inside || end != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "search_gaps",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Reverses the last-position tie break.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "{ left.1 <= right.1 }",
           "replace": "{ left.1 > right.1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "range_ordered",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Requests sorting for a single range.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "if ranges.len() < 2 { return false; }",
           "replace": "if ranges.len() < 2 { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "needs_sort",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Reports an empty exemption.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "find": "    count != 0",
           "replace": "    count == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/collection/coverage_step.rs",
+          "file": "rust/crates/gc/src/coverage_step.rs",
           "function": "has_gap",
           "category": "postcondition not satisfied"
         }

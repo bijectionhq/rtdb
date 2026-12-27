@@ -42,14 +42,14 @@
     "proof::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
     "proof::laws::replay_uses_no_computed_bound_or_predicate": "verification/verus/w19_c16_steps/laws.rs",
-    "proof::owed_erase_step::unpublished": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::lost_start": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::flagged_family": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::first_lost": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::ledger_floor": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::named_loss": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::holds_pending": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::already_recorded": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+    "proof::owed_erase_step::unpublished": "rust/crates/gc/src/owed_erase_step.rs",
+    "proof::owed_erase_step::lost_start": "rust/crates/gc/src/owed_erase_step.rs",
+    "proof::owed_erase_step::flagged_family": "rust/crates/gc/src/owed_erase_step.rs",
+    "proof::owed_erase_step::first_lost": "rust/crates/gc/src/owed_erase_step.rs",
+    "proof::owed_erase_step::ledger_floor": "rust/crates/gc/src/owed_erase_step.rs",
+    "proof::owed_erase_step::named_loss": "rust/crates/gc/src/owed_erase_step.rs",
+    "proof::owed_erase_step::holds_pending": "rust/crates/gc/src/owed_erase_step.rs",
+    "proof::owed_erase_step::already_recorded": "rust/crates/gc/src/owed_erase_step.rs",
     "proof::derive_step::complete_row": "rust/crates/index/src/derive_step.rs",
     "proof::derive_step::key_end": "rust/crates/index/src/derive_step.rs",
     "proof::derive_step::distinct": "rust/crates/index/src/derive_step.rs",
@@ -445,14 +445,14 @@
       "defect": "Names the last covered erase again.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position > published\n}",
-          "replace": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position >= published\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn unpublished(position: u64, published: u64) -> bool {\n    position > published\n}",
+          "replace": "pub fn unpublished(position: u64, published: u64) -> bool {\n    position >= published\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "unpublished",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "Ignores an unreadable fence certificate.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
-          "replace": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
+          "replace": "pub fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "lost_start",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +479,14 @@
       "defect": "Counts a missing incident as coverage.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => false }\n}",
-          "replace": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => true }\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => false }\n}",
+          "replace": "pub fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => true }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "flagged_family",
           "category": "postcondition not satisfied"
         }
@@ -496,14 +496,14 @@
       "defect": "Includes the last durable entry in the loss.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => if last == u64::MAX { last } else { last + 1 },\n    }\n}",
-          "replace": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => last,\n    }\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => if last == u64::MAX { last } else { last + 1 },\n    }\n}",
+          "replace": "pub fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => last,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "first_lost",
           "category": "postcondition not satisfied"
         }
@@ -513,14 +513,14 @@
       "defect": "Excuses the first erase without a mark.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
-          "replace": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
+          "replace": "pub fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "ledger_floor",
           "category": "postcondition not satisfied"
         }
@@ -530,14 +530,14 @@
       "defect": "Suppresses the alert for a single named loss.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 0\n}",
-          "replace": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 1\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn named_loss(entries: usize) -> bool {\n    entries > 0\n}",
+          "replace": "pub fn named_loss(entries: usize) -> bool {\n    entries > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "named_loss",
           "category": "postcondition not satisfied"
         }
@@ -547,14 +547,14 @@
       "defect": "Suppresses the last outstanding hold.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds != 0\n}",
-          "replace": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds > 1\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn holds_pending(holds: usize) -> bool {\n    holds != 0\n}",
+          "replace": "pub fn holds_pending(holds: usize) -> bool {\n    holds > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "holds_pending",
           "category": "postcondition not satisfied"
         }
@@ -564,14 +564,14 @@
       "defect": "Skips recording a new incident.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    matches!(same, Some(true))\n}",
-          "replace": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    !matches!(same, Some(false))\n}"
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "pub fn already_recorded(same: Option<bool>) -> bool {\n    matches!(same, Some(true))\n}",
+          "replace": "pub fn already_recorded(same: Option<bool>) -> bool {\n    !matches!(same, Some(false))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "already_recorded",
           "category": "postcondition not satisfied"
         }

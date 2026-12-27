@@ -21,7 +21,11 @@
 use crate::storage::{DisposalStep, ErasureStorage};
 
 use rtdb_store::ObjectRead;
-use super::reach::{BirthEdges, ReaderReads};
+use rtdb_gc::{
+    catalog_candidates, checkpoint_step, claims_after::ClaimsAfter, collection_step, collection_w32_step, coverage, disposal_plan, disposed_log,
+    end_run, loss::LossReleaseRefusal, pass_step::{self, Names}, reach::{self, BirthEdges, ReaderReads}, retirement_seals, ring_step,
+    root_names::{self, Remembered, RootNames},
+};
 use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim::{
     Abandoned, BirthReference, ClaimEvidence, ClaimantKind, Claims, CondemnedFamily, Coverage, DisposalVerdict, FamilyEvidence, FamilyKept,
@@ -60,52 +64,20 @@ use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
 use rtdb_lineage::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
-pub(crate) mod coverage;
-pub(crate) mod loss;
-mod retirement_seals;
 mod root_objects;
 mod late_erase;
 mod family_points;
-mod root_names;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod withdrawal;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod announcement;
 mod rooted;
 mod unrooted_uploads;
-mod claims_after;
-#[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod catalog_candidates;
 mod history_floor;
 pub use history_floor::HistoryWriter;
 mod erase_retirement;
-mod disposed_log;
 mod last_word;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod end_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod disposal_plan;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod ring_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod collection_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod collection_w32_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod pass_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod checkpoint_step;
 pub(super) mod disposal_evidence;
 
-
-pub use loss::LossReleaseRefusal;
 use disposal_evidence::Ending;
 use rooted::{RootCustody, Rooted};
-use claims_after::ClaimsAfter;
 use family_points::FamilyPoints;
-use pass_step::Names;
-use root_names::{Remembered, RootNames};
 
 use rtdb_catalog::page_names::root_ref;
 
@@ -418,7 +390,7 @@ impl ByReachability {
     fn finish_disposed_err(storage: &ErasureStorage, db: Uuid, error: Anomaly) -> Result<DisposalStep> {
         let kind = disposal_plan::judge_disposed_error(
             error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)),
-            error.code == crate::errors::DISPOSAL_AWAIT,
+            error.code == rtdb_gc::errors::DISPOSAL_AWAIT,
             matches!(error.kind, Kind::Incorrect(IncorrectKind::NotDisposed)),
             matches!(error.kind, Kind::Fault(FaultKind::DisposedMarkLost)),
         );
@@ -656,10 +628,8 @@ fn birth_page_went(error: &Anomaly) -> bool {
     error.code.is_one_of(&[rtdb_blob::error::MISSING_OBJECT, rtdb_blob::error::UNIT_UNREADABLE])
 }
 
-impl Names {
-    fn passes(self, error: &Anomaly) -> bool {
-        pass_step::page_gap(self, is_damaged(error), birth_page_went(error))
-    }
+fn passes(follow: Names, error: &Anomaly) -> bool {
+    pass_step::page_gap(follow, is_damaged(error), birth_page_went(error))
 }
 
 /// Visits authenticated object names. A visitor that found positive reach evidence can end the walk early, and the
@@ -750,7 +720,7 @@ where F: Future<Output = Result<bool>> + Send,
         match walked {
             Ok(true) => {}
             Ok(false) => return Ok(Walked::new(false, gap)),
-            Err(error) if follow.passes(&error) => { gap.get_or_insert(error); }
+            Err(error) if passes(follow, &error) => { gap.get_or_insert(error); }
             Err(error) => return Err(error),
         }
     }
@@ -1026,9 +996,9 @@ impl<'a> Reachability<'a> {
     }
 
     /// The paged walk of a lineage whose fan-out or depth exceeds the in-memory [`ReachEvidence`] workspace
-    /// ([`REACH_ENTRIES`]): [`super::reach::reader_of`].
+    /// ([`REACH_ENTRIES`]): [`reach::reader_of`].
     async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Dated<Option<Uuid>>> {
-        Dated::read(super::reach::reader_of(&mut PagedReads { probes: &self.probes, object: key, readers }, start, key)).await
+        Dated::read(reach::reader_of(&mut PagedReads { probes: &self.probes, object: key, readers }, start, key)).await
     }
 
     async fn decide_streaming(
@@ -1230,7 +1200,7 @@ impl<'a> BranchProbes<'a> {
     /// Whether the current `root` names `target`. A root whose walk met a gap refuses.
     async fn catalog_contains(&self, root: CatalogRoot, target: &ObjectKey) -> Result<bool> {
         self.catalog_names(root, false, target).await?.whole().map_err(|()| Anomaly::from_code(
-            crate::errors::UNCERTIFIED_COVERAGE, "The walk of a current root met an object that it cannot follow"))
+            rtdb_gc::errors::UNCERTIFIED_COVERAGE, "The walk of a current root met an object that it cannot follow"))
     }
 
     /// Whether the birth catalog `root` names `target`. It outlives its own pages and the originals it names, so a gap is no
@@ -1629,7 +1599,7 @@ impl RootInventory {
             && registered_image(register, root, &image).is_some()
         {
             if collection_step::competes(self.selected().map(|(_, held)| held == root)) {
-                return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+                return Err(Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
                     "A covered catalog has competing recovery images"));
             }
             self.selected = Some((key.clone(), root.clone()));
@@ -2420,7 +2390,7 @@ impl Reclamation<'_> {
         let writer_claims: Vec<(Rooted, Option<UnitSeal>, Vec<Claim>)> = rooted.into_iter()
             .map(|held| {
                 let key = held.object();
-                let owners = claims.get(key).ok_or_else(|| Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+                let owners = claims.get(key).ok_or_else(|| Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
                     format!("The rooted object {key} has no listed claims")))?;
                 let writer: Vec<Claim> = owners.iter()
                     .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
@@ -3051,7 +3021,7 @@ impl Reclamation<'_> {
         let collectable = |claim: &ClaimEvidence| rtdb_reclaim::claim_collectable(claim, &family.root_set, &claims, ended);
         let mut ended_claims: BTreeMap<_, &[Claim]> = BTreeMap::new();
         for (key, listed) in tags.iter() {
-            let evidence = claims.by_object.get(key).ok_or_else(|| Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+            let evidence = claims.by_object.get(key).ok_or_else(|| Anomaly::from_code(rtdb_gc::errors::UNCERTIFIED_COVERAGE,
                 format!("The listed claims of {key} have no evidence")))?;
             if evidence.iter().all(collectable) { ended_claims.insert(key, listed.as_slice()); }
         }

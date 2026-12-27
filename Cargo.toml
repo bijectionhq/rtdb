@@ -50,6 +50,7 @@ default-members = [
     "rust/crates/fold-persisted",
     "rust/crates/format",
     "rust/crates/frame-evidence",
+    "rust/crates/gc",
     "rust/crates/gcs",
     "rust/crates/geometry",
     "rust/crates/grpc",
@@ -215,6 +216,7 @@ rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }
 rtdb-erasure = { path = "rust/crates/erasure" }
+rtdb-gc = { path = "rust/crates/gc" }
 rtdb-local-log = { path = "rust/crates/local-log" }
 rtdb-log = { path = "rust/crates/log" }
 rtdb-session = { path = "rust/crates/session" }

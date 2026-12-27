@@ -4,9 +4,7 @@
 
 use super::*;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod custody;
-use custody::Standing;
+use rtdb_gc::root_custody::{self as custody, Standing};
 
 /// A published root, a birth or a pinned fork root of a current reader names the object. The three readings of this file
 /// form one, each from the roots it read itself or that the pass refreshed after it listed the claims.

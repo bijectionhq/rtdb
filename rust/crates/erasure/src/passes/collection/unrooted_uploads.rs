@@ -13,9 +13,7 @@
 use super::*;
 use rtdb_reclaim::kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step};
 use rtdb_domain::lapse::{WitnessedLower, lapsed};
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod unrooted_step;
+use rtdb_gc::unrooted_step;
 
 /// How long an upload may wait for a root after its lease before a pass tells of it, and how often a pass looks again.
 const UNROOTED_MARGIN: Duration = Duration::from_secs(24 * 60 * 60);
