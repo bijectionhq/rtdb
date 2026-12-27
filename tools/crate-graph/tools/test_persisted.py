@@ -283,6 +283,28 @@ impl Schema for PreviousOp {{
                        batch_id() != original_batch_id, None))
         path.write_text(source)
 
+    reset()
+    (root / 'Cargo.toml').write_text('[workspace.dependencies]\nlogkeeper = { git = "https://example.invalid/logkeeper", rev = "pin" }\n')
+    external = root / 'tools/crate-graph/logkeeper-persisted.json'
+    external.parent.mkdir(parents=True, exist_ok=True)
+
+    def external_names(*names):
+        external.write_text(json.dumps({'revision': 'pin', 'names': {'wire.literal': list(names)}}))
+        snap.unlink(missing_ok=True)
+        rc, out = run('--write')
+        assert rc == 0, out
+        return json.loads(snap.read_text())['names'].get('wire.literal', [])
+
+    got = external_names('logkeeper LOG_FORMAT=34', 'logkeeper STORE_VERSION=19', 'logkeeper segment wire=0xCD', 'logkeeper/segment/v30')
+    checks.append(('only the Logkeeper formats that RTDB shares are recorded',
+                   got == ['logkeeper LOG_FORMAT=34', 'logkeeper/segment/v30'], got))
+    external.write_text(external.read_text().replace('STORE_VERSION=19', 'STORE_VERSION=20').replace('0xCD', '0xCE'))
+    rc, out = run('--check')
+    checks.append(("a new version of a keeper's own formats passes", rc == 0, out))
+    external.write_text(external.read_text().replace('LOG_FORMAT=34', 'LOG_FORMAT=35'))
+    rc, out = run('--check')
+    checks.append(('a changed shared format is refused', rc != 0 and 'logkeeper LOG_FORMAT=34' in out, out))
+
 failed = [(n, x) for n, ok, x in checks if not ok]
 for n, x in failed:
     print('FAIL:', n, x if x is not None else '')

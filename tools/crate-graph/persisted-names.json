@@ -12980,9 +12980,7 @@
   "wire.literal": [
    "/rtdb.peer.v1.PeerPort/Mark",
    "logkeeper LOG_FORMAT=34",
-   "logkeeper STORE_VERSION=19",
    "logkeeper scan position=LKSCAN 1",
-   "logkeeper segment wire=0xCD",
    "logkeeper-retired-key",
    "logkeeper/drop/v1",
    "logkeeper/fence/v1",
@@ -19785,6 +19783,13 @@
     "serde.variant HoldParty::Restore"
    ],
    "reason": "rtdb-lineage names its fence slot and stream leases for forks and scope erasure. The records moved to lineage/<family>/fork-fence and lineage/<family>/fence-leases/<stream>, and no reader of the old keys is left."
+  },
+  {
+   "names": [
+    "wire.literal logkeeper STORE_VERSION=19",
+    "wire.literal logkeeper segment wire=0xCD"
+   ],
+   "reason": "The version of a keeper's disk and the version byte between Logkeeper's client and its keepers are formats of Logkeeper alone. RTDB decodes neither, so the snapshot no longer records them."
   }
  ]
 }
