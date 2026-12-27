@@ -67,6 +67,13 @@ pub struct Effect {
     pub kind: EffectKind,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed },
+))]
+pub(crate) fn link_effect(cut: bool) -> EffectKind {
+    if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed }
+}
+
 /// Every effect up to the moment when it was taken. Two runs of one seed that make the same calls have the same trace.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
@@ -125,6 +132,12 @@ impl EffectTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_events_name_the_resulting_state() {
+        assert_eq!(link_effect(true), EffectKind::LinkCut);
+        assert_eq!(link_effect(false), EffectKind::LinkHealed);
+    }
 
     #[test]
     fn divergence_stops_at_the_first_missing_or_changed_effect() {

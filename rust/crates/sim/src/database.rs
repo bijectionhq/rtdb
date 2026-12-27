@@ -13,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::{
     clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
-    trace::{Call, CallEnd, Effect, EffectKind, EffectTrace},
+    trace::{Call, CallEnd, Effect, EffectKind, EffectTrace, link_effect},
 };
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
@@ -300,14 +300,14 @@ impl FaultController {
     pub fn calm(&self) { self.set_profile(FaultProfile::calm()); }
 
     /// No call arrives any more, and followers are told so.
-    pub fn cut_link(&self) { self.link(true, EffectKind::LinkCut); }
+    pub fn cut_link(&self) { self.link(true); }
 
-    pub fn heal_link(&self) { self.link(false, EffectKind::LinkHealed); }
+    pub fn heal_link(&self) { self.link(false); }
 
-    fn link(&self, cut: bool, kind: EffectKind) {
+    fn link(&self, cut: bool) {
         let mut state = self.machine.state.lock();
         state.cut = cut;
-        self.machine.record(&mut state, kind);
+        self.machine.record(&mut state, link_effect(cut));
         self.machine.turned.send_replace(());
     }
 
@@ -315,11 +315,11 @@ impl FaultController {
     pub fn crash(&self) {
         let machine = &*self.machine;
         let mut state = machine.state.lock();
-        let profile = state.faults.disk.on_disk();
+        let profile = state.faults.disk;
         // The database would tidy up when it is dropped, and nothing that it does after the crash may last.
-        machine.disk.set_faults(DiskFaults { power_loss: PerMille::ALWAYS.get(), ..profile });
+        machine.disk.set_faults(profile.at_crash().on_disk());
         state.running = None;
-        machine.disk.set_faults(profile);
+        machine.disk.set_faults(profile.on_disk());
         machine.disk.crash();
         machine.record(&mut state, EffectKind::Crashed);
         machine.turned.send_replace(());

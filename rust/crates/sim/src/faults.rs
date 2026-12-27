@@ -67,7 +67,24 @@ pub struct DiskFaults {
     pub crash_reorders: PerMille,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DiskFaults {
+    /// Dropping the database during a crash must not make any cleanup durable.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.power_loss.amount() == 1000,
+            out.failed_write == self.failed_write,
+            out.torn_write == self.torn_write,
+            out.failed_sync == self.failed_sync,
+            out.failed_read == self.failed_read,
+            out.misdirected == self.misdirected,
+            out.crash_tears == self.crash_tears,
+            out.crash_reorders == self.crash_reorders,
+    ))]
+    pub(crate) fn at_crash(self) -> Self {
+        Self { power_loss: PerMille::ALWAYS, ..self }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.failed_write == self.failed_write.amount(),
@@ -181,6 +198,14 @@ impl FaultProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crash_overrides_only_the_power_loss_rate() {
+        let disk = FaultProfile::rough().disk;
+        let mut expected = disk.on_disk();
+        expected.power_loss = 1000;
+        assert_eq!(disk.at_crash().on_disk(), expected);
+    }
 
     #[test]
     fn a_calm_disk_has_no_fault_and_a_chance_ends_at_a_thousand() {

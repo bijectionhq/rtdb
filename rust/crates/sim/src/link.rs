@@ -4,6 +4,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_client_api::schema::Awaited;
+
 use crate::trace::CallEnd;
 
 #[cfg(verus_keep_ghost)]
@@ -119,6 +121,14 @@ pub(crate) fn deliver<T>(reply: Reply, done: T) -> Result<T, Lost> {
     match reply { Reply::Discard => Err(Lost::Unanswered), Reply::Deliver => Ok(done) }
 }
 
+/// Only a missing answer can arrive on a subsequent call. There is no background build.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> awaited == Awaited::Answer,
+))]
+pub(crate) fn retry_after_pause(awaited: Awaited) -> bool {
+    match awaited { Awaited::Answer => true, Awaited::Build => false }
+}
+
 /// A dropped pending call leaves the same uncertainty as a lost reply.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match answer { Some(value) => Ok(value), None => Err(Lost::Unanswered) },
@@ -144,6 +154,12 @@ mod tests {
         assert_eq!(delay_micros(9, Some(20)), 0);
         assert_eq!(delay_micros(u128::MAX, Some(u64::MAX)), 0);
         assert_eq!(delay_micros(9, None), 0);
+    }
+
+    #[test]
+    fn pausing_can_only_help_a_missing_answer() {
+        assert!(retry_after_pause(Awaited::Answer));
+        assert!(!retry_after_pause(Awaited::Build));
     }
 
     #[test]

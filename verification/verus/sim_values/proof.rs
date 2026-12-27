@@ -18,6 +18,15 @@ mod clock_step;
 pub struct Duration(pub u128);
 
 extern crate self as rtdb_embedded;
+extern crate self as rtdb_client_api;
+
+pub mod schema {
+    use vstd::prelude::*;
+
+    #[verus_verify]
+    #[derive(Clone, Copy)]
+    pub enum Awaited { Build, Answer }
+}
 
 #[path = "../../../rust/crates/sim/src/faults.rs"]
 mod faults;

@@ -30,7 +30,10 @@
     "proof::clock_step::due": "rust/crates/sim/src/clock/step.rs",
     "proof::clock_step::registration": "rust/crates/sim/src/clock/step.rs",
     "proof::clock_step::add_micros": "rust/crates/sim/src/clock/step.rs",
-    "proof::clock_step::wall_micros": "rust/crates/sim/src/clock/step.rs"
+    "proof::clock_step::wall_micros": "rust/crates/sim/src/clock/step.rs",
+    "proof::link::retry_after_pause": "rust/crates/sim/src/link.rs",
+    "proof::trace::link_effect": "rust/crates/sim/src/trace.rs",
+    "proof::faults::DiskFaults::at_crash": "rust/crates/sim/src/faults.rs"
   },
   "controls": {
     "sim_new": {
@@ -403,6 +406,57 @@
         {
           "file": "rust/crates/sim/src/clock/step.rs",
           "function": "wall_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_retry_after_pause": {
+      "defect": "Waits for a background build that never runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "Awaited::Build => false",
+          "replace": "Awaited::Build => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "retry_after_pause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_link_effect": {
+      "defect": "Reports a cut as a healed link.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "    if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed }\n}",
+          "replace": "    if cut { EffectKind::LinkHealed } else { EffectKind::LinkHealed }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "link_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_at_crash": {
+      "defect": "Permits cleanup writes to survive a crash.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "find": "power_loss: PerMille::ALWAYS, ..self",
+          "replace": "power_loss: PerMille::NEVER, ..self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "function": "at_crash",
           "category": "postcondition not satisfied"
         }
       ]

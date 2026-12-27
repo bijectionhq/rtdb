@@ -103,10 +103,9 @@ impl SchemaHost for SimHandle {
 
     /// The link can answer the next time. Nothing here builds beside the calls.
     async fn pause(&self, awaited: Awaited, pause: Duration) -> bool {
-        match awaited {
-            Awaited::Answer => { self.machine.pass(pause); true }
-            Awaited::Build => false,
-        }
+        let retry = link::retry_after_pause(awaited);
+        if retry { self.machine.pass(pause); }
+        retry
     }
 }
 

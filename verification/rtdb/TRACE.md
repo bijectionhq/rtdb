@@ -1741,7 +1741,7 @@ The table says what is registered. A run record says what passed.
 | [`signed_envelope`](../verus/signed_envelope/area.json) | 9 | 6 | `rust/crates/crypto/src/envelope_step.rs` |
 | [`signed_header`](../verus/signed_header/area.json) | 56 | 66 | `rust/crates/frame-evidence/src/frame_header/coordinates.rs`, `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/line_place.rs`, `rust/crates/history/src/lineage/birth.rs` |
 | [`signed_link`](../verus/signed_link/area.json) | 19 | 20 | `rust/crates/trust/src/capability/link_step.rs` |
-| [`sim_values`](../verus/sim_values/area.json) | 22 | 22 | `rust/crates/sim/src/clock/step.rs`, `rust/crates/sim/src/faults.rs`, `rust/crates/sim/src/link.rs`, `rust/crates/sim/src/trace.rs` |
+| [`sim_values`](../verus/sim_values/area.json) | 25 | 25 | `rust/crates/sim/src/clock/step.rs`, `rust/crates/sim/src/faults.rs`, `rust/crates/sim/src/link.rs`, `rust/crates/sim/src/trace.rs` |
 | [`sketch_bytes`](../verus/sketch_bytes/area.json) | 8 | 7 | `rust/crates/value/src/hll/register_step.rs`, `rust/crates/value/src/hll/registers.rs` |
 | [`sketch_drop`](../verus/sketch_drop/area.json) | 10 | 7 | `rust/crates/catalog/src/registry/sketch_drop.rs`, `rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs` |
 | [`sketch_registers`](../verus/sketch_registers/area.json) | 7 | 5 | `rust/crates/value/src/hll/register_step.rs` |
