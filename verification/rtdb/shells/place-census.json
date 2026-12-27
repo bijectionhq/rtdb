@@ -100,7 +100,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "the place premise uses complete indexed evidence at the prefetched predecessor (R77)": "(?s)if let CountRange::NewlyOccupiedPlaces \\{ generation, since \\} = range \\{.*?occupancy_sections_at\\(\\s*&self\\.snapshot, self\\.storage, table, &range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\)\\.await\\?;\\s*return rtdb_index::occupancy::count_new\\(&sections\\.read\\(\\), &range, \\*generation, \\*since\\);"
+        "a prefetched count binds the range and dependencies to the same reader cut": "async fn fetch_count\\(\\&mut self, table: \\&TableRef, range: \\&CountRange\\) \\-> Result<\\(\\)> \\{\\s*let \\(reader, set\\) = \\(\\&self\\.reader, \\&mut self\\.set\\);\\s*let \\(head, storage, at, valid_from\\) = \\(self\\.head, reader\\.storage, reader\\.cut, self\\.valid_from\\);\\s*(?://[^\\n]*\\s*)*let shown = Reader::new\\(head, storage, at, Arc::clone\\(\\&reader\\.memory\\)\\)\\?\\s*\\.from_valid\\(valid_from\\)\\.showing_from\\(head\\.shown_from\\(table, at\\)\\);\\s*let mut counted = Counted::default\\(\\);\\s*set\\.counts\\.insert\\(\\(table\\.clone\\(\\), range\\.clone\\(\\)\\), shown\\.count\\(table, range, \\&mut counted\\)\\.await\\?\\);\\s*set\\.counted\\.insert\\(\\(table\\.clone\\(\\), range\\.clone\\(\\)\\), counted\\);\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -183,7 +183,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "the durable ordered range judgment reads the passed interval at the predecessor (R81)": "(?s)if let CountRange::CensusPage \\{ generation, since, range \\} = range \\{.*?visit_occupancy_runs\\(\\s*&self\\.snapshot, self\\.storage, table, range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\|entries\\| frontier\\.offer_run\\(entries, \\*generation\\),\\s*\\)\\.await\\?;\\s*return frontier\\.has_new\\(\\*since\\)\\.map\\(u64::from\\);"
+        "the durable ordered count reads the requested prefix at its predecessor": "if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range \\{\\s*use crate::index::\\{NoIndexes, Repair, repaired_sections_at\\};\\s*use rtdb_index::section::\\{ScanDirection, ValidSlice\\};\\s*let key = SectionKey \\{ table: table\\.clone\\(\\), identity: \\*identity, generation: \\*generation \\};\\s*let range = rtdb_value::index_key::prefix_range\\(prefix\\.clone\\(\\)\\);\\s*let sections = repaired_sections_at\\(\\&self\\.snapshot, self\\.storage, \\&key, \\&range, self\\.cut\\.basis\\.position\\(\\),\\s*Repair \\{ memory: \\&self\\.memory, derivation: \\&NoIndexes \\}\\)\\.await\\?;\\s*let temporal = reader_step::count_slice\\(\\*valid_time, at\\.0\\)\\.map\\(\\|\\(from, to\\)\\| \\(ValidSlice \\{ from, to \\}, from\\)\\);\\s*let count = rtdb_index::derive::ordered_keys\\(\\&sections\\.read\\(\\), \\&range, ScanDirection::Forward, temporal\\)\\.count\\(\\) as u64;"
       }
     },
     {

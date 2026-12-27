@@ -114,14 +114,14 @@ class ReadShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_counts_keep_their_own_cut_and_dependencies(self):
-        occupied = "occupied place counts preserve their own generation and census cut"
+        basis = "ordered counts bind their generation and predecessor while grouped counts use the selected valid time"
         prefix = "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant"
         signed = "a count takes every holder from the same signed range and valid slice"
         groups = "a grouped count records each distinct visible match before advancing the maximum"
         for law, original, mutant in (
-            (occupied, "frontier.offer_run(entries, *generation)", "frontier.offer_run(entries, 0)"),
-            (occupied, "frontier.has_new(*since)", "frontier.has_new(0)"),
-            (occupied, "count_new(&sections.read(), &range, *generation, *since)", "count_new(&sections.read(), &range, *generation, 0)"),
+            (basis, "identity: *identity, generation: *generation };", "identity: *identity, generation: 0 };"),
+            (basis, "&key, &range, self.cut.basis.position(),", "&key, &range, 0,"),
+            (basis, "range.valid_at().unwrap_or(self.cut.system_time)", "self.cut.system_time"),
             (prefix, "count_slice(*valid_time, at.0)", "count_slice(false, at.0)"),
             (signed, "read.entries_valid(&range, ScanDirection::Forward, window, now)", "read.entries(&range, ScanDirection::Forward)"),
             (signed, "counted.extend_events(table, &events);", ""),
@@ -659,9 +659,9 @@ class ReadShellTests(ShellCase):
             ("the embedded guard uses the shared verdict and counts at the ordered predecessor (R77)",
              "let held = self.db.state.occupancy_at(table, &range, self.db.head, self.erased)?;",
              ("let held = self.db.state.occupancy_at(table, &range, since, self.erased)?;",)),
-            ("the place premise uses complete indexed evidence at the prefetched predecessor (R77)",
-             "return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, *since);",
-             ("return Ok(0);", "return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, self.cut.basis.position());")),
+            ("a prefetched count binds the range and dependencies to the same reader cut",
+             "shown.count(table, range, &mut counted).await?",
+             ("0", "reader.count(table, range, &mut counted).await?")),
             ("a continuation must name the same cut and retained selection (R77)",
              "!admission::retained_resume(cursor.cut == cut, cursor.context == context)", ("cursor.cut != cut", "cursor.context != context")),
         ):
@@ -759,10 +759,10 @@ class ReadShellTests(ShellCase):
              "self.db.state.census_frontier(table, range, self.db.head, generation, self.erased, &mut frontier)?;",
              ("self.db.state.census_frontier(table, &occupancy::after(None), self.db.head, generation, self.erased, &mut frontier)?;",
               "self.db.state.census_frontier(table, range, since, generation, self.erased, &mut frontier)?;")),
-            ("the durable ordered range judgment reads the passed interval at the predecessor (R81)",
-             "&self.snapshot, self.storage, table, range, self.cut.basis.position(), &self.memory,",
-             ("&self.snapshot, self.storage, table, &rtdb_index::occupancy::after(None), self.cut.basis.position(), &self.memory,",
-              "&self.snapshot, self.storage, table, range, *since, &self.memory,")),
+            ("the durable ordered count reads the requested prefix at its predecessor",
+             "repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),",
+             ("repaired_sections_at(&self.snapshot, self.storage, &key, &range, 0,",
+              "repaired_sections_at(&self.snapshot, self.storage, &key, &other, self.cut.basis.position(),")),
             ("durable Submit and Publish supply the live enrollment and witnessed range to the shared judge (R81)",
              "predecessor.judge_range(&table, page, since, hold.as_ref(), |range, generation, since| {",
              ("predecessor.judge_range(&table, page, since, Some(&page.hold), |range, generation, since| {",)),
