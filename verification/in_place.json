@@ -133305,10 +133305,10 @@
         "rtdb_typed_engine::judge::judge_w32_step::series_label_admitted": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
         "rtdb_typed_engine::judge::judge_w32_step::series_label_strays": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
         "rtdb_typed_engine::judge::judge_w32_step::undeclared_end": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-        "rtdb_typed_engine::judge::mutation_policy::copyable_image": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
         "rtdb_typed_engine::judge::mutation_policy::invalid_delta_address": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
         "rtdb_typed_engine::judge::mutation_policy::invalid_series_edit": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
         "rtdb_typed_engine::judge::mutation_policy::may_validate_without_append": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+        "rtdb_typed_engine::judge::mutation_policy::publication": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
         "rtdb_typed_engine::judge::mutation_policy::regresses_position": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
         "rtdb_typed_engine::judge::mutation_policy::splits_erase": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
         "rtdb_typed_engine::judge::mutation_policy::system_definition": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
@@ -134535,12 +134535,6 @@
           "find": "fn is_parent_moved(&self) -> bool { self.parent_moved }",
           "replace": "fn is_parent_moved(&self) -> bool { false }"
         },
-        "mutation_policy_copyable_image": {
-          "function": "rtdb_typed_engine::judge::mutation_policy::copyable_image",
-          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
-          "find": "    !retention && !system\n",
-          "replace": "    !retention\n"
-        },
         "mutation_policy_invalid_delta_address": {
           "function": "rtdb_typed_engine::judge::mutation_policy::invalid_delta_address",
           "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
@@ -134556,8 +134550,15 @@
         "mutation_policy_may_validate_without_append": {
           "function": "rtdb_typed_engine::judge::mutation_policy::may_validate_without_append",
           "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
-          "find": "    writes == 0 && adds == 0 && deadlines == 0 && cancelled == 0 && erasures == 0\n",
-          "replace": "    writes == 0 && adds == 0 && deadlines == 0 && erasures == 0\n"
+          "find": "    writes == 0 && adds == 0 && erasures == 0\n",
+          "replace": "    writes == 0 && adds == 0\n"
+        },
+        "mutation_policy_publication": {
+          "function": "rtdb_typed_engine::judge::mutation_policy::publication",
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "Some(true) if !record => Publication::Validate,",
+          "replace": "Some(true) => Publication::Validate,",
+          "defect": "An empty batch skips an append required by an operation."
         },
         "mutation_policy_regresses_position": {
           "function": "rtdb_typed_engine::judge::mutation_policy::regresses_position",

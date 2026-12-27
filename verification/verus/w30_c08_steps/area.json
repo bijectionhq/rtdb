@@ -20,8 +20,8 @@
     "proof::mutation_policy::may_validate_without_append": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
     "proof::mutation_policy::invalid_series_edit": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
     "proof::mutation_policy::invalid_delta_address": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
-    "proof::mutation_policy::copyable_image": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
-    "proof::mutation_policy::splits_erase": "rust/crates/typed-engine/src/judge/mutation_policy.rs"
+    "proof::mutation_policy::splits_erase": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+    "proof::mutation_policy::publication": "rust/crates/typed-engine/src/judge/mutation_policy.rs"
   },
   "controls": {
     "w30_c08_judge_bindings_admitted": {
@@ -114,8 +114,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
-          "find": "cancelled == 0 && erasures == 0",
-          "replace": "cancelled == 0"
+          "find": "adds == 0 && erasures == 0",
+          "replace": "adds == 0"
         }
       ],
       "expect": [
@@ -160,23 +160,6 @@
         }
       ]
     },
-    "copy_retention_image": {
-      "defect": "Copies a retention image outside the system table.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
-          "find": "!retention && !system",
-          "replace": "!system"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
-          "function": "copyable_image",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "miss_single_split_erase": {
       "defect": "Overlooks a single erasure in a multipart mutation.",
       "mutate": [
@@ -190,6 +173,23 @@
         {
           "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
           "function": "splits_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c08_steps_publication": {
+      "defect": "An empty batch skips an append required by an operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "find": "Some(true) if !record => Publication::Validate,",
+          "replace": "Some(true) => Publication::Validate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/mutation_policy.rs",
+          "function": "publication",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1849,6 +1849,61 @@ impl SubmitJudge {
         }
     }
 
+    fn check_header(head: Head, submit: &Submit) -> Result<(), Refusal> {
+        if !matches!(rtdb_value::lex::compare(&submit.database_id, &head.cut.log.bytes()), std::cmp::Ordering::Equal) {
+            return Err(Refusal::HistoryRegressed { head });
+        }
+        submit.validate_unit_ids().map_err(|_| Refusal::UnitIdTooShort)?;
+        unique_schema_ops(submit)?;
+        Ok(())
+    }
+
+    fn assigned_position(head: Head, granted_position: Option<Version>) -> Result<Version, Refusal> {
+        let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
+            .map(Version)
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        let granted = granted_position.unwrap_or(position);
+        if mutation_policy::regresses_position(granted.0, position.0) {
+            return Err(Refusal::EvidenceUnavailable);
+        }
+        Ok(granted)
+    }
+
+    fn check_window_and_fences(
+        submit: &Submit, time: Timestamp, fences: impl FnOnce() -> Result<(), rtdb_typed_model::fence::FenceRefusal>,
+    ) -> Result<(), Refusal> {
+        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(
+            submit
+                .within
+                .map(rtdb_typed_model::submit::HistoryWindow::bounds),
+            time.0,
+        ) {
+            return Err(Refusal::OutsideWindow(side));
+        }
+        fences().map_err(Refusal::Fence)
+    }
+
+    fn guarded_outcome<'v, V: Predecessor>(
+        judged: &'v AtCommit<'v, V>, head: Head, submit: &Submit, identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
+    ) -> Result<BatchOutcome, Refusal> {
+        require_guards(judged, head, 0, &submit.guards, &WrittenKeys::of(judged, submit))?;
+        let (initial, ops) = match select_maintenance_writes(judged, head, submit)? {
+            Some(writes) => (writes, &[][..]),
+            None => (Vec::new(), submit.ops.as_slice()),
+        };
+        materialize(judged, submit, initial, ops, identity, reclaims)
+    }
+
+    fn publication(outcome: &BatchOutcome, submit: &Submit) -> mutation_policy::Publication {
+        let empty = match outcome {
+            BatchOutcome::Refused(_) => None,
+            BatchOutcome::Writes { writes, adds, erasures, .. } =>
+                Some(mutation_policy::may_validate_without_append(writes.len(), adds.len(), erasures.len())),
+        };
+        let record = empty == Some(true) && submit.ops.iter().any(|op| op.answers(Ask::Append));
+        mutation_policy::publication(empty, record)
+    }
+
     /// Judge an admitted submission: the common fence claims come before the row guards and mutations.
     /// A hosted grant can assign a position beyond the next local predecessor position.
     pub fn judge_at_with_fences(
@@ -1865,73 +1920,26 @@ impl SubmitJudge {
     ) -> Result<Resolution, Refusal> {
         let (principal, submit) = (admitted.principal(), admitted.submit());
         let head = view.head();
-        if submit.database_id != head.cut.log.bytes() {
-            return Err(Refusal::HistoryRegressed { head });
-        }
-        submit.validate_unit_ids().map_err(|_| Refusal::UnitIdTooShort)?;
-        unique_schema_ops(submit)?;
+        Self::check_header(head, submit)?;
         if let Some(recorded) = Self::compare_receipt(view.receipt(&principal, &submit.retry_key)?, work, || fingerprint(submit))? {
             return Ok(Resolution::Replay(recorded));
         }
-        let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
-            .map(Version)
-            .ok_or(Refusal::EvidenceUnavailable)?;
-        let granted = granted_position.unwrap_or(position);
-        if mutation_policy::regresses_position(granted.0, position.0) {
-            return Err(Refusal::EvidenceUnavailable);
-        }
-        let position = granted;
+        let position = Self::assigned_position(head, granted_position)?;
         let previous = head.time.map(|time| time.0);
         let time = assign_time(previous)?;
         let fingerprint = fingerprint(submit)?;
-        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(
-            submit
-                .within
-                .map(rtdb_typed_model::submit::HistoryWindow::bounds),
-            time.0,
-        ) {
-            return Ok(Resolution::Append(PreparedBatch {
-                predecessor: head,
-                position,
-                time,
-                observed,
-                principal,
-                retry_key: submit.retry_key.clone(),
-                fingerprint,
-                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side)),
-                reclaimed_bounds: Vec::new(),
-            }));
-        }
-        if let Err(cause) = fences() {
-            let refusal = Refusal::Fence(cause);
-            return Ok(Resolution::Append(PreparedBatch {
-                predecessor: head, position, time, observed, principal,
-                retry_key: submit.retry_key.clone(), fingerprint,
-                outcome: BatchOutcome::Refused(refusal),
-                reclaimed_bounds: Vec::new(),
-            }));
-        }
-        let judged = AtCommit { view, visibility, work, generations, time: time.0 };
-        require_guards(&judged, head, 0, &submit.guards, &WrittenKeys::of(&judged, submit))?;
-        let (initial, ops) = match select_maintenance_writes(&judged, head, submit)? {
-            Some(writes) => (writes, &[][..]),
-            None => (Vec::new(), submit.ops.as_slice()),
-        };
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
+        let judged = AtCommit { view, visibility, work, generations, time: time.0 };
         let mut reclaims = bounds::Reclaims::default();
-        let outcome = materialize(&judged, submit, initial, ops, identity, &mut reclaims)?;
-        if let BatchOutcome::Writes { writes, adds, erasures, .. } = &outcome
-            && mutation_policy::may_validate_without_append(
-                writes.len(), adds.len(), erasures.len(),
-            )
-            && submit.ops.iter().all(|op| !op.answers(Ask::Append))
-        {
-            return Ok(Resolution::Validated { head });
-        }
-        let reclaimed_bounds = if matches!(outcome, BatchOutcome::Refused(_)) {
-            reclaims.writes().cloned().collect()
-        } else {
-            Vec::new()
+        let outcome = match Self::check_window_and_fences(submit, time, fences) {
+            Err(refusal) => BatchOutcome::Refused(refusal),
+            Ok(()) => Self::guarded_outcome(&judged, head, submit, identity, &mut reclaims)?,
+        };
+        use mutation_policy::Publication;
+        let reclaimed_bounds = match Self::publication(&outcome, submit) {
+            Publication::Validate => return Ok(Resolution::Validated { head }),
+            Publication::Append => Vec::new(),
+            Publication::AppendRefusal => reclaims.writes().cloned().collect(),
         };
         Ok(Resolution::Append(PreparedBatch {
             predecessor: head,

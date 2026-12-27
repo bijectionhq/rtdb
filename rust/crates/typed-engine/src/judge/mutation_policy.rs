@@ -28,9 +28,27 @@ pub(super) fn invalid_delta_address(series: bool, place: usize, id: usize, maxim
     series || place == 0 || place > maximum || id == 0 || id > maximum
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> retention || system))]
-pub(super) fn copyable_image(retention: bool, system: bool) -> bool {
-    !retention && !system
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Publication {
+    Validate,
+    Append,
+    AppendRefusal,
+}
+
+/// Only a successful batch with no effects and no mandatory record can omit the append.
+/// A refusal carries any bound reclaims made while preparing the batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Validate) == (empty == Some(true) && !record),
+    (out is AppendRefusal) == (empty is None),
+    (out is Append) == (empty is Some && (empty == Some(false) || record)),
+))]
+pub(super) fn publication(empty: Option<bool>, record: bool) -> Publication {
+    match empty {
+        None => Publication::AppendRefusal,
+        Some(true) if !record => Publication::Validate,
+        Some(_) => Publication::Append,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !in_parts || erasures == 0))]
@@ -43,9 +61,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validation_cannot_discard_a_cancellation() {
+    fn validation_cannot_discard_an_erasure() {
         assert!(may_validate_without_append(0, 0, 0));
         assert!(!may_validate_without_append(0, 0, 1));
+    }
+
+    #[test]
+    fn empty_effects_do_not_override_refusals_or_mandatory_records() {
+        assert!(matches!(publication(None, false), Publication::AppendRefusal));
+        assert!(matches!(publication(Some(true), true), Publication::Append));
+        assert!(matches!(publication(Some(true), false), Publication::Validate));
+        assert!(matches!(publication(Some(false), false), Publication::Append));
     }
 
     #[test]
