@@ -23,6 +23,9 @@ The caller establishes predicate implication before choosing a filtered view as 
 Group requests consume terminal pairs directly without retaining the product.
 If the caller has a residual expression, it can first filter funded rows and then use the same aggregate fold.
 A [shared account](../../rust/crates/typed/src/workspace.rs) funds the retained relational state until the answer drops.
+A mount resolves table definitions from this frozen head through `place_relation`, which requires visibility by place.
+The caller selects permitted fields and indexes from the returned definition.
+The passive `ResultOrder` charges ordinal storage, borrowed sort keys and stable-sort scratch to that account, then applies offset and limit.
 The caller separately funds presentation and materializations retained beyond a statement.
 These results provide no watch observation or replicated certificate.
 

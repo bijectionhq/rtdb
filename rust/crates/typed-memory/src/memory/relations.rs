@@ -9,7 +9,7 @@ use std::{
 use rtdb_typed::{
     errors::INVALID_PREDICATE,
     filter::{Filter, Predicate, ValidSelect},
-    model::{Row, TableName},
+    model::{PLACE, Row, TableDef, TableName},
     query::{
         AggregateFold, Answer, GroupFragment, LiveRows, Measure, Projection, Query, Shape,
         equijoin::{Fold, JoinedRow, KeyEquality, MaterializedRight, Mode, SIDE_LIMIT},
@@ -96,6 +96,17 @@ pub struct Statement<'a> {
 }
 
 impl MemoryDatabase {
+    /// Resolve an installed table at this frozen cut. Place grants cannot
+    /// authorize an ungoverned table or one governed by a data field.
+    /// The caller still selects the columns, indexes and allowed places.
+    pub fn place_relation(&self, name: &TableName) -> Result<&TableDef> {
+        let table = self.state.tables.get(name).ok_or_else(|| invalid("Missing mounted relation"))?;
+        if table.visibility.as_ref().map(|v| v.column.as_str()) != Some(PLACE) {
+            return Err(invalid("Mounted relation must be governed by place"));
+        }
+        Ok(&table.def.def)
+    }
+
     /// The caller supplies the authorized places. No authority is inferred from a plan or view.
     pub fn statement(&self, places: BTreeSet<Vec<u8>>, account: Account) -> Statement<'_> {
         Statement {
@@ -109,6 +120,11 @@ impl MemoryDatabase {
 }
 
 impl Statement<'_> {
+    /// Keep funding final ordering from the same statement after the
+    /// traversal has consumed its input.
+    pub fn account(&self) -> Account { self.account.clone() }
+
+
     fn current(&self) -> Result<()> {
         if self.database.erasures.lock().expect("memory erase ledger").erase_epoch() != self.epoch {
             return Err(invalid("Erasure changed during a relational read"));
@@ -456,5 +472,80 @@ impl JoinConsumer for Output<'_, '_> {
             }
         }
         Ok(Fold::Folded(()))
+    }
+}
+
+/// Borrow projected scalars. The statement only needs the sort key, never
+/// a copy of the value or access to the host expression that produced it.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub enum OrderValue<'a> {
+    Null,
+    Int(i64),
+    Text(&'a str),
+    Bool(bool),
+}
+
+/// Stable order of a disclosed relation. Supply the least significant
+/// column first. Equal values preserve the order of the preceding pass.
+/// Scratch is released between columns, the permutation stays funded
+/// until the caller has collected the requested page.
+pub struct ResultOrder {
+    rows: Vec<usize>,
+    account: Account,
+    _held: Hold,
+}
+
+impl ResultOrder {
+    pub fn new(account: Account, rows: usize) -> Result<Self> {
+        let held = account.hold(checked_mul_bytes(size_of::<usize>() as u64, rows as u64)?)?;
+        Ok(Self { rows: (0..rows).collect(), account, _held: held })
+    }
+
+    pub fn refine<'a, E: From<Anomaly>>(
+        &mut self, values: impl Iterator<Item = std::result::Result<OrderValue<'a>, E>>, descending: bool,
+    ) -> std::result::Result<(), E> {
+        let count = self.rows.len();
+        let stride = size_of::<OrderValue<'a>>() + size_of::<usize>();
+        let _scratch = self.account.hold(checked_mul_bytes(stride as u64, count as u64)?)?;
+        let mut keys = Vec::with_capacity(count);
+        for value in values {
+            if keys.len() == count { return Err(invalid("Long ordering column").into()); }
+            keys.push(value?);
+        }
+        if keys.len() != count { return Err(invalid("Short ordering column").into()); }
+        if descending {
+            self.rows.sort_by_key(|i| std::cmp::Reverse(keys.get(*i)));
+        } else {
+            self.rows.sort_by_key(|i| keys.get(*i));
+        }
+        Ok(())
+    }
+
+    pub fn page(&self, offset: usize, limit: usize) -> impl Iterator<Item = usize> + '_ {
+        self.rows.iter().copied().skip(offset).take(limit)
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    #[test]
+    fn stable_pages_and_shared_operator_funding() -> Result<()> {
+        let account = Account::new(1024);
+        let mut order = ResultOrder::new(account.clone(), 4)?;
+        let keys = [OrderValue::Int(1), OrderValue::Int(2), OrderValue::Null, OrderValue::Int(3)];
+        order.refine(keys.into_iter().map(Ok::<_, Anomaly>), true)?;
+        assert_eq!(order.page(0, 4).collect::<Vec<_>>(), [3, 1, 0, 2]);
+        let groups = [OrderValue::Text("a"), OrderValue::Text("b"), OrderValue::Text("a"), OrderValue::Text("b")];
+        order.refine(groups.into_iter().map(Ok::<_, Anomaly>), false)?;
+        assert_eq!(order.page(1, 2).collect::<Vec<_>>(), [2, 3]);
+        assert!(order.refine(keys.into_iter().take(3).map(Ok::<_, Anomaly>), false).is_err());
+        let remaining = account.hold(account.remaining())?;
+        assert!(order.refine(keys.into_iter().map(Ok::<_, Anomaly>), true).is_err());
+        assert_eq!(order.page(0, 4).collect::<Vec<_>>(), [0, 2, 3, 1]);
+        drop((order, remaining));
+        assert_eq!(account.charged(), 0);
+        Ok(())
     }
 }

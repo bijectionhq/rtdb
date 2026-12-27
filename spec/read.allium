@@ -1,5 +1,8 @@
 -- allium: 3
 -- An embedded relational statement reads the frozen head under exactly its authorized places.
+-- A mounted relation resolves against the frozen catalog and requires visibility by place.
+-- Final ordering counts its permutation, current column and stable-sort scratch against the same operator budget.
+-- Each column must cover the whole result and ties preserve the preceding order before offset and limit.
 -- An empty authorized set returns no rows and never expands to an every-place read.
 -- A detail view is reusable only at its source cut, erasure family and epoch, and identical places.
 -- Every input page admits that cut and an erasure-epoch change refuses the whole statement.
