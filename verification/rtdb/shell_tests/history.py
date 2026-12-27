@@ -1272,9 +1272,9 @@ class HistoryShellTests(ShellCase):
             ("an attachment-only match redacts after checking the exact event coordinate",
              "Ok(EventMask::of(header.op, slot, closed))", "Ok(EventMask::of(header.op, None, closed))"),
             ("an exact tombstone keeps the original valid slice and discards the payload",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n"
-             "        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n"
+             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),\n"
+             "        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),",
+             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),\n"
              "        EventMask::Redact => Some(event),"),
             ("the retained batch feed keeps a masked delete as a payload-free delete",
              "rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event)", "Some(event)"),
@@ -1318,8 +1318,8 @@ class HistoryShellTests(ShellCase):
              "read_op::told(op, access == RowAccess::All)", "read_op::told(op, true)"),
             ("captured-erasure", "a redacted row can be disclosed only with table-wide row authority",
              "read_op::told(op, access == RowAccess::All)", "op"),
-            ("captured-erasure", "a restricted stored projection replaces admission and operation together",
-             "access == RowAccess::All, &mut event.operation, &mut event.admission", "true, &mut event.operation, &mut event.admission"),
+            ("captured-erasure", "a restricted stored projection discloses a redaction as a payload-free delete",
+             "access == RowAccess::All, &mut event.operation", "true, &mut event.operation"),
             ("captured-erasure", "a stored delete checks its own units in memory",
              "units.iter().any(|unit| masks.closes_in_memory(&KeyId::of(unit).0))", "false"),
             ("captured-erasure", "header visibility uses the captured event slot",
@@ -4594,6 +4594,8 @@ class HistoryShellTests(ShellCase):
              (("let source_columns = put_columns;\n"
                "\n"
                "        let cold_tries"),)),
+            ("projected histories read needed unit attachments and return the requested projection",
+             "[named, extra.as_slice()].concat()", ("named.to_vec()",)),
             ("projected histories read needed unit attachments and return the requested projection",
              ("iids,\n"
               "            source_columns,\n"
