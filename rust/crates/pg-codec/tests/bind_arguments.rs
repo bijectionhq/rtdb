@@ -89,7 +89,7 @@ fn array_bind_retains_canonical_offsets_validity_and_masked_bytes() {
     assert_eq!(child.values().as_ref(), &[-12, -12, -12, 37]);
     assert_eq!(child.iter().collect::<Vec<_>>(), [None, Some(-12), None, Some(37)]);
 
-    let binary: Vec<u8> = [1i32, 0, 23, 2, 1, 4, i32::MIN, 4, i32::MAX]
+    let binary: Vec<u8> = [1i32, 0, 20, 2, 1, 8, -1, i32::MIN, 8, 0, i32::MAX]
         .into_iter().flat_map(i32::to_be_bytes).collect();
     let (_, array, _) = decode_argument("?_0", PgType::Int8s, Format::Binary, &binary, &memory).unwrap();
     assert_eq!(array.as_list::<i32>().values().as_primitive::<Int64Type>().values().as_ref(), &[i64::from(i32::MIN), i64::from(i32::MAX)]);
@@ -106,8 +106,8 @@ fn array_bind_retains_canonical_offsets_validity_and_masked_bytes() {
 #[test]
 fn binary_text_array_bind_preserves_nullable_elements() {
     let memory = MemoryBudget::new(1 << 20);
-    for flags in [0, 1] {
-        let bytes: Vec<u8> = [1i32, flags, 25, 3, 1, -1, 0, 4]
+    {
+        let bytes: Vec<u8> = [1i32, 1, 25, 3, 1, -1, 0, 4]
             .into_iter().flat_map(i32::to_be_bytes).chain(*b"NULL").collect();
 
         let (_, array, _charge) = decode_argument("texts", PgType::Texts, Format::Binary, &bytes, &memory).unwrap();
@@ -243,4 +243,40 @@ fn binary_float_arrow_output_preserves_same_width_bits() {
         assert_eq!(streamed.as_slice(), encoded.as_slice());
         assert_eq!(encoded.as_slice(), payload);
     }
+}
+
+
+#[test]
+fn float_text_has_one_range_check_for_values_columns_and_binds() {
+    use rtdb_pg_codec::{errors::NUMERIC_OVERFLOW, read_text, read_text_column};
+    let memory = MemoryBudget::new(1 << 20);
+    for (ty, array, huge) in [(PgType::Float4, 1021, " 1e40 "), (PgType::Float8, 1022, " 1e400 ")] {
+        let oid = ty.descriptor().oid as u32;
+        for text in [huge, "1e-500"] {
+            assert_eq!(read_text(oid, text).unwrap_err().code, NUMERIC_OVERFLOW);
+            assert_eq!(read_text_column(oid, 1, |_| Ok(Some(text))).unwrap_err().code, NUMERIC_OVERFLOW);
+            assert_eq!(decode_argument("n", ty, Format::Text, text.as_bytes(), &memory).err().unwrap().code, NUMERIC_OVERFLOW);
+            assert_eq!(read_text(array, &format!("{{{text}}}")).unwrap_err().code, NUMERIC_OVERFLOW);
+        }
+        assert!(matches!(read_text(array, "[0:1]={ 1.5,NULL }").unwrap(), Value::List(_)));
+        assert!(read_text(array, "[0:1]={1}").is_err());
+    }
+}
+
+#[test]
+fn binary_arrays_check_element_type_extent_and_null_flag_before_conversion() {
+    let memory = MemoryBudget::new(1 << 20);
+    for words in [
+        vec![1, 0, 20, 1, 1, 8, 1, 0],
+        vec![0, 0, 20],
+        vec![1, 1, 23, 1, i32::MAX, -1],
+        vec![1, 0, 23, 1, 1, -1],
+    ] {
+        let bytes: Vec<_> = words.into_iter().flat_map(i32::to_be_bytes).collect();
+        assert!(decode(PgType::Int4s, Format::Binary, &bytes, &memory).is_err());
+        assert!(decode_argument("a", PgType::Int4s, Format::Binary, &bytes, &memory).is_err());
+    }
+    let bytes: Vec<_> = [1, 1, 23, 2, -3, -1, 4, 8].into_iter().flat_map(i32::to_be_bytes).collect();
+    let (_, array, _) = decode_argument("a", PgType::Int4s, Format::Binary, &bytes, &memory).unwrap();
+    assert_eq!(array.as_list::<i32>().values().as_primitive::<Int32Type>().iter().collect::<Vec<_>>(), [None, Some(8)]);
 }

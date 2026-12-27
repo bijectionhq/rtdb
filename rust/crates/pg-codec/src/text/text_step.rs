@@ -34,20 +34,6 @@ pub(crate) enum IntervalShape {
     DayNanos,
 }
 
-/// The readers of a type, by what its text states.
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum OidFamily {
-    Number,
-    Time,
-    Plain,
-    Array,
-    /// The pinned types have it, and its text has no reader.
-    Unread,
-    /// Every other type is its text.
-    Text,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn infinity_at(text: Seq<u8>, at: int) -> bool {
@@ -274,24 +260,9 @@ pub(super) fn json_decimal(fractional: bool, digits: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Number <==> (oid == 20 || oid == 21 || oid == 23 || oid == 700 || oid == 701 || oid == 1700),
-        out is Time <==> (oid == 1082 || oid == 1083 || oid == 1114 || oid == 1184 || oid == 1186 || oid == 11112 || oid == 3910),
-        out is Plain <==> (oid == 16 || oid == 17 || oid == 2950 || oid == 114 || oid == 3802),
-        out is Array <==> (oid == 1007 || oid == 1009 || oid == 1016),
-        out is Unread <==> (oid == 24 || oid == 26 || oid == 2205 || oid == 16384),
+        lost ==> out is None,
+        !lost ==> out == Some(number),
 ))]
-pub(super) fn oid_family(oid: u32) -> OidFamily {
-    if oid == 20 || oid == 21 || oid == 23 || oid == 700 || oid == 701 || oid == 1700 {
-        OidFamily::Number
-    } else if oid == 1082 || oid == 1083 || oid == 1114 || oid == 1184 || oid == 1186 || oid == 11112 || oid == 3910 {
-        OidFamily::Time
-    } else if oid == 16 || oid == 17 || oid == 2950 || oid == 114 || oid == 3802 {
-        OidFamily::Plain
-    } else if oid == 1007 || oid == 1009 || oid == 1016 {
-        OidFamily::Array
-    } else if oid == 24 || oid == 26 || oid == 2205 || oid == 16384 {
-        OidFamily::Unread
-    } else {
-        OidFamily::Text
-    }
+pub(crate) fn unless_lost<T>(lost: bool, number: T) -> Option<T> {
+    if lost { None } else { Some(number) }
 }

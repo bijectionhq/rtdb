@@ -15,6 +15,7 @@ pub mod copy_input;
 mod copy_input_step;
 pub mod copy_stream;
 pub mod errors;
+mod arrays;
 mod float_array;
 mod numeric;
 mod output;
@@ -53,12 +54,9 @@ pub fn decode(ty: PgType, format: Format, bytes: &[u8], memory: &Arc<MemoryBudge
 
 /// Decodes a value under the caller's reservation for the input and the decoded value.
 pub fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Value> {
-    match (format, ty) {
-        (Format::Text, PgType::Float4s | PgType::Float8s) => float_array::read_value(ty, format, bytes),
-        (Format::Text, PgType::Float4) => bind::float32(std::str::from_utf8(bytes).map_err(invalid)?).map(Value::F32),
-        (Format::Text, PgType::Float8) => bind::float64(std::str::from_utf8(bytes).map_err(invalid)?).map(Value::F64),
-        (Format::Text, _) => text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?),
-        (Format::Binary, _) => binary::read(ty, bytes),
+    match format {
+        Format::Text => text::read_typed(ty, std::str::from_utf8(bytes).map_err(invalid)?),
+        Format::Binary => binary::read(ty, bytes),
     }
 }
 

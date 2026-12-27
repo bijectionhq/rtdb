@@ -6,23 +6,18 @@ use arrow_array::{
     types::{ArrowPrimitiveType, Float32Type, Float64Type},
 };
 use arrow_schema::FieldRef;
-use rtdb_value::{array_text::visit_array_elements, list_value::ListValue, error::Result, value::Value};
+use rtdb_value::{list_value::ListValue, error::Result, value::Value};
 
 use crate::{
-    Format, PgType, bind::{float32, float64}, codec_step, invalid,
+    Format, PgType, arrays::{visit_array, visit_binary}, text::{float32, float}, invalid,
 };
-
-#[path = "float_array_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod float_array_step;
-use float_array_step::Header;
 
 pub(crate) fn read(ty: PgType, format: Format, bytes: &[u8], item: FieldRef) -> Result<ListArray> {
     match ty {
-        PgType::Float4s => read_list::<Float32Type>(format, bytes, item, 700, float32, |bytes| {
+        PgType::Float4s => read_list::<Float32Type>(format, bytes, item, ty, float32, |bytes| {
             Ok(f32::from_be_bytes(bytes.try_into().map_err(invalid)?))
         }),
-        PgType::Float8s => read_list::<Float64Type>(format, bytes, item, 701, float64, |bytes| {
+        PgType::Float8s => read_list::<Float64Type>(format, bytes, item, ty, float, |bytes| {
             Ok(f64::from_be_bytes(bytes.try_into().map_err(invalid)?))
         }),
         _ => Err(invalid("A float array reader needs a float array type")),
@@ -33,32 +28,18 @@ fn read_list<T: ArrowPrimitiveType>(
     format: Format,
     bytes: &[u8],
     item: FieldRef,
-    oid: i32,
+    ty: PgType,
     parse: impl Fn(&str) -> Result<T::Native>,
     decode: impl Fn(&[u8]) -> Result<T::Native>,
 ) -> Result<ListArray> {
     let values = PrimitiveBuilder::<T>::with_capacity(0);
     let mut list = ListBuilder::with_capacity(values, 1).with_field(item);
     match format {
-        Format::Text => {
-            let text = std::str::from_utf8(bytes).map_err(invalid)?.trim();
-            let (text, count) = parse_text_bounds(text)?;
-            let inner = text
-                .strip_prefix('{')
-                .and_then(|text| text.strip_suffix('}'))
-                .ok_or_else(|| invalid("PostgreSQL array must be one-dimensional"))?;
-            if !inner.trim().is_empty() {
-                visit_array_elements(text, true, |value| {
-                    list.values()
-                        .append_option(value.map(|value| parse(value.trim())).transpose()?);
-                    Ok(())
-                })?;
-            }
-            if count.is_some_and(|count| count != list.values().len()) {
-                return Err(invalid("PostgreSQL array bounds do not match its element count"));
-            }
-        }
-        Format::Binary => visit_binary(bytes, oid, |bytes| {
+        Format::Text => visit_array(std::str::from_utf8(bytes).map_err(invalid)?, |value| {
+            list.values().append_option(value.as_deref().map(&parse).transpose()?);
+            Ok(())
+        })?,
+        Format::Binary => visit_binary(bytes, ty, |bytes| {
             list.values().append_option(bytes.map(&decode).transpose()?);
             Ok(())
         })?,
@@ -66,81 +47,6 @@ fn read_list<T: ArrowPrimitiveType>(
     i32::try_from(list.values().len()).map_err(invalid)?;
     list.append(true);
     Ok(list.finish())
-}
-
-fn parse_text_bounds(text: &str) -> Result<(&str, Option<usize>)> {
-    let Some(bounds) = text.strip_prefix('[') else { return Ok((text, None)); };
-    let (bounds, contents) = bounds.split_once(']').ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
-    let contents = contents.trim_start().strip_prefix('=').ok_or_else(|| invalid("PostgreSQL array must be one-dimensional"))?;
-    let (lower, upper) = bounds.split_once(':').ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
-    let lower: i32 = lower.trim().parse().map_err(invalid)?;
-    let upper: i32 = upper.trim().parse().map_err(invalid)?;
-    let count = codec_step::float_array_bounds_count(lower, upper)
-        .ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
-    Ok((contents.trim(), Some(count)))
-}
-
-fn visit_binary(
-    mut input: &[u8],
-    oid: i32,
-    mut visit: impl FnMut(Option<&[u8]>) -> Result<()>,
-) -> Result<()> {
-    let count = read_count(&mut input, oid)?;
-    if !codec_step::binary_array_count_fits(count, input.len()) {
-        return Err(invalid("Binary array count exceeds remaining bytes"));
-    }
-    for _ in 0..count {
-        visit(read_element(&mut input)?)?;
-    }
-    if float_array_step::has_trailing(input.len()) {
-        return Err(invalid("Trailing bytes in PostgreSQL binary value"));
-    }
-    Ok(())
-}
-
-fn integer(input: &mut &[u8]) -> Result<i32> {
-    let (bytes, rest) = input
-        .split_first_chunk()
-        .ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?;
-    *input = rest;
-    Ok(i32::from_be_bytes(*bytes))
-}
-
-/// Reads the header of an array of `oid` elements and returns how many follow.
-fn read_count(input: &mut &[u8], oid: i32) -> Result<usize> {
-    let dimensions = integer(input)?;
-    let flags = integer(input)?;
-    let same_element = integer(input)? == oid;
-    match float_array_step::header(dimensions, flags, same_element) {
-        Header::Empty => Ok(0),
-        Header::OneDimension => read_dimension(input),
-        Header::OtherElement => Err(invalid("Unsupported binary array element OID")),
-        Header::UnknownFlags => Err(invalid("Invalid binary array flags")),
-        Header::ManyDimensions => Err(invalid("PostgreSQL array must be one-dimensional")),
-    }
-}
-
-fn read_dimension(input: &mut &[u8]) -> Result<usize> {
-    let count = integer(input)?;
-    let lower = integer(input)?;
-    if !float_array_step::bounds_hold(count, lower) {
-        return Err(invalid("Invalid PostgreSQL array bounds"));
-    }
-    usize::try_from(count).map_err(invalid)
-}
-
-/// The bytes of the next element, or `None` for a null.
-fn read_element<'a>(input: &mut &'a [u8]) -> Result<Option<&'a [u8]>> {
-    let length = integer(input)?;
-    if float_array_step::is_null(length) {
-        return Ok(None);
-    }
-    let length = usize::try_from(length).map_err(invalid)?;
-    let (bytes, rest) = input
-        .split_at_checked(length)
-        .ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?;
-    *input = rest;
-    Ok(Some(bytes))
 }
 
 pub(crate) fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Value> {

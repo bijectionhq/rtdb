@@ -419,7 +419,7 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
             }
             _ => return Err(malformed("Transit UUID requires text or two signed 64-bit words")),
         },
-        "f" => crate::read_text(1700, string()?)?,
+        "f" => crate::text::read_typed(crate::PgType::Numeric, string()?)?,
         "r" => {
             let text = string()?;
             UriParts::parse(text)?;
@@ -446,8 +446,8 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
             (value, unit, None) => Value::timestamp(value, unit, None)?,
             _ => return Err(malformed("Local timestamp takes no offset or region")),
         },
-        "time/date" => crate::read_text(1082, string()?)?,
-        "time/time" => crate::read_text(1083, string()?)?,
+        "time/date" => crate::text::read_typed(crate::PgType::Date, string()?)?,
+        "time/time" => crate::text::read_typed(crate::PgType::Time, string()?)?,
         "time/duration" => {
             let (value, unit) = DurationLiteral::parse(string()?).map_err(malformed)?.ticks()?;
             Value::Duration { value, unit }
@@ -455,7 +455,7 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
         "xtdb/interval" => {
             let text = string()?;
             if matches_interval(text) {
-                crate::read_text(1186, text)?
+                crate::text::read_typed(crate::PgType::Interval, text)?
             } else {
                 Value::Null
             }

@@ -218,7 +218,9 @@ fn text_arrays_keep_quoted_null_distinct_across_text_and_binary() {
     assert_eq!(read_text(1009, std::str::from_utf8(&text).unwrap()).unwrap(), value);
     let binary = output(PgType::Texts, Format::Binary, &value);
     assert_eq!(decode(PgType::Texts, Format::Binary, &binary, &MemoryBudget::new(1 << 20)).unwrap().value(), &value);
-    assert!(encode_value(PgType::Int8s, Format::Binary, &Value::list(vec![Value::Null]), &SessionEnvironment::default()).is_err());
+    let integers = Value::list(vec![Value::Null, Value::I64(5)]);
+    let binary = output(PgType::Int8s, Format::Binary, &integers);
+    assert_eq!(decode(PgType::Int8s, Format::Binary, &binary, &MemoryBudget::new(1 << 20)).unwrap().value(), &integers);
 }
 
 #[test]

@@ -1,4 +1,7 @@
 -- allium: 3
+-- PostgreSQL text values, columns and parameters trim float input and refuse a finite numeral lost to infinity or nonzero input lost to zero at either width.
+-- PostgreSQL arrays preserve NULL members and validate one-dimensional bounds and counts.
+-- Binary readers require the declared element type even for empty arrays and a nullable header for a NULL member.
 -- A hedged keyed submission holds one pipeline turn and repeats identical content on a second connection.
 -- A recorded decision settles both sends.
 -- A refusal of one send cannot erase uncertainty about another send.

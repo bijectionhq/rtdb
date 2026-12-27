@@ -1,8 +1,8 @@
 use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
-use rtdb_value::{array_text::visit_array, error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, period_relation::Period, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, period_relation::Period, value::Value};
 use rtdb_value::temporal_text::iso_interval;
-use crate::{PgType, errors::iso_refused};
+use crate::{arrays::visit_array, PgType, errors::iso_refused};
 
 mod column;
 pub use column::{read_text_column, tstzrange_field};
@@ -11,7 +11,7 @@ use json_input::read_json;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_step;
-use text_step::{Escaped, FloatWord, IntervalShape, OidFamily};
+use text_step::{Escaped, FloatWord, IntervalShape};
 
 type TextReader = fn(&str) -> Result<Value>;
 
@@ -26,67 +26,45 @@ pub fn read_text(oid: u32, text: &str) -> Result<Value> {
 
 /// Returns no reader when the input text is the UTF-8 value.
 pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
-    match text_step::oid_family(oid) {
-        OidFamily::Number => number_reader(oid),
-        OidFamily::Time => time_reader(oid),
-        OidFamily::Plain => plain_reader(oid),
-        OidFamily::Array => array_reader(oid),
-        OidFamily::Unread => unread_type(oid),
-        OidFamily::Text => None,
+    reader(PgType::from_oid(i32::try_from(oid).ok()?)?)
+}
+
+pub(crate) fn read_typed(ty: PgType, text: &str) -> Result<Value> {
+    match reader(ty) {
+        Some(read) => read(text),
+        None => Ok(Value::Utf8(text.to_owned())),
     }
 }
 
-fn number_reader(oid: u32) -> Option<TextReader> {
-    Some(match oid {
-        21 => |text| text.parse().map(Value::I16).map_err(invalid),
-        23 => |text| text.parse().map(Value::I32).map_err(invalid),
-        20 => |text| text.parse().map(Value::I64).map_err(invalid),
-        700 => |text| float32(text).map(Value::F32),
-        701 => |text| float(text).map(Value::F64),
-        1700 => decimal,
-        _ => return None,
-    })
-}
-
-fn time_reader(oid: u32) -> Option<TextReader> {
-    Some(match oid {
-        1082 => read_date,
-        1083 => read_time,
-        1114 => |text| Value::timestamp(local_timestamp_micros(text)?, TimeUnit::Microsecond, None),
-        1184 => timestamp,
-        1186 => read_interval,
-        11112 => |text| Ok(Value::Duration { value: iso_interval::duration_micros(text).map_err(iso_refused)?, unit: TimeUnit::Microsecond }),
-        3910 => read_period,
-        _ => return None,
-    })
-}
-
-fn plain_reader(oid: u32) -> Option<TextReader> {
-    Some(match oid {
-        16 => |text| parse_boolean(text).map(Value::Bool),
-        17 => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
-        2950 => |text| parse_uuid(text).map(Value::Uuid),
-        114 | 3802 => read_json,
-        _ => return None,
-    })
-}
-
-fn array_reader(oid: u32) -> Option<TextReader> {
-    Some(match oid {
-        1007 => |text| read_value_array(23, text),
-        1016 => |text| read_value_array(20, text),
-        1009 => |text| read_value_array(25, text),
-        _ => return None,
-    })
-}
-
-fn unread_type(oid: u32) -> Option<TextReader> {
-    Some(match oid {
-        26 => |_| Err(unsupported_text_type(26)),
-        2205 => |_| Err(unsupported_text_type(2205)),
-        24 => |_| Err(unsupported_text_type(24)),
-        16384 => |_| Err(unsupported_text_type(16384)),
-        _ => return None,
+fn reader(ty: PgType) -> Option<TextReader> {
+    Some(match ty {
+        PgType::Int2 => |text| text.parse().map(Value::I16).map_err(invalid),
+        PgType::Int4 => |text| text.parse().map(Value::I32).map_err(invalid),
+        PgType::Int8 => |text| text.parse().map(Value::I64).map_err(invalid),
+        PgType::Float4 => |text| float32(text).map(Value::F32),
+        PgType::Float8 => |text| float(text).map(Value::F64),
+        PgType::Numeric => decimal,
+        PgType::Date => read_date,
+        PgType::Time => read_time,
+        PgType::Timestamp => |text| Value::timestamp(local_timestamp_micros(text)?, TimeUnit::Microsecond, None),
+        PgType::TimestampTz => timestamp,
+        PgType::Interval => read_interval,
+        PgType::Duration => |text| Ok(Value::Duration { value: iso_interval::duration_micros(text).map_err(iso_refused)?, unit: TimeUnit::Microsecond }),
+        PgType::TsTzRange => read_period,
+        PgType::Bool => |text| parse_boolean(text).map(Value::Bool),
+        PgType::Bytes => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
+        PgType::Uuid => |text| parse_uuid(text).map(Value::Uuid),
+        PgType::Json | PgType::JsonLd | PgType::Jsonb => read_json,
+        PgType::Int4s => |text| read_value_array(PgType::Int4, text),
+        PgType::Int8s => |text| read_value_array(PgType::Int8, text),
+        PgType::Texts => |text| read_value_array(PgType::Text, text),
+        PgType::Float4s => |text| crate::float_array::read_value(PgType::Float4s, crate::Format::Text, text.as_bytes()),
+        PgType::Float8s => |text| crate::float_array::read_value(PgType::Float8s, crate::Format::Text, text.as_bytes()),
+        PgType::Oid => |_| Err(unsupported_text_type(PgType::Oid)),
+        PgType::RegClass => |_| Err(unsupported_text_type(PgType::RegClass)),
+        PgType::RegProc => |_| Err(unsupported_text_type(PgType::RegProc)),
+        PgType::Transit => |_| Err(unsupported_text_type(PgType::Transit)),
+        PgType::Default | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword => return None,
     })
 }
 
@@ -114,16 +92,17 @@ fn read_period(text: &str) -> Result<Value> {
     })
 }
 
-fn read_value_array(element: u32, text: &str) -> Result<Value> {
+fn read_value_array(element: PgType, text: &str) -> Result<Value> {
     let mut list = rtdb_value::list_value::ListBuilder::with_capacity(0);
     visit_array(text, |value| {
-        list.push(value.map_or(Ok(Value::Null), |text| read_text(element, &text))?);
+        list.push(value.map_or(Ok(Value::Null), |text| read_typed(element, &text))?);
         Ok(())
     })?;
     Ok(Value::List(list.finish()))
 }
 
-fn unsupported_text_type(oid: u32) -> Anomaly {
+fn unsupported_text_type(ty: PgType) -> Anomaly {
+    let oid = ty.descriptor().oid;
     Anomaly::from_code(crate::errors::UNSUPPORTED_TEXT_TYPE, format!("Pinned PgType has no text reader for OID {oid}"))
 }
 
@@ -131,22 +110,22 @@ fn parse_boolean(text: &str) -> Result<bool> {
     text_step::boolean_word(text.trim().to_ascii_lowercase().as_bytes()).ok_or_else(|| invalid("Invalid PostgreSQL boolean"))
 }
 
-pub(crate) fn float32(text: &str) -> Result<f32> {
-    match text_step::float_word(text.as_bytes()) {
-        FloatWord::Infinity => Ok(f32::INFINITY),
-        FloatWord::NegativeInfinity => Ok(f32::NEG_INFINITY),
-        FloatWord::NotANumber => Ok(f32::NAN),
-        FloatWord::Digits => text.parse().map_err(invalid),
-    }
-}
+pub(crate) fn float32(text: &str) -> Result<f32> { parse_float(text) }
+pub(crate) fn float(text: &str) -> Result<f64> { parse_float(text) }
 
-pub(crate) fn float(text: &str) -> Result<f64> {
-    match text_step::float_word(text.as_bytes()) {
-        FloatWord::Infinity => Ok(f64::INFINITY),
-        FloatWord::NegativeInfinity => Ok(f64::NEG_INFINITY),
-        FloatWord::NotANumber => Ok(f64::NAN),
-        FloatWord::Digits => text.parse().map_err(invalid),
-    }
+fn parse_float<T>(text: &str) -> Result<T>
+where
+    T: num_traits::Float + Into<f64> + std::str::FromStr<Err = std::num::ParseFloatError>,
+{
+    let text = text.trim();
+    let value = match text_step::float_word(text.as_bytes()) {
+        FloatWord::Infinity => T::infinity(),
+        FloatWord::NegativeInfinity => T::neg_infinity(),
+        FloatWord::NotANumber => T::nan(),
+        FloatWord::Digits => text.parse::<T>().map_err(invalid)?,
+    };
+    text_step::unless_lost(rtdb_value::numeric::text_is_lost(text, value), value)
+        .ok_or_else(|| crate::errors::numeric_overflow("The value is outside the range of its floating-point type"))
 }
 
 fn decimal(text: &str) -> Result<Value> { crate::numeric::parse(text)?.into_value() }
@@ -243,8 +222,8 @@ pub(crate) fn read_array_argument(ty: PgType, text: &str) -> Result<arrow_array:
     match ty {
         PgType::Int4s => read_integer_array_argument::<Int32Type>(text),
         PgType::Int8s => read_integer_array_argument::<Int64Type>(text),
-        PgType::Texts => read_text_column(1009, 1, |_| Ok(Some(text)))?.ok_or_else(|| unsupported_text_type(1009)),
-        _ => Err(unsupported_text_type(ty.descriptor().oid as u32)),
+        PgType::Texts => read_text_column(ty.descriptor().oid as u32, 1, |_| Ok(Some(text)))?.ok_or_else(|| unsupported_text_type(ty)),
+        _ => Err(unsupported_text_type(ty)),
     }
 }
 
@@ -300,7 +279,7 @@ pub fn read_tstzrange(text: &str) -> Result<Option<Period>> {
 }
 
 fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> Result<Value> {
-    if let Some(oid) = json_tag_oid(kind) { return read_text(oid, &json_text(raw)?); }
+    if let Some(ty) = json_tag_type(kind) { return read_typed(ty, &json_text(raw)?); }
     match kind {
         "xt:long" => json_long(raw),
         "xt:double" => json_double(raw),
@@ -313,15 +292,15 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
 }
 
 /// The type whose text a tagged JSON string is.
-fn json_tag_oid(kind: &str) -> Option<u32> {
+fn json_tag_type(kind: &str) -> Option<PgType> {
     Some(match kind {
-        "xt:timestamptz" => 1184,
-        "xt:timestamp" => 1114,
-        "xt:date" => 1082,
-        "xt:time" => 1083,
-        "xt:duration" => 11112,
-        "xt:interval" => 1186,
-        "xt:uuid" => 2950,
+        "xt:timestamptz" => PgType::TimestampTz,
+        "xt:timestamp" => PgType::Timestamp,
+        "xt:date" => PgType::Date,
+        "xt:time" => PgType::Time,
+        "xt:duration" => PgType::Duration,
+        "xt:interval" => PgType::Interval,
+        "xt:uuid" => PgType::Uuid,
         _ => return None,
     })
 }

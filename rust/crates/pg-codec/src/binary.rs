@@ -4,12 +4,12 @@ mod binary_step;
 
 use std::{io::Write, sync::Arc};
 
-use arrow_array::{ArrayRef, Int32Array, Int64Array, NullArray, builder::StringBuilder};
+use arrow_array::{ArrayRef, Int32Array, Int64Array, builder::StringBuilder};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 use rtdb_value::{byte_reader::{Misread, Reader}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 use crate::PgType;
-use crate::codec_step::{self, BinaryArrayShape};
+use crate::{arrays::visit_binary, codec_step};
 use crate::errors::{
     UNSUPPORTED_BINARY_TYPE, UNSUPPORTED_JSONB_VERSION, invalid, numeric_overflow, size_error,
     temporal_overflow,
@@ -66,107 +66,59 @@ fn interval_value((months, days, nanoseconds): (i32, i32, i64)) -> Value {
 fn read_list(ty: PgType, bytes: &[u8]) -> Result<Value> {
     match ty {
         PgType::Float4s | PgType::Float8s => crate::float_array::read_value(ty, crate::Format::Binary, bytes),
-        _ => read_fixed(bytes, |input| array_read(ty, input)),
+        _ => {
+            let element = ty.descriptor().element_oid.and_then(PgType::from_oid)
+                .ok_or_else(|| invalid("Unsupported binary array element type"))?;
+            let mut values = Vec::new();
+            visit_binary(bytes, ty, |bytes| {
+                values.push(bytes.map_or(Ok(Value::Null), |bytes| read(element, bytes))?);
+                Ok(())
+            })?;
+            Ok(Value::list(values))
+        }
     }
 }
 
 fn read_document(ty: PgType, bytes: &[u8]) -> Result<Value> {
-    if ty != PgType::Jsonb { return crate::text::read_text(ty.descriptor().oid as u32, utf8(bytes)?); }
+    if ty != PgType::Jsonb { return crate::text::read_typed(ty, utf8(bytes)?); }
     let mut input = Input(Reader::new(bytes));
     if input.byte()? != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); }
-    crate::text::read_text(114, utf8(input.0.left())?)
+    crate::text::read_typed(PgType::Json, utf8(input.0.left())?)
 }
 
 fn boolean(input: &mut Input<'_>) -> Result<bool> {
     codec_step::binary_bool_decode(input.byte()?).ok_or_else(|| invalid("Invalid binary boolean value"))
 }
 
-fn array_read(ty: PgType, input: &mut Input<'_>) -> Result<Value> {
-    let Some((count, element)) = array_header(ty, input)? else { return Ok(Value::list(Vec::new())); };
-    let mut values = Vec::with_capacity(count);
-    for _ in 0..count {
-        let value = if ty == PgType::Texts {
-            array_text_element(input)?.map_or(Value::Null, |text| Value::Utf8(text.to_owned()))
-        } else {
-            read(element, array_element(input)?)?
-        };
-        values.push(match (ty, value) { (PgType::Int4s, Value::I64(value)) => Value::I32(value as i32), (PgType::Int8s, Value::I32(value)) => Value::I64(i64::from(value)), (_, value) => value });
-    }
-    Ok(Value::list(values))
-}
-
 pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> {
-    let mut input = Input(Reader::new(bytes));
-    let child = match array_header(ty, &mut input)? {
-        None => Arc::new(NullArray::new(0)),
-        Some((count, element)) => read_array_children(ty, count, element, &mut input)?,
-    };
-    input.end()?;
-    crate::array_argument(child)
-}
-
-fn read_array_children(ty: PgType, count: usize, element: PgType, input: &mut Input<'_>) -> Result<ArrayRef> {
-    match ty {
+    let child: ArrayRef = match ty {
         PgType::Int4s => {
-            let mut values = Vec::with_capacity(count);
-            for _ in 0..count { values.push(array_integer(element, array_element(input)?)? as i32); }
-            Ok(Arc::new(Int32Array::from(values)))
+            let mut values = Vec::new();
+            visit_binary(bytes, ty, |bytes| {
+                values.push(bytes.map(crate::fixed_binary).transpose()?.map(i32::from_be_bytes));
+                Ok(())
+            })?;
+            Arc::new(Int32Array::from(values))
         }
         PgType::Int8s => {
-            let mut values = Vec::with_capacity(count);
-            for _ in 0..count { values.push(array_integer(element, array_element(input)?)?); }
-            Ok(Arc::new(Int64Array::from(values)))
+            let mut values = Vec::new();
+            visit_binary(bytes, ty, |bytes| {
+                values.push(bytes.map(crate::fixed_binary).transpose()?.map(i64::from_be_bytes));
+                Ok(())
+            })?;
+            Arc::new(Int64Array::from(values))
         }
         PgType::Texts => {
-            let mut builder = StringBuilder::with_capacity(count, 0);
-            for _ in 0..count { builder.append_option(array_text_element(input)?); }
-            Ok(Arc::new(builder.finish()))
+            let mut builder = StringBuilder::new();
+            visit_binary(bytes, ty, |bytes| {
+                builder.append_option(bytes.map(utf8).transpose()?);
+                Ok(())
+            })?;
+            Arc::new(builder.finish())
         }
-        _ => Err(invalid("Unsupported binary array type")),
-    }
-}
-
-fn array_integer(ty: PgType, bytes: &[u8]) -> Result<i64> {
-    match ty {
-        PgType::Int4 => Ok(i64::from(i32::from_be_bytes(crate::fixed_binary(bytes)?))),
-        PgType::Int8 => Ok(i64::from_be_bytes(crate::fixed_binary(bytes)?)),
-        _ => Err(invalid("Unsupported binary array element type")),
-    }
-}
-
-fn array_header(ty: PgType, input: &mut Input<'_>) -> Result<Option<(usize, PgType)>> {
-    let dimensions = input.i32()?;
-    let flags = input.i32()?;
-    let oid = input.i32()?;
-    let nullable = ty == PgType::Texts;
-    match codec_step::binary_array_header_valid(dimensions, flags, nullable) {
-        BinaryArrayShape::Empty => return Ok(None),
-        BinaryArrayShape::OneDim => {}
-        BinaryArrayShape::Invalid => {
-            return Err(invalid(if nullable { "Binary text array requires one dimension and flags 0 or 1" }
-                else { "Binary array requires one dimension and non-null elements" }));
-        }
-    }
-    let count = usize::try_from(input.i32()?).map_err(invalid)?;
-    let _lower = input.i32()?;
-    if !codec_step::binary_array_count_fits(count, input.0.left().len()) { return Err(invalid("Binary array count exceeds remaining bytes")); }
-    let element = match (ty, oid) { (PgType::Texts, 25) => PgType::Text, (PgType::Int4s | PgType::Int8s, 23) => PgType::Int4, (PgType::Int4s | PgType::Int8s, 20) => PgType::Int8, _ => return Err(invalid("Unsupported binary array element OID")) };
-    Ok(Some((count, element)))
-}
-
-fn array_element<'a>(input: &mut Input<'a>) -> Result<&'a [u8]> {
-    nullable_array_element(input)?.ok_or_else(|| invalid("Binary array reader does not support null elements"))
-}
-
-fn array_text_element<'a>(input: &mut Input<'a>) -> Result<Option<&'a str>> {
-    nullable_array_element(input)?.map(|bytes| std::str::from_utf8(bytes).map_err(invalid)).transpose()
-}
-
-fn nullable_array_element<'a>(input: &mut Input<'a>) -> Result<Option<&'a [u8]>> {
-    let length = input.i32()?;
-    if length == -1 { return Ok(None); }
-    let length = usize::try_from(length).map_err(|_| invalid("Invalid binary array element length"))?;
-    input.take(length).map(Some)
+        _ => return Err(invalid("Unsupported binary array type")),
+    };
+    crate::array_argument(child)
 }
 
 pub(crate) fn read_numeric(bytes: &[u8]) -> Result<Numeric> { numeric_read(&mut Input(Reader::new(bytes))) }
@@ -301,7 +253,6 @@ fn misread(why: Misread) -> Anomaly {
 /// The values of PostgreSQL's binary format, read one after another.
 pub(super) struct Input<'a>(Reader<'a>);
 impl<'a> Input<'a> {
-    fn take(&mut self, length: usize) -> Result<&'a [u8]> { self.0.take(length).map_err(misread) }
     fn byte(&mut self) -> Result<u8> { self.0.u8().map_err(misread) }
     fn i16(&mut self) -> Result<i16> { self.0.u16_be().map(|bits| bits as i16).map_err(misread) }
     fn i32(&mut self) -> Result<i32> { self.0.u32_be().map(|bits| bits as i32).map_err(misread) }

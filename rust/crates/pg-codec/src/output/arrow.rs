@@ -1020,7 +1020,7 @@ mod tests {
     }
 
     #[test]
-    fn arrow_integer_array_admission_precedes_binary_null_refusal() {
+    fn arrow_integer_array_admission_precedes_nullable_binary_output() {
         let value = Value::list(vec![Value::I64(-1), Value::Null]);
         let logical = value.logical_type();
         let field = rtdb_columnar::to_field("result", &logical).unwrap();
@@ -1034,10 +1034,10 @@ mod tests {
         assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert!(output.is_empty());
 
-        let error = write_arrow_cell(
+        write_arrow_cell(
             PgType::Int8s, Format::Binary, cell, &environment, &MemoryBudget::new(1 << 20), &mut output,
-        ).err().unwrap();
-        assert_eq!(error, encode_value(PgType::Int8s, Format::Binary, &value, &environment).unwrap_err());
+        ).unwrap();
+        assert_eq!(output, encode_value(PgType::Int8s, Format::Binary, &value, &environment).unwrap());
     }
 
     #[test]

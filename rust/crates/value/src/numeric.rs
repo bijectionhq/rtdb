@@ -139,8 +139,9 @@ pub fn real_is_lost(number: f64, real: f32) -> bool {
     step::is_lost(real.is_infinite(), number.is_finite(), real == 0.0, number != 0.0)
 }
 
-/// Whether the REAL read from a text lost its number. `Infinity` and `NaN` have no digit, and an exponent is not a value.
-pub fn text_is_lost(text: &str, real: f32) -> bool {
+/// Whether the float read from a text lost its number. `Infinity` and `NaN` have no digit, and an exponent is not a value.
+pub fn text_is_lost(text: &str, real: impl Into<f64>) -> bool {
+    let real = real.into();
     let text = text.as_bytes();
     let end = step::mantissa_end(text);
     step::is_lost(real.is_infinite(), step::holds_digit(text, end, b'0'), real == 0.0, step::holds_digit(text, end, b'1'))

@@ -158,16 +158,6 @@ pub(crate) fn column_day(day: i64) -> Option<i32> {
     if day < -2_147_483_648 || day > 2_147_483_647 { None } else { Some(day as i32) }
 }
 
-/// A number that its text did not lose.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        lost ==> out is None,
-        !lost ==> out == Some(number),
-))]
-pub(crate) fn unless_lost<T>(lost: bool, number: T) -> Option<T> {
-    if lost { None } else { Some(number) }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn each_type_gets_its_reader_in_its_format() {

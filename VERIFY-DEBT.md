@@ -897,6 +897,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(pg-codec): share typed float and array wire semantics (unverified)
+  Run `cargo test --locked -p rtdb-pg-codec --test bind_arguments`, `cargo test --locked -p rtdb-pg-codec --test wire_values`, `cargo test --locked -p rtdb-pg-codec array`, `cargo test --locked -p rtdb-value numeric` and `cargo test --locked -p rtdb-host --test wire float`.
+  Reconcile the proof inventory for typed dispatch, array headers, columns, Bind and output framing and requalify the affected Verus areas.
+
 - fix(catalog): bound whole-page reads and reject trailing bytes (unverified)
   Run `cargo test --locked -p rtdb-fold-persisted catalog::pages` and qualify malformed lengths and canonical readback for every page family.
 - refactor(effects): make host runtime opt-in and yield passive reads to their caller (unverified) — Check default, host and deterministic effects builds, production consumers, typed memory reads across 128 windows and the embedded and FFI inline polling limits. Replay the affected proof controls.

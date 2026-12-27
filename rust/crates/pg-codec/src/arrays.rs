@@ -1,0 +1,108 @@
+//! One-dimensional PostgreSQL arrays shared by value and Bind readers.
+use std::borrow::Cow;
+use rtdb_value::{array_text::visit_array_elements, error::Result};
+use crate::{PgType, codec_step, invalid};
+
+#[path = "float_array_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod float_array_step;
+use float_array_step::Header;
+
+pub(crate) fn visit_array<'a>(
+    text: &'a str, mut visit: impl FnMut(Option<Cow<'a, str>>) -> Result<()>,
+) -> Result<()> {
+    let (text, expected) = parse_text_bounds(text.trim())?;
+    let inner = text.strip_prefix('{').and_then(|s| s.strip_suffix('}'))
+        .ok_or_else(|| invalid("PostgreSQL array must be one-dimensional"))?;
+    let mut count = 0;
+    if !inner.trim().is_empty() {
+        visit_array_elements(text, true, |value| {
+            count += 1;
+            visit(value)
+        })?;
+    }
+    if expected.is_some_and(|expected| expected != count) {
+        return Err(invalid("PostgreSQL array bounds do not match its element count"));
+    }
+    Ok(())
+}
+
+fn parse_text_bounds(text: &str) -> Result<(&str, Option<usize>)> {
+    let Some(bounds) = text.strip_prefix('[') else { return Ok((text, None)); };
+    let (bounds, contents) = bounds.split_once(']').ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
+    let contents = contents.trim_start().strip_prefix('=').ok_or_else(|| invalid("PostgreSQL array must be one-dimensional"))?;
+    let (lower, upper) = bounds.split_once(':').ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
+    let lower: i32 = lower.trim().parse().map_err(invalid)?;
+    let upper: i32 = upper.trim().parse().map_err(invalid)?;
+    let count = codec_step::float_array_bounds_count(lower, upper)
+        .ok_or_else(|| invalid("Invalid PostgreSQL array bounds"))?;
+    if !float_array_step::bounds_hold(i32::try_from(count).map_err(invalid)?, lower) {
+        return Err(invalid("Invalid PostgreSQL array bounds"));
+    }
+    Ok((contents.trim(), Some(count)))
+}
+
+pub(crate) fn visit_binary(
+    mut input: &[u8],
+    ty: PgType,
+    mut visit: impl FnMut(Option<&[u8]>) -> Result<()>,
+) -> Result<()> {
+    let (count, nullable) = read_count(&mut input, ty)?;
+    if !codec_step::binary_array_count_fits(count, input.len()) {
+        return Err(invalid("Binary array count exceeds remaining bytes"));
+    }
+    for _ in 0..count {
+        let value = read_element(&mut input)?;
+        if value.is_none() && !nullable { return Err(invalid("Unexpected NULL in binary array")); }
+        visit(value)?;
+    }
+    if float_array_step::has_trailing(input.len()) {
+        return Err(invalid("Trailing bytes in PostgreSQL binary value"));
+    }
+    Ok(())
+}
+
+fn integer(input: &mut &[u8]) -> Result<i32> {
+    let (bytes, rest) = input
+        .split_first_chunk()
+        .ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?;
+    *input = rest;
+    Ok(i32::from_be_bytes(*bytes))
+}
+
+/// Reads the header of an array and checks the declared element type even for empty arrays.
+fn read_count(input: &mut &[u8], ty: PgType) -> Result<(usize, bool)> {
+    let dimensions = integer(input)?;
+    let flags = integer(input)?;
+    let same_element = Some(integer(input)?) == ty.descriptor().element_oid;
+    match float_array_step::header(dimensions, flags, same_element) {
+        Header::Empty => Ok((0, flags == 1)),
+        Header::OneDimension => Ok((read_dimension(input)?, flags == 1)),
+        Header::OtherElement => Err(invalid("Unsupported binary array element OID")),
+        Header::UnknownFlags => Err(invalid("Invalid binary array flags")),
+        Header::ManyDimensions => Err(invalid("PostgreSQL array must be one-dimensional")),
+    }
+}
+
+fn read_dimension(input: &mut &[u8]) -> Result<usize> {
+    let count = integer(input)?;
+    let lower = integer(input)?;
+    if !float_array_step::bounds_hold(count, lower) {
+        return Err(invalid("Invalid PostgreSQL array bounds"));
+    }
+    usize::try_from(count).map_err(invalid)
+}
+
+/// The bytes of the next element, or `None` for a null.
+fn read_element<'a>(input: &mut &'a [u8]) -> Result<Option<&'a [u8]>> {
+    let length = integer(input)?;
+    if float_array_step::is_null(length) {
+        return Ok(None);
+    }
+    let length = usize::try_from(length).map_err(invalid)?;
+    let (bytes, rest) = input
+        .split_at_checked(length)
+        .ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?;
+    *input = rest;
+    Ok(Some(bytes))
+}

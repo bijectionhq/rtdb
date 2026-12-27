@@ -34,16 +34,6 @@ pub(crate) enum BinaryLengthVerdict {
     Trailing,
 }
 
-/// Pure classification of a PostgreSQL binary array header's dimensionality and null flags.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum BinaryArrayShape {
-    Empty,
-    OneDim,
-    Invalid,
-}
-
 /// Decodes a PostgreSQL wire format code (`0` = text, `1` = binary).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(WireFormat::Text) <==> code == 0i16,
@@ -195,26 +185,6 @@ pub(crate) fn pg_interval_micros_to_nanos(micros: i64) -> Option<i64> {
         return None;
     }
     Some(micros * 1000)
-}
-
-/// Validates the dimensionality and null-flag fields of a PostgreSQL binary array header.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Empty <==> dimensions == 0,
-    out is OneDim <==> (dimensions == 1 && (flags == 0 || (nullable && flags == 1))),
-    out is Invalid <==> (dimensions != 0 && !(dimensions == 1 && (flags == 0 || (nullable && flags == 1)))),
-))]
-pub(crate) fn binary_array_header_valid(
-    dimensions: i32,
-    flags: i32,
-    nullable: bool,
-) -> BinaryArrayShape {
-    if dimensions == 0 {
-        BinaryArrayShape::Empty
-    } else if dimensions == 1 && (flags == 0 || (nullable && flags == 1)) {
-        BinaryArrayShape::OneDim
-    } else {
-        BinaryArrayShape::Invalid
-    }
 }
 
 /// Whether a declared binary array element count fits within the 4-byte length headers remaining in the buffer.

@@ -327,7 +327,7 @@ fn array_payload<'a, T>(
 ) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     let has_nulls = write_array_payload(ty, format, cells, false, encode, &mut output)?;
-    if output_w29_step::owes_null_flag(format == Format::Binary, has_nulls, holds_floats(ty)) {
+    if output_w29_step::owes_null_flag(format == Format::Binary, has_nulls) {
         let flags = output.get_mut(4..).and_then(|header| header.first_chunk_mut()).ok_or_else(size_error)?;
         *flags = 1i32.to_be_bytes();
     }
@@ -350,7 +350,7 @@ fn write_array_payload<'a, T>(
     for (index, cell) in cells.enumerate() {
         if output_w29_step::is_separated(binary, index) { write_bytes(output, b",")?; }
         let cell = encode(element, cell)?;
-        if binary { saw_null |= write_binary_cell(ty, element, cell, output)?; } else { write_text_cell(ty, element, cell, &mut scratch, output)?; }
+        if binary { saw_null |= write_binary_cell(element, cell, output)?; } else { write_text_cell(ty, element, cell, &mut scratch, output)?; }
     }
     if !binary { write_bytes(output, b"}")?; }
     Ok(saw_null)
@@ -360,7 +360,7 @@ fn write_array_header(ty: PgType, element: PgType, count: usize, has_nulls: bool
     let (floats, oid) = (holds_floats(ty), element.descriptor().oid);
     if output_w29_step::omits_dimension(floats, count) { return write_words(output, &[0, 0, oid]); }
     let count = i32::try_from(count).map_err(invalid)?;
-    write_words(output, &[1, output_w29_step::null_flag(floats, has_nulls), oid, count, 1])
+    write_words(output, &[1, output_w29_step::null_flag(has_nulls), oid, count, 1])
 }
 
 fn write_words(output: &mut impl Write, words: &[i32]) -> Result<()> {
@@ -369,9 +369,9 @@ fn write_words(output: &mut impl Write, words: &[i32]) -> Result<()> {
 }
 
 /// Writes one element of a binary array and answers whether it is null.
-fn write_binary_cell(ty: PgType, element: PgType, cell: ArrayElement<'_>, output: &mut impl Write) -> Result<bool> {
+fn write_binary_cell(element: PgType, cell: ArrayElement<'_>, output: &mut impl Write) -> Result<bool> {
     match cell {
-        ArrayElement::Null => { write_null_cell(ty, true, output)?; return Ok(true); }
+        ArrayElement::Null => { write_null_cell(true, output)?; return Ok(true); }
         ArrayElement::Integer(value) => write_integer_cell(element, true, value, output)?,
         ArrayElement::Float4(value) => write_binary_array_element(output, &value.to_be_bytes())?,
         ArrayElement::Float8(value) => write_binary_array_element(output, &value.to_be_bytes())?,
@@ -383,7 +383,7 @@ fn write_binary_cell(ty: PgType, element: PgType, cell: ArrayElement<'_>, output
 
 fn write_text_cell(ty: PgType, element: PgType, cell: ArrayElement<'_>, scratch: &mut String, output: &mut impl Write) -> Result<()> {
     match cell {
-        ArrayElement::Null => write_null_cell(ty, false, output),
+        ArrayElement::Null => write_null_cell(false, output),
         ArrayElement::Integer(value) => write_integer_cell(element, false, value, output),
         ArrayElement::Float4(value) => write_float_cell(f64::from(value), Some(value), scratch, output),
         ArrayElement::Float8(value) => write_float_cell(value, None, scratch, output),
@@ -395,9 +395,8 @@ fn write_text_cell(ty: PgType, element: PgType, cell: ArrayElement<'_>, scratch:
     }
 }
 
-fn write_null_cell(ty: PgType, binary: bool, output: &mut impl Write) -> Result<()> {
-    match output_w29_step::null_cell(binary, holds_floats(ty), ty == PgType::Texts) {
-        NullCell::Refused => Err(invalid("Integer binary arrays do not support null elements")),
+fn write_null_cell(binary: bool, output: &mut impl Write) -> Result<()> {
+    match output_w29_step::null_cell(binary) {
         NullCell::Length => write_bytes(output, &(-1i32).to_be_bytes()),
         NullCell::Word => write_bytes(output, b"NULL"),
     }

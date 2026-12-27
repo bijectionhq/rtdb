@@ -13,8 +13,6 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum NullCell {
-    /// The binary reader of integer arrays takes no null.
-    Refused,
     /// The length that stands for no value.
     Length,
     /// The unquoted word of the text format.
@@ -45,35 +43,28 @@ pub(super) fn omits_dimension(floats: bool, count: usize) -> bool {
     floats && count == 0
 }
 
-/// The word of a binary header that tells of null elements. Only an array of floats sets it.
+/// The word of a binary header that tells of null elements.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == 0 || out == 1,
-    out == 1 <==> floats && has_nulls,
+    out == 1 <==> has_nulls,
 ))]
-pub(super) fn null_flag(floats: bool, has_nulls: bool) -> i32 {
-    if floats && has_nulls { 1 } else { 0 }
+pub(super) fn null_flag(has_nulls: bool) -> i32 {
+    if has_nulls { 1 } else { 0 }
 }
 
 /// Whether a payload written before its nulls were known has to set the word of [`null_flag`] now.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> binary && saw_null && floats))]
-pub(super) fn owes_null_flag(binary: bool, saw_null: bool, floats: bool) -> bool {
-    binary && saw_null && floats
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> binary && saw_null))]
+pub(super) fn owes_null_flag(binary: bool, saw_null: bool) -> bool {
+    binary && saw_null
 }
 
-/// How a null element is written. Only the binary form of an integer array has no way to.
+/// How a null element is written.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Word <==> !binary,
-    out is Length <==> binary && (floats || texts),
-    out is Refused <==> binary && !floats && !texts,
+    out is Length <==> binary,
 ))]
-pub(super) fn null_cell(binary: bool, floats: bool, texts: bool) -> NullCell {
-    if !binary {
-        NullCell::Word
-    } else if floats || texts {
-        NullCell::Length
-    } else {
-        NullCell::Refused
-    }
+pub(super) fn null_cell(binary: bool) -> NullCell {
+    if binary { NullCell::Length } else { NullCell::Word }
 }
 
 /// How an integer element is written, `narrow` if the array holds integers of four bytes.

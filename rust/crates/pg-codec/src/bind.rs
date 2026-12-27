@@ -48,8 +48,8 @@ fn present(name: &str, array: ArrayRef) -> (Field, ArrayRef) {
 fn read_plain(plain: Plain, text: &str) -> Result<ArrayRef> {
     let array: ArrayRef = match plain {
         Plain::Bytes => Arc::new(BinaryArray::from_vec(vec![text::bytea(text)?.as_ref()])),
-        Plain::Real => Arc::new(Float32Array::from(vec![float32(text)?])),
-        Plain::Double => Arc::new(Float64Array::from(vec![float64(text)?])),
+        Plain::Real => Arc::new(Float32Array::from(vec![text::float32(text)?])),
+        Plain::Double => Arc::new(Float64Array::from(vec![text::float(text)?])),
     };
     Ok(array)
 }
@@ -139,21 +139,4 @@ fn read_period(name: &str, text: &str) -> Result<(Field, ArrayRef)> {
     let values = TimestampMicrosecondArray::from(vec![period.lower(), period.upper()]).with_timezone("UTC");
     let array = FixedSizeListArray::try_new(Arc::clone(item), *width, Arc::new(values), None).map_err(invalid)?;
     Ok((field, Arc::new(array)))
-}
-
-/// A REAL parameter written as text. A number outside the range of REAL is refused.
-pub(super) fn float32(input: &str) -> Result<f32> {
-    let real = match input.trim().parse::<f32>() {
-        Ok(real) => real,
-        Err(_) => text::float32(input)?,
-    };
-    bind_step::unless_lost(rtdb_value::numeric::text_is_lost(input, real), real).ok_or_else(||
-        Anomaly::from_code(crate::errors::NUMERIC_OVERFLOW, "The value is outside the range of REAL"))
-}
-
-pub(super) fn float64(input: &str) -> Result<f64> {
-    if let Ok(value) = input.trim().parse::<f64>() {
-        return Ok(value);
-    }
-    text::float(input)
 }
