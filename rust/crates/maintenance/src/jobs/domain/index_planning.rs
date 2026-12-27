@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use logkeeper_effects::Monotonic;
-use rtdb_fold_core::erasure::ErasurePolicy;
+use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark};
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement};
 use rtdb_index::section::SectionKey;
@@ -117,6 +117,28 @@ impl DomainJobs {
         })
     }
 
+    async fn table_sections(
+        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, resident: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
+    ) -> Result<Vec<JobRequest>> {
+        let mut requests = Vec::new();
+        let maintained = self.maintained(resident, storage, table).await?;
+        for key in &maintained.keys {
+            for trie in unsectioned(resident.snapshot(), key) {
+                let failure = trie.index_sections().failure(key).map(|failure| (&failure.code, failure.row.is_some()));
+                if let Some(code) = index_planning_step::unbuilt_code(failure) {
+                    self.note_unbuilt(db_id, table, Some(&trie.key.to_string()), code);
+                }
+                requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+            }
+            for summary in Self::owed_cold_sections(resident, key, root.turn) {
+                requests.push(JobRequest::cold_sections(
+                    *db_id.as_bytes(), root, ledger.clone(), key.clone(), summary.manifest_key.to_string(),
+                ));
+            }
+        }
+        Ok(requests)
+    }
+
     /// The missing index sections at `root`, each published independently, and the cold erase settlements cold sections
     /// wait on.
     pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
@@ -129,34 +151,18 @@ impl DomainJobs {
         let walk = each(catalog.tables(), move |table| async move {
             let resident = head.make_resident(std::slice::from_ref(table)).await?;
             let cold = resident.cold_archive(table).is_some();
-            if !resident.snapshot().trie_catalog().has_current_tries(table) && !cold { return Ok((Vec::new(), Ok(Vec::new()))); }
-            let settlements = Self::cold_erasure_requests(db_id, root, ledger, &resident, table);
+            let current = resident.snapshot().trie_catalog().has_current_tries(table);
+            if !index_planning_step::plan_table(current, cold) { return Ok((Vec::new(), Ok(Vec::new()))); }
             // A table whose sections cannot be planned still settles its cold erases.
-            let sections: Result<Vec<JobRequest>> = async {
-                let mut requests = Vec::new();
-                let maintained = self.maintained(&resident, &storage, table).await?;
-                for key in &maintained.keys {
-                    for trie in unsectioned(resident.snapshot(), key) {
-                        if let Some(failure) = trie.index_sections().failure(key) && failure.row.is_none() {
-                            self.note_unbuilt(db_id, table, Some(&trie.key.to_string()), &failure.code);
-                        }
-                        requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
-                    }
-                    for summary in Self::owed_cold_sections(&resident, key, root.turn) {
-                        requests.push(JobRequest::cold_sections(
-                            *db_id.as_bytes(), root, ledger.clone(), key.clone(), summary.manifest_key.to_string(),
-                        ));
-                    }
-                }
-                Ok(requests)
-            }.await;
+            let settlements = Self::cold_erasure_requests(db_id, root, ledger, &resident, table);
+            let sections = self.table_sections(db_id, root, ledger, &resident, storage, table).await;
             Ok((settlements, sections))
         }).await;
         let mut plan = JobPlan::default();
         let mut owing: BTreeSet<TableRef> = walk.failed.iter().map(|(table, _)| (*table).clone()).collect();
         for (table, (settlements, sections)) in walk.done {
             plan.requests.extend(settlements);
-            if !matches!(&sections, Ok(sections) if sections.is_empty()) { owing.insert(table.clone()); }
+            if index_planning_step::still_owing(&sections) { owing.insert(table.clone()); }
             match sections {
                 Ok(sections) => plan.requests.extend(sections),
                 Err(error) => plan.unreadable.push((table.clone(), error)),

@@ -25420,7 +25420,9 @@ rust/crates/maintenance/src/jobs/domain/index_planning.rs	new	shell	assembles th
 rust/crates/maintenance/src/jobs/domain/index_planning.rs	owed_cold_sections	shell	iterates eligible manifests in planning order up to the cold limit
 rust/crates/maintenance/src/jobs/domain/index_planning.rs	owes_cold_section	shell	projects coverage and settlement into the section rule
 rust/crates/maintenance/src/jobs/domain/index_planning.rs	retire_stage_sections	shell	reads the admitted root and ledger and maps the publication outcome to a retry
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	section_requests	shell	Walks tables selected by plan_table, retains cold settlements on section errors and reports the tables still_owing identifies plus failed reads
 rust/crates/maintenance/src/jobs/domain/index_planning.rs	stage_retirement	shell	reads index objects and detached stages and publishes only the selected names
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	table_sections	shell	Enumerates missing tries and owed cold manifests, reports unbuilt_code and packages their requests in key order
 rust/crates/maintenance/src/jobs/refusals.rs	aside	shell	projects refusal evidence into the decision to hold writes
 rust/crates/maintenance/src/jobs/refusals.rs	holds	shell	projects database, table and job discriminant for the pause decision
 rust/crates/maintenance/src/jobs/refusals.rs	note	shell	updates the locked maps from blame and trial selection and collects reports

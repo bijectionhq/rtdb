@@ -4,7 +4,7 @@
     {
       "paths": ["rust/crates/maintenance/src/jobs/domain/index_planning.rs"],
       "require": {
-        "section requests and job construction share the maintenance projection gate": "self\\.derived_kinds\\.sections\\(\\)\\.maintained\\(head, storage, table\\)\\.await[\\s\\S]*?self\\.maintained\\(&resident, &storage, table\\)\\.await\\?"
+        "section requests and job construction share the maintenance projection gate": "self\\.derived_kinds\\.sections\\(\\)\\.maintained\\(head, storage, table\\)\\.await[\\s\\S]*?async fn table_sections\\([\\s\\S]*?self\\.maintained\\(resident, storage, table\\)\\.await\\?;[\\s\\S]*?self\\.table_sections\\(db_id, root, ledger, &resident, storage, table\\)\\.await;"
       },
       "forbid": {
         "stage planning reads process time": "\\b(?:StageExpiryClock|WallClock|SystemTime|wall|stage_clock)\\b|\\.now\\s*\\(",

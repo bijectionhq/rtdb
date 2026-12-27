@@ -74,7 +74,10 @@
     "proof::laws::creation_excludes_a_second_writer": "verification/verus/w23_c12_steps/laws.rs",
     "proof::laws::both_replicas_start_usable": "verification/verus/w23_c12_steps/laws.rs",
     "proof::laws::one_append_closes_that_offset": "verification/verus/w23_c12_steps/laws.rs",
-    "proof::laws::the_last_digit_ends_partitioning": "verification/verus/w23_c12_steps/laws.rs"
+    "proof::laws::the_last_digit_ends_partitioning": "verification/verus/w23_c12_steps/laws.rs",
+    "proof::index_planning_step::plan_table": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+    "proof::index_planning_step::unbuilt_code": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+    "proof::index_planning_step::still_owing": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs"
   },
   "controls": {
     "w23_c12_policy_covers": {
@@ -889,6 +892,57 @@
         {
           "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
           "function": "after_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_plan_table": {
+      "defect": "Skips cold-only tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "find": "    current || cold\n",
+          "replace": "    current && cold\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "function": "plan_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_unbuilt_code": {
+      "defect": "Counts final row failures as unbuilt and suppresses retryable failures.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "find": "if has_row { None } else { Some(code) }",
+          "replace": "if has_row { Some(code) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "function": "unbuilt_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_still_owing": {
+      "defect": "Clears a table when its section plan could not be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "find": "Ok(requests) => !requests.is_empty(),\n        Err(_) => true,",
+          "replace": "Ok(requests) => !requests.is_empty(),\n        Err(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "function": "still_owing",
           "category": "postcondition not satisfied"
         }
       ]

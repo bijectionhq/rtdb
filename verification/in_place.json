@@ -79243,6 +79243,9 @@
         "rtdb_maintenance::jobs::domain::domain_w29_step::failure_marker": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
         "rtdb_maintenance::jobs::domain::domain_w29_step::is_settled_history": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
         "rtdb_maintenance::jobs::domain::domain_w29_step::judges_rate": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
+        "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::still_owing": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+        "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::unbuilt_code": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+        "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::plan_table": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
         "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::cold_budget": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
         "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::cold_limit": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
         "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::erase_floor": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
@@ -80833,6 +80836,24 @@
           "file": "rust/crates/maintenance/src/merge/planner_step.rs",
           "find": "    nodes != 0 && overlap(path, part)\n",
           "replace": "    overlap(path, part)\n"
+        },
+        "maintenance_still_owing": {
+          "function": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::still_owing",
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "find": "Ok(requests) => !requests.is_empty(),\n        Err(_) => true,",
+          "replace": "Ok(requests) => !requests.is_empty(),\n        Err(_) => false,"
+        },
+        "maintenance_unbuilt_code": {
+          "function": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::unbuilt_code",
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "find": "if has_row { None } else { Some(code) }",
+          "replace": "if has_row { Some(code) } else { None }"
+        },
+        "maintenance_plan_table": {
+          "function": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::plan_table",
+          "file": "rust/crates/maintenance/src/jobs/domain/index_planning_step.rs",
+          "find": "    current || cold\n",
+          "replace": "    current && cold\n"
         },
         "w23_c12_cold_budget": {
           "function": "rtdb_maintenance::jobs::domain::index_planning::index_planning_step::cold_budget",
