@@ -1,4 +1,4 @@
-//! Expression budgets, truth and comparison failures, timestamp and decimal domains.
+//! Expression budgets, truth and comparison failures, timestamp domains and decimal cast targets.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -35,14 +35,6 @@ pub open spec fn instant_valid_rule(instant: i64, min: i64, max: i64) -> bool {
 
 pub open spec fn cast_target_rule(precision: u8, scale: u8, bound: u8) -> bool {
     precision > 0 && precision <= bound && scale <= precision
-}
-
-pub open spec fn precision_valid_rule(precision: u8, bound: u8) -> bool {
-    precision > 0 && precision <= bound
-}
-
-pub open spec fn decimal_fits_rule(scale: u8, bound: u8, fits: bool) -> bool {
-    scale <= bound && fits
 }
 
 }
@@ -125,25 +117,4 @@ pub(crate) fn instant_valid(instant: i64, min: i64, max: i64) -> bool {
 ))]
 pub(crate) fn cast_target(precision: u8, scale: u8, bound: u8) -> bool {
     precision > 0 && precision <= bound && scale <= precision
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> precision_valid_rule(precision, bound),
-))]
-pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {
-    precision > 0 && precision <= bound
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> decimal_fits_rule(scale, bound, fits),
-))]
-pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {
-    scale <= bound && fits
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out >= left, out >= right, out == left || out == right,
-))]
-pub(crate) fn common_scale(left: u8, right: u8) -> u8 {
-    if left > right { left } else { right }
 }

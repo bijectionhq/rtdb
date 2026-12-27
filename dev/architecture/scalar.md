@@ -12,7 +12,7 @@ A consumer that needs only these primitives, such as Bijection's `crates/value`,
 | Order of bytes and text | `lex`, `lex_native`, `byte_order_keys`, `text_order`, `text_lookup`, `comparison`, `lookup`, `byte_difference`, `key_bounds` |
 | Bytes of numbers | `big_endian`, `signed_bytes`, `varint`, `decimal20`, `ordered_hex`, `word_bits` |
 | Order of values | `truth`, `native_order`, `key_order`, `scalar_order`, `float_bits`, `float_order`, `decimal_order`, `float_as_decimal`, `extremum` |
-| Exact arithmetic | `arithmetic`, `division`, `nearest_integer`, `whole_part`, `whole_float`, `tens`, `limbs`, `wide`, `decimal_shape`, `decimal_row`, `sum_total` |
+| Exact arithmetic | `arithmetic`, `division`, `nearest_integer`, `whole_part`, `whole_float`, `tens`, `limbs`, `wide`, `decimal_shape`, `decimal_row`, `decimal128`, `sum_total` |
 | Keys of scalars | `scalar_key` |
 | Text and hashes | `float_text`, `utf8`, `murmur3` |
 
@@ -45,6 +45,14 @@ The forms `1`, `1.0` and `1.00` of a decimal are one scalar with one key, which 
 Reading is strict: it takes only the bytes that writing gives.
 The module has unit tests of its order and of reading back, and no Verus contract yet.
 RTDB's own stored keys, in `key_order` and `ordered_hex`, do not use it.
+
+## Exact decimals
+
+`decimal_row` adds, subtracts and multiplies decimals exactly in 640 bits, and its caller names the shape that the result must fit.
+SQL names the shape that its plan computed for the row.
+The typed profile goes through `decimal128`, which keeps every fraction digit, drops trailing zeros only where 38 digits need it, and gives each step 128 bits.
+So a typed sum is refused where one operand passes 128 bits at the common scale, even if the exact sum has 38 digits.
+`decimal128` itself has unit tests and no Verus contract; the steps below it have theirs.
 
 ## What may enter
 

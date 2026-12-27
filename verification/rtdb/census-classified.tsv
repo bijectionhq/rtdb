@@ -29145,6 +29145,15 @@ rust/crates/s3/src/witness_registers.rs	decode_item	shell	reads DynamoDB attribu
 rust/crates/s3/src/witness_registers.rs	get	shell	issues a consistent GetItem and hands the returned attributes to decode_item
 rust/crates/s3/src/witness_registers.rs	item_version	shell	reads a numeric attribute and parses the decimal spelling accepted by witness_registers_step
 rust/crates/s3/src/witness_registers.rs	put	shell	sends one conditional write with the checked successor and translates the service reply
+rust/crates/scalar/src/decimal128.rs	at	shell	spells the coefficient as limbs for decimal_row::at_more_places and decimal_row::fits
+rust/crates/scalar/src/decimal128.rs	fits	shell	decimal128_step::precision_valid beside one power of ten
+rust/crates/scalar/src/decimal128.rs	held	shell	applies decimal128_step::decimal_fits
+rust/crates/scalar/src/decimal128.rs	narrowed	shell	reads 128 bits back from the limbs of decimal_row
+rust/crates/scalar/src/decimal128.rs	product	shell	decimal_row::product_of at the sum of the scales
+rust/crates/scalar/src/decimal128.rs	reduced	shell	names the pair of decimal_order::reduced
+rust/crates/scalar/src/decimal128.rs	settled	shell	tries the operands as written, then without their trailing zeros
+rust/crates/scalar/src/decimal128.rs	shape	shell	the shape that only 128 bits limit
+rust/crates/scalar/src/decimal128.rs	total	shell	decimal_row::total_of at decimal128_step::common_scale
 rust/crates/scalar/src/float_text.rs	finite	shell	Writes the shortest float into a buffer and dispatches its normalized digits.
 rust/crates/scalar/src/float_text.rs	fixed	shell	Emits the requested padding or splits the ASCII digits at the decimal point.
 rust/crates/scalar/src/float_text.rs	java_f32_text	shell	Retains the single precision input for shortest decimal formatting.
@@ -37300,9 +37309,6 @@ rust/crates/typed/src/query/tuple_expr.rs	columns	shell	expression traversal and
 rust/crates/typed/src/query/tuple_expr.rs	compare_truth	shell	typed scalar conversion and ordering adapter
 rust/crates/typed/src/query/tuple_expr.rs	comparison	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	decimal_arithmetic	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed/src/query/tuple_expr.rs	decimal_checked	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed/src/query/tuple_expr.rs	decimal_product	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed/src/query/tuple_expr.rs	decimal_sum	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	enter_expression	shell	expression traversal and domain checks over tuple_step and Kind
 rust/crates/typed/src/query/tuple_expr.rs	eval	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	eval_apply	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
@@ -37314,7 +37320,6 @@ rust/crates/typed/src/query/tuple_expr.rs	eval_membership	shell	scalar operation
 rust/crates/typed/src/query/tuple_expr.rs	eval_not	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	eval_numeric	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	exact_of	shell	typed scalar conversion and ordering adapter
-rust/crates/typed/src/query/tuple_expr.rs	fits_decimal	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	float_arithmetic	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	from_truth	shell	typed scalar conversion and ordering adapter
 rust/crates/typed/src/query/tuple_expr.rs	holds	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
@@ -37325,11 +37330,9 @@ rust/crates/typed/src/query/tuple_expr.rs	keeps	shell	scalar operation dispatch 
 rust/crates/typed/src/query/tuple_expr.rs	map	shell	expression traversal and domain checks over tuple_step and Kind
 rust/crates/typed/src/query/tuple_expr.rs	membership_outcome	shell	expression traversal and domain checks over tuple_step and Kind
 rust/crates/typed/src/query/tuple_expr.rs	named	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
-rust/crates/typed/src/query/tuple_expr.rs	normalize_decimal	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	of_type	shell	typed scalar conversion and ordering adapter
 rust/crates/typed/src/query/tuple_expr.rs	one_of	shell	expression traversal and domain checks over tuple_step and Kind
 rust/crates/typed/src/query/tuple_expr.rs	outcome	shell	expression traversal and domain checks over tuple_step and Kind
-rust/crates/typed/src/query/tuple_expr.rs	pow10	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	same_value_domain	shell	typed scalar conversion and ordering adapter
 rust/crates/typed/src/query/tuple_expr.rs	truth	shell	typed scalar conversion and ordering adapter
 rust/crates/typed/src/query/tuple_expr.rs	try_compare_values	shell	typed scalar conversion and ordering adapter

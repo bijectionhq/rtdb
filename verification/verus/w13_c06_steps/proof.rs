@@ -10,6 +10,8 @@ mod projection_step;
 mod ranked_seed_step;
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/tuple_step.rs"]
 mod tuple_step;
+#[path = "../../../rust/crates/scalar/src/decimal128/decimal128_step.rs"]
+mod decimal128_step;
 #[path = "../../../rust/crates/typed/src/text/text_step.rs"]
 mod text_step;
 

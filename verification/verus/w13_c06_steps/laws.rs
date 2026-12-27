@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the typed callers.
 
-use crate::{binding_step, maintained_step, projection_step, ranked_seed_step, text_step, tuple_step};
+use crate::{binding_step, decimal128_step, maintained_step, projection_step, ranked_seed_step, text_step, tuple_step};
 use vstd::prelude::*;
 
 verus! {
@@ -34,8 +34,8 @@ proof fn partner_coverage_needs_the_entire_left(complete: bool, truncated: bool,
 
 proof fn admitted_cast_has_room_for_its_scale(precision: u8, scale: u8, bound: u8)
     requires tuple_step::cast_target_rule(precision, scale, bound),
-    ensures tuple_step::precision_valid_rule(precision, bound),
-        tuple_step::decimal_fits_rule(scale, bound, true),
+    ensures decimal128_step::precision_valid_rule(precision, bound),
+        decimal128_step::decimal_fits_rule(scale, bound, true),
         maintained_step::scale_fits_rule(scale, precision, bound),
 {
 }

@@ -96035,6 +96035,9 @@
         "rtdb_scalar::byte_order_keys::three_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
         "rtdb_scalar::byte_order_keys::two_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
         "rtdb_scalar::comparison::comparison": "rust/crates/scalar/src/comparison.rs",
+        "rtdb_scalar::decimal128::decimal128_step::common_scale": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
+        "rtdb_scalar::decimal128::decimal128_step::decimal_fits": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
+        "rtdb_scalar::decimal128::decimal128_step::precision_valid": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
         "rtdb_scalar::decimal20::digits_spell": "rust/crates/scalar/src/decimal20.rs",
         "rtdb_scalar::decimal20::encode": "rust/crates/scalar/src/decimal20.rs",
         "rtdb_scalar::decimal20::extent_is_positive": "rust/crates/scalar/src/decimal20.rs",
@@ -96526,6 +96529,24 @@
           "file": "rust/crates/scalar/src/extremum.rs",
           "find": "    if order != Order::Equal || left_negative == right_negative { order }\n    else if left_negative { Order::Less } else { Order::Greater }",
           "replace": "    if order != Order::Equal { order }\n    else if left_negative == right_negative { Order::Greater } else { Order::Less }"
+        },
+        "w13_c06_common_scale": {
+          "function": "rtdb_scalar::decimal128::decimal128_step::common_scale",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
+          "find": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left > right { left } else { right }\n}",
+          "replace": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left < right { left } else { right }\n}"
+        },
+        "w13_c06_decimal_fits": {
+          "function": "rtdb_scalar::decimal128::decimal128_step::decimal_fits",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
+          "find": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale <= bound && fits\n}",
+          "replace": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale < bound && fits\n}"
+        },
+        "w13_c06_precision_valid": {
+          "function": "rtdb_scalar::decimal128::decimal128_step::precision_valid",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
+          "find": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound\n}",
+          "replace": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision < bound\n}"
         },
         "w27_c03_is_negative": {
           "function": "rtdb_scalar::whole_float::whole_float_step::is_negative",
@@ -110921,14 +110942,11 @@
         "rtdb_typed::query::tuple_expr::tuple_step::case_width": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::cast_target": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::child_depth": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed::query::tuple_expr::tuple_step::common_scale": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::comparison_failure": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed::query::tuple_expr::tuple_step::decimal_fits": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::holds_truth": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::instant_valid": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::node_count": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::operands_present": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-        "rtdb_typed::query::tuple_expr::tuple_step::precision_valid": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_expr::tuple_step::truth_failure": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
         "rtdb_typed::query::tuple_predicate::predicate_step::comparison_fails": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
         "rtdb_typed::query::tuple_predicate::predicate_step::counted": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
@@ -114547,12 +114565,6 @@
           "find": "pub(crate) fn committed_start(staged: bool, resumed: bool) -> bool {\n    !staged && !resumed\n}",
           "replace": "pub(crate) fn committed_start(staged: bool, resumed: bool) -> bool {\n    !staged || !resumed\n}"
         },
-        "w13_c06_common_scale": {
-          "function": "rtdb_typed::query::tuple_expr::tuple_step::common_scale",
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left > right { left } else { right }\n}",
-          "replace": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left < right { left } else { right }\n}"
-        },
         "w13_c06_comparison_failure": {
           "function": "rtdb_typed::query::tuple_expr::tuple_step::comparison_failure",
           "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
@@ -114570,12 +114582,6 @@
           "file": "rust/crates/typed/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id || retained\n}",
           "replace": "pub(crate) fn covered_column(id: bool, retained: bool) -> bool {\n    id && retained\n}"
-        },
-        "w13_c06_decimal_fits": {
-          "function": "rtdb_typed::query::tuple_expr::tuple_step::decimal_fits",
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale <= bound && fits\n}",
-          "replace": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale < bound && fits\n}"
         },
         "w13_c06_describe_ready": {
           "function": "rtdb_typed::maintained::ranked_state::ranked_seed_step::describe_ready",
@@ -114780,12 +114786,6 @@
           "file": "rust/crates/typed/src/text/text_step.rs",
           "find": "pub(crate) fn posting_fields(payload: usize) -> Option<usize> {\n    if payload < 16 { None } else { Some(payload - 16) }\n}",
           "replace": "pub(crate) fn posting_fields(payload: usize) -> Option<usize> {\n    if payload <= 16 { None } else { Some(payload - 16) }\n}"
-        },
-        "w13_c06_precision_valid": {
-          "function": "rtdb_typed::query::tuple_expr::tuple_step::precision_valid",
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-          "find": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound\n}",
-          "replace": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision < bound\n}"
         },
         "w13_c06_predicate_allowed": {
           "function": "rtdb_typed::maintained::ranked_state::ranked_seed_step::predicate_allowed",

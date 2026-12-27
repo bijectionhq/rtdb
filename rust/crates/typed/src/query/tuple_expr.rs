@@ -53,7 +53,13 @@ use crate::{
     ordered_merge::keyset::componentwise,
     query::equijoin::join_key::has_order,
 };
-use rtdb_value::{arithmetic::{self, Arithmetic}, division::Refusal, error::Anomaly, truth};
+use rtdb_value::{
+    arithmetic::{self, Arithmetic},
+    decimal128::{self, Decimal},
+    division::Refusal,
+    error::Anomaly,
+    truth,
+};
 use std::cmp::Ordering;
 
 /// The most AST nodes one scalar expression may hold.
@@ -371,22 +377,6 @@ impl<C> ScalarExpr<C> {
 /// The value of a truth: unknown is `Null`.
 fn from_truth(truth: Option<bool>) -> Value {
     truth.map_or(Value::Null, Value::Bool)
-}
-
-/// Exact power of ten for `0..=38`.
-fn pow10(exp: u8) -> Option<i128> {
-    if exp > MAX_DECIMAL_PRECISION {
-        return None;
-    }
-    10i128.checked_pow(u32::from(exp))
-}
-
-/// Whether `unscaled` fits within `precision` signed decimal digits (`1..=38`).
-fn fits_decimal(unscaled: i128, precision: u8) -> bool {
-    if !tuple_step::precision_valid(precision, MAX_DECIMAL_PRECISION) {
-        return false;
-    }
-    unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
 }
 
 /// Whether `value` belongs to an ordered scalar domain admissible in relation-IR
@@ -707,80 +697,12 @@ fn add_micros(a: Value, b: Value) -> Result<Value, ScalarError> {
     }
 }
 
-fn exact_of(value: &Value) -> Option<(i128, u8)> {
+fn exact_of(value: &Value) -> Option<Decimal> {
     match *value {
-        Value::Int64(n) => Some((i128::from(n), 0)),
-        Value::Decimal { scale, unscaled } => Some((unscaled, scale)),
+        Value::Int64(n) => Some(Decimal { unscaled: i128::from(n), scale: 0 }),
+        Value::Decimal { scale, unscaled } => Some(Decimal { unscaled, scale }),
         _ => None,
     }
-}
-
-fn normalize_decimal(mut unscaled: i128, mut scale: u8) -> (i128, u8) {
-    if unscaled == 0 {
-        return (0, 0);
-    }
-    while scale > 0 && unscaled % 10 == 0 {
-        unscaled /= 10;
-        scale -= 1;
-    }
-    (unscaled, scale)
-}
-
-fn decimal_checked(unscaled: i128, scale: u8) -> Result<Value, ScalarError> {
-    if tuple_step::decimal_fits(scale, MAX_DECIMAL_PRECISION, fits_decimal(unscaled, MAX_DECIMAL_PRECISION)) {
-        return Ok(Value::Decimal { scale, unscaled });
-    }
-    let (norm_unscaled, norm_scale) = normalize_decimal(unscaled, scale);
-    if !tuple_step::decimal_fits(norm_scale, MAX_DECIMAL_PRECISION, fits_decimal(norm_unscaled, MAX_DECIMAL_PRECISION)) {
-        return Err(ScalarError::OutOfRange(format!(
-            "A decimal result exceeds {MAX_DECIMAL_PRECISION} digits"
-        )));
-    }
-    Ok(Value::Decimal { scale: norm_scale, unscaled: norm_unscaled })
-}
-
-fn decimal_product(x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, ScalarError> {
-    if let Some(scale) = x_s.checked_add(y_s)
-        && scale <= MAX_DECIMAL_PRECISION
-        && let Some(product) = x_n.checked_mul(y_n)
-        && fits_decimal(product, MAX_DECIMAL_PRECISION)
-    {
-        return Ok(Value::Decimal { scale, unscaled: product });
-    }
-    let (nx, sx) = normalize_decimal(x_n, x_s);
-    let (ny, sy) = normalize_decimal(y_n, y_s);
-    let scale = sx.checked_add(sy).ok_or_else(|| {
-        ScalarError::OutOfRange("A decimal multiply scale exceeds 38".into())
-    })?;
-    let product = nx
-        .checked_mul(ny)
-        .ok_or_else(|| ScalarError::OutOfRange("A decimal multiply leaves 38 digits".into()))?;
-    decimal_checked(product, scale)
-}
-
-fn decimal_sum(op: Arithmetic, x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, ScalarError> {
-    let combine = |lx: i128, sx: u8, ry: i128, sy: u8| -> Option<(i128, u8)> {
-        let scale = tuple_step::common_scale(sx, sy);
-        let left = lx.checked_mul(pow10(scale - sx)?)?;
-        let right = ry.checked_mul(pow10(scale - sy)?)?;
-        let combined = match op {
-            Arithmetic::Add => left.checked_add(right)?,
-            Arithmetic::Subtract => left.checked_sub(right)?,
-            _ => return None,
-        };
-        Some((combined, scale))
-    };
-    if let Some((combined, scale)) = combine(x_n, x_s, y_n, y_s)
-        && scale <= MAX_DECIMAL_PRECISION
-        && fits_decimal(combined, MAX_DECIMAL_PRECISION)
-    {
-        return Ok(Value::Decimal { scale, unscaled: combined });
-    }
-    let (nx, sx) = normalize_decimal(x_n, x_s);
-    let (ny, sy) = normalize_decimal(y_n, y_s);
-    let (combined, scale) = combine(nx, sx, ny, sy)
-        .ok_or_else(|| ScalarError::OutOfRange("A decimal sum leaves 38 digits".into()))?;
-    decimal_checked(combined, scale)
 }
 
 /// The exact result of `arithmetic::whole`, narrowed once to 64 bits.
@@ -815,17 +737,20 @@ fn float_arithmetic(op: Arithmetic, x: f64, y: f64) -> Value {
 }
 
 fn decimal_arithmetic(op: Arithmetic, a: &Value, b: &Value) -> Result<Value, ScalarError> {
-    let Some((x_n, x_s)) = exact_of(a) else {
+    let (Some(x), Some(y)) = (exact_of(a), exact_of(b)) else {
         return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
     };
-    let Some((y_n, y_s)) = exact_of(b) else {
-        return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
+    let (result, name) = match op {
+        Arithmetic::Add => (decimal128::total(x, y, false), "sum"),
+        Arithmetic::Subtract => (decimal128::total(x, y, true), "sum"),
+        Arithmetic::Multiply => (decimal128::product(x, y), "multiply"),
+        Arithmetic::Divide | Arithmetic::Remainder => {
+            return Err(ScalarError::Invalid("Decimal division is unsupported".into()));
+        }
     };
-    match op {
-        Arithmetic::Multiply => decimal_product(x_n, x_s, y_n, y_s),
-        Arithmetic::Add | Arithmetic::Subtract => decimal_sum(op, x_n, x_s, y_n, y_s),
-        Arithmetic::Divide | Arithmetic::Remainder => Err(ScalarError::Invalid("Decimal division is unsupported".into())),
-    }
+    let Decimal { unscaled, scale } =
+        result.ok_or_else(|| ScalarError::OutOfRange(format!("A decimal {name} leaves {MAX_DECIMAL_PRECISION} digits")))?;
+    Ok(Value::Decimal { scale, unscaled })
 }
 
 fn eval_arithmetic(op: Arithmetic, a: Value, b: Value) -> Result<Value, ScalarError> {
@@ -844,17 +769,17 @@ fn cast_decimal(value: Value, target: CheckedDecimalCast) -> Result<Value, Scala
         return Ok(Value::Null);
     }
     check_target(target)?;
-    let Some((n, s)) = exact_of(&value) else {
+    let Some(Decimal { unscaled, scale }) = exact_of(&value) else {
         return Err(ScalarError::Invalid(format!("A decimal cast does not apply to {value:?}")));
     };
-    let n = rescale::rescaled(n, s, target.scale).map_err(|refused| match refused {
+    let n = rescale::rescaled(unscaled, scale, target.scale).map_err(|refused| match refused {
         rescale::Unscaled::Rounds => ScalarError::TypeInexact(format!(
             "Value has more than {} decimal places; a checked cast never rounds",
             target.scale
         )),
         rescale::Unscaled::TooWide => ScalarError::OutOfRange("A decimal cast rescale leaves 38 digits".into()),
     })?;
-    if !fits_decimal(n, target.precision) {
+    if !decimal128::fits(n, target.precision) {
         return Err(ScalarError::OutOfRange(format!(
             "Value exceeds DECIMAL({}, {})",
             target.precision, target.scale

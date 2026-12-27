@@ -1,6 +1,7 @@
 {
   "summary": "Pure typed maintenance, binding, projection, ranked seed, expression and text decisions.",
   "caller_sources": [
+    "rust/crates/scalar/src/decimal128.rs",
     "rust/crates/typed/src/maintained.rs",
     "rust/crates/typed/src/erase/binding.rs",
     "rust/crates/typed/src/index_projection.rs",
@@ -75,9 +76,9 @@
     "proof::tuple_step::operands_present": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
     "proof::tuple_step::instant_valid": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
     "proof::tuple_step::cast_target": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-    "proof::tuple_step::precision_valid": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-    "proof::tuple_step::decimal_fits": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
-    "proof::tuple_step::common_scale": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+    "proof::decimal128_step::precision_valid": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
+    "proof::decimal128_step::decimal_fits": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
+    "proof::decimal128_step::common_scale": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
     "proof::text_step::digest_limb": "rust/crates/typed/src/text/text_step.rs",
     "proof::text_step::key_only": "rust/crates/typed/src/text/text_step.rs",
     "proof::text_step::extend_coverage": "rust/crates/typed/src/text/text_step.rs",
@@ -1098,14 +1099,14 @@
       "defect": "Break the precision valid rule by returning precision > 0 && precision < bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
           "find": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision <= bound\n}",
           "replace": "pub(crate) fn precision_valid(precision: u8, bound: u8) -> bool {\n    precision > 0 && precision < bound\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
           "function": "precision_valid",
           "category": "postcondition not satisfied"
         }
@@ -1115,14 +1116,14 @@
       "defect": "Break the decimal fits rule by returning scale < bound && fits.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
           "find": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale <= bound && fits\n}",
           "replace": "pub(crate) fn decimal_fits(scale: u8, bound: u8, fits: bool) -> bool {\n    scale < bound && fits\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
           "function": "decimal_fits",
           "category": "postcondition not satisfied"
         }
@@ -1132,14 +1133,14 @@
       "defect": "Break the common scale rule by returning if left < right { left } else { right }.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
           "find": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left > right { left } else { right }\n}",
           "replace": "pub(crate) fn common_scale(left: u8, right: u8) -> u8 {\n    if left < right { left } else { right }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_step.rs",
+          "file": "rust/crates/scalar/src/decimal128/decimal128_step.rs",
           "function": "common_scale",
           "category": "postcondition not satisfied"
         }
