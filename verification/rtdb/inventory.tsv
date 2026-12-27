@@ -11236,6 +11236,7 @@ rust/crates/value/src/id/handle.rs	row_identity	verus	keep	r-w1-core	Ids, table 
 rust/crates/value/src/id/id_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
 rust/crates/value/src/id/iid.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/id/iid.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/id/iid.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/id/iid.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/value/src/id/iid.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
 rust/crates/value/src/id/iid.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
@@ -11257,6 +11258,7 @@ rust/crates/value/src/id/place.rs	w25_c09_steps	verus	keep	r-w1-core	W25-C09: Pu
 rust/crates/value/src/id/place.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	design	active
 rust/crates/value/src/id/placed.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/id/placed.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+rust/crates/value/src/id/placed.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/id/placed.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/value/src/id/placed.rs	keyed_index	verus	keep	r-w2-fold	KEYED-INDEX: row ids in the write's map are ordered by their sixteen bytes	design	active
 rust/crates/value/src/id/placed.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
@@ -11825,15 +11827,18 @@ rust/crates/value/src/time.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span int
 rust/crates/value/src/time.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/time.rs	row_heads	verus	keep	r-w4-query	RTDB.Repr.Heap: a scan reads the versions of a row newest first over all its pages, each row of a page once, and leaves an answered row in every page and no other row [spec/read.allium]	design	active
 rust/crates/value/src/time.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	inferred	active
+rust/crates/value/src/time/event_op.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time/event_op.rs	masked_row	verus	keep	r-w2-fold	Shared input of masked_row: the production operation of a stored event	inferred	active
 rust/crates/value/src/time/event_op.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 rust/crates/value/src/time/event_op.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
 rust/crates/value/src/time/event_op.rs	w22_c01_steps	verus	keep	r-w2-fold	Shared input of projected recovery, the operation of the retained version	inferred	active
 rust/crates/value/src/time/event_op.rs	w26_c02_steps	verus	keep	r-w1-core	W26-C02: Compaction events, rebuilt row coverage, partition ordinals and cross-join delivery. (w26_c02_steps)	design	active
 rust/crates/value/src/time/event_op.rs	w27_c02_steps	verus	keep	r-w1-core	W27-C02: Compacted rows, yearly zone changes, access-token headers and keys, idle rounds, the served-log settler and pages of global changes. (w27_c02_steps)	design	active
+rust/crates/value/src/time/event_order.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time/event_order.rs	receipt_visibility	verus	keep	r-w1-core	Full event precedence and occupancy in bitemporal reads [M6, M23, T7]	design	active
 rust/crates/value/src/time/event_order.rs	visible_slices	verus	keep	r-w4-query	RTDB.Core.Temporal.Wins: the version an instant shows is the one of the greatest recorded time, then transaction, then ordinal	design	active
 rust/crates/value/src/time/event_position.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
+rust/crates/value/src/time/header.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time/interval.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 rust/crates/value/src/time/interval.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/value/src/time/interval.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
@@ -11841,9 +11846,12 @@ rust/crates/value/src/time/interval.rs	written_valid_time	verus	keep	r-w1-core	S
 rust/crates/value/src/time/log_cutoff.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 rust/crates/value/src/time/origin_bytes.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 rust/crates/value/src/time/position_bytes.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
+rust/crates/value/src/time/position_bytes.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time/row_rank.rs	compaction_heap	verus	keep	r-w1-core	RTDB.Repr.Heap: a merge writes rows in the one order in which a scan reads them	design	active
+rust/crates/value/src/time/row_rank.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time/row_rank.rs	row_heads	verus	keep	r-w4-query	RTDB.Repr.Heap: a scan reads the versions of a row newest first over all its pages, each row of a page once, and leaves an answered row in every page and no other row [spec/read.allium]	design	active
 rust/crates/value/src/time_bins.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+rust/crates/value/src/time_step.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time_step.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	design	active
 rust/crates/value/src/timestamp.rs	adapter_submit_judge	verus	keep	r-w1-core	The history window of a submission: its bounds, its construction and its verdict on an assigned time	design	active
 rust/crates/value/src/timestamp.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active

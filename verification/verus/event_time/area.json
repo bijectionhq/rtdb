@@ -37,7 +37,20 @@
     "proof::laws::one_transaction_wrote_an_event": "verification/verus/event_time/laws.rs",
     "proof::laws::an_origin_reads_back": "verification/verus/event_time/laws.rs",
     "proof::laws::an_inclusive_end_is_held": "verification/verus/event_time/laws.rs",
-    "proof::interval::Interval::ascending": "rust/crates/value/src/time/interval.rs"
+    "proof::interval::Interval::ascending": "rust/crates/value/src/time/interval.rs",
+    "proof::header::EventHeader::ordinal": "rust/crates/value/src/time/header.rs",
+    "proof::header::EventHeader::precedence": "rust/crates/value/src/time/header.rs",
+    "proof::header::EventHeader::version": "rust/crates/value/src/time/header.rs",
+    "proof::header::EventHeader::written_in": "rust/crates/value/src/time/header.rs",
+    "proof::header::EventOrigin::at": "rust/crates/value/src/time/header.rs",
+    "proof::header::EventOrigin::ordinal": "rust/crates/value/src/time/header.rs",
+    "proof::header::EventOrigin::source": "rust/crates/value/src/time/header.rs",
+    "proof::header::RowVersion::ordinal": "rust/crates/value/src/time/header.rs",
+    "proof::header::RowVersion::precedence": "rust/crates/value/src/time/header.rs",
+    "proof::header::RowVersion::transaction_version": "rust/crates/value/src/time/header.rs",
+    "proof::event_position::EventPosition::from_bytes": "rust/crates/value/src/time/header.rs",
+    "proof::event_position::EventPosition::to_bytes": "rust/crates/value/src/time/header.rs",
+    "proof::header::EventHeader::rank": "rust/crates/value/src/time/header.rs"
   },
   "controls": {
     "an_invalid_fraction_is_reported_as_overflow": {
@@ -461,6 +474,227 @@
         {
           "file": "rust/crates/value/src/time/origin_bytes.rs",
           "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_discards_the_position": {
+      "defect": "A header discards the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "position: self.position, commit_position: self.commit_position",
+          "replace": "position: None, commit_position: self.commit_position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_ignores_the_recorded_ordinal": {
+      "defect": "A header ignores the recorded ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "self.version().ordinal()",
+          "replace": "self.commit_position as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_uses_the_claimants_time": {
+      "defect": "A header uses the claimants time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "EventPosition::written_in(self.position, self.system_from, key)",
+          "replace": "EventPosition::written_in(self.position, key.system_time, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "written_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_zeroes_the_order": {
+      "defect": "A header zeroes the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "self.version().precedence()",
+          "replace": "(self.system_from, (0, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "precedence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_version_always_takes_the_commit_position": {
+      "defect": "A row version always takes the commit position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "let (_, (_, ordinal)) = self.precedence();\n        ordinal",
+          "replace": "self.commit_position as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_version_invents_a_transaction": {
+      "defect": "A row version invents a transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "Some(at) => Some(at.transaction.0), None => None",
+          "replace": "Some(at) => Some(at.transaction.0), None => Some(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "transaction_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_version_zeroes_the_fallback": {
+      "defect": "A row version zeroes the fallback.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "event_order::precedence(self.system_from, position, self.commit_position)",
+          "replace": "event_order::precedence(self.system_from, position, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "precedence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_origin_swaps_the_numbers": {
+      "defect": "An event origin swaps the numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "origin_bytes::encode(commit, ordinal, source.0)",
+          "replace": "origin_bytes::encode(commit, source.0, ordinal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_origin_uses_the_ordinal_as_source": {
+      "defect": "An event origin uses the ordinal as source.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "Version(origin_bytes::source(self.0))",
+          "replace": "Version(origin_bytes::ordinal(self.0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_origin_uses_the_source_as_ordinal": {
+      "defect": "An event origin uses the source as ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "        origin_bytes::ordinal(self.0)",
+          "replace": "        origin_bytes::source(self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_position_forgets_its_ordinal": {
+      "defect": "An event position forgets its ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "position_bytes::encode(self.transaction.0, self.ordinal)",
+          "replace": "position_bytes::encode(self.transaction.0, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "to_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_position_forgets_its_transaction": {
+      "defect": "An event position forgets its transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "Self { transaction: crate::position::TxId(transaction), ordinal }",
+          "replace": "Self { transaction: crate::position::TxId(0), ordinal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "from_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_swaps_row_and_page": {
+      "defect": "A header swaps row and page.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "time_step::row_rank(self.iid.0, system_from.0, order, source, row, page)",
+          "replace": "time_step::row_rank(self.iid.0, system_from.0, order, source, page, row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/header.rs",
+          "function": "rank",
           "category": "postcondition not satisfied"
         }
       ]

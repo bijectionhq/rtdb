@@ -111449,25 +111449,26 @@
         "rtdb_value::temporal_text::temporal_text_step::valid_fraction": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::temporal_text::temporal_text_step::write_seconds": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::tighter_limit::tighter_limit": "rust/crates/value/src/tighter_limit.rs",
-        "rtdb_value::time::EventHeader::ordinal": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::EventHeader::precedence": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::EventHeader::version": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::EventHeader::written_in": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::EventOrigin::at": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::EventOrigin::ordinal": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::EventOrigin::source": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::RowVersion::ordinal": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::RowVersion::precedence": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::RowVersion::transaction_version": "rust/crates/value/src/time.rs",
         "rtdb_value::time::event_order::NewestEvent::covers": "rust/crates/value/src/time/event_order.rs",
         "rtdb_value::time::event_order::NewestEvent::shown": "rust/crates/value/src/time/event_order.rs",
         "rtdb_value::time::event_order::is_before": "rust/crates/value/src/time/event_order.rs",
         "rtdb_value::time::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
         "rtdb_value::time::event_order::transaction_version": "rust/crates/value/src/time/event_order.rs",
         "rtdb_value::time::event_position::EventPosition::coordinates": "rust/crates/value/src/time/event_position.rs",
-        "rtdb_value::time::event_position::EventPosition::from_bytes": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::event_position::EventPosition::to_bytes": "rust/crates/value/src/time.rs",
+        "rtdb_value::time::event_position::EventPosition::from_bytes": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::event_position::EventPosition::to_bytes": "rust/crates/value/src/time/header.rs",
         "rtdb_value::time::event_position::EventPosition::written_in": "rust/crates/value/src/time/event_position.rs",
+        "rtdb_value::time::header::EventHeader::ordinal": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::EventHeader::precedence": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::EventHeader::rank": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::EventHeader::version": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::EventHeader::written_in": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::EventOrigin::at": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::EventOrigin::ordinal": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::EventOrigin::source": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::RowVersion::ordinal": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::RowVersion::precedence": "rust/crates/value/src/time/header.rs",
+        "rtdb_value::time::header::RowVersion::transaction_version": "rust/crates/value/src/time/header.rs",
         "rtdb_value::time::interval::Interval::ascending": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::at": "rust/crates/value/src/time.rs",
         "rtdb_value::time::interval::Interval::between": "rust/crates/value/src/time.rs",
@@ -111868,26 +111869,32 @@
           "replace": ""
         },
         "a_header_discards_the_position": {
-          "function": "rtdb_value::time::EventHeader::version",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::EventHeader::version",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "position: self.position, commit_position: self.commit_position",
           "replace": "position: None, commit_position: self.commit_position"
         },
         "a_header_ignores_the_recorded_ordinal": {
-          "function": "rtdb_value::time::EventHeader::ordinal",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::EventHeader::ordinal",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "self.version().ordinal()",
           "replace": "self.commit_position as u64"
         },
+        "a_header_swaps_row_and_page": {
+          "function": "rtdb_value::time::header::EventHeader::rank",
+          "file": "rust/crates/value/src/time/header.rs",
+          "find": "time_step::row_rank(self.iid.0, system_from.0, order, source, row, page)",
+          "replace": "time_step::row_rank(self.iid.0, system_from.0, order, source, page, row)"
+        },
         "a_header_uses_the_claimants_time": {
-          "function": "rtdb_value::time::EventHeader::written_in",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::EventHeader::written_in",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "EventPosition::written_in(self.position, self.system_from, key)",
           "replace": "EventPosition::written_in(self.position, key.system_time, key)"
         },
         "a_header_zeroes_the_order": {
-          "function": "rtdb_value::time::EventHeader::precedence",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::EventHeader::precedence",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "self.version().precedence()",
           "replace": "(self.system_from, (0, 0))"
         },
@@ -112168,20 +112175,20 @@
           "replace": "        if !said { return true; }\n"
         },
         "a_row_version_always_takes_the_commit_position": {
-          "function": "rtdb_value::time::RowVersion::ordinal",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::RowVersion::ordinal",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "let (_, (_, ordinal)) = self.precedence();\n        ordinal",
           "replace": "self.commit_position as u64"
         },
         "a_row_version_invents_a_transaction": {
-          "function": "rtdb_value::time::RowVersion::transaction_version",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::RowVersion::transaction_version",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "Some(at) => Some(at.transaction.0), None => None",
           "replace": "Some(at) => Some(at.transaction.0), None => Some(1)"
         },
         "a_row_version_zeroes_the_fallback": {
-          "function": "rtdb_value::time::RowVersion::precedence",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::RowVersion::precedence",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "event_order::precedence(self.system_from, position, self.commit_position)",
           "replace": "event_order::precedence(self.system_from, position, 0)"
         },
@@ -112432,32 +112439,32 @@
           "replace": "Self::Key(&entry.0)"
         },
         "an_event_origin_swaps_the_numbers": {
-          "function": "rtdb_value::time::EventOrigin::at",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::EventOrigin::at",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "origin_bytes::encode(commit, ordinal, source.0)",
           "replace": "origin_bytes::encode(commit, source.0, ordinal)"
         },
         "an_event_origin_uses_the_ordinal_as_source": {
-          "function": "rtdb_value::time::EventOrigin::source",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::EventOrigin::source",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "Version(origin_bytes::source(self.0))",
           "replace": "Version(origin_bytes::ordinal(self.0))"
         },
         "an_event_origin_uses_the_source_as_ordinal": {
-          "function": "rtdb_value::time::EventOrigin::ordinal",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::header::EventOrigin::ordinal",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "        origin_bytes::ordinal(self.0)",
           "replace": "        origin_bytes::source(self.0)"
         },
         "an_event_position_forgets_its_ordinal": {
           "function": "rtdb_value::time::event_position::EventPosition::to_bytes",
-          "file": "rust/crates/value/src/time.rs",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "position_bytes::encode(self.transaction.0, self.ordinal)",
           "replace": "position_bytes::encode(self.transaction.0, 0)"
         },
         "an_event_position_forgets_its_transaction": {
           "function": "rtdb_value::time::event_position::EventPosition::from_bytes",
-          "file": "rust/crates/value/src/time.rs",
+          "file": "rust/crates/value/src/time/header.rs",
           "find": "Self { transaction: crate::position::TxId(transaction), ordinal }",
           "replace": "Self { transaction: crate::position::TxId(0), ordinal }"
         },

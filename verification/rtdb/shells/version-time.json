@@ -253,7 +253,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/time.rs"
+        "rust/crates/value/src/time/header.rs"
       ],
       "require": {
         "positioned buckets start strictly above unpositioned commits": "(?s)pub fn precedence\\(self\\).*?self\\.version\\(\\)\\.precedence\\(\\).*?let position = EventPosition::coordinates\\(self\\.position\\);\\s*event_order::precedence\\(self\\.system_from, position, self\\.commit_position\\)"
