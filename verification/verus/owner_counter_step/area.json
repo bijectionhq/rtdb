@@ -524,6 +524,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_counter_settles_while_it_is_open": {
+      "defect": "A counter settles while it is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if !closed(from, floor) { return Settled::Refused; }",
+          "replace": "let _ = from;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

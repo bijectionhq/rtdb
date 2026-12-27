@@ -864,6 +864,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_cut_is_made_at_the_first_version": {
+      "defect": "A cut is made at the first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "version: Version(version)",
+          "replace": "version: Version(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_names_no_database": {
+      "defect": "A cut names no database.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "        self.database.0\n",
+          "replace": "        [0; 16]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "database_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_tells_the_first_version": {
+      "defect": "A cut tells the first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "        self.version\n",
+          "replace": "        Version(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

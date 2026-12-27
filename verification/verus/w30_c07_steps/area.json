@@ -482,6 +482,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "may_keep_interests_without_store": {
+      "defect": "`may_keep_interests` no longer asks for `store`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "store && timer && seat && !placed\n}",
+          "replace": "timer && seat && !placed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "may_keep_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

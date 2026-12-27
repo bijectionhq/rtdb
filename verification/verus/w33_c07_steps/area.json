@@ -49,6 +49,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_interest_takes_the_slot_of_a_deadline": {
+      "defect": "An interest takes the slot of a deadline that the row holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
+          "find": "Some(false) => Keeps::Refused,",
+          "replace": "Some(false) => Keeps::Already,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
+          "function": "keeps_interest",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

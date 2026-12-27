@@ -913,6 +913,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "evidence_answers_true": {
+      "defect": "`evidence` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "find": "Met::Units => step::completed_read(false),",
+          "replace": "Met::Units => step::completed_read(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settles_always_true": {
+      "defect": "`settles` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "find": "step::settles_search(step::answered(evidence, judged))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holds_writes_always_true": {
+      "defect": "`holds_writes` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "find": "step::blocks_writes(step::answered(evidence, enforceable))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "function": "holds_writes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_with_one_damaged_row_is_judged": {
+      "defect": "A file with one damaged row is judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "find": "if damaged == 0 {",
+          "replace": "if damaged <= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unit_evidence.rs",
+          "function": "of_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

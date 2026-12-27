@@ -571,6 +571,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "gap_has_no_upper_bound": {
+      "defect": "Extends the gap past the next held interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "    free\n}",
+          "replace": "    ValidTime { from: free.from, to: None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "gap_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

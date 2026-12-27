@@ -185,6 +185,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_span_is_made_backwards": {
+      "defect": "A span is made backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "Self { lo, hi }",
+          "replace": "Self { lo: hi, hi: lo }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_becomes_a_span_backwards": {
+      "defect": "A range becomes a span backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "lo: range.0.as_slice(), hi: range.1.as_slice()",
+          "replace": "lo: range.1.as_slice(), hi: range.0.as_slice()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

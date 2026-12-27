@@ -197,6 +197,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "tableref_partial_cmp_forgets_some_cmp_other": {
+      "defect": "`partial_cmp` answers `None` in place of `Some(self.cmp(other))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(table_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(table_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_other_DatabaseId_are_equal": {
+      "defect": "Treats distinct database IDs as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "impl PartialEq for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_DatabaseId_compare_backwards": {
+      "defect": "Reverses the ordering of two database IDs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_other_UnitDigest_are_equal": {
+      "defect": "Treats distinct key IDs as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "impl PartialEq for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_UnitDigest_compare_backwards": {
+      "defect": "Reverses the ordering of two key IDs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for KeyId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_other_UuidKey_are_equal": {
+      "defect": "Treats distinct UUID keys as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "impl PartialEq for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]\n    fn eq(&self, other: &Self) -> bool {\n        let same = self.0 == other.0;\n        #[cfg(verus_keep_ghost)]\n        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_UuidKey_compare_backwards": {
+      "defect": "Reverses the ordering of two UUID keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "impl PartialOrd for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(other.cmp(self)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

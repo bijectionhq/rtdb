@@ -206,6 +206,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "packedcells_offsets_always_empty": {
+      "defect": "`offsets` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "pub fn offsets(&self) -> &[u32] { self.offsets.as_slice() }",
+          "replace": "pub fn offsets(&self) -> &[u32] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

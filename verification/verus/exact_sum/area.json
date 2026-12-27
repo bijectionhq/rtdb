@@ -600,6 +600,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_sum_with_a_bit_counts_as_zero": {
+      "defect": "A sum with a bit counts as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/digits.rs",
+          "find": "return Some(i as u32 * 64 + at);",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/digits.rs",
+          "function": "lowest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_odd_part_is_told_as_none": {
+      "defect": "An odd part is told as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/digits.rs",
+          "find": "    Some((digits, at))\n",
+          "replace": "    { let _ = (digits, at); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/digits.rs",
+          "function": "odd_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negated_sum_keeps_its_sign": {
+      "defect": "A negated sum keeps its sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "        low_is_below_its_place(out@, N as nat);\n    }\n    out\n}",
+          "replace": "        low_is_below_its_place(out@, N as nat);\n    }\n    { let _ = out; limbs }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "negated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_highest_bit_is_the_first": {
+      "defect": "The highest bit is the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "            requires word as int / pow2(out as nat) as int == 1;\n    }\n    out\n}",
+          "replace": "            requires word as int / pow2(out as nat) as int == 1;\n    }\n    { let _ = out; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "highest_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_shows_nothing": {
+      "defect": "A window shows nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "    moved as u64\n}",
+          "replace": "    { let _ = moved; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

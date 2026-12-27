@@ -1458,6 +1458,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decides_interests_without_has_branch": {
+      "defect": "`decides_interests` no longer asks for `has_branch`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "find": "has_branch && !(no_edits && none_declared)\n}",
+          "replace": "!(no_edits && none_declared)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "function": "decides_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

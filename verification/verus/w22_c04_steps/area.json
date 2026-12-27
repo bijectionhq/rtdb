@@ -620,6 +620,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "seen_holds_always_true": {
+      "defect": "`holds` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seen.rs",
+          "find": "found\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seen.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entered_key_immediately_lost": {
+      "defect": "Resets the set after entering a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seen.rs",
+          "find": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }",
+          "replace": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }\n        self.0 = BTreeSet::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seen.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

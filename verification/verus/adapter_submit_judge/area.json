@@ -2660,6 +2660,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_match_is_told_as_none": {
+      "defect": "A match is told as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "    Ok(found)\n",
+          "replace": "    Ok(!found)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "any_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_change_nets_to_nothing": {
+      "defect": "One change nets to nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/span.rs",
+          "find": "net: change,",
+          "replace": "net: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/span.rs",
+          "function": "one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_changes_hold_a_step": {
+      "defect": "New changes hold a step.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "out.sums(Seq::empty())",
+          "replace": "!out.sums(Seq::empty())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_histories_count_one": {
+      "defect": "New histories count one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "out.count() == 0",
+          "replace": "out.count() == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_prefix_holds_a_delta": {
+      "defect": "A new prefix holds a delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "        }\n        out\n",
+          "replace": "        }\n        { let _ = out; Self { delta: 1, low: 0, high: 1, candidates: Vec::new() } }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_groups_reach_past_the_rows": {
+      "defect": "New groups reach past the rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "out.within(0)",
+          "replace": "!out.within(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

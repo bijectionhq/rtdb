@@ -331,6 +331,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "page_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "pub fn as_slice(&self) -> &[T] { self.items.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[T] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_into_items_always_vec_new": {
+      "defect": "`into_items` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "pub fn into_items(self) -> Vec<T> { self.items }",
+          "replace": "pub fn into_items(self) -> Vec<T> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "into_items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_behind_answers_true_for_none": {
+      "defect": "`is_behind` answers `true` where it must answer `false` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "is_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_keys_come_in_the_other_order": {
+      "defect": "Two keys come in the other order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "proof! { assert(before.ensures((a, b), out)); }\n    out\n",
+          "replace": "proof! { assert(before.ensures((a, b), out)); }\n    !out\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "comes_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

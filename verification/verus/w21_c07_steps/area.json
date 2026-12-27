@@ -830,6 +830,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fenceactor_partial_cmp_forgets_some_cmp_other": {
+      "defect": "`partial_cmp` answers `None` in place of `Some(self.cmp(other))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_actor_eq_is_inverted": {
+      "defect": "Fence actor eq is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same",
+          "replace": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_actor_new_zeroes_digest": {
+      "defect": "Fence actor new zeroes digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "    pub const fn new(digest: Digest) -> Self { Self(digest) }",
+          "replace": "    pub const fn new(digest: Digest) -> Self { let _ = digest; Self([0; 32]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_actor_digest_zeroes_bytes": {
+      "defect": "Fence actor digest zeroes bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "    pub const fn digest(self) -> Digest { self.0 }",
+          "replace": "    pub const fn digest(self) -> Digest { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "function": "digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_actor_is_one": {
+      "defect": "Every actor is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "        self.0.cmp(&other.0)\n",
+          "replace": "        Ordering::Equal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

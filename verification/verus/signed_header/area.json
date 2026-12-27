@@ -756,6 +756,482 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_local_frame_witnesses_a_version": {
+      "defect": "Treats every local decision as a version witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "Self::Local(header) => header.witnesses_version()",
+          "replace": "Self::Local(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "witnesses_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "localheader_ordinal_always_0": {
+      "defect": "`ordinal` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "pub fn ordinal(&self) -> u32 { self.ordinal }",
+          "replace": "pub fn ordinal(&self) -> u32 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "localheader_witnesses_version_answers_false_for_localplace_opening": {
+      "defect": "`witnesses_version` answers `false` where it must answer `true` for `LocalPlace::Opening`.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "LocalPlace::Opening => true,\n            LocalPlace::Decision(kind) => matches!(kind, DecisionKind::Submit),",
+          "replace": "LocalPlace::Opening => false,\n            LocalPlace::Decision(kind) => matches!(kind, DecisionKind::Submit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "witnesses_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "localheader_encode_always_vec_new": {
+      "defect": "`encode` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "out.into_bytes()",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkedbirth_import_cut_confuses_forkstart_imported_cut": {
+      "defect": "`import_cut` answers `None` where it must answer `Some(cut)` for `ForkStart::Imported(cut)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "pub fn import_cut(self) -> Option<Imported> {\n        match self.start {\n            ForkStart::Imported(cut) => Some(cut),",
+          "replace": "pub fn import_cut(self) -> Option<Imported> {\n        match self.start {\n            ForkStart::Imported(cut) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "import_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkedbirth_imported_root_forgets_some_root": {
+      "defect": "`imported_root` answers `None` in place of `Some(root)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "Some(root)\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "imported_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkedbirth_point_always_none": {
+      "defect": "`point` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "from.point()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkedbirth_branch_confuses_some_from": {
+      "defect": "`branch` answers `None` where it must answer `Some(from)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ForkOrigin::Branch { from } => Some(from),\n            ForkOrigin::SucceedsLoss { .. } => None,",
+          "replace": "ForkOrigin::Branch { from } => None,\n            ForkOrigin::SucceedsLoss { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "branch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_created_confuses_some_database_writer_epoch": {
+      "defect": "`created` answers `None` where it must answer `Some((database, writer_epoch))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "Self::Created { database, writer_epoch, .. } => Some((database, writer_epoch)),",
+          "replace": "Self::Created { database, writer_epoch, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "created",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_forked_confuses_forked_fork": {
+      "defect": "`forked` answers `None` where it must answer `Some(fork)` for `Self::Forked(fork)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "Self::Forked(fork) => Some(fork),",
+          "replace": "Self::Forked(fork) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "forked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forkorigin_point_confuses_some_from": {
+      "defect": "`point` answers `None` where it must answer `Some(from)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "pub fn point(self) -> Option<ForkPoint> {\n        match self {\n            Self::Branch { from } => Some(from),",
+          "replace": "pub fn point(self) -> Option<ForkPoint> {\n        match self {\n            Self::Branch { from } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_submit_tag_reads_as_register": {
+      "defect": "The submit tag reads as register.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "1 => DecisionKind::Submit",
+          "replace": "1 => DecisionKind::Register"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "of_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_largest_forward_offset_is_refused": {
+      "defect": "The largest forward offset is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "if ahead <= i64::MAX as u64",
+          "replace": "if ahead < i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_local_reader_drops_the_ordinal": {
+      "defect": "The local reader drops the ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "place, offset, ordinal, digest: front.digest",
+          "replace": "place, offset, ordinal: 0, digest: front.digest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_opens_at_the_second_position": {
+      "defect": "A fork opens at the second position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "self.import_cut().is_some() || position != 1",
+          "replace": "self.import_cut().is_some() || position != 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "opens_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_hides_its_filter": {
+      "defect": "A fork hides its filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "Some(point) => point.filter,\n                None => None,",
+          "replace": "Some(_) => None,\n                None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "filter_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_without_a_time_has_one": {
+      "defect": "A cut without a time has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "if self.cut.system_time.0 == i64::MIN { None }",
+          "replace": "if self.cut.system_time.0 == i64::MAX { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "time_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_line_loses_its_ordinal": {
+      "defect": "The line loses its ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/line_place.rs",
+          "find": "offset: self.offset, ordinal: self.ordinal",
+          "replace": "offset: self.offset, ordinal: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/line_place.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_local_segment_is_zero": {
+      "defect": "The local segment is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn segment(&self) -> SegmentId { self.segment }",
+          "replace": "fn segment(&self) -> SegmentId { SegmentId(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_local_place_is_an_opening": {
+      "defect": "Every local place is an opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn place(&self) -> LocalPlace { self.place }",
+          "replace": "fn place(&self) -> LocalPlace { LocalPlace::Opening }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_local_digest_is_zero": {
+      "defect": "The local digest is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn digest(&self) -> [u8; 32] { self.digest }",
+          "replace": "fn digest(&self) -> [u8; 32] { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_coordinates_drop_the_offset": {
+      "defect": "Local coordinates drop the offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "fn coordinates(&self) -> FrameCoordinates {\n        FrameCoordinates { stream: FrameStream::Home, offset: self.offset, ordinal: self.ordinal }",
+          "replace": "fn coordinates(&self) -> FrameCoordinates {\n        FrameCoordinates { stream: FrameStream::Home, offset: 0, ordinal: self.ordinal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "function": "coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_signs_other_terms": {
+      "defect": "A fork signs other terms.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs()))]\n    pub fn terms(self) -> BirthTerms { self.terms }",
+          "replace": "ensures out != self.signs()))]\n    pub fn terms(self) -> BirthTerms { self.terms }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_names_no_child": {
+      "defect": "A fork names no child.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "            ForkStart::Ordinary { child, .. } => child,",
+          "replace": "            ForkStart::Ordinary { .. } => DatabaseId([0; 16]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_names_no_database": {
+      "defect": "A birth names no database.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "            Self::Created { database, .. } => database,",
+          "replace": "            Self::Created { .. } => DatabaseId([0; 16]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_signs_other_terms": {
+      "defect": "A birth signs other terms.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n",
+          "replace": "ensures out != self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_signs_another_statement": {
+      "defect": "A birth signs another statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs().statement",
+          "replace": "ensures out != self.signs().statement"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_signs_another_audience": {
+      "defect": "A birth signs another audience.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs().audience",
+          "replace": "ensures out != self.signs().audience"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

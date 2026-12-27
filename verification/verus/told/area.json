@@ -4152,6 +4152,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "merged_file_uses_valid_end_for_system_time": {
+      "defect": "Merged file uses valid end for system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "find": "system_from: joined(left.system_from, right.system_from)",
+          "replace": "system_from: joined(left.system_from, right.valid_to)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

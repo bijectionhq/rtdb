@@ -102,6 +102,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_negative_decimal_is_cut_to_a_positive_integer": {
+      "defect": "A negative decimal is cut to a positive integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "                Some(-(whole as i128))\n",
+          "replace": "                Some(whole as i128)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "function": "truncated_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

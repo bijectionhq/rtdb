@@ -402,6 +402,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "capture_ready_without_floor_captured_floor": {
+      "defect": "`capture_ready` no longer asks for `floor == captured_floor`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "floor == captured_floor && head == captured_head\n}",
+          "replace": "head == captured_head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "function": "capture_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -410,6 +410,108 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "is_below_answers_false_for_none": {
+      "defect": "`is_below` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "Some(high) => matches!(compare(key, high), Ordering::Less),\n        None => true,",
+          "replace": "Some(high) => matches!(compare(key, high), Ordering::Less),\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "is_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keybounds_is_proper_always_true": {
+      "defect": "`is_proper` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "proper\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "is_proper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keybounds_meets_always_true": {
+      "defect": "`meets` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "met\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "meets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keybounds_covers_always_true": {
+      "defect": "`covers` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "covered\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keybounds_order_confuses_some_none": {
+      "defect": "`order` answers `Ordering::Greater` where it must answer `Ordering::Less` for `(Some(_), None)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "(Some(_), None) => Ordering::Less,",
+          "replace": "(Some(_), None) => Ordering::Greater,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bounds_hold_the_keys_before_them": {
+      "defect": "Bounds hold the keys before them.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "!matches!(compare(key, self.low), Ordering::Less) && is_below(key, self.high)",
+          "replace": "is_below(key, self.high)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

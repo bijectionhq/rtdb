@@ -316,6 +316,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "annex_writes_ambiguous_tag": {
+      "defect": "Annex writes ambiguous tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "find": "None => bytes.push(0),",
+          "replace": "None => { bytes.push(1); return; },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "function": "put_optional",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1223,6 +1223,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_scope_tells_its_authority_for_its_read": {
+      "defect": "A scope tells its authority for its read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "        self.read_digest\n",
+          "replace": "        self.authority_epoch_digest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "read_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_tells_its_read_for_its_authority": {
+      "defect": "A scope tells its read for its authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "        self.authority_epoch_digest\n",
+          "replace": "        self.read_digest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "authority_epoch_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_licenses_another_kind": {
+      "defect": "Evidence licenses another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "out == self.licenses()",
+          "replace": "out != self.licenses()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_is_bound_to_another_scope": {
+      "defect": "Evidence is bound to another scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "out == self.bound_to()",
+          "replace": "out != self.bound_to()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_names_no_epochs": {
+      "defect": "Evidence names no epochs.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "        self.epochs_digest\n",
+          "replace": "        [0; 32]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "epochs_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_plan_shows_another_request": {
+      "defect": "An admitted plan shows another request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "*out == self.wants()",
+          "replace": "*out != self.wants()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "requested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_plan_shows_other_properties": {
+      "defect": "An admitted plan shows other properties.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "*out == self.holds()",
+          "replace": "*out != self.holds()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_plan_that_may_be_kept_is_refused": {
+      "defect": "A plan that may be kept is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "out is Ok == scopable(self.holds())",
+          "replace": "out is Err == scopable(self.holds())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "check_scoped_maintained_structure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_snapshot_forgets_its_erasure_bound": {
+      "defect": "A snapshot forgets its erasure bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }",
+          "replace": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound: clock_bound }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

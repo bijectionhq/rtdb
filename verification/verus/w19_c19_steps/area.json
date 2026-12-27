@@ -1178,6 +1178,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "opened_inverts_id_named": {
+      "defect": "`opened` compares `id == named` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "Ok((id, segment)) => if id == named { Opening::Follow(segment) } else { Opening::Corrupted },",
+          "replace": "Ok((id, segment)) => if id != named { Opening::Follow(segment) } else { Opening::Corrupted },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

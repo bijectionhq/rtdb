@@ -421,6 +421,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "found_none_answers_true": {
+      "defect": "`none` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "pub(super) fn none() -> Self { Self { stands: false, erased: false, folded: false } }",
+          "replace": "pub(super) fn none() -> Self { Self { stands: true, erased: false, folded: false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

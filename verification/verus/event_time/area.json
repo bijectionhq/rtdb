@@ -379,6 +379,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_interval_starts_at_its_end": {
+      "defect": "An interval starts at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "{ self.lower }",
+          "replace": "{ self.upper }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_ends_at_its_start": {
+      "defect": "An interval ends at its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "{ self.upper }",
+          "replace": "{ self.lower }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cutoff_lies_at_zero": {
+      "defect": "A cutoff lies at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "find": "{ self.before }",
+          "replace": "{ Timestamp(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cutoff_names_no_certificate": {
+      "defect": "A cutoff names no certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "find": "{ self.certificate_sha256 }",
+          "replace": "{ [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "function": "certificate_sha256",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_origin_is_written_as_zeros": {
+      "defect": "An origin is written as zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; [0; 32] }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

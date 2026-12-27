@@ -118,6 +118,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "before_block_always_0": {
+      "defect": "`before_block` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "(bits & (bits - 1)) as usize",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "function": "before_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

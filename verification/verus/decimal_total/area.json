@@ -168,6 +168,142 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "linearsum_retained_bytes_confuses_some": {
+      "defect": "`retained_bytes` answers `0` where it must answer `std::mem::size_of::<ExactSum>()` for `Some(_)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "Some(_) => std::mem::size_of::<ExactSum>(),",
+          "replace": "Some(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "retained_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_widened_word_swaps_its_limbs": {
+      "defect": "A widened word swaps its limbs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "    words\n}",
+          "replace": "    [words[1], words[0], words[2]]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adding_nothing_counts_a_nan": {
+      "defect": "Adding nothing counts a nan.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "                }) by {}\n            }\n            return;\n",
+          "replace": "                }) by {}\n            }\n            self.nan = wrapped(self.nan, 1);\n            return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_counts_one_more_nan": {
+      "defect": "A merge counts one more nan.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "tally.down + more.down, size);\n            }\n        }\n",
+          "replace": "tally.down + more.down, size);\n            }\n        }\n        self.nan = wrapped(self.nan, 1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_integer_counts_as_a_float": {
+      "defect": "An integer counts as a float.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "                assert(added.floats == 0 && added.sum == 0 && added.nan == 0 && added.up == 0 && added.down == 0);\n                if let Some(fraction) = self.fraction { assert(fraction.stands(tally)); }\n            }\n        }\n",
+          "replace": "                assert(added.floats == 0 && added.sum == 0 && added.nan == 0 && added.up == 0 && added.down == 0);\n                if let Some(fraction) = self.fraction { assert(fraction.stands(tally)); }\n            }\n        }\n        self.floats = wrapped(self.floats, 1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_sum_holds_a_nan": {
+      "defect": "An empty sum holds a nan.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "        let out = Self { limbs: [0; LIMBS], nan: 0,",
+          "replace": "        let out = Self { limbs: [0; LIMBS], nan: 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_forgets_what_is_not_a_number": {
+      "defect": "A copy forgets what is not a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "nan: self.nan,",
+          "replace": "nan: self.positive_infinity,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_state_counts_a_float": {
+      "defect": "An empty state counts a float.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "        Self { contributors: 0, floats: 0,",
+          "replace": "        Self { contributors: 0, floats: 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

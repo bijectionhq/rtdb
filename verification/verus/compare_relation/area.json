@@ -28,6 +28,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_expiry_window_starts_at_its_end": {
+      "defect": "An expiry window starts at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "find": "Some((from, to)),",
+          "replace": "{ let _ = from; Some((Some(to), to)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "function": "expiry_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

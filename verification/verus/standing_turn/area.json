@@ -115,6 +115,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_caller_gets_a_second_grant": {
+      "defect": "A caller gets a second grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "None => if another { Redeemed::Refused } else { Redeemed::Fresh },",
+          "replace": "None => { let _ = another; Redeemed::Fresh }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "function": "redeemed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

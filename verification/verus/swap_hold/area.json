@@ -214,6 +214,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pieces_of_drops_its_queue": {
+      "defect": "Pieces of drops its queue.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "pub(super) fn of(left: VecDeque<T>) -> Self { Self { left } }",
+          "replace": "pub(super) fn of(_left: VecDeque<T>) -> Self { Self { left: VecDeque::new() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

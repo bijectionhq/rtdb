@@ -91,6 +91,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_zeros_of_collections_tie": {
+      "defect": "The zeros of collections tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "        at += 1;\n    }\n    decided\n",
+          "replace": "        at += 1;\n    }\n    let _ = decided;\n    order\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "function": "by_zeros",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

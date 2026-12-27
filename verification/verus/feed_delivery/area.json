@@ -1748,6 +1748,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "started_without_admitted": {
+      "defect": "`started` no longer asks for `admitted`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "Some(from) => admitted && possible(from, head, birth, floor),",
+          "replace": "Some(from) => possible(from, head, birth, floor),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "function": "started",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_coverage_reaches_elsewhere": {
+      "defect": "A coverage reaches elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "find": "out == self.reach_spec()",
+          "replace": "out != self.reach_spec()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_commit_cursor_stands_at_the_start": {
+      "defect": "A commit cursor stands at the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "    pub fn commit(version: Version) -> Self { Self { version, end",
+          "replace": "    pub fn commit(version: Version) -> Self { Self { version: { let _ = version; Version(0) }, end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_cursor_forgets_its_receipt": {
+      "defect": "An event cursor forgets its receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "end: WriterCommitEnd::Receipt(receipt)",
+          "replace": "end: { let _ = receipt; WriterCommitEnd::Complete }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_tells_the_first_version": {
+      "defect": "A cursor tells the first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "    pub fn version(self) -> Version { self.version }",
+          "replace": "    pub fn version(self) -> Version { Version(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

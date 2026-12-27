@@ -289,6 +289,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_float_of_the_other_sign_is_on_the_wrong_side": {
+      "defect": "A float of the other sign is on the wrong side.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "(_, false) => Some(Order::Less),",
+          "replace": "(_, false) => Some(Order::Greater),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "function": "by_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_power_of_two_is_doubled": {
+      "defect": "A power of two is doubled.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "    (significand, place)\n",
+          "replace": "    (significand, place + 1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

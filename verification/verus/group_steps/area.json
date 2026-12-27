@@ -117,6 +117,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "positive_prefix_ignored": {
+      "defect": "Rejects a positive prefix when first encountered.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "if held > 0 { return true; }",
+          "replace": "if held > 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "function": "raises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_steps_of_one_time_stand": {
+      "defect": "Two steps of one time stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "if i > 0 && steps[i].0.0 <= steps[i - 1].0.0 { return false; }",
+          "replace": "if i > 0 && steps[i].0.0 <= steps[i - 1].0.0 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

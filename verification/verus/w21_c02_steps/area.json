@@ -716,6 +716,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "coordinate_always_0": {
+      "defect": "`coordinate` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell/number.rs",
+          "find": "low\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell/number.rs",
+          "function": "coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_end_moves_the_bound_of_end_u64_max_u128": {
+      "defect": "`recorded_end` compares `end > u64::MAX as u128` with `>=` in place of `>`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "if end > u64::MAX as u128 { None } else { Some(end as u64) }",
+          "replace": "if end >= u64::MAX as u128 { None } else { Some(end as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "function": "recorded_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_read_from_the_end_of_its_cell": {
+      "defect": "A place is read from the end of its cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell/number.rs",
+          "find": "    out\n}",
+          "replace": "    [out[3], out[2], out[1], out[0]]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell/number.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

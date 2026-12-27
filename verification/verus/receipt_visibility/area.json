@@ -3297,6 +3297,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_read_grows_to_less_than_it_needs": {
+      "defect": "A read grows to less than it needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "if twice < wanted { wanted } else { twice }",
+          "replace": "twice"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

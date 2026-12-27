@@ -888,6 +888,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "heads_are_arranged_backwards": {
+      "defect": "Heads are arranged backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "find": "        ordered_from(reverse, final(heads)@, 0)",
+          "replace": "        ordered_from(!reverse, final(heads)@, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "function": "arrange",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_instant_sorts_last": {
+      "defect": "A negative instant sorts last.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(signed_order(micros)",
+          "replace": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(micros as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "function": "ordered_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

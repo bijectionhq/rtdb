@@ -560,6 +560,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "held_at_confuses_some_amount": {
+      "defect": "`held_at` answers `0` where it must answer `*amount` for `Some(amount)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tally.rs",
+          "find": "Some(amount) => *amount,",
+          "replace": "Some(amount) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tally.rs",
+          "function": "held_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

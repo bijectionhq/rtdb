@@ -138,6 +138,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_unsigned_type_ends_at_the_signed_one": {
+      "defect": "An unsigned type ends at the signed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "find": "greatest(width) as i128 * 2 + 1 {",
+          "replace": "greatest(width) as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coercion.rs",
+          "function": "unsigned",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

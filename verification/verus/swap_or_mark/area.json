@@ -256,6 +256,23 @@
      "category": "postcondition not satisfied"
     }
    ]
-  }
+  },
+    "with_without_next": {
+      "defect": "`with` no longer asks for `next`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/closing_step.rs",
+          "find": "(Ok(so_far), Ok(next)) => Ok(so_far && next),",
+          "replace": "(Ok(so_far), Ok(next)) => Ok(so_far),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/closing_step.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
  }
 }

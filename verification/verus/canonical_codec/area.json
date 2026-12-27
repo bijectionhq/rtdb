@@ -488,6 +488,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_tagged_value_has_its_tag_twice": {
+      "defect": "A tagged value has its tag twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n",
+          "replace": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n    out.tag(tag);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "tag_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

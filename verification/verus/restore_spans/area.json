@@ -2841,6 +2841,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_mark_undoes_nothing": {
+      "defect": "A mark undoes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "marker: self.at }\n    }",
+          "replace": "marker: self.position }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_undoes_nothing": {
+      "defect": "A link undoes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "marker: self.marker.0 }\n    }",
+          "replace": "marker: self.cap.0 }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

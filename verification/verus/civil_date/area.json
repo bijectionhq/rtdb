@@ -311,6 +311,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_date_swaps_month_and_day": {
+      "defect": "A date swaps month and day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "{ date_of(self.epoch_day) }",
+          "replace": "{ let (year, month, day) = date_of(self.epoch_day); (year, day, month) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "ymd",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -451,6 +451,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_full_left_subtree_takes_every_leaf": {
+      "defect": "A full left subtree takes every leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle/shape.rs",
+          "find": "let last = n - 1;",
+          "replace": "let last = n;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle/shape.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

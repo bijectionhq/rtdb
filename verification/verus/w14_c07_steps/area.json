@@ -1775,6 +1775,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "registry_base_without_selected_some_after": {
+      "defect": "`registry_base` no longer asks for `selected == Some(after)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "if selected == Some(after) && first > 0 && first - 1 > after {",
+          "replace": "if first > 0 && first - 1 > after {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "registry_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

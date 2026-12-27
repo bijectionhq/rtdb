@@ -309,6 +309,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_row_that_does_not_climb_is_passed_over": {
+      "defect": "A row that does not climb is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "find": "        if !said { return false; }\n",
+          "replace": "        if !said { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/rows.rs",
+          "function": "climbs",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

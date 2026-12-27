@@ -1508,6 +1508,159 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_birth_statement_reads_as_zero": {
+      "defect": "A birth statement reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_audience_digest_is_made_zero": {
+      "defect": "An audience digest is made zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_audience_digest_reads_as_zero": {
+      "defect": "An audience digest reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_salt_is_made_zero": {
+      "defect": "A salt is made zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_salt_reads_as_zero": {
+      "defect": "A salt reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seed_is_made_zero": {
+      "defect": "A seed is made zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seed_reads_as_zero": {
+      "defect": "A seed reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_digest_is_made_zero": {
+      "defect": "An admitted digest is made zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_digest_reads_as_zero": {
+      "defect": "An admitted digest reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

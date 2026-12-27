@@ -185,6 +185,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "held_tail_reopens_predecessor": {
+      "defect": "Held tail reopens predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "Some(previous + 1 + offset as u64)",
+          "replace": "Some(previous + offset as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "frame_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

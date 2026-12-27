@@ -280,6 +280,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "extra_hex_digit": {
+      "defect": "Appends a trailing zero to a shortest encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + text(value)); }",
+          "replace": "assert(encode_utf8(out@) =~= encode_utf8(old(out)@) + text(value)); }\n    push_digit(out, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_number_counts_one_digit_too_few": {
+      "defect": "A short number counts one digit too few.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "if value < 16 { 1 } else { 1 + count(value / 16) }",
+          "replace": "if value <= 16 { 1 } else { 1 + count(value / 16) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

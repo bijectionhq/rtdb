@@ -189,6 +189,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "touched_after_answers_true_for_none": {
+      "defect": "`touched_after` answers `true` where it must answer `false` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "Some(newest) => newest.after(snapshot),\n        None => false,",
+          "replace": "Some(newest) => newest.after(snapshot),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "touched_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_touched_after_answers_true_for_none": {
+      "defect": "`row_touched_after` answers `true` where it must answer `false` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "Some(held) => held.table.row_after(match held.row { Some(newest) => newest, None => Newest(0) }, snapshot),\n        None => false,",
+          "replace": "Some(held) => held.table.row_after(match held.row { Some(newest) => newest, None => Newest(0) }, snapshot),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "row_touched_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

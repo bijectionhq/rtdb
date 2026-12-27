@@ -113,6 +113,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "place_as_bytes_always_empty": {
+      "defect": "`as_bytes` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "pub(crate) fn as_bytes(&self) -> &[u8] { self.encoded.as_slice() }",
+          "replace": "pub(crate) fn as_bytes(&self) -> &[u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_framed_purpose": {
+      "defect": "Drops the encoded purpose before handing out the place.",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "        place\n    }",
+          "replace": "        Self { encoded: Vec::new() }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/place.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

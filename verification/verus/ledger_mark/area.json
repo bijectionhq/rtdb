@@ -254,6 +254,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "ledgermark_newest_confuses_some_newest": {
+      "defect": "`newest` answers `None` where it must answer `newest` for `Some(newest)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "Some(newest) => newest,\n            None => None,",
+          "replace": "Some(newest) => None,\n            None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_ledger_mark_names_an_issuer": {
+      "defect": "An empty ledger mark names an issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "    pub fn empty() -> Self {\n        Self(Vec::new())\n    }",
+          "replace": "    pub fn empty() -> Self {\n        let mut entries = Vec::new();\n        entries.push(([0u8; 16], Some(0)));\n        Self(entries)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

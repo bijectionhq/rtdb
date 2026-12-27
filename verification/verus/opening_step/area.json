@@ -123,6 +123,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "contribution_moves_the_bound_of_record_root": {
+      "defect": "`contribution` compares `record > root` with `>=` in place of `>`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "find": "Contribution { epoch: record == cut, suffix: record > root }",
+          "replace": "Contribution { epoch: record == cut, suffix: record >= root }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/cut_step.rs",
+          "function": "contribution",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

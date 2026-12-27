@@ -1570,6 +1570,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "validates_answers_false": {
+      "defect": "`validates` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "true",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "function": "validates",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

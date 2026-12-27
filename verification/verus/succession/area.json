@@ -160,6 +160,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "succession_takes_over_answers_false": {
+      "defect": "`takes_over` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "Fate::TakenOver { .. } => true,",
+          "replace": "Fate::TakenOver { .. } => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_arms_a_report_too": {
+      "defect": "A deadline arms a report too.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "Timer::Deadlines => Self { deadlines: true, ..self },",
+          "replace": "Timer::Deadlines => Self { deadlines: true, report: true, ..self },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

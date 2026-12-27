@@ -305,6 +305,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_error_counts_as_refused": {
+      "defect": "Every error counts as refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::undecided(read, cause)",
+          "replace": "{ let _ = read; Self::Refused(cause) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_passing_error_ends_the_retries": {
+      "defect": "A passing error ends the retries.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Err((Fate::Transient.turn(), cause))",
+          "replace": "Err((Fate::Refused.turn(), cause))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "retry_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -425,6 +425,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_signed_field_is_read_as_its_code": {
+      "defect": "A signed field is read as its code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "varint::unzigzag(code)",
+          "replace": "code as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

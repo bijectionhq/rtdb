@@ -325,6 +325,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_heap_leaves_its_first_place": {
+      "defect": "A heap leaves its first place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "find": "while start > 0 {",
+          "replace": "while start > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "function": "arrange",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_is_told_at_the_start": {
+      "defect": "A cut is told at the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "    at\n}",
+          "replace": "    { let _ = at; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "partition_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [

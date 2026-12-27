@@ -1128,6 +1128,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_newer_version_settles_the_basis": {
+      "defect": "A newer version settles the basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+          "find": "else { (0, 0, false) }",
+          "replace": "else { (lo, hi, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+          "function": "defined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_line_meets_a_window": {
+      "defect": "No line meets a window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "        i += 1;\n    }\n    out\n}",
+          "replace": "        i += 1;\n    }\n    { let _ = out; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_edge_before_a_window_is_lost": {
+      "defect": "The edge before a window is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "    (before, after)\n",
+          "replace": "    { let _ = before; (None, after) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "edges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_line_starts_first": {
+      "defect": "No line starts first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "            if earlier { best = Some(i); }\n        }\n        i += 1;\n    }\n    best\n}",
+          "replace": "            if earlier { best = Some(i); }\n        }\n        i += 1;\n    }\n    { let _ = best; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "earliest_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

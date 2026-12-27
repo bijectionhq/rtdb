@@ -148,6 +148,40 @@
       "defect": "A placement decision consults the first hash for every row.",
       "mutate": [{"file":"verification/verus/placement_intervals/laws.rs", "find":"window.contains(coordinate)", "replace":"window.contains(0)"}],
       "expect": [{"file":"verification/verus/placement_intervals/laws.rs", "function":"lifting_preserves_membership", "category":"assertion failed"}]
+    },
+    "of_row_confuses_place_at_place": {
+      "defect": "`of_row` answers `*home` where it must answer `at(place, home)` for `Place::At(place)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/row_address.rs",
+          "find": "match place { Place::Home => *home, Place::At(place) => at(place, home) }",
+          "replace": "match place { Place::Home => *home, Place::At(place) => *home }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/row_address.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_stated_confuses_none": {
+      "defect": "`is_stated` answers `false` where it must answer `addresses(None, home, stated)` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/row_address.rs",
+          "find": "None => addresses(None, home, stated),",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/row_address.rs",
+          "function": "is_stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

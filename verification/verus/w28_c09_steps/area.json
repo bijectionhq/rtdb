@@ -566,6 +566,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_hidden_row_is_taken": {
+      "defect": "A hidden row is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/row_fate.rs",
+          "find": "RowRead::Whole => if shown { RowFate::Taken } else { RowFate::Hidden },",
+          "replace": "RowRead::Whole => RowFate::Taken,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/row_fate.rs",
+          "function": "row_fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -219,6 +219,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_page_has_no_room": {
+      "defect": "A new page has no room.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "last: None, limit }",
+          "replace": "last: None, limit: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_walk_holds_a_candidate": {
+      "defect": "A new walk holds a candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "candidates: 0 }",
+          "replace": "candidates: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_forgets_where_to_resume": {
+      "defect": "A page forgets where to resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "(self.rows, self.last)",
+          "replace": "(self.rows, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

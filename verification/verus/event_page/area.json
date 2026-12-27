@@ -194,6 +194,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_position_is_written_as_zeros": {
+      "defect": "A position is written as zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; [0; 16] }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -322,6 +322,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "iid_partial_cmp_forgets_some_cmp_other": {
+      "defect": "`partial_cmp` answers `None` in place of `Some(self.cmp(other))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/iid_order.rs",
+          "find": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/iid_order.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_other_iids_are_equal": {
+      "defect": "Treats distinct IIDs as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/iid_order.rs",
+          "find": "assert(self.0@ =~= other.0@); } }\n        same\n",
+          "replace": "assert(self.0@ =~= other.0@); } }\n        !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/iid_order.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

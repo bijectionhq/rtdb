@@ -170,6 +170,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "noted_confuses_found_unborn": {
+      "defect": "`noted` answers `Some(Word::Rooted)` where it must answer `None` for `| Found::Unborn`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/outside_step.rs",
+          "find": "Found::Covered { under_way: true } | Found::Unborn => None,",
+          "replace": "Found::Covered { under_way: true } | Found::Unborn => Some(Word::Rooted),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/outside_step.rs",
+          "function": "noted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_outside_reader_still_loses_the_whole_object": {
+      "defect": "An outside reader still loses the whole object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/outside_step.rs",
+          "find": "if outside { return Cut::Nothing; }",
+          "replace": "if outside { return Cut::Whole; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/outside_step.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

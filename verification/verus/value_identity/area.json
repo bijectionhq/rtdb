@@ -135,6 +135,176 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "unit_number_confuses_timeunit_second": {
+      "defect": "`unit_number` answers `1` where it must answer `0` for `TimeUnit::Second`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,",
+          "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "unit_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_content_inverts_bytes_len_0": {
+      "defect": "`same_content` compares `bytes.len() == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "bytes.len() == 0",
+          "replace": "bytes.len() != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "same_content",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identity_into_bytes_always_vec_new": {
+      "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "pub fn into_bytes(self) -> Vec<u8> { self.0.into_bytes() }",
+          "replace": "pub fn into_bytes(self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "half_inverts_at_2_0": {
+      "defect": "`half` compares `at % 2 == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "find": "pub(super) fn half(at: usize) -> (usize, Half) { (at / 2, if at % 2 == 0 { Half::First } else { Half::Second }) }",
+          "replace": "pub(super) fn half(at: usize) -> (usize, Half) { (at / 2, if at % 2 != 0 { Half::First } else { Half::Second }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "function": "half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_head_word": {
+      "defect": "Appends the third head word twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "assert(self@ =~= old(self)@ + code(shown(held))); }",
+          "replace": "assert(self@ =~= old(self)@ + code(shown(held))); }\n        self.0.word(head.third);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_flag_is_never_set": {
+      "defect": "A flag is never set.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "{ if set { 1 } else { 0 } }",
+          "replace": "{ let _ = set; 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_number_is_lost": {
+      "defect": "A short number is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "{ signed_order(number as i64) }",
+          "replace": "{ let _ = number; signed_order(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "small",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_that_differs_is_the_same": {
+      "defect": "A member that differs is the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/same_value.rs",
+          "find": "if !same(left, one, right, other) { return false; }",
+          "replace": "if !same(left, one, right, other) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/same_value.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_halves_of_a_pair_change_places": {
+      "defect": "The halves of a pair change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "find": "Half::First => &pairs[pair].0,\n        Half::Second => &pairs[pair].1,",
+          "replace": "Half::First => &pairs[pair].1,\n        Half::Second => &pairs[pair].0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "function": "member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_starts_with_a_byte": {
+      "defect": "A row starts with a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "        Self(bytes)\n    }\n\n    /// Appends one value but",
+          "replace": "        Self(Framing::new(&[0]))\n    }\n\n    /// Appends one value but"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -803,6 +803,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "for_epoch_forgets_some_observation": {
+      "defect": "`for_epoch` answers `None` in place of `Some(observation)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "find": "if rebind(Some(original), Some(current)) { None } else { Some(observation) }",
+          "replace": "if rebind(Some(original), Some(current)) { None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/revocations_step.rs",
+          "function": "for_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

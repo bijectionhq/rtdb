@@ -595,6 +595,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "two_bytes_of_a_word_change_places": {
+      "defect": "Two bytes of a word change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "(data[0] as u32) << 24 | (data[1] as u32) << 16",
+          "replace": "(data[1] as u32) << 24 | (data[0] as u32) << 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "function": "word32",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

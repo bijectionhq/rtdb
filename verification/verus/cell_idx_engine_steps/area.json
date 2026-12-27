@@ -1355,6 +1355,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "dispatch_group_of_confuses_1": {
+      "defect": "`dispatch_group_of` answers `DispatchGroup::LifecycleOps` where it must answer `DispatchGroup::DataOps` for `1`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "1 => DispatchGroup::DataOps,",
+          "replace": "1 => DispatchGroup::LifecycleOps,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "function": "dispatch_group_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

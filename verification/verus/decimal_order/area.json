@@ -199,6 +199,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_negative_number_keeps_its_distance": {
+      "defect": "A negative number keeps its distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "(-(value + 1)) as u128 + 1",
+          "replace": "(-(value + 1)) as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "function": "magnitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_far_place_ends_the_comparison_early": {
+      "defect": "A far place ends the comparison early.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "if held > whole / 10 {",
+          "replace": "if held >= whole / 10 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "function": "beside_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scale_is_left_out": {
+      "defect": "A scale is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "beside_places(whole, part, left_scale - right_scale)",
+          "replace": "beside_places(whole, part, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

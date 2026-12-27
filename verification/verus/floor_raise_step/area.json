@@ -197,6 +197,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "collection_owed_without_collected_end": {
+      "defect": "`collection_owed` no longer asks for `collected < end`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "collected < end && collected < in_force",
+          "replace": "collected < in_force"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "collection_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

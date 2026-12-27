@@ -362,6 +362,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "another_second_starts_anew": {
+      "defect": "Another second starts anew.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "find": "Self { seconds, nanos: self.nanos }",
+          "replace": "{ let _ = self; Self { seconds, nanos: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "function": "at_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

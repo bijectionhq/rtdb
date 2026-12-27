@@ -852,6 +852,74 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "no_frame_is_written": {
+      "defect": "No frame is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_is_made_without_its_bytes": {
+      "defect": "A frame is made without its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "Self { family, schema, bytes }",
+          "replace": "{ let _ = bytes; Self { family, schema, bytes: Vec::new() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "function": "from_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_names_no_family": {
+      "defect": "A frame names no family.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "{ self.family.as_str() }",
+          "replace": "{ \"\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "function": "family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_tells_no_schema": {
+      "defect": "A frame tells no schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "{ self.schema }",
+          "replace": "{ SchemaId([0; 32]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "function": "schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

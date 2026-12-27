@@ -440,6 +440,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "valueline_only_from_moves_the_bound_of_entry_0_0_floor_0": {
+      "defect": "`only_from` compares `entry.0.0 <= floor.0` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(entry) => if entry.0.0 <= floor.0 { Some(&entry.1) } else { None },",
+          "replace": "Some(entry) => if entry.0.0 < floor.0 { Some(&entry.1) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "only_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

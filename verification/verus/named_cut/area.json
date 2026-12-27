@@ -63,6 +63,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "goes_on_without_next_follows_head": {
+      "defect": "`goes_on` no longer asks for `next.follows(head)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "find": "next.follows(head) && head.system_time.0 <= next.system_time.0",
+          "replace": "head.system_time.0 <= next.system_time.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decided_over_without_head_basis_position_decision_0": {
+      "defect": "`decided_over` no longer asks for `head.basis.position() < decision.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "find": "head.basis.position() < decision.0\n        && cut.basis.is_at(head.basis.database_id(), decision.0)",
+          "replace": "cut.basis.is_at(head.basis.database_id(), decision.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "function": "decided_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

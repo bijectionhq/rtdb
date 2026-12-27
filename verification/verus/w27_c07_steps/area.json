@@ -217,6 +217,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_longer_list_ties": {
+      "defect": "The longer list ties.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "Ok(integers(many as i128, more as i128))",
+          "replace": "{ let _ = more; Ok(Order::Equal) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tree.rs",
+          "function": "walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lists_of_two_lengths_agree": {
+      "defect": "Lists of two lengths agree.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tree.rs",
+          "find": "if many != right.count() { return Some(false); }",
+          "replace": "if many != right.count() { return Some(true); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tree.rs",
+          "function": "agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

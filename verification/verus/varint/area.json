@@ -402,6 +402,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_number_ends_at_seven_bits": {
+      "defect": "A number ends at seven bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "take(input, u64::MAX)",
+          "replace": "take(input, 0x7f)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_number_ends_at_seven_bits": {
+      "defect": "A wide number ends at seven bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "take_u128(input, u128::MAX)",
+          "replace": "take_u128(input, 0x7f)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/varint.rs",
+          "function": "split_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

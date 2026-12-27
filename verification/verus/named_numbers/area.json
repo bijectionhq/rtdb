@@ -172,6 +172,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_empty_number_set_holds_zero": {
+      "defect": "An empty number set holds zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "find": "pub(super) fn empty() -> Self { Self { words: Vec::new() } }",
+          "replace": "pub(super) fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

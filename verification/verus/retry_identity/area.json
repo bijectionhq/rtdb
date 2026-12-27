@@ -1630,6 +1630,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_perpetual_identity_is_shown_empty": {
+      "defect": "A perpetual identity is shown empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
+          "replace": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_perpetual_identity_gives_no_bytes": {
+      "defect": "A perpetual identity gives no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
+          "replace": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bounded_identity_opens_at_zero": {
+      "defect": "A bounded identity opens at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "open_horizon(&self.bytes)",
+          "replace": "{ let _ = open_horizon(&self.bytes); Timestamp(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "function": "horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bounded_identity_is_shown_empty": {
+      "defect": "A bounded identity is shown empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
+          "replace": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bounded_identity_gives_no_bytes": {
+      "defect": "A bounded identity gives no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
+          "replace": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

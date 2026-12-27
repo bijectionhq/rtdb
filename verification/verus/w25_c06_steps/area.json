@@ -364,6 +364,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "inside_moves_the_bound_of_held_from_probe_from": {
+      "defect": "`inside` compares `held.from <= probe.from` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "held.from <= probe.from && match (held.to, probe.to) {",
+          "replace": "held.from < probe.from && match (held.to, probe.to) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
