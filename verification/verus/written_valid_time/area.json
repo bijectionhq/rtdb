@@ -1,5 +1,5 @@
 {
-  "summary": "The interval that a row write holds over once its commit time is known. A write without a valid time holds from its commit on, a bound relative to the commit is added to it, and a write whose bound is no timestamp, whose bounds are reversed or whose interval is empty is refused for that reason, in this order.",
+  "summary": "Admission checks literal bounds immediately and preserves relative bounds for resolution at commit. A write without a valid time starts at commit. Resolution rejects out-of-range timestamps, reversed bounds and empty intervals in that order.",
   "caller_sources": [
     "rust/crates/tx-contract/src/valid_time.rs",
     "rust/crates/tx/src/transact/candidate.rs",
@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::time::reversed_range": "verification/verus/written_valid_time/proof.rs",
+    "proof::interval::Interval::new": "verification/verus/written_valid_time/proof.rs",
+    "proof::written::ValidTime::new": "rust/crates/tx-contract/src/valid_time/admission.rs",
     "proof::written::ValidTime::is_literal": "rust/crates/tx-contract/src/valid_time/written.rs",
     "proof::written::instant": "rust/crates/tx-contract/src/valid_time/written.rs",
     "proof::written::written": "rust/crates/tx-contract/src/valid_time/written.rs",
@@ -18,6 +21,91 @@
     "proof::laws::literal_admission_fixes_the_write": "verification/verus/written_valid_time/laws.rs"
   },
   "controls": {
+    "reversed_interval_reports_overflow": {
+      "defect": "Reversed instants are diagnosed as arithmetic overflow.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_valid_time/proof.rs",
+          "find": "Anomaly(INVALID_TEMPORAL_RANGE)",
+          "replace": "Anomaly(crate::errors::Code::TimeOverflow)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_valid_time/proof.rs",
+          "function": "reversed_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interval_loses_upper_bound": {
+      "defect": "The interval ends at its lower bound regardless of the upper bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_valid_time/proof.rs",
+          "find": "Self::ordered(lower, upper, reversed_range)",
+          "replace": "Self::ordered(lower, lower, reversed_range)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_valid_time/proof.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admission_reverses_instants": {
+      "defect": "Admission accepts reversed literal bounds and rejects increasing ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/valid_time/admission.rs",
+          "find": "match Interval::new(from, to) {",
+          "replace": "match Interval::new(to, from) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/valid_time/admission.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admission_defers_equal_instants": {
+      "defect": "Equal instants lose their literal status before the write can report an empty interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/valid_time/admission.rs",
+          "find": "Ok(interval) => Ok(Self::Literal(interval)),",
+          "replace": "Ok(interval) if interval.is_empty() => Ok(Self::Relative { from: ValidTimeBound::Instant(from), to: ValidTimeBound::Instant(to) }),\n                    Ok(interval) => Ok(Self::Literal(interval)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/valid_time/admission.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admission_swaps_relative_bounds": {
+      "defect": "A commit-relative write names its bounds in reverse order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/valid_time/admission.rs",
+          "find": "(from, to) => Ok(Self::Relative { from, to }),",
+          "replace": "(from, to) => Ok(Self::Relative { from: to, to: from }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/valid_time/admission.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_relative_write_passes_literal_admission": {
       "defect": "A labelled row can move with the eventual commit time.",
       "mutate": [

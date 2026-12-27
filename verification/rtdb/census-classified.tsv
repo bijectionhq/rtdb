@@ -33323,7 +33323,6 @@ rust/crates/tx-contract/src/reservation.rs	reservation_order_refusal	shell	marks
 rust/crates/tx-contract/src/reservation.rs	reservation_refusal_tag	shell	exhaustive table of the refusals; reservation_refusal_form and fixed_refusal decide over the tag
 rust/crates/tx-contract/src/reservation.rs	reservation_refused	shell	reservation_refusal_form decides over the tag; passes each payload to the function that words it
 rust/crates/tx-contract/src/reservation.rs	reservation_restored	shell	passes the fence to Anomaly::undone_by under its own code
-rust/crates/tx-contract/src/reservation.rs	reservation_stock_exhausted	shell	stock_exhausted_is_count decides; words the exhausted stock
 rust/crates/tx-contract/src/reservation.rs	reservation_succeeded	shell	ended_span decides the marker and the cap; words the predecessor in hex
 rust/crates/tx-contract/src/reservation.rs	static_reservation_refusal	shell	fixed_refusal decides over the tag; names the code and the words of each
 rust/crates/tx-contract/src/returned_rows.rs	new	shell	makes an empty PaidVec

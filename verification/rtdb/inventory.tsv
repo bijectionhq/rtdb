@@ -8610,6 +8610,7 @@ rust/crates/tx-contract/src/transaction_api/submission_step.rs	w27_c08_steps	ver
 rust/crates/tx-contract/src/transaction_result.rs	session_values	verus	keep	r-w1-core	Both error views use the same retained anomaly and preserve encoding failures.	design	active
 rust/crates/tx-contract/src/transaction_result/outcome.rs	session_values	verus	keep	r-w1-core	Only an abort can expose a retained refusal, and the original optional anomaly is preserved.	design	active
 rust/crates/tx-contract/src/valid_time.rs	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	inferred	active
+rust/crates/tx-contract/src/valid_time/admission.rs	written_valid_time	verus	keep	r-w1-core	Admission preserves both bounds and refuses exactly reversed literal intervals.	design	active
 rust/crates/tx-contract/src/valid_time/span.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/tx-contract/src/valid_time/written.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/tx-contract/src/valid_time/written.rs	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active

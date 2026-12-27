@@ -133,3 +133,4 @@ verification/verus/typed_value_order/model.rs	model::F64	model	crate	The real `F
 verification/verus/typed_value_order/model.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
 verification/verus/typed_value_order/model.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
 verification/verus/typed_value_order/outside.rs	unkeyed	model	law	The answer is a function of the two values. The area `every_value_order` proves it of the shipped file, and which function it is, where each map in the two was built by the order of its names
+verification/verus/written_valid_time/proof.rs	errors::Code	model	crate	Admission distinguishes an invalid temporal range from overflow. The full anomaly and code are checked by the in-place contract on ValidTime::new.
