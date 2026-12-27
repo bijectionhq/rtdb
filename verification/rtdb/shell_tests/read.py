@@ -1233,7 +1233,7 @@ class ReadShellTests(ShellCase):
              "let Some(custody) = self.unit_custody() else { return Ok(false); };",
              ("let Some(custody) = self.unit_custody() else { return Ok(true); };",)),
             ("custody without units cannot be constructed: the set a custody record carries is non-empty by construction (SHARD-v2 R53, R37)",
-             "if units.is_empty() { None } else { Some(Self(units)) }", ("Some(Self(units))",)),
+             "key_id_step::protected(units).map(Self)", ("Some(Self(units))",)),
             ("custody without units cannot be constructed: a custody record carries a non-optional ProtectedUnits, and the set is non-empty by construction (SHARD-v2 R53, R37)",
              "    pub units: ProtectedUnits,\n}", ("    pub units: Option<ProtectedUnits>,\n}",)),
             ("custody without units cannot be read back: a record naming none, or one of them twice, is refused (SHARD-v2 R53, R37)",
