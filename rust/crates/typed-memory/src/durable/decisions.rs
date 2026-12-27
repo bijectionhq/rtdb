@@ -1,15 +1,10 @@
 //! Passive journal for already-decided opaque images and immutable archives.
-//! Use AttachmentJournal to select and publish on a local keeper. For bare
-//! segments the caller owns the checkpoint, writer lock and publication.
-//! Every stream starts at its checkpoint digest and uses relative positions.
+//! AttachmentJournal owns publication on a local keeper. An immutable
+//! archive segment starts at its checkpoint digest and uses relative positions.
 //! A digest checks continuity. It supplies no authority or authentication.
-use std::{
-    fs::File,
-    io::{self, Read},
-};
+use std::io::{self, Read};
 
 use logkeeper_durable::segment::{self, prefix};
-pub use logkeeper_durable::segment::Tail;
 use sha2::{Digest as _, Sha256};
 
 mod attachment;
@@ -18,7 +13,7 @@ pub use attachment::AttachmentJournal;
 use super::{Stamp, invalid, local::family::delta};
 
 /// The commitment of the next decided body, independent of file segmentation.
-pub fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
+fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
     let position = prior
         .position
         .checked_add(1)
@@ -123,79 +118,9 @@ pub fn read<E: From<io::Error>>(
     Ok(stamp)
 }
 
-pub struct Journal {
-    storage: segment::Journal,
-    stamp: Stamp,
-}
-
-impl Journal {
-    /// The caller holds the exclusive writer lock until this journal drops.
-    /// No incomplete suffix is removed on a replay error.
-    pub fn open<E: From<io::Error>>(
-        file: File,
-        offset: u64,
-        seed: [u8; 32],
-        tail: Tail,
-        mut apply: impl FnMut(Stamp, &[u8]) -> Result<(), E>,
-    ) -> Result<(Self, u64), E> {
-        let mut stamp = initial(seed);
-        let (storage, torn) = segment::Journal::open::<E>(file, offset, tail, |frame, body| {
-            let next = successor(stamp, body)?;
-            super::require_stamped(next, frame.stamp)?;
-            apply(stamp, body)?;
-            stamp = next;
-            Ok(())
-        })?;
-        Ok((Self { storage, stamp }, torn))
-    }
-
-    pub fn stamp(&self) -> Stamp {
-        self.stamp
-    }
-
-    /// The stamp advances only on a successful barrier. An uncertain write
-    /// stops the native log until the caller reopens the file.
-    pub fn append(&mut self, body: &[u8]) -> io::Result<()> {
-        let next = successor(self.stamp, body)?;
-        self.storage.append(next, body)?;
-        self.stamp = next;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn changed_end_fences_even_after_the_original_end_returns() -> io::Result<()> {
-        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let file = File::options().create_new(true).read(true).write(true).open(&path)?;
-        let other = file.try_clone()?;
-        let (mut journal, _) = Journal::open::<io::Error>(
-            file, 0, [1; 32], Tail::RequireComplete, |_, _| Ok(()),
-        )?;
-        journal.append(b"first")?;
-        let end = other.metadata()?.len();
-        let first = journal.stamp();
-        other.set_len(end + 1)?;
-        assert!(journal.append(b"second").is_err());
-        other.set_len(end)?;
-        assert!(journal.append(b"second").is_err());
-        assert_eq!(journal.stamp(), first);
-        drop(journal);
-        let (mut recovered, torn) = Journal::open::<io::Error>(
-            other, 0, [1; 32], Tail::Recover, |_, body| {
-                assert_eq!(body, b"first");
-                Ok(())
-            },
-        )?;
-        assert_eq!(torn, 0);
-        assert_eq!(recovered.stamp(), first);
-        recovered.append(b"second")?;
-        drop(recovered);
-        std::fs::remove_file(path)
-    }
 
     #[test]
     fn archive_rejects_reordering_wrong_root_and_short_tail() {

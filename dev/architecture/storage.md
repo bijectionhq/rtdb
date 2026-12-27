@@ -10,7 +10,9 @@ An [attachment](../../rust/crates/typed-memory/src/durable/decisions/attachment.
 It is an exclusive, passive writer for an independently addressed store whose owner supplies an opaque checkpoint and the ordered, already-decided effects after it.
 A host can place its family image and metadata in one such record.
 Two independent journals do not provide a joint commit.
-Reopening checks the root ordinal and consumes the entire held suffix in order.
+Reopening checks the root ordinal and requires replay of the entire held suffix in order before admitting a write.
+The writer holds the keeper answer guard through the lifetime of cached state, releasing it only for exclusive replay and publication.
+A failed replay or failure to reacquire the guard stops the handle.
 Discard the detached candidate if any record fails the host decoder.
 A replacement covers exactly the current end and increments the generation without consuming a decision.
 The selected objects must remain readable.
