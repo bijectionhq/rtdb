@@ -1397,8 +1397,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "min_bound: *min_bound, max_bound: *max_bound }",
-          "replace": "min_bound: *max_bound, max_bound: *min_bound }"
+          "find": "min: *min, max: *max }",
+          "replace": "min: *max, max: *min }"
         }
       ],
       "expect": [

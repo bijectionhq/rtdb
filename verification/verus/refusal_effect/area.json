@@ -421,8 +421,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-          "find": "        Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork |",
-          "replace": "        Verb::Drop => Work::Changes,\n        Verb::RetirePool | Verb::Create | Verb::Fork |"
+          "find": "        Verb::RetirePool | Verb::ApplyAssignment | Verb::Create | Verb::Drop |",
+          "replace": "        Verb::Drop => Work::Changes,\n        Verb::RetirePool | Verb::ApplyAssignment | Verb::Create |"
         }
       ],
       "expect": [

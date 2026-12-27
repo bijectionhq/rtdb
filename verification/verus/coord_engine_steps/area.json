@@ -124,8 +124,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-          "find": "!(validation || reads_copies || alternative)",
-          "replace": "!(validation || alternative)"
+          "find": "!(validation || reads_copies)",
+          "replace": "!validation"
         }
       ],
       "expect": [

@@ -16,8 +16,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
-          "find": "next <= maximum",
-          "replace": "next < maximum"
+          "find": "next <= maximum => Some(next)",
+          "replace": "next < maximum => Some(next)"
         }
       ],
       "expect": [
