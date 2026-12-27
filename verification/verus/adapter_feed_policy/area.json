@@ -1,7 +1,8 @@
 {
-  "summary": "Series selection, erasure charges, history lookup and cursor bounds for adapter change pages.",
+  "summary": "Adapter change selection, erasure accounting, typed read eligibility, answer recording and page continuation.",
   "caller_sources": [
-    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -18,7 +19,15 @@
     "proof::change_policy::series_interest": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::series_marked": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::touch_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
-    "proof::change_policy::window_since": "rust/crates/adapter-feeds/src/feeds/change_policy.rs"
+    "proof::change_policy::window_since": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::read_policy::independent_query": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::initial_capacity": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::live_put": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::observe_io": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::record_batch": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::record_system_from": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::resume_key": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::work_boundary": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs"
   },
   "controls": {
     "accept_projected_series_interest": {
@@ -221,6 +230,142 @@
         {
           "file": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
           "function": "scan_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expire_unclocked_history": {
+      "defect": "An unclocked history excludes puts.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "        None => true,\n        Some(at) => rtdb_domain::liveness::expiry_live_at(expires, at),",
+          "replace": "        None => false,\n        Some(at) => rtdb_domain::liveness::expiry_live_at(expires, at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "live_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fast_path_ignores_membership": {
+      "defect": "Membership queries bypass the shared evaluation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    families == 0 && !membership",
+          "replace": "    families == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "independent_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_scoped_io": {
+      "defect": "A scoped request exposes I/O statistics.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    enabled && unrestricted",
+          "replace": "    enabled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "observe_io",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_missing_system_time": {
+      "defect": "Recording includes an unrequested system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    recording && included",
+          "replace": "    recording"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "record_system_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_redeemed_count": {
+      "defect": "Redemption records a second answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    requested && !redemption",
+          "replace": "    requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "record_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserve_uncapped_candidates": {
+      "defect": "The initial allocation exceeds the batch cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    if wanted > 1024 { 1024 } else { wanted }",
+          "replace": "    wanted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "initial_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_below_work_limit": {
+      "defect": "An uncapped scan resumes at an examined candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    if capped { examined } else { None }",
+          "replace": "    examined"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "work_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_completed_columnar_page": {
+      "defect": "An exhausted columnar page returns a resume key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    if lookahead { last } else { None }",
+          "replace": "    last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "resume_key",
           "category": "postcondition not satisfied"
         }
       ]
