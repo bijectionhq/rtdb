@@ -34790,7 +34790,9 @@ rust/crates/tx/src/transact.rs	guards_can_rebind	shell	is_rebindable_guard decid
 rust/crates/tx/src/transact.rs	is_plain_batch	shell	asks_rows_only, answers_rows_only and records_rows_only decide
 rust/crates/tx/src/transact.rs	ledger_subjects	shell	entry_count, custody_count, resolution_count and part_count decide, and Held::subjects sums
 rust/crates/tx/src/transact.rs	open_adapter_answer	shell	opens both sealed tokens before it redeems the answer that they name
+rust/crates/tx/src/transact.rs	open_adapter_guards	shell	Cache each witness or answer opening and charge the submission for each new check.
 rust/crates/tx/src/transact.rs	open_adapter_witnesses	shell	opens every guard of an adapter submission
+rust/crates/tx/src/transact.rs	open_guard_answer	shell	Redeem the authenticated recipe and pass its selection and writer binding to guard_answer.
 rust/crates/tx/src/transact.rs	order_independent_row	shell	is_plain_batch, table_of_rows and guards_can_rebind decide; refuses a typed data table
 rust/crates/tx/src/transact.rs	publication_admitted	shell	publish_intent binds the publication; one call of typed_request
 rust/crates/tx/src/transact.rs	puts_each	shell	one_effect_each decides the count; compares the table of each effect

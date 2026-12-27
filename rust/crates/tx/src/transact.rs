@@ -157,37 +157,42 @@ pub async fn open_adapter_answer(
     rtdb_typed::recorded_answer::RecordedAnswer::open_recorded(handle, &held, &recipe)
 }
 
-/// Open only the guards needed by the ordered round, or every submitted guard for eager admission.
+/// The selection is opaque at wire admission. Check it after opening the authenticated recipe.
+async fn open_guard_answer(
+    database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing, answers: &dyn AnswerHolds,
+    sealed: &[u8], recipe: &[u8], is_writer_bound: bool,
+) -> Result<rtdb_typed::recorded_answer::RecordedAnswer> {
+    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+
+    let answer = open_adapter_answer(database, keys, answers, sealed, recipe).await?;
+    step::guard_answer(answer.query().is_all_place_series(), is_writer_bound, answer)
+        .ok_or_else(AnswerReadToken::invalid)
+}
+
+/// Open each distinct guard once for the submission.
 async fn open_adapter_guards(
     adapter: &mut AdapterSubmission, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, is_writer_bound: bool,
 ) {
-    use rtdb_typed::submit::{Guard};
-    use rtdb_token_issuer as tokens;
+    use rtdb_typed::submit::Guard;
+    use std::collections::btree_map::Entry;
 
-    let submit = &adapter.submit;
-    let guards = submit.all_guards();
-    for guard in guards {
+    let charge_opening = || {
+        if let Some(work) = &adapter.work { work.witness_checked(); }
+    };
+    for guard in adapter.submit.all_guards() {
         match guard {
             Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
-                let opened = tokens::open_derived_witness(database, keys, sealed).await;
-                if let Some(work) = &adapter.work { work.witness_checked(); }
+                let opened = rtdb_token_issuer::open_derived_witness(database, keys, sealed).await;
+                charge_opening();
                 adapter.witnesses.insert(sealed.clone(), opened);
             }
             Guard::Answer { sealed, recipe } => {
                 let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
-                if !adapter.answers.contains_key(&key) {
-                    // Guard::Answer is opaque at wire admission. Recheck the
-                    // authenticated selection before it can enter any deciding arm.
-                    let opened = open_adapter_answer(database, keys, answers, sealed, recipe).await.and_then(|answer| {
-                        use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-                        if answer.query().is_all_place_series() && !is_writer_bound {
-                            return Err(AnswerReadToken::invalid());
-                        }
-                        Ok(answer)
-                    });
-                    if let Some(work) = &adapter.work { work.witness_checked(); }
-                    adapter.answers.insert(key, opened);
+                if let Entry::Vacant(slot) = adapter.answers.entry(key) {
+                    let opened = open_guard_answer(database, keys, answers, sealed, recipe, is_writer_bound).await;
+                    charge_opening();
+                    slot.insert(opened);
                 }
             }
             _ => {}

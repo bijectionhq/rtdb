@@ -26,6 +26,16 @@ pub(super) open spec fn is_bare(record: RecordParts) -> bool {
 }
 }
 
+/// The selection authenticated at redemption can span all places only for a writer-bound guard.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        all_places && !writer_bound ==> out is None,
+        !all_places || writer_bound ==> out == Some(answer),
+))]
+pub(super) fn guard_answer<T>(all_places: bool, writer_bound: bool, answer: T) -> Option<T> {
+    if all_places && !writer_bound { None } else { Some(answer) }
+}
+
 /// What a request asks beside one plain set of rows.
 #[derive(Clone, Copy)]
 pub(super) struct AskedParts {

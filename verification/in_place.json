@@ -107198,6 +107198,7 @@
         "rtdb_tx::transact::system_tables::system_tables_step::removed": "rust/crates/tx/src/transact/system_tables_step.rs",
         "rtdb_tx::transact::system_tables::system_tables_step::same_definition": "rust/crates/tx/src/transact/system_tables_step.rs",
         "rtdb_tx::transact::system_tables::system_tables_step::was_indexed": "rust/crates/tx/src/transact/system_tables_step.rs",
+        "rtdb_tx::transact::transact_step::guard_answer": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::answers_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::asks_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::capped_size": "rust/crates/tx/src/transact/transact_step.rs",
@@ -107286,6 +107287,12 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_guard_answer": {
+          "function": "rtdb_tx::transact::transact_step::guard_answer",
+          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "find": "if all_places && !writer_bound { None } else { Some(answer) }",
+          "replace": "if all_places && writer_bound { None } else { Some(answer) }"
+        },
         "tx_payload_start": {
           "function": "rtdb_tx::family::request::request_step::payload_start",
           "file": "rust/crates/tx/src/family/request/request_step.rs",

@@ -40,6 +40,7 @@
     "proof::vector_step::cell_stands": "rust/crates/columnar/src/hash/vector_step.rs",
     "proof::vector_step::needs_decoding": "rust/crates/columnar/src/hash/vector_step.rs",
     "proof::vector_step::is_unordered": "rust/crates/columnar/src/hash/vector_step.rs",
+    "proof::transact_step::guard_answer": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::transact_step::asks_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::transact_step::answers_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
     "proof::transact_step::records_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
@@ -79,6 +80,23 @@
     "proof::laws::a_coefficient_fills_its_bits": "verification/verus/w15_c05_steps/laws.rs"
   },
   "controls": {
+    "tx_guard_answer": {
+      "defect": "Accept an all-place series without a writer binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "find": "if all_places && !writer_bound { None } else { Some(answer) }",
+          "replace": "if all_places && writer_bound { None } else { Some(answer) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/transact_step.rs",
+          "function": "guard_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w15_c05_seek_window_ended": {
       "defect": "Ends a window that gave no key out.",
       "mutate": [
