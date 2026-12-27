@@ -39,6 +39,8 @@
     "proof::key_watch_step::within_window": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::recent_activity": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::remember": "rust/crates/cell/src/agent/key_watch_step.rs",
+    "proof::key_watch_step::delay_alarm_due": "rust/crates/cell/src/agent/key_watch_step.rs",
+    "proof::key_watch_step::repeated_move": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::test_count": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::group_counts_step::unplaced": "rust/crates/fold-persisted/src/history/group_counts_step.rs",
     "proof::group_counts_step::steps_fit": "rust/crates/fold-persisted/src/history/group_counts_step.rs",
@@ -466,6 +468,40 @@
         {
           "file": "rust/crates/cell/src/agent/key_watch_step.rs",
           "function": "remember",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c14_key_watch_delay_alarm_due": {
+      "defect": "Suppresses the delay alarm at the first eligible microsecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "find": "        Some(age) => age >= interval_us,",
+          "replace": "        Some(age) => age > interval_us,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "function": "delay_alarm_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c14_key_watch_repeated_move": {
+      "defect": "Omits the notice when this node gives a database away for the second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "find": "    moves >= 2\n",
+          "replace": "    moves > 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "function": "repeated_move",
           "category": "postcondition not satisfied"
         }
       ]

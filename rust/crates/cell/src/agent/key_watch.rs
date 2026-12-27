@@ -34,9 +34,6 @@ const _: () = assert!(SEAT_WITHOUT_KEY_FOR.as_nanos() >= TAKEOVER_WITHIN.as_nano
 
 /// How long a node remembers that it gave a database away for want of a key.
 const MOVES_COUNTED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
-/// From this many moves on, an operator is told. The second one means that the database came back in between, so it has
-/// moved at least three times.
-const MOVES_TOLD: usize = 2;
 
 /// The wait before the next question after `moves` moves within [`MOVES_COUNTED_FOR`]: twice as long for each.
 ///
@@ -220,7 +217,8 @@ impl Mover {
         let idle = KeyQuestion::Idle { since_us: doubt.asked.map(since) };
         if key_act(Some(since(failing_since)), idle, wait_us, good_us) != KeyAct::Ask {
             let told = doubt.told.max(doubt.asked).max(Some(failing_since));
-            if !doubt.moves.is_empty() && told.is_some_and(|told| since(told) >= micros(SEAT_WITHOUT_KEY_FOR)) {
+            let delayed_us = doubt.moves.last().and(told).map(since);
+            if step::delay_alarm_due(delayed_us, micros(SEAT_WITHOUT_KEY_FOR)) {
                 doubt.told = Some(clock.now());
                 self.alarm(db_id, format!("The next question waits longer, after {} moves within a day", doubt.moves.len()));
             }
@@ -247,7 +245,7 @@ impl Mover {
                 let successor = proof.successor.node().clone();
                 // A move that fails counts too, because the seat can already be gone.
                 doubt.moves.push(clock.now());
-                if doubt.moves.len() >= MOVES_TOLD { self.moved_often(db_id, doubt.moves.len()); }
+                if step::repeated_move(doubt.moves.len()) { self.moved_often(db_id, doubt.moves.len()); }
                 match self.hand_over_proved(proof, budget).await {
                     Ok(()) => tracing::warn!(%db_id, %successor, "This node could not use its segment keys and handed the database to a node that can"),
                     Err(error) => self.alarm(db_id, format!("The move to {successor}, which can use the keys, failed: {}", error.code.name)),
@@ -352,6 +350,23 @@ fn no_proof(reason: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_move_backoff_can_raise_a_delay_alarm_and_the_interval_is_inclusive() {
+        let interval = micros(SEAT_WITHOUT_KEY_FOR);
+        assert!(!step::delay_alarm_due(None, interval));
+        assert!(!step::delay_alarm_due(Some(interval - 1), interval));
+        assert!(step::delay_alarm_due(Some(interval), interval));
+        assert!(step::delay_alarm_due(Some(u64::MAX), interval));
+    }
+
+    #[test]
+    fn the_second_and_each_later_move_tells_the_operator() {
+        assert!(!step::repeated_move(0));
+        assert!(!step::repeated_move(1));
+        assert!(step::repeated_move(2));
+        assert!(step::repeated_move(3));
+    }
 
     #[test]
     fn each_move_within_a_day_doubles_the_wait_and_eleven_fill_the_day() {

@@ -10638,9 +10638,11 @@
         "rtdb_cell::agent::asked_passes::asked_passes_step::slot_of": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
         "rtdb_cell::agent::asked_passes::asked_passes_step::stays": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
         "rtdb_cell::agent::asked_passes::asked_passes_step::was_heard": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
+        "rtdb_cell::agent::key_watch::key_watch_step::delay_alarm_due": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::failure_for": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::recent_activity": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::remember": "rust/crates/cell/src/agent/key_watch_step.rs",
+        "rtdb_cell::agent::key_watch::key_watch_step::repeated_move": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::same_seat": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::same_segment": "rust/crates/cell/src/agent/key_watch_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::streak_input": "rust/crates/cell/src/agent/key_watch_step.rs",
@@ -16497,6 +16499,12 @@
           "find": "    !closed\n",
           "replace": "    true\n"
         },
+        "w23_c14_key_watch_delay_alarm_due": {
+          "function": "rtdb_cell::agent::key_watch::key_watch_step::delay_alarm_due",
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "find": "        Some(age) => age >= interval_us,",
+          "replace": "        Some(age) => age > interval_us,"
+        },
         "w23_c14_key_watch_failure_for": {
           "function": "rtdb_cell::agent::key_watch::key_watch_step::failure_for",
           "file": "rust/crates/cell/src/agent/key_watch_step.rs",
@@ -16514,6 +16522,12 @@
           "file": "rust/crates/cell/src/agent/key_watch_step.rs",
           "find": "    moves != 0 || active\n",
           "replace": "    moves != 0 && active\n"
+        },
+        "w23_c14_key_watch_repeated_move": {
+          "function": "rtdb_cell::agent::key_watch::key_watch_step::repeated_move",
+          "file": "rust/crates/cell/src/agent/key_watch_step.rs",
+          "find": "    moves >= 2\n",
+          "replace": "    moves > 2\n"
         },
         "w23_c14_key_watch_same_seat": {
           "function": "rtdb_cell::agent::key_watch::key_watch_step::same_seat",

@@ -1,4 +1,4 @@
-//! Seat identity, retention of key failures and bounds on each look.
+//! Seat identity, retention of key failures, operator alarms and bounds on each look.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -71,6 +71,25 @@ pub(crate) fn recent_activity(age: Option<u128>, window: u128) -> bool {
 ))]
 pub(crate) fn remember(moves: usize, active: bool) -> bool {
     moves != 0 || active
+}
+
+/// Only a question delayed by a previous move has an elapsed wait.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (delayed_us matches Some(age) && age >= interval_us),
+))]
+pub(crate) fn delay_alarm_due(delayed_us: Option<u64>, interval_us: u64) -> bool {
+    match delayed_us {
+        Some(age) => age >= interval_us,
+        None => false,
+    }
+}
+
+/// A second move by this node means the database came back in between.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (moves > 1),
+))]
+pub(crate) fn repeated_move(moves: usize) -> bool {
+    moves >= 2
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
