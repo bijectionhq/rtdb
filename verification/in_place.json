@@ -114002,6 +114002,14 @@
         "rtdb_typed::judge::judge_w32_step::series_label_admitted": "rust/crates/typed/src/judge/judge_w32_step.rs",
         "rtdb_typed::judge::judge_w32_step::series_label_strays": "rust/crates/typed/src/judge/judge_w32_step.rs",
         "rtdb_typed::judge::judge_w32_step::undeclared_end": "rust/crates/typed/src/judge/judge_w32_step.rs",
+        "rtdb_typed::judge::mutation_policy::binds_counter": "rust/crates/typed/src/judge/mutation_policy.rs",
+        "rtdb_typed::judge::mutation_policy::copyable_image": "rust/crates/typed/src/judge/mutation_policy.rs",
+        "rtdb_typed::judge::mutation_policy::invalid_delta_address": "rust/crates/typed/src/judge/mutation_policy.rs",
+        "rtdb_typed::judge::mutation_policy::invalid_series_edit": "rust/crates/typed/src/judge/mutation_policy.rs",
+        "rtdb_typed::judge::mutation_policy::may_validate_without_append": "rust/crates/typed/src/judge/mutation_policy.rs",
+        "rtdb_typed::judge::mutation_policy::regresses_position": "rust/crates/typed/src/judge/mutation_policy.rs",
+        "rtdb_typed::judge::mutation_policy::splits_erase": "rust/crates/typed/src/judge/mutation_policy.rs",
+        "rtdb_typed::judge::mutation_policy::system_definition": "rust/crates/typed/src/judge/mutation_policy.rs",
         "rtdb_typed::judge::own_write::OwnTable::owner": "rust/crates/typed/src/judge/own_write.rs",
         "rtdb_typed::judge::removals::a_deadline_is_told_at_its_first_end": "rust/crates/typed/src/judge/removals.rs",
         "rtdb_typed::judge::removals::all_due": "rust/crates/typed/src/judge/removals.rs",
@@ -115153,6 +115161,21 @@
         "rtdb_typed::read::page_bytes::PageBytes::holds": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::new": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::take": "rust/crates/typed/src/read/page_bytes.rs",
+        "rtdb_typed::read::page_policy::aggregate_stops": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::batch_has_room": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::considers_seek": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::empty_replay": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::indexed_input": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::loads_routers": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::needs_families": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::opens_places": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::output_limit": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::reads_group_carry": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::reports_section": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::samples_text": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::takes_group": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::whole_table": "rust/crates/typed/src/read/page_policy.rs",
+        "rtdb_typed::read::page_policy::wrong_posting": "rust/crates/typed/src/read/page_policy.rs",
         "rtdb_typed::read::page_room::WalkCount::advance": "rust/crates/typed/src/read/page_room.rs",
         "rtdb_typed::read::page_room::WalkCount::candidates": "rust/crates/typed/src/read/page_room.rs",
         "rtdb_typed::read::page_room::WalkCount::hold": "rust/crates/typed/src/read/page_room.rs",
@@ -116991,6 +117014,54 @@
           "find": "fn is_parent_moved(&self) -> bool { self.parent_moved }",
           "replace": "fn is_parent_moved(&self) -> bool { false }"
         },
+        "mutation_policy_binds_counter": {
+          "function": "rtdb_typed::judge::mutation_policy::binds_counter",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    references > 0 && !deferred\n",
+          "replace": "    references > 0\n"
+        },
+        "mutation_policy_copyable_image": {
+          "function": "rtdb_typed::judge::mutation_policy::copyable_image",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    !retention && !system\n",
+          "replace": "    !retention\n"
+        },
+        "mutation_policy_invalid_delta_address": {
+          "function": "rtdb_typed::judge::mutation_policy::invalid_delta_address",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    series || place == 0 || place > maximum || id == 0 || id > maximum\n",
+          "replace": "    series || place == 0 || place >= maximum || id == 0 || id > maximum\n"
+        },
+        "mutation_policy_invalid_series_edit": {
+          "function": "rtdb_typed::judge::mutation_policy::invalid_series_edit",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    !series || unnamed\n",
+          "replace": "    !series && unnamed\n"
+        },
+        "mutation_policy_may_validate_without_append": {
+          "function": "rtdb_typed::judge::mutation_policy::may_validate_without_append",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    !procedure && writes == 0 && adds == 0 && deadlines == 0 && cancelled == 0 && erasures == 0\n",
+          "replace": "    !procedure && writes == 0 && adds == 0 && deadlines == 0 && erasures == 0\n"
+        },
+        "mutation_policy_regresses_position": {
+          "function": "rtdb_typed::judge::mutation_policy::regresses_position",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    granted < next\n",
+          "replace": "    granted <= next\n"
+        },
+        "mutation_policy_splits_erase": {
+          "function": "rtdb_typed::judge::mutation_policy::splits_erase",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    in_parts && erasures != 0\n",
+          "replace": "    in_parts || erasures != 0\n"
+        },
+        "mutation_policy_system_definition": {
+          "function": "rtdb_typed::judge::mutation_policy::system_definition",
+          "file": "rust/crates/typed/src/judge/mutation_policy.rs",
+          "find": "    exact && by_place && !staged_or_partial\n",
+          "replace": "    exact && by_place\n"
+        },
         "native_change_group_overflow": {
           "function": "rtdb_typed::changes::delivery::native_charge",
           "file": "rust/crates/typed/src/changes/delivery.rs",
@@ -117128,6 +117199,96 @@
           "file": "rust/crates/typed/src/owner_counter/admission.rs",
           "find": "delay <= limit,\n        Terms::Retire |",
           "replace": "delay < limit,\n        Terms::Retire |"
+        },
+        "page_policy_aggregate_stops": {
+          "function": "rtdb_typed::read::page_policy::aggregate_stops",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    !complete && examined == limit\n",
+          "replace": "    examined == limit\n"
+        },
+        "page_policy_batch_has_room": {
+          "function": "rtdb_typed::read::page_policy::batch_has_room",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    held < limit\n",
+          "replace": "    held <= limit\n"
+        },
+        "page_policy_considers_seek": {
+          "function": "rtdb_typed::read::page_policy::considers_seek",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    scalar && !membership && visible\n",
+          "replace": "    scalar && visible\n"
+        },
+        "page_policy_empty_replay": {
+          "function": "rtdb_typed::read::page_policy::empty_replay",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    recorded && hidden\n",
+          "replace": "    recorded || hidden\n"
+        },
+        "page_policy_indexed_input": {
+          "function": "rtdb_typed::read::page_policy::indexed_input",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    !staged && seek\n",
+          "replace": "    seek\n"
+        },
+        "page_policy_loads_routers": {
+          "function": "rtdb_typed::read::page_policy::loads_routers",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    all_rows && places > 0 && !exact\n",
+          "replace": "    all_rows && places > 0\n"
+        },
+        "page_policy_needs_families": {
+          "function": "rtdb_typed::read::page_policy::needs_families",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    !indexed && (!unit || spatial)\n",
+          "replace": "    !indexed && !unit\n"
+        },
+        "page_policy_opens_places": {
+          "function": "rtdb_typed::read::page_policy::opens_places",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    every || families != 0\n",
+          "replace": "    every && families != 0\n"
+        },
+        "page_policy_output_limit": {
+          "function": "rtdb_typed::read::page_policy::output_limit",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    if component { None } else { cap }\n",
+          "replace": "    cap\n"
+        },
+        "page_policy_reads_group_carry": {
+          "function": "rtdb_typed::read::page_policy::reads_group_carry",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    groups && carries\n",
+          "replace": "    groups || carries\n"
+        },
+        "page_policy_reports_section": {
+          "function": "rtdb_typed::read::page_policy::reports_section",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    entries > 0 && ordered\n",
+          "replace": "    entries > 0 || ordered\n"
+        },
+        "page_policy_samples_text": {
+          "function": "rtdb_typed::read::page_policy::samples_text",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    all_rows && !staged && !temporal\n",
+          "replace": "    all_rows && !staged\n"
+        },
+        "page_policy_takes_group": {
+          "function": "rtdb_typed::read::page_policy::takes_group",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    rows != 0 && grouped\n",
+          "replace": "    grouped\n"
+        },
+        "page_policy_whole_table": {
+          "function": "rtdb_typed::read::page_policy::whole_table",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    !indexed && !seek && every_place\n",
+          "replace": "    !indexed && every_place\n"
+        },
+        "page_policy_wrong_posting": {
+          "function": "rtdb_typed::read::page_policy::wrong_posting",
+          "file": "rust/crates/typed/src/read/page_policy.rs",
+          "find": "    !same_id || !same_place\n",
+          "replace": "    !same_id && !same_place\n"
         },
         "parent_is_read_over_the_moved_one": {
           "function": "rtdb_typed::judge::bounds::moved::Moved::read_parent",

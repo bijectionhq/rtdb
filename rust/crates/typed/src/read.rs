@@ -89,6 +89,8 @@ mod bound_step;
 mod page_bytes;
 mod page_cuts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_policy;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_room;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod point_ids;
@@ -1209,7 +1211,7 @@ async fn evaluate_pages<S: SectionSource>(
     // Each fusion component must rank its full component window before RRF; `max_page_bytes`
     // bounds the fused output page and every non-fusion query answer below.
     let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock,
-        &mut work, |slot| if component_slots.get(slot) == Some(&true) { None } else { max_page_bytes }).await;
+        &mut work, |slot| page_policy::output_limit(component_slots.get(slot) == Some(&true), max_page_bytes)).await;
     let mut reports = work.into_iter();
     let mut merged_work = Vec::new();
     for query in queries {
@@ -1691,8 +1693,10 @@ async fn answer_at<S: SectionSource>(
         }
         let visible_table = |name: &TableName| scope.for_table(cached_vis(name).is_some()) != RowAccess::Hidden;
         let remaining = queries.iter().enumerate().filter(|(number, query)| {
-            matches!(operators[*number], PageOperator::Scalar)
-                && !query.predicate.has_membership() && visible_table(&query.predicate.table)
+            page_policy::considers_seek(
+                matches!(operators[*number], PageOperator::Scalar), query.predicate.has_membership(),
+                visible_table(&query.predicate.table),
+            )
         });
         let seeks = ordered_seeks(captured_ref, remaining, definitions);
         let mut entry_tables: BTreeSet<TableRef> = if units.is_empty() {
@@ -1783,15 +1787,16 @@ async fn answer_at<S: SectionSource>(
             continue;
         }
         let families: BTreeSet<Vec<u8>> = selected.iter()
-            .filter(|(number, _)| indexed[*number].is_none()
-                && (!units.contains_key(number) || matches!(operators[*number], PageOperator::SpatialFilter)))
+            .filter(|(number, _)| page_policy::needs_families(
+                indexed[*number].is_some(), units.contains_key(number), matches!(operators[*number], PageOperator::SpatialFilter),
+            ))
             .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows))
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
             query.predicate.every_place() && operators[*number].opens_found_places()
         });
         let mut members = BTreeSet::new();
-        if all_section_places || !families.is_empty() {
+        if page_policy::opens_places(all_section_places, families.len()) {
             let ranges = if all_section_places { vec![index::whole_range()] }
                 else { families.iter().map(|family| index::family_entries(family)).collect() };
             let found = captured.keys(KeyIndex::Places, name, ranges, None, admission).await?;
@@ -2092,7 +2097,7 @@ async fn answer_at<S: SectionSource>(
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
         let every = selected.clone().any(|(number, query)| {
-            indexed[number].is_none() && !seeks.contains_key(&number) && query.predicate.every_place()
+            page_policy::whole_table(indexed[number].is_some(), seeks.contains_key(&number), query.predicate.every_place())
         });
         let mut entry_ranges = BTreeMap::<_, (EntryKey, BTreeSet<KeyRange>)>::new();
         let mut chosen = BTreeMap::new();
@@ -2237,12 +2242,12 @@ async fn answer_at<S: SectionSource>(
                 let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
                 let answer = row_answer_bounded(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
                     if !query.predicate.admits_place(&row.place) || !query.predicate.valid.admits(&row.valid) { return; }
-                    let indexed = **origin != AdapterOrigin::Staged && seek.is_some();
+                    let indexed = page_policy::indexed_input(**origin == AdapterOrigin::Staged, seek.is_some());
                     if !indexed || seek.is_some_and(|seek| seek.key.admits_row(def, row)) {
                         telemetry.examined(1, indexed);
                     }
                 }), admission, max_page_bytes)?;
-                telemetry.section(telemetry.index_entries > 0 && telemetry.access == AccessPath::OrderedIndexSeek);
+                telemetry.section(page_policy::reports_section(telemetry.index_entries, telemetry.access == AccessPath::OrderedIndexSeek));
                 telemetry.elapsed(clock, started);
                 answer
             } else {
@@ -2625,7 +2630,7 @@ fn aggregate_page(
                 while !exhausted {
                     let mut batch = Vec::new();
                     let mut bytes = 0usize;
-                    while batch.len() < analytics::ROWS {
+                    while page_policy::batch_has_room(batch.len(), analytics::ROWS) {
                         let Some(entry) = read.first_counted_key(&remaining) else {
                             exhausted = true;
                             break;
@@ -2643,7 +2648,7 @@ fn aggregate_page(
                         let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
                             crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
                         ))?;
-                        if !complete && examined == SECTION_PAGE_WORK {
+                        if page_policy::aggregate_stops(complete, examined, SECTION_PAGE_WORK) {
                             stop = Some(stopped(&remaining.0, prefix.key));
                             break;
                         }
@@ -2678,7 +2683,7 @@ fn aggregate_page(
                         let added = u64::try_from(rows).map_err(|_| invalid_count())?;
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
                         if let Some(work) = &mut work { work.examined(added, true); }
-                        if rows > 0 && groups.is_some() {
+                        if page_policy::takes_group(added, groups.is_some()) {
                             let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
                             type InputKey = (crate::query::tuple_expr::GroupKey, crate::summary_witness::Tuple);
                             let entry = workspace::entry_bytes::<InputKey, i64>() as u64;
@@ -3096,7 +3101,7 @@ async fn region_entries<'section, S: RankedPageSource>(
         let mut walk = leaf_walk::begin_walk(heads);
         while leaf_walk::first_entry(&walk).is_some() {
             let mut batch = Vec::with_capacity(batch_limit);
-            while batch.len() < batch_limit {
+            while page_policy::batch_has_room(batch.len(), batch_limit) {
                 let Some((range, next)) = leaf_walk::first_entry(&walk) else { break };
                 // Every range contributes its least remaining prefix. Even a
                 // masked or secondary posting bounds all later nominations.
@@ -3259,7 +3264,7 @@ async fn ordered_answer<S: RankedPageSource>(
             }
             let wanted = answer_step::batch_rows(limit, rows.len(), row_work.limit - row_work.examined);
             let mut batch = Vec::with_capacity(wanted);
-            while batch.len() < wanted && let Some(candidate) = ordered.next_candidate()? {
+            while page_policy::batch_has_room(batch.len(), wanted) && let Some(candidate) = ordered.next_candidate()? {
                 let key = rtdb_index::derive::entry_row(candidate.key(), plan.arity())
                     .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
                 batch.push((candidate, key));
@@ -3317,7 +3322,7 @@ async fn vector_page<S: RankedPageSource>(
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Vector { index: name, near, after, .. } = &query.shape else { return Err(crate::query::other_shape()) };
-    if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
+    if page_policy::empty_replay(matches!(boundary, RankBoundary::Recorded(_)), access == RowAccess::Hidden) {
         let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;
         return ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0);
     }
@@ -3333,7 +3338,7 @@ async fn vector_page<S: RankedPageSource>(
     };
     let mode = Nearness::resolve(*near, *recall);
     let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
-    if access.rows() == RowAccess::All && !places.is_empty() && !mode.requires_exact() {
+    if page_policy::loads_routers(access.rows() == RowAccess::All, places.len(), mode.requires_exact()) {
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
             if !answer_step::router_fits(
@@ -3700,7 +3705,7 @@ async fn text_page<S: RankedPageSource>(
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let cut = boundary.cut();
-    if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
+    if page_policy::empty_replay(matches!(boundary, RankBoundary::Recorded(_)), access == RowAccess::Hidden) {
         return Ok(Answer::Ranked(
             query.text_replay_window(cut.basis)?
                 .with_max_page_bytes(max_page_bytes)
@@ -3777,7 +3782,7 @@ async fn text_page<S: RankedPageSource>(
     let ranges = if text.has_patterns() { text.ranges(places) } else { ranges };
     let terms: Vec<_> = text.scoring_terms().collect();
     // A hidden write can make an epoch available at a previously empty place.
-    let may_be_sampled = access == RowAccess::All && query.staged.is_empty() && !defined.def.valid_time();
+    let may_be_sampled = page_policy::samples_text(access == RowAccess::All, !query.staged.is_empty(), defined.def.valid_time());
     let published = if may_be_sampled && read_w29_step::reads_epochs(
         terms.is_empty(), valid.section_window().from, valid.section_window().to,
     ) {
@@ -3884,7 +3889,7 @@ async fn text_page<S: RankedPageSource>(
                 match hit.document {
                     Document::Stored { partition, version, slice } => {
                         for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
-                            if row.id != hit.id || row.place != hit.place {
+                            if page_policy::wrong_posting(row.id == hit.id, row.place == hit.place) {
                                 return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A text posting resolved to another point"));
                             }
                             window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
@@ -4005,7 +4010,7 @@ async fn total_answer<S: SectionSource>(
     if read_w31_step::reads_group(grouped_label.map(|label| access.admits(label))) {
         for place in places.into_iter().filter(|place| basis.reaches(place)) {
             let range = crate::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
-            if basis.carry == Carry::Groups && basis.carries_at(&place) {
+            if page_policy::reads_group_carry(basis.carry == Carry::Groups, basis.carries_at(&place)) {
                 let (carry, boundary) = captured.grouped_carries(&key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;
                 if let Some(next) = read_w31_step::moving_boundary(frame.moving_valid_time, boundary) {

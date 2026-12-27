@@ -81,6 +81,8 @@ mod judge_w29_step;
 mod judge_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_w32_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mutation_policy;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1909,9 +1911,11 @@ fn materialize<'v, V: Predecessor>(
                 };
                 let invalid = || Refusal::InvalidMutation { mutation };
                 let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
-                if let Some(system_def) = crate::erase::binding::system_definition(&def.table) && (*def != system_def
-                    || visibility.as_ref().is_none_or(|visibility| visibility.column != crate::model::PLACE)
-                    || matches!(op, Mutation::PrepareIndex { .. } | Mutation::DefineWithCoverage { .. }))
+                if let Some(system_def) = crate::erase::binding::system_definition(&def.table)
+                    && !mutation_policy::system_definition(
+                        *def == system_def, visibility.as_ref().is_some_and(|visibility| visibility.column == crate::model::PLACE),
+                        matches!(op, Mutation::PrepareIndex { .. } | Mutation::DefineWithCoverage { .. }),
+                    )
                 { return Err(invalid()); }
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
@@ -1998,7 +2002,7 @@ fn materialize<'v, V: Predecessor>(
             Mutation::InstantSeries(edit) => {
                 let def = overlay.defined(&edit.table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
-                if !def.instant_series() || edit.names_no_series() { return Err(invalid()); }
+                if mutation_policy::invalid_series_edit(def.instant_series(), edit.names_no_series()) { return Err(invalid()); }
                 let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
                 let column = overlay.label_column(&edit.table);
                 if judge_w32_step::series_label_strays(column == Some(crate::model::PLACE), edit.label == edit.place) { return Err(invalid()); }
@@ -2089,9 +2093,9 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Delta(d) => {
                 let def = overlay.defined(&d.table)?;
-                if def.instant_series()
-                    || d.place.is_empty() || d.place.len() > crate::model::MAX_KEY_BYTES
-                    || d.id.is_empty() || d.id.len() > crate::model::MAX_KEY_BYTES
+                if mutation_policy::invalid_delta_address(
+                    def.instant_series(), d.place.len(), d.id.len(), crate::model::MAX_KEY_BYTES,
+                )
                 {
                     return Err(Refusal::InvalidMutation { mutation });
                 }
@@ -2130,7 +2134,7 @@ fn materialize<'v, V: Predecessor>(
                 if !bounded_add::counter_put(before, next, carrier_changed, !add.bindings.is_empty()) {
                     continue;
                 }
-                let bind = !add.bindings.is_empty() && !defer_bindings;
+                let bind = mutation_policy::binds_counter(add.bindings.len(), defer_bindings);
                 let prior_units = current.as_ref().filter(|_| bind).map(|row| row.units.clone());
                 let base = match current {
                     Some(row) => row,
@@ -2169,7 +2173,9 @@ fn materialize<'v, V: Predecessor>(
                 // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
                 for source in erased.carrying(view, &erase.units)? {
                     // A hold copies images, and a delete has none.
-                    if erase.hold.is_some() && let Some(image) = &source.row && !source.table.is_retention_hold() && !crate::erase::binding::is_system_table(&source.table) {
+                    if erase.hold.is_some() && let Some(image) = &source.row && mutation_policy::copyable_image(
+                        source.table.is_retention_hold(), crate::erase::binding::is_system_table(&source.table),
+                    ) {
                         judged.require_visible(&source.table, image)?;
                         if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
                             closed.push(ClosedVersion { source, image, database: None, ahead: false });
@@ -2337,7 +2343,7 @@ fn materialize<'v, V: Predecessor>(
     // Every operation was judged with the erased rows gone. Where the record cannot name them all, later ones name those that
     // nothing else here changes. They also settle what those rows were charged, so a bound still counts them here.
     let mut cancelled = cancellations.cancelled;
-    let left = if view.erases_in_parts() && !erasures.is_empty() {
+    let left = if mutation_policy::splits_erase(view.erases_in_parts(), erasures.len()) {
         crate::erase::parts::leave(
             &mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES,
             |table, key| view.unnamed_versions(table, key),
@@ -2770,7 +2776,7 @@ impl SubmitJudge {
             .map(Version)
             .ok_or(Refusal::EvidenceUnavailable)?;
         let granted = granted_position.unwrap_or(position);
-        if granted < position {
+        if mutation_policy::regresses_position(granted.0, position.0) {
             return Err(Refusal::EvidenceUnavailable);
         }
         let position = granted;
@@ -2814,8 +2820,9 @@ impl SubmitJudge {
         let outcome = judge_arm(&judged, submit, candidate, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
-            && submit.procedure_digest().is_none()
-            && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
+            && mutation_policy::may_validate_without_append(
+                submit.procedure_digest().is_some(), writes.len(), adds.len(), row_deadlines.len(), cancelled.len(), erasures.len(),
+            )
             && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))
         {
             return Ok(Resolution::Validated { head, branch: *branch });
