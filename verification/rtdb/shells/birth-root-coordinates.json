@@ -13,7 +13,7 @@
         "a cut below the birth root in time and version order caps through the root version (\u00a75.0)": "(?s)let cap = Self::fork_cap\\(root, cut, effective_cap, valid_time\\);.*?fn fork_cap\\(.*?cut\\s*\\.filter\\(\\|cut\\| fork_child_w50_step::cap_required\\(\\s*cut\\.system_time\\.0, cut\\.basis\\.version\\(\\)\\.0, root\\.time\\.0, root\\.version\\.0, valid_time\\.is_some\\(\\),\\s*\\)\\)\\s*\\.map\\(\\|cut\\| ForkCap \\{\\s*at: root\\.version\\.0,\\s*position: cut\\.basis\\.position\\(\\),\\s*system_time: effective_cap\\.unwrap_or\\(cut\\.system_time\\),\\s*valid_time,\\s*\\}\\)",
         "a single-root fork delegates with the aligned version and parent time (\u00a75.0)": "Self::fork_child_at_root\\(parent, parent_id, child, Lsn\\(at\\), BirthRoot \\{ version: Version\\(at\\), time: parent\\.head\\(\\)\\.system_time \\}, cut, None, edge, limits\\)",
         "the child head stands at the version of its root and the root's time (\u00a75.0a)": "meta\\.advance\\(Cut \\{ basis: Basis::new\\(child, root\\.version\\.0\\), system_time: root\\.time \\}\\)",
-        "a filtered birth holds its rows at the version of its root": "Some\\(edge\\)\\s*if\\s*self\\.filtered_birth_census\\(\\)\\.is_some\\(\\)\\s*=>\\s*edge\\.frontier,"
+        "a birth resolves its root version from the log position and frontier": "fn birth_coordinates\\(\\&self\\) \\-> Option<\\(u64, u64\\)> \\{\\s*self\\.birth_edge\\(\\)\\.map\\(\\|edge\\| \\(edge\\.through\\.0, edge\\.frontier\\.0\\)\\)\\s*\\}[\\s\\S]*?pub fn birth_root_version\\(\\&self\\) \\-> Option<Version> \\{\\s*step::root_version\\(self\\.birth_coordinates\\(\\)\\)\\.map\\(Version\\)\\s*\\}"
       }
     },
     {

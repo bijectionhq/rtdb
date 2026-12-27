@@ -170,10 +170,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a filtered fork is signed from the first commit after the version of its root": "index\\.row_addresses\\s*=\\s*index\\.row_addresses\\.born\\(index\\.cut\\.basis\\.version\\(\\)\\)\\.unwrap_or_default\\(\\);"
+        "a fork starts its signed row addresses at the selected parent cut": "let census_cutoff = selected\\.basis\\.position\\(\\);[\\s\\S]*?row_addresses: row_addresses\\.born\\(Version\\(census_cutoff\\)\\)\\?,"
       }
     },
     {

@@ -49,7 +49,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "the opened fork projection binds the exact cut and filter to folded ancestry": "let inherited = meta\\.inherited_birth_version\\(\\);\\s+if let crate::durable_roots::ForkCut::Exact \\{ position, \\.\\. \\} = fork\\.cut\\s+&& inherited != Some\\(Version\\(position\\)\\)\\s+\\{[\\s\\S]*?if let Some\\(image\\) = &fork\\.filtered\\s+&& \\(inherited != Some\\(Version\\(image\\.position\\)\\) \\|\\| meta\\.filtered_birth_census\\(\\)"
+        "the opened fork projection checks ancestry and the shared census time": "fn require_projected_cut\\(meta: \\&DbHead, fork: \\&crate::durable_roots::ForkRoot\\) \\-> Result<\\(\\)> \\{\\s*let inherited = meta\\.inherited_birth_version\\(\\);\\s*if let crate::durable_roots::ForkCut::Exact \\{ position, \\.\\. \\} = fork\\.cut\\s*\\&\\& inherited != Some\\(Version\\(position\\)\\)\\s*\\{\\s*return Err\\(install_refused\\(\"the catalog does not record the fork's exact inherited version\"\\)\\);\\s*\\}\\s*if !roots_step::is_met\\(fork\\.shared\\.as_ref\\(\\)\\.map\\(\\|image\\| meta\\.census_fold\\(\\)\\.time\\(\\) == image\\.time\\)\\) \\{\\s*return Err\\(install_refused\\(\"the shared root has no census at its cap\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {

@@ -232,7 +232,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "a fold tells of its ancestors and of the loss it succeeds": "(?s)pub fn descent\\(&self\\) -> rtdb_lineage::lineage::Descent \\{\\s*rtdb_lineage::lineage::Descent::folded\\(\\s*self\\.ancestors\\(\\)\\.iter\\(\\)\\.map\\(.*?\\)\\.collect\\(\\),\\s*self\\.succeeds_loss\\(\\)\\.map\\(uuid::Uuid::from_bytes\\),\\s*\\)\\s*\\}"
+        "a fold tells of its ancestors and of the loss it succeeds": "(?s)pub fn descent\\(&self\\) -> rtdb_unit_store::lineage::Descent \\{\\s*rtdb_unit_store::lineage::Descent::folded\\(\\s*self\\.ancestors\\(\\)\\.iter\\(\\)\\.map\\(.*?\\)\\.collect\\(\\),\\s*self\\.succeeds_loss\\(\\)\\.map\\(uuid::Uuid::from_bytes\\),\\s*\\)\\s*\\}"
       }
     },
     {

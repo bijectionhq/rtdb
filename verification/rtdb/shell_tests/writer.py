@@ -1569,7 +1569,7 @@ class WriterShellTests(ShellCase):
             ("registered-retained-roots", "a projected birth pairs the inherited version with its recorded image time",
              "Basis::new(fork.parent.into_bytes(), version.0), system_time", "Basis::new(fork.parent.into_bytes(), fork.at), system_time"),
             ("registered-retained-roots", "a projected birth pairs the inherited version with its recorded image time",
-             "let system_time = fork.filtered.as_ref().map(|image| image.time)", "let system_time = Some(fork.birth_time)"),
+             "let system_time = fork.shared.as_ref().map(|image| image.time)", "let system_time = Some(fork.birth_time)"),
             ("registered-retained-roots", "cold fork replay checks the birth before opening its catalog",
              "open_fork_birth(&birth, catalogs).await?", "open_fork_birth(&other, catalogs).await?"),
             ("registered-retained-roots", "replay rejects missing or substituted fork origins and catalogs",
@@ -1584,10 +1584,10 @@ class WriterShellTests(ShellCase):
     def test_projected_fork_birth_checks_the_cut_instead_of_the_checkpoint_lsn(self):
         shell = "restore-scales"
         for law, original, mutant in (
-            ("the opened fork projection binds the exact cut and filter to folded ancestry",
+            ("the opened fork projection checks ancestry and the shared census time",
              "&& inherited != Some(Version(position))", "&& position > fork.at"),
-            ("the opened fork projection binds the exact cut and filter to folded ancestry",
-             "inherited != Some(Version(image.position)) ||", ""),
+            ("the opened fork projection checks ancestry and the shared census time",
+             "meta.census_fold().time() == image.time", "true"),
             ("a filtered fork materializes the version selected by its parent fold",
              "origin.exact(), fork.valid_time(), fork.birth_time", "origin.exact(), None, fork.birth_time"),
             ("a filtered fork materializes the version selected by its parent fold",
@@ -1634,8 +1634,8 @@ class WriterShellTests(ShellCase):
              "return birth.version_line(log.facts());", "return Ok(FrameCoordinates::default());"),
             ("the version line of an unborn fork is the line of its birth root",
              "ColdRoot::Fork(fork) => fork.line(),", "ColdRoot::Fork(_) => Ok(FrameCoordinates::default()),"),
-            ("a filtered birth holds its rows at the version of its root",
-             "self.filtered_birth_census().is_some() => edge.frontier,", "self.filtered_birth_census().is_some() => Version(edge.through.0),"),
+            ("a birth resolves its root version from the log position and frontier",
+             "(edge.through.0, edge.frontier.0)", "(edge.through.0, edge.through.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
