@@ -70,7 +70,7 @@
  },
  "L-held": {
   "allocator-api2": ["budget"],
-  "arrow-array": ["arrow-ipc", "catalog", "columnar", "eval", "fold-persisted", "format", "lang", "maintenance", "pg-codec", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "typed", "value", "writer"],
+  "arrow-array": ["arrow-ipc", "catalog", "client-api", "columnar", "eval", "fold-persisted", "format", "lang", "maintenance", "pg-codec", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "typed", "value", "writer"],
   "arrow-buffer": ["arrow-ipc", "columnar", "eval", "fold-persisted", "format", "index", "index-witness", "maintenance", "pg-codec", "query", "query-operators", "query-scan", "resolve", "session", "text-epochs", "tx", "typed", "value"],
   "arrow-data": ["arrow-ipc", "columnar", "format", "query-scan"],
   "arrow-schema": ["arrow-ipc", "columnar", "eval", "fold-persisted", "format", "lang", "maintenance", "pg-codec", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "typed", "value"],
@@ -83,7 +83,7 @@
  "L-sync": {
   "async-lock": ["query", "query-operators"],
   "event-listener": ["fold-persisted"],
-  "futures": ["cell-due", "erasure", "fold-persisted", "maintenance", "query", "query-scan", "reclaim-ledger", "session", "sql-indexes", "tx", "writer"],
+  "futures": ["cell-due", "client-api", "erasure", "fold-persisted", "maintenance", "query", "query-scan", "reclaim-ledger", "session", "sql-indexes", "tx", "writer"],
   "futures-util": [],
   "parking_lot": ["catalog", "cell-due", "cow-tree", "delivery", "domain", "eval", "fold-persisted", "query", "query-scan", "session", "typed"],
   "tokio": ["auth", "cell-due", "delivery", "erasure", "fold-persisted", "lineage", "maintenance", "query-operators", "session", "tx", "writer"],
