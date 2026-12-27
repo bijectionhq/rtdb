@@ -30,7 +30,7 @@
         "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
-        "a split without an explicit source requires at least two children": "if !bounds_step::is_a_split\\(\\s*self\\.cut_version\\.0, self\\.cut_time_micros\\.is_some\\(\\), distinct, self\\.split_source\\.is_some\\(\\),\\s*self\\.split_children\\.len\\(\\), rtdb_log::succession::MAX_SPLIT_SUCCESSORS,\\s*\\)"
+        "a terminal receipt resolves evidence only at its exact predecessor and refuses a missing row": "pub\\s+fn\\s+terminal_evidence_key\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+predecessor:\\s+u64\\)\\s+\\->\\s+Result<RegisterKey>\\s+\\{\\s+ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\),\\s+\\&\\[\\&db\\.to_string\\(\\),\\s+\\&predecessor\\.to_string\\(\\)\\]\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+read_terminal_evidence\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+end_version:\\s+u64\\)\\s+\\->\\s+Result<TerminalSealEvidenceRecord>\\s+\\{\\s+let\\s+predecessor\\s+=\\s+terminal_predecessor\\(end_version\\)\\?;\\s+let\\s+key\\s+=\\s+self\\.terminal_evidence_key\\(cell,\\s+db,\\s+predecessor\\)\\?;\\s+self\\.terminal_evidence\\(\\)\\.read\\(\\&key\\)\\.await\\?\\.map\\(\\|tagged\\|\\s+tagged\\.value\\)\\.ok_or_else\\(\\|\\|\\s+\\{\\s+Anomaly::from_code\\(crate::errors::TERMINAL_EVIDENCE_UNSETTLED,\\s+\"The\\s+terminal\\s+decision's\\s+evidence\\s+is\\s+not\\s+readable\\s+yet;\\s+retry\"\\)\\s+\\}\\)\\s+\\}"
       }
     },
     {
@@ -86,8 +86,8 @@
         "rust/crates/cell-registers/src/errors.rs"
       ],
       "require": {
-        "SPLIT_CHILD_WRONG_CUT is declared rtdb.multi/split-child-wrong-cut with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+SPLIT_CHILD_WRONG_CUT:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/split\\-child\\-wrong\\-cut\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);",
-        "SPLIT_CHILD_WRONG_FILTER is declared rtdb.multi/split-child-wrong-filter with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+SPLIT_CHILD_WRONG_FILTER:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/split\\-child\\-wrong\\-filter\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
+        "TERMINAL_EVIDENCE_DAMAGED is declared rtdb.multi/terminal-evidence-damaged with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+TERMINAL_EVIDENCE_DAMAGED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.multi/terminal\\-evidence\\-damaged\",\\s+Kind::Fault\\(FaultKind::Internal\\)\\);",
+        "TERMINAL_EVIDENCE_UNSETTLED is declared rtdb.multi/terminal-evidence-unsettled with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+TERMINAL_EVIDENCE_UNSETTLED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.multi/terminal\\-evidence\\-unsettled\",\\s+Kind::Unavailable\\(UnavailableKind::Unavailable\\)\\);"
       }
     }
   ]
