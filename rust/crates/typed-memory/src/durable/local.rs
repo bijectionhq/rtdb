@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use logkeeper_durable::{Disk, SyncPolicy, Written};
 use rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor};
 use rtdb_typed::{
     changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
@@ -70,7 +71,7 @@ impl Locked {
         }
         builder.create(dir)?;
         let directory = Locked::acquire(dir, true)?;
-        File::open(directory.root.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()?;
+        logkeeper_durable::sync_directory(directory.root.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
         Ok(directory)
     }
 
@@ -86,7 +87,7 @@ impl Locked {
 impl Directory for Locked {
     type File = File;
 
-    fn sync_directory(&self) -> io::Result<()> { File::open(&self.root)?.sync_all() }
+    fn sync_directory(&self) -> io::Result<()> { logkeeper_durable::sync_directory(&self.root, SyncPolicy::Full) }
 
     fn position(&self, file: &mut File, offset: u64) -> io::Result<()> {
         file.seek(SeekFrom::Start(offset)).map(drop)
@@ -95,12 +96,10 @@ impl Directory for Locked {
     fn replace(&self, name: &str, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<File> {
         let staging = self.root.join(format!("{name}.tmp"));
         clear_staging(&staging)?;
-        let mut file = private_file(&staging)?;
-        write(&mut file)?;
-        file.sync_all()?;
-        fs::rename(staging, self.root.join(name))?;
-        self.sync_directory()?;
-        Ok(file)
+        let file = private_file(&staging)?;
+        let mut written = Written::<Disk>::opened(Disk(SyncPolicy::Full), staging, self.root.join(name), file);
+        write(written.file())?;
+        Ok(written.sync()?.publish()?.settle()?.into_file())
     }
 }
 

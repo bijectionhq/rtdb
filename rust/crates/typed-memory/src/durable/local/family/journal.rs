@@ -13,7 +13,7 @@ use std::{
 
 use bincode::Options;
 use rtdb_crypto::symmetric::Aes256Siv;
-use rtdb_value::stated::Stated;
+use logkeeper_durable::segment::{self, Stamp};
 use sha2::{Digest as _, Sha256};
 
 use super::{DOMAIN, Directory, Id, Locked, NAME, family_step, invalid, manifest::Image};
@@ -23,7 +23,9 @@ pub(super) const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
 const FRAME_LIMIT: usize = IMAGE_LIMIT + 1024;
 const MAX_TURNS: u64 = 64;
 const JOURNAL_LIMIT: u64 = 64 * 1024 * 1024;
-const FILE_LIMIT: u64 = FRAME_LIMIT as u64 + 8 + JOURNAL_LIMIT;
+const RECORD_LIMIT: u64 = FRAME_LIMIT as u64 + segment::PREFIX as u64;
+const FILE_LIMIT: u64 = RECORD_LIMIT + JOURNAL_LIMIT;
+const _: () = assert!(segment::PREFIX == 64);
 const MARK_LIMIT: u64 = 1024;
 type Digest = [u8; 32];
 
@@ -101,19 +103,16 @@ impl Frame {
     }
 
     fn read(
-        &self, stream: &mut impl Read, cipher: &mut Aes256Siv, scope: Id, previous: Option<&Image>,
+        &self, stream: &mut io::Take<impl Read>, ordinal: u64, cipher: &mut Aes256Siv, scope: Id, previous: Option<&Image>,
     ) -> io::Result<(Image, Digest)> {
-        let mut size = [0; 8];
-        stream.read_exact(&mut size)?;
-        let size = u64::from_le_bytes(size);
-        require!(family_step::sealed_size(size, FRAME_LIMIT as u64), "invalid family frame length");
-        let mut arriving = Stated::new(size).arriving(FRAME_LIMIT)
-            .map_err(|_| invalid("invalid family frame length"))?;
+        let remaining = stream.limit().min(RECORD_LIMIT);
         let mut bytes = Vec::new();
-        while let Some(next) = arriving.step() {
-            bytes.resize(next.end, 0);
-            stream.read_exact(bytes.split_at_mut(next.start).1)?;
-        }
+        let record = segment::read(stream, remaining, None, &mut bytes)?
+            .ok_or_else(|| invalid("torn or oversized committed family frame"))?;
+        require!(family_step::sealed_size(bytes.len() as u64, FRAME_LIMIT as u64), "invalid family frame length");
+        let digest: Digest = Sha256::digest(&bytes).into();
+        require!(record.sequence == ordinal && record.stamp.position == self.sequence && record.stamp.digest == digest,
+            "family segment disagrees with the selected generation");
         let data = cipher.open(&[
             DOMAIN, &scope, self.slot.name().as_bytes(), self.kind.label(), &self.sequence.to_le_bytes(), &self.prior,
         ], &bytes).map_err(|_| invalid("family record authentication failed"))?;
@@ -124,13 +123,8 @@ impl Frame {
             }
             Kind::Receipt | Kind::Turn => Image::read(&data, previous)?,
         };
-        Ok((image, Sha256::digest(&bytes).into()))
+        Ok((image, digest))
     }
-}
-
-fn write_record(file: &mut File, bytes: &[u8]) -> io::Result<()> {
-    file.write_all(&(bytes.len() as u64).to_le_bytes())?;
-    file.write_all(bytes)
 }
 
 /// Synchronize the selected data before moving the only authoritative
@@ -156,13 +150,16 @@ fn checkpoint(
     require!(family_step::record_fits(payload.len() as u64, 0, IMAGE_LIMIT as u64), "oversize family checkpoint");
     let frame = Frame { kind: Kind::Checkpoint, slot, sequence, prior: [0; 32] };
     let bytes = frame.seal(cipher, scope, &payload)?;
-    let committed = family_step::append_extent(0, bytes.len() as u64, FRAME_LIMIT as u64 + 8)
+    let committed = family_step::append_extent(0, bytes.len() as u64, RECORD_LIMIT)
         .ok_or_else(|| invalid("oversize family frame"))?;
     let head = Head {
         slot, base: sequence, sequence, dated: false, checkpoint_bytes: committed, committed,
         tail: Sha256::digest(&bytes).into(), image: image.digest(),
     };
-    directory.replace(slot.name(), |file| write_record(file, &bytes))?;
+    directory.replace(slot.name(), |file| {
+        file.write_all(&segment::prefix(1, Stamp { position: sequence, digest: head.tail }, &bytes))?;
+        file.write_all(&bytes)
+    })?;
     commit(directory, cipher, scope, head)?;
     retire(directory, slot.other())?;
     Ok(head)
@@ -181,16 +178,16 @@ impl Journal {
         require!(family_step::file_covers(length, head.committed, FILE_LIMIT), "invalid family file length");
         let mut stream = (&file).take(head.committed);
         let base = Frame { kind: Kind::Checkpoint, slot: head.slot, sequence: head.base, prior: [0; 32] };
-        let (mut image, mut prior) = base.read(&mut stream, &mut cipher, scope, None)?;
+        let (mut image, mut prior) = base.read(&mut stream, 1, &mut cipher, scope, None)?;
         require!(family_step::checkpoint_end(head.committed, stream.limit(), head.checkpoint_bytes),
             "invalid family checkpoint boundary");
         if head.dated {
             let frame = Frame { kind: Kind::Receipt, slot: head.slot, sequence: head.base, prior };
-            (image, prior) = frame.read(&mut stream, &mut cipher, scope, Some(&image))?;
+            (image, prior) = frame.read(&mut stream, 2, &mut cipher, scope, Some(&image))?;
         }
         for previous in head.base..head.sequence {
             let frame = Frame { kind: Kind::Turn, slot: head.slot, sequence: previous + 1, prior };
-            (image, prior) = frame.read(&mut stream, &mut cipher, scope, Some(&image))?;
+            (image, prior) = frame.read(&mut stream, previous - head.base + 2 + u64::from(head.dated), &mut cipher, scope, Some(&image))?;
         }
         require!(family_step::replay_complete(stream.limit(), prior == head.tail, image.digest() == head.image),
             "family publication disagrees with marker");
@@ -247,12 +244,14 @@ impl Journal {
                 let committed = family_step::append_extent(head.committed, bytes.len() as u64, room)
                     .ok_or_else(|| invalid("oversize family suffix"))?;
                 let mut file = OpenOptions::new().append(true).open(self.directory.root.join(head.slot.name()))?;
-                require!(file.metadata()?.len() == head.committed, "family append outside committed prefix");
-                write_record(&mut file, &bytes)?;
-                file.sync_all()?;
+                let tail = Sha256::digest(&bytes).into();
+                // A stationary receipt advances only the segment ordinal.
+                let ordinal = head.sequence - head.base + 2 + u64::from(head.dated);
+                let end = segment::append(&mut file, head.committed, ordinal, Stamp { position: sequence, digest: tail }, &bytes)?;
+                require!(end == committed, "family append outside committed prefix");
                 let next = Head {
                     sequence, dated: head.dated || matches!(kind, Kind::Receipt), committed,
-                    tail: Sha256::digest(&bytes).into(), image: image.digest(), ..head
+                    tail, image: image.digest(), ..head
                 };
                 commit(&self.directory, &mut self.cipher, self.scope, next)?;
                 self.head = next;

@@ -1,1 +1,1 @@
-git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=ec86aae602d21fb0776f5477b40c46f9ccfbbe8b
+git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=2c68d3358223c10dd02660b605583c906f7337a8

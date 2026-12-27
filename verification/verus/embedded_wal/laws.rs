@@ -99,7 +99,7 @@ fn selected_prefix(length: u64, committed: u64, limit: u64, checkpoint: u64,
     let marker = crate::family_step::journal_lengths(checkpoint, committed, frame, suffix);
     let boundary = crate::family_step::checkpoint_end(committed, remaining, checkpoint);
     if file && marker && boundary {
-        let valid = crate::family_step::sealed_size(checkpoint - 8, frame);
+        let valid = crate::family_step::sealed_size(checkpoint - 64, frame);
         assert(valid && remaining <= suffix);
         assert(checkpoint as nat + remaining as nat <= length as nat);
     }

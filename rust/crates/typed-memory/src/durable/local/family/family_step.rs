@@ -119,14 +119,14 @@ pub(super) fn journal_generation(base: u64, sequence: u64, turns: u64) -> bool {
     is_published(base) && sequence >= base && sequence - base <= turns
 }
 
-/// The first record includes an eight-byte length word and a nonempty payload.
+/// The first record includes a 64-byte Logkeeper prefix and a nonempty payload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (checkpoint > 8 && checkpoint as nat <= frame as nat + 8
+    out == (checkpoint > 64 && checkpoint as nat <= frame as nat + 64
         && checkpoint <= committed && committed as nat <= checkpoint as nat + suffix as nat),
 ))]
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.journalLengths
 pub(super) fn journal_lengths(checkpoint: u64, committed: u64, frame: u64, suffix: u64) -> bool {
-    checkpoint > 8 && checkpoint - 8 <= frame
+    checkpoint > 64 && checkpoint - 64 <= frame
         && committed >= checkpoint && committed - checkpoint <= suffix
 }
 
@@ -189,14 +189,14 @@ pub(super) fn record_fits(payload: u64, overhead: u64, room: u64) -> bool {
     overhead <= room && payload <= room - overhead
 }
 
-/// The marker advances by the sealed length and its own length word.
+/// The marker advances by the sealed length and the Logkeeper prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> sealed as nat + 8 <= room as nat && committed as nat + sealed as nat + 8 <= u64::MAX,
-    out matches Some(next) ==> next as nat == committed as nat + sealed as nat + 8,
+    out is Some <==> sealed as nat + 64 <= room as nat && committed as nat + sealed as nat + 64 <= u64::MAX,
+    out matches Some(next) ==> next as nat == committed as nat + sealed as nat + 64,
 ))]
 pub(super) fn append_extent(committed: u64, sealed: u64, room: u64) -> Option<u64> {
-    if !record_fits(sealed, 8, room) { return None; }
-    committed.checked_add(sealed + 8)
+    if !record_fits(sealed, 64, room) { return None; }
+    committed.checked_add(sealed + 64)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (sequence == base && !dated)))]
@@ -390,13 +390,13 @@ fn a_receipt_spends_suffix_bytes_even_when_no_turn_is_spent() {
     assert!(!can_extend(false, 1, 2, 0));
     assert_eq!(suffix_space(20, 19, 30), None);
     assert_eq!(suffix_space(20, 51, 30), None);
-    let room = suffix_space(20, 32, 30).unwrap();
-    assert_eq!(room, 18);
-    assert_eq!(append_extent(32, 10, room), Some(50));
+    let room = suffix_space(20, 32, 86).unwrap();
+    assert_eq!(room, 74);
+    assert_eq!(append_extent(32, 10, room), Some(106));
     assert_eq!(append_extent(32, 11, room), None);
     assert_eq!(suffix_space(20, 50, 30), Some(0));
-    assert_eq!(append_extent(u64::MAX - 9, 1, 9), Some(u64::MAX));
-    assert_eq!(append_extent(u64::MAX - 8, 1, 9), None);
+    assert_eq!(append_extent(u64::MAX - 65, 1, 65), Some(u64::MAX));
+    assert_eq!(append_extent(u64::MAX - 64, 1, 65), None);
     assert!(!record_fits(u64::MAX, 1, u64::MAX));
 }
 
@@ -472,10 +472,10 @@ fn a_journal_receipt_and_delta_must_fit_the_selected_checkpoint() {
     assert!(!journal_generation(2, 1, 64));
     assert!(journal_generation(u64::MAX - 64, u64::MAX, 64));
     assert!(!journal_generation(1, 66, 64));
-    assert!(journal_lengths(9, 10, 1, 1));
-    assert!(!journal_lengths(8, 8, 1, 1));
-    assert!(!journal_lengths(9, 8, 1, 1));
-    assert!(!journal_lengths(9, 11, 1, 1));
+    assert!(journal_lengths(65, 66, 1, 1));
+    assert!(!journal_lengths(64, 64, 1, 1));
+    assert!(!journal_lengths(65, 64, 1, 1));
+    assert!(!journal_lengths(65, 67, 1, 1));
     assert!(journal_lengths(u64::MAX, u64::MAX, u64::MAX, 0));
     assert!(receipt_due(7, 7, false));
     assert!(!receipt_due(7, 7, true));

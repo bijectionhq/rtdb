@@ -1025,12 +1025,14 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v13` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v14` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
 The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans from that key in the preceding generation and supplies literal changes.
 Each frame binds the scope, slot, record kind, generation and preceding sealed frame.
+The enclosing Logkeeper segment counts every physical frame from one, including a stationary receipt.
+RTDB checks the ordinal, generation and sealed image digest against the selected prefix before accepting a frame.
 The writer synchronizes the selected stream before replacing the synced marker and synchronizing its parent directory.
 Recovery requires the exact committed prefix, final record commitment and recovered image digest, then discards uncommitted tails, staging files and inactive slots.
 The owner retries pending work once per lineage through `Families::recover_pending` and commits its projected effects before admitting clients.

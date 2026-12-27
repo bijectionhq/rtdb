@@ -117,7 +117,7 @@ def journalGeneration (base sequence turns : Nat) : Prop :=
   0 < base ∧ base ≤ sequence ∧ sequence ≤ base + turns
 
 def journalLengths (checkpoint committed frame suffix : Nat) : Prop :=
-  8 < checkpoint ∧ checkpoint ≤ frame + 8 ∧ checkpoint ≤ committed ∧ committed ≤ checkpoint + suffix
+  64 < checkpoint ∧ checkpoint ≤ frame + 64 ∧ checkpoint ≤ committed ∧ committed ≤ checkpoint + suffix
 
 def fileCovers (length committed limit : Nat) : Prop :=
   committed ≤ length ∧ length ≤ limit
@@ -172,9 +172,9 @@ theorem extended_marker {rotating : Bool} {base sequence turns checkpoint commit
     (extend : canExtend rotating base sequence turns)
     (prior : journalLengths checkpoint committed frame suffix)
     (remaining : room + committed = checkpoint + suffix)
-    (fits : recordFits sealed 8 room) :
+    (fits : recordFits sealed 64 room) :
     rotating = false ∧ journalGeneration base sequence turns ∧
-      journalLengths checkpoint (committed + sealed + 8) frame suffix ∧ committed < committed + sealed + 8 := by
+      journalLengths checkpoint (committed + sealed + 64) frame suffix ∧ committed < committed + sealed + 64 := by
   refine ⟨extend.1, extend.2, ?_⟩
   unfold journalLengths at prior ⊢
   unfold recordFits at fits
@@ -184,7 +184,7 @@ theorem selected_prefix {length committed limit checkpoint frame suffix remainin
     (file : fileCovers length committed limit)
     (marker : journalLengths checkpoint committed frame suffix)
     (boundary : checkpointEnd committed remaining checkpoint) :
-    sealedSize (checkpoint - 8) frame ∧ remaining ≤ suffix ∧
+    sealedSize (checkpoint - 64) frame ∧ remaining ≤ suffix ∧
       length = checkpoint + remaining + (length - committed) := by
   unfold fileCovers at file
   unfold journalLengths at marker

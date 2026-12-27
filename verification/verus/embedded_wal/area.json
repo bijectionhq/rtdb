@@ -111,7 +111,7 @@
     },
     "empty_checkpoint_payload": {
       "defect": "The length word alone is accepted as a checkpoint.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"checkpoint > 8 && checkpoint - 8","replace":"checkpoint >= 8 && checkpoint - 8"}],
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"checkpoint > 64 && checkpoint - 64","replace":"checkpoint >= 64 && checkpoint - 64"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"journal_lengths","category":"postcondition not satisfied"}]
     },
     "date_checkpoint_twice": {
@@ -176,7 +176,7 @@
     },
     "short_sealed_record": {
       "defect": "The published marker leaves the last sealed byte outside the prefix.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"committed.checked_add(sealed + 8)","replace":"committed.checked_add(sealed + 7)"}],
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"committed.checked_add(sealed + 64)","replace":"committed.checked_add(sealed + 63)"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"append_extent","category":"postcondition not satisfied"}]
     },
     "skip_saturated_bytes": {

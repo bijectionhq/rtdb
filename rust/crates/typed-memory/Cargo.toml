@@ -26,6 +26,7 @@ verus = [
 [dependencies]
 bincode = "1"
 imbl.workspace = true
+logkeeper-durable.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true

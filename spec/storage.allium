@@ -64,6 +64,9 @@
 -- A missing database, conflicting parent, repeated member, wrong key, omitted obligation or substituted record cannot produce a partial opening.
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
+-- Every family slot is a Logkeeper segment with a 64-byte prefix per sealed record.
+-- Physical ordinals start at one and include a stationary receipt, which preserves the logical generation.
+-- The committed marker authenticates its exact extent and final digest, independently of any later tail.
 -- One encrypted journal binds family membership, live keys, histories, obligations and opaque host metadata in each generation.
 -- Every opening mints a fresh publication identity for the directory and all live members.
 -- A publication requires this exact predecessor on the roster, host projection and every continuing member, even if its timed cut did not advance.
@@ -96,6 +99,9 @@
 -- The open writer advances its visible commitment only after the file barrier and stops on uncertain writes.
 -- Each image difference pairs the exact opaque evidence with the recovered image or rejects the whole decision.
 -- Optional image differences copy checked spans from the immediately preceding image within the supplied expansion bound.
+-- Logkeeper owns local segment framing, measured tail detection and the file publication barriers.
+-- The typed writer admits only continuous ordinals and independently replays the position and digest of each live frame.
+-- A corrupt complete frame or a short device read fails recovery without truncation, including in a checkpoint-covered prefix.
 -- The durable session owns the decoded database and its journal together and exposes observations without a mutable replacement operation.
 -- Its shared observation cannot register the journaled root as a family member or fork a linked child.
 -- A detached memory snapshot can fork independently without changing the durable erasure ledger.

@@ -19,14 +19,6 @@ pub struct CheckpointSequence {
     pub sequence: [u8; 8],
 }
 
-#[derive(CanonicalCodec)]
-pub struct FrameHeader {
-    pub size: [u8; 8],
-    pub position: [u8; 8],
-    pub digest: [u8; 32],
-    pub payload_crc: [u8; 4],
-}
-
 /// Both checkpoints and edits carry the ordered key before the encoded body length.
 #[derive(CanonicalCodec)]
 pub struct FamilyRecordHeader {

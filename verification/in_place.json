@@ -119382,8 +119382,8 @@
         "family_journal_empty_checkpoint": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::journal_lengths",
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "checkpoint > 8 && checkpoint - 8",
-          "replace": "checkpoint >= 8 && checkpoint - 8"
+          "find": "checkpoint > 64 && checkpoint - 64",
+          "replace": "checkpoint >= 64 && checkpoint - 64"
         },
         "family_journal_ignores_prior_run": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",
@@ -119526,8 +119526,8 @@
         "family_short_sealed_record": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::append_extent",
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "committed.checked_add(sealed + 8)",
-          "replace": "committed.checked_add(sealed + 7)"
+          "find": "committed.checked_add(sealed + 64)",
+          "replace": "committed.checked_add(sealed + 63)"
         },
         "family_skip_only_child": {
           "function": "rtdb_typed_memory::memory::purge_step::scan_peers",

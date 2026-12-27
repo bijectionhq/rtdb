@@ -7,9 +7,10 @@ use std::{
     io::{self, Read, Seek, SeekFrom},
 };
 
+use logkeeper_durable::segment::{append, prefix};
 use sha2::{Digest as _, Sha256};
 
-use super::{Stamp, head, invalid, local::family::delta, replay, wal::Log, writer};
+use super::{Stamp, invalid, local::family::delta, replay};
 
 /// The commitment of the next decided body, independent of file segmentation.
 pub fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
@@ -88,7 +89,7 @@ pub fn segment(
     for body in bodies {
         let body = body.as_ref();
         stamp = successor(stamp, body)?;
-        bytes.extend_from_slice(&head(stamp.position, stamp.position, stamp.digest, body));
+        bytes.extend_from_slice(&prefix(stamp.position, stamp, body));
         bytes.extend_from_slice(body);
     }
     Ok(bytes)
@@ -132,7 +133,9 @@ pub enum Tail {
 }
 
 pub struct Journal {
-    log: Log<File>,
+    file: File,
+    // Taken before the first write. Uncertain appends require recovery.
+    settled_end: Option<u64>,
     stamp: Stamp,
 }
 
@@ -166,7 +169,8 @@ impl Journal {
         file.seek(SeekFrom::Start(offset + live))?;
         Ok((
             Self {
-                log: Log::opened(file, stamp.position),
+                file,
+                settled_end: Some(offset + live),
                 stamp,
             },
             torn,
@@ -181,7 +185,8 @@ impl Journal {
     /// stops the native log until the caller reopens the file.
     pub fn append(&mut self, body: &[u8]) -> io::Result<()> {
         let next = successor(self.stamp, body)?;
-        self.log.decide(next, body).map_err(writer::stopped)?;
+        let end = self.settled_end.take().ok_or_else(|| invalid("reopen the stopped decision segment"))?;
+        self.settled_end = Some(append(&mut self.file, end, next.position, next, body)?);
         self.stamp = next;
         Ok(())
     }
@@ -190,6 +195,36 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_end_fences_even_after_the_original_end_returns() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let file = File::options().create_new(true).read(true).write(true).open(&path)?;
+        let other = file.try_clone()?;
+        let (mut journal, _) = Journal::open::<io::Error>(
+            file, 0, [1; 32], Tail::RequireComplete, |_, _| Ok(()),
+        )?;
+        journal.append(b"first")?;
+        let end = other.metadata()?.len();
+        let first = journal.stamp();
+        other.set_len(end + 1)?;
+        assert!(journal.append(b"second").is_err());
+        other.set_len(end)?;
+        assert!(journal.append(b"second").is_err());
+        assert_eq!(journal.stamp(), first);
+        drop(journal);
+        let (mut recovered, torn) = Journal::open::<io::Error>(
+            other, 0, [1; 32], Tail::Recover, |_, body| {
+                assert_eq!(body, b"first");
+                Ok(())
+            },
+        )?;
+        assert_eq!(torn, 0);
+        assert_eq!(recovered.stamp(), first);
+        recovered.append(b"second")?;
+        drop(recovered);
+        std::fs::remove_file(path)
+    }
 
     #[test]
     fn archive_rejects_reordering_wrong_root_and_short_tail() {
