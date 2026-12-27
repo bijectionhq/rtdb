@@ -6,17 +6,17 @@ mod live_step;
 mod root_evidence;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs"]
 mod staged_selection_step;
-#[path = "../../../rust/crates/host/src/metrics/carry_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/carry_step.rs"]
 mod carry_step;
-#[path = "../../../rust/crates/host/src/metrics/counter_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/counter_step.rs"]
 mod counter_step;
-#[path = "../../../rust/crates/host/src/metrics/read_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/read_step.rs"]
 mod read_step;
-#[path = "../../../rust/crates/host/src/metrics/rollover_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/rollover_step.rs"]
 mod rollover_step;
-#[path = "../../../rust/crates/host/src/metrics/sample_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/sample_step.rs"]
 mod sample_step;
-#[path = "../../../rust/crates/host/src/metrics/turn_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/turn_step.rs"]
 mod turn_step;
 #[path = "../../../rust/crates/query-operators/src/batches_step.rs"]
 mod batches_step;

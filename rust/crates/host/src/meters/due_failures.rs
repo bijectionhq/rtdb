@@ -8,17 +8,17 @@ mod due_failures_step;
 
 /// Exports the failed attempts of a node's dues, by the kind of the due and its phase. No series names a database.
 pub(crate) fn register_due_failures(
-    metrics: &crate::metrics::Registry, runner: Arc<DueRunner>,
-) -> Result<crate::metrics::MetricRegistration> {
+    metrics: &rtdb_telemetry::metrics::Registry, runner: Arc<DueRunner>,
+) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
     metrics.register_observed_counters(
         series(runner.failures()),
         Arc::new(move || runner.failures().totals().map(|(_, _, total)| total).collect()),
-        crate::metrics::MetricScope::Process,
+        rtdb_telemetry::metrics::MetricScope::Process,
     )
 }
 
-fn series(failures: &TimerFailureCounters) -> Vec<crate::metrics::ObservedSeries> {
-    failures.totals().map(|(kind, phase, _)| crate::metrics::ObservedSeries {
+fn series(failures: &TimerFailureCounters) -> Vec<rtdb_telemetry::metrics::ObservedSeries> {
+    failures.totals().map(|(kind, phase, _)| rtdb_telemetry::metrics::ObservedSeries {
         name: due_failures_step::series_name(),
         tags: BTreeMap::from(due_failures_step::tags(kind, phase).map(|(key, value)| (key.into(), value.into()))),
     }).collect()

@@ -7,7 +7,7 @@
     "rust/crates/index/src/total.rs",
     "rust/crates/typed/src/erase/binding/verdict.rs",
     "rust/crates/cell/src/agent/pool_acts.rs",
-    "rust/crates/host/src/metrics/processor.rs"
+    "rust/crates/telemetry/src/metrics/processor.rs"
   ],
   "flags": [
     "--edition",
@@ -45,14 +45,14 @@
     "proof::operations_step::quadrants": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::kernel_dimension": "rust/crates/geometry/src/operations_step.rs",
     "proof::laws::a_planar_input_cannot_run_a_projection": "verification/verus/w21_c10_steps/laws.rs",
-    "proof::processor_step::processor_count": "rust/crates/host/src/metrics/processor_step.rs",
-    "proof::processor_step::nonnegative": "rust/crates/host/src/metrics/processor_step.rs",
-    "proof::processor_step::add_ticks": "rust/crates/host/src/metrics/processor_step.rs",
-    "proof::processor_step::idle_ticks": "rust/crates/host/src/metrics/processor_step.rs",
-    "proof::processor_step::busy_ticks": "rust/crates/host/src/metrics/processor_step.rs",
-    "proof::processor_step::busy_delta": "rust/crates/host/src/metrics/processor_step.rs",
-    "proof::processor_step::usage_interval": "rust/crates/host/src/metrics/processor_step.rs",
-    "proof::processor_step::load_available": "rust/crates/host/src/metrics/processor_step.rs",
+    "proof::processor_step::processor_count": "rust/crates/telemetry/src/metrics/processor_step.rs",
+    "proof::processor_step::nonnegative": "rust/crates/telemetry/src/metrics/processor_step.rs",
+    "proof::processor_step::add_ticks": "rust/crates/telemetry/src/metrics/processor_step.rs",
+    "proof::processor_step::idle_ticks": "rust/crates/telemetry/src/metrics/processor_step.rs",
+    "proof::processor_step::busy_ticks": "rust/crates/telemetry/src/metrics/processor_step.rs",
+    "proof::processor_step::busy_delta": "rust/crates/telemetry/src/metrics/processor_step.rs",
+    "proof::processor_step::usage_interval": "rust/crates/telemetry/src/metrics/processor_step.rs",
+    "proof::processor_step::load_available": "rust/crates/telemetry/src/metrics/processor_step.rs",
     "proof::total_step::needs_label": "rust/crates/index/src/total_step.rs",
     "proof::total_step::carry_allowed": "rust/crates/index/src/total_step.rs",
     "proof::total_step::in_window": "rust/crates/index/src/total_step.rs",
@@ -372,14 +372,14 @@
       "defect": "Allows a zero divisor when no processor count is reported.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    if count == 0 { 1 } else { count }\n",
           "replace": "    if count == 0 { 0 } else { count }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "processor_count",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +389,14 @@
       "defect": "Counts negative time as a positive tick.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    if value < 0 { 0 } else { value as u64 }\n",
           "replace": "    if value < 0 { 1 } else { value as u64 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "nonnegative",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +406,14 @@
       "defect": "Skips a CPU counter.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    if ticks > u64::MAX - total { None } else { Some(total + ticks) }\n",
           "replace": "    if ticks > u64::MAX - total { None } else { Some(total) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "add_ticks",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "Requires the optional iowait field.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    match wait { Some(w) => add_ticks(idle, w), None => Some(idle) }\n",
           "replace": "    match wait { Some(w) => add_ticks(idle, w), None => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "idle_ticks",
           "category": "postcondition not satisfied"
         }
@@ -440,14 +440,14 @@
       "defect": "Charges idle time as busy.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    if idle > total { None } else { Some(total - idle) }\n",
           "replace": "    if idle > total { None } else { Some(total) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "busy_ticks",
           "category": "postcondition not satisfied"
         }
@@ -457,14 +457,14 @@
       "defect": "Includes activity before the previous sample.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    if new > old { new - old } else { 0 }\n",
           "replace": "    if new > old { new } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "busy_delta",
           "category": "postcondition not satisfied"
         }
@@ -474,14 +474,14 @@
       "defect": "Divides by lifetime ticks instead of interval ticks.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    if total > old_total {\n        Some((busy_delta(old_busy, busy), total - old_total))\n    } else {\n        None\n    }\n",
           "replace": "    if total > old_total {\n        Some((busy_delta(old_busy, busy), total))\n    } else {\n        None\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "usage_interval",
           "category": "postcondition not satisfied"
         }
@@ -491,14 +491,14 @@
       "defect": "Exports negative load readings.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "find": "    samples == 1 && nonnegative\n",
           "replace": "    samples == 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/processor_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/processor_step.rs",
           "function": "load_available",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,7 @@
 //! Root-boundary process effects: the runtime, the environment read and the process-wide `tracing` subscriber.
 //! The production effects are [`rtdb_effects::system::effects`], over Logkeeper's host port.
 
+use rtdb_telemetry::logging::{LogConfig, LogOutput, build_subscriber};
 use rtdb_value::error::{Anomaly, Result};
 
 #[path = "host_effects_step.rs"]
@@ -15,15 +16,18 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 }
 
 /// Reads the process environment at the root boundary, skipping non-UTF-8 entries.
-pub fn process_environment() -> impl Iterator<Item = (String, String)> {
+fn process_environment() -> impl Iterator<Item = (String, String)> {
     std::env::vars_os().filter_map(|(name, value)| host_effects_step::entry(name.into_string(), value.into_string()))
 }
 
-/// Installs the process-wide `tracing` subscriber at the root boundary.
-pub fn install_logging(
-    config: crate::logging::LogConfig,
-    output: crate::logging::LogOutput,
-) -> Result<()> {
-    tracing::subscriber::set_global_default(crate::logging::build_subscriber(config, output))
+/// Writes the process's log lines to stdout, at the levels and in the form that its environment asks for.
+pub fn log_to_stdout() -> Result<()> { install_logging(LogOutput::Stdout) }
+
+/// As [`log_to_stdout`], to stderr, for a process that reserves stdout for its own output.
+pub fn log_to_stderr() -> Result<()> { install_logging(LogOutput::Stderr) }
+
+fn install_logging(output: LogOutput) -> Result<()> {
+    let config = LogConfig::from_environment(process_environment())?;
+    tracing::subscriber::set_global_default(build_subscriber(config, output, rtdb_effects::system::wall()))
         .map_err(|error| Anomaly::from_code(crate::errors::INSTALLED, format!("A log subscriber is already installed: {error}")))
 }

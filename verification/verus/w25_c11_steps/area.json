@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for OTLP points, quarantine evidence, local listeners, range scans, ordered hex keys and renewal windows.",
   "caller_sources": [
-    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
     "rust/crates/cell/src/lifecycle/seats/quarantine.rs",
     "rust/crates/host/src/local_listener.rs",
     "rust/crates/query/src/index_source/range_scan.rs",
@@ -19,14 +19,14 @@
   "required_functions": {
     "proof::quarantine_step::installation": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
     "proof::laws::a_moved_head_cannot_install": "verification/verus/w25_c11_steps/laws.rs",
-    "proof::publication_step::pending_tick": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
-    "proof::publication_step::counters": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
-    "proof::publication_step::warn_response": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
-    "proof::publication_step::rejected": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
-    "proof::publication_step::number_start": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
-    "proof::publication_step::timer_count": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
-    "proof::publication_step::quantile_percent": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
-    "proof::publication_step::same_unit": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::pending_tick": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::counters": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::warn_response": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::rejected": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::number_start": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::timer_count": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::quantile_percent": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
+    "proof::publication_step::same_unit": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
     "proof::quarantine_step::names_database": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
     "proof::quarantine_step::same_length": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
     "proof::quarantine_step::equal_bytes": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
@@ -177,14 +177,14 @@
       "defect": "Queues a missed tick.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "    if due { None } else { Some(next) }\n}",
           "replace": "    Some(next)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "pending_tick",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Exchanges failed points and failed publications.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "    [exported, failed, errors]\n}",
           "replace": "    [exported, errors, failed]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "counters",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Warns only on an empty response message.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "    message_bytes != 0\n}",
           "replace": "    message_bytes == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "warn_response",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Drops every partial rejection.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "Some(rejected) => rejected,",
           "replace": "Some(_) => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "rejected",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Gives a gauge a cumulative start.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "    if cumulative { started } else { 0 }",
           "replace": "    started"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "number_start",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "Reports an inconsistent timer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "    if consistent { Some(count) } else { None }\n}",
           "replace": "    Some(count)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "timer_count",
           "category": "postcondition not satisfied"
         }
@@ -279,14 +279,14 @@
       "defect": "Labels the 95th percentile as the 90th.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "    match slot { 0 => 50, 1 => 95, _ => 99 }\n}",
           "replace": "    match slot { 0 => 50, 1 => 90, _ => 99 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "quantile_percent",
           "category": "postcondition not satisfied"
         }
@@ -296,14 +296,14 @@
       "defect": "Combines different length units.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "find": "        return false;\n    }\n    let mut i",
           "replace": "        return true;\n    }\n    let mut i"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs",
           "function": "same_unit",
           "category": "postcondition not satisfied"
         }

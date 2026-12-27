@@ -4,9 +4,9 @@
 mod zone_peers_step;
 #[path = "../../../rust/crates/columnar/src/rows_only/rows_only_step.rs"]
 mod rows_only_step;
-#[path = "../../../rust/crates/host/src/metrics/incidents_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/incidents_step.rs"]
 mod incidents_step;
-#[path = "../../../rust/crates/host/src/metrics/keeper_premises_step.rs"]
+#[path = "../../../rust/crates/host/src/meters/keeper_premises_step.rs"]
 mod keeper_premises_step;
 #[path = "../../../rust/crates/typed/src/erase/dated_work/earliest_end.rs"]
 mod earliest_end;

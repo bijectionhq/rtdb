@@ -10,17 +10,17 @@
     {
       "paths": ["rust/crates/host/src/runtime.rs"],
       "require": {
-        "server composition binds the configured trace endpoint before opening the exporter": "let telemetry = config\\.tracing\\.enabled\\.then\\(\\|\\| rtdb_outbound::binding::bind\\([\\s\\S]*?url: config\\.tracing\\.endpoint\\.clone\\(\\)[\\s\\S]*?if let Some\\(export\\) = telemetry[\\s\\S]*?export\\.and_then\\(\\|export\\| crate::tracing::TraceExporter::open\\("
+        "server composition binds the configured trace endpoint before opening the exporter": "let telemetry = config\\.tracing\\.enabled\\.then\\(\\|\\| rtdb_outbound::binding::bind\\([\\s\\S]*?url: config\\.tracing\\.endpoint\\.clone\\(\\)[\\s\\S]*?if let Some\\(export\\) = telemetry[\\s\\S]*?export\\.and_then\\(\\|export\\| rtdb_telemetry::tracing::TraceExporter::open\\("
       }
     },
     {
-      "paths": ["rust/crates/host/src/metric_export/mod.rs"],
+      "paths": ["rust/crates/telemetry/src/metric_export/mod.rs"],
       "require": {
         "each metric destination binds its configured endpoint on the process network": "ModuleSettings::Otlp\\(settings\\) => \\{\\s*let endpoint = settings\\.endpoint\\(\\);[\\s\\S]*?let export = rtdb_outbound::binding::bind\\(endpoint, network, memory\\)\\?;\\s*cumulative\\.push\\(otlp::Publisher::new\\(export,"
       }
     },
     {
-      "paths": ["rust/crates/host/src/tracing.rs", "rust/crates/host/src/otlp.rs", "rust/crates/host/src/metric_export/mod.rs", "rust/crates/host/src/metric_export/otlp/mod.rs"],
+      "paths": ["rust/crates/telemetry/src/tracing.rs", "rust/crates/telemetry/src/otlp.rs", "rust/crates/telemetry/src/metric_export/mod.rs", "rust/crates/telemetry/src/metric_export/otlp/mod.rs"],
       "forbid": {
         "exporters cannot build transports": "\\b(?:HttpClient|InfrastructureEndpoint|Infrastructure)::new\\("
       },

@@ -5,7 +5,7 @@
     "rust/crates/eval/src/selection.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/charge.rs",
-    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
     "rust/crates/session/src/inputs.rs",
     "rust/crates/typed/src/submit/ordinal.rs"
   ],
@@ -43,10 +43,10 @@
     "proof::prefetch_step::with_more": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
     "proof::prefetch_step::coverage_bytes": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
     "proof::prefetch_step::within_cut": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
-    "proof::ledger_step::opened": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
-    "proof::ledger_step::settled": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
-    "proof::ledger_step::abandoned": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
-    "proof::ledger_step::gained": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+    "proof::ledger_step::opened": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
+    "proof::ledger_step::settled": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
+    "proof::ledger_step::abandoned": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
+    "proof::ledger_step::gained": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
     "proof::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
     "proof::laws::one_page_and_one_row_bind_the_original_arguments": "verification/verus/w26_c06_steps/laws.rs",
     "proof::ordinal_step::discloses": "rust/crates/typed/src/submit/ordinal_step.rs",
@@ -416,14 +416,14 @@
       "defect": "Opens a publication without its points.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "find": "remaining: rows as u64",
           "replace": "remaining: 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "function": "opened",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "Forgets the points that a destination rejected.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "find": "failed: held.failed + failed,",
           "replace": "failed: held.failed,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -450,14 +450,14 @@
       "defect": "Forgets the points that were not sent.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "find": "failed: held.failed + held.remaining",
           "replace": "failed: held.failed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "function": "abandoned",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Tells no exported points.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "find": "(after.exported - before.exported, ",
           "replace": "(0, "
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "function": "gained",
           "category": "postcondition not satisfied"
         }

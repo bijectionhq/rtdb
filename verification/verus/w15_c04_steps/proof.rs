@@ -8,7 +8,7 @@ mod ordered_reads_step;
 mod common_step;
 #[path = "../../../rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs"]
 mod births_step;
-#[path = "../../../rust/crates/host/src/metrics/histogram/histogram_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/histogram/histogram_step.rs"]
 mod histogram_step;
 #[path = "../../../rust/crates/cell/src/control/balancer/balancer_step.rs"]
 mod balancer_step;

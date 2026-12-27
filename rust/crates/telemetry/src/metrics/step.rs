@@ -39,19 +39,19 @@ impl Counter {
 
 /// A step counter over a total its owner accumulates elsewhere: each observation adds what the total grew by since the last.
 #[derive(Clone, Copy)]
-pub(crate) struct ObservedCounter { observed: u64, counter: Counter }
+pub struct ObservedCounter { observed: u64, counter: Counter }
 impl ObservedCounter {
-    pub(crate) fn new(now: i64) -> Self {
+    pub fn new(now: i64) -> Self {
         let (observed, meter) = read_step::initial_observation(now, 0.0);
         Self { observed, counter: Counter { meter } }
     }
-    pub(crate) fn observe(&mut self, total: u64) {
+    pub fn observe(&mut self, total: u64) {
         let (grown, highest) = read_step::observed_change(self.observed, total);
         self.counter.add(grown);
         self.observed = highest;
     }
-    pub(crate) fn poll(&mut self, now: i64, closing: bool) { self.counter.poll(now, closing); }
-    pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 { self.counter.value(now, step) }
+    pub fn poll(&mut self, now: i64, closing: bool) { self.counter.poll(now, closing); }
+    pub fn value(&mut self, now: i64, step: bool) -> f64 { self.counter.value(now, step) }
 }
 
 pub(crate) trait Number: Copy + Default { fn add(self, other: Self) -> Self; }

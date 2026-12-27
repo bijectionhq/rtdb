@@ -6,7 +6,7 @@ mod kernel_step;
 mod disposal_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/ledger_loss_step.rs"]
 mod ledger_loss_step;
-#[path = "../../../rust/crates/host/src/tracing_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/tracing_step.rs"]
 mod tracing_step;
 #[path = "../../../rust/crates/query-operators/src/list_collection_step.rs"]
 mod list_collection_step;

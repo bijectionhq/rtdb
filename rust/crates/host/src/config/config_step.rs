@@ -1,7 +1,7 @@
 //! Pure verified decision steps and state machines for `rtdb-host::config`.
 //!
 //! Covers positive count validation, default compaction thread calculation,
-//! analytical mode and endpoint URI validation, OTLP URI and interval bounds,
+//! analytical mode and endpoint URI validation,
 //! positive duration checks, CA certificate bundle size bounds, statement timeout
 //! filtering, ISO-8601 duration component presence and fraction scaling, Flight SQL
 //! mount presence, non-negative duration splitting, and cache ratio bounds.
@@ -17,14 +17,6 @@ use vstd::prelude::*;
 /// Maximum PEM bundle byte length accepted by `caCertificate` (64 KiB).
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_CA_CERT_BYTES: usize = 64 * 1024;
-
-/// Minimum OTLP metrics publication interval in nanoseconds (1 ms).
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const MIN_OTLP_INTERVAL_NANOS: u128 = 1_000_000;
-
-/// Maximum OTLP metrics publication interval in nanoseconds (`i64::MAX`).
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const MAX_OTLP_INTERVAL_NANOS: u128 = i64::MAX as u128;
 
 /// Pure tag mirroring `AnalyticalReaderMode`.
 #[derive(Clone, Copy)]
@@ -108,22 +100,6 @@ pub fn analytical_endpoint_parts_valid(
     has_fragment: bool,
 ) -> bool {
     scheme_ok && has_host && username_empty && !has_password && !has_query && !has_fragment
-}
-
-/// Whether an OTLP metrics endpoint URI is absolute, fragment-free, and ends with `/v1/metrics`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_authority && !has_hash && ends_with_metrics),
-))]
-pub fn otlp_uri_valid(has_authority: bool, has_hash: bool, ends_with_metrics: bool) -> bool {
-    has_authority && !has_hash && ends_with_metrics
-}
-
-/// Whether an OTLP metrics interval in nanoseconds is at least 1 ms and fits signed `i64` nanoseconds.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (nanos >= MIN_OTLP_INTERVAL_NANOS && nanos <= MAX_OTLP_INTERVAL_NANOS),
-))]
-pub fn otlp_interval_nanos_valid(nanos: u128) -> bool {
-    nanos >= MIN_OTLP_INTERVAL_NANOS && nanos <= MAX_OTLP_INTERVAL_NANOS
 }
 
 /// Whether a duration represented by `(secs, subsec_nanos)` is strictly positive.

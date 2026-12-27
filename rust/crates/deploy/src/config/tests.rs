@@ -569,7 +569,7 @@ fn a_control_config_takes_its_metric_modules_and_no_other_engine_setting() {
     };
     assert!(modules("").is_empty());
     let otlp = modules("\n      modules:\n        - !Otlp\n          endpoint: http://[::1]:9090/api/v1/otlp/v1/metrics\n          interval: PT1M");
-    assert!(matches!(otlp.as_slice(), [rtdb_host::config::ModuleSettings::Otlp(_)]));
+    assert!(matches!(otlp.as_slice(), [rtdb_telemetry::settings::ModuleSettings::Otlp(_)]));
     assert!(format!("{otlp:?}").contains("http://[::1]:9090/api/v1/otlp/v1/metrics"));
     assert!(control(" {statementTimeout: PT1S}").is_err());
 }

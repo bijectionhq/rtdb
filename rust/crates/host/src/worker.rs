@@ -24,8 +24,8 @@ use rtdb_value::error::Result;
 use crate::config::NodeConfiguration;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use crate::metric_export::{MetricsExporter, Process, Role};
-use crate::metrics::{MetricRegistration, Registry};
+use rtdb_telemetry::metric_export::{MetricsExporter, Process, Role};
+use rtdb_telemetry::metrics::{MetricRegistration, Registry};
 use crate::process::{PeerCache, join, worker_jobs};
 use crate::providers::WorkerProviders;
 use crate::spec::WorkerSections;
@@ -62,7 +62,7 @@ fn telemetry(
         rtdb_maintenance::incidents::REWRITE_METRICS.into_iter().chain(rtdb_unit_store::damaged::METRICS),
     )?;
     let opened = MetricsExporter::open(
-        &configuration.modules, configuration.cloudwatch.as_ref(), registry, process, effects, network,
+        &configuration.modules, configuration.cloudwatch.as_ref(), registry, process, crate::meters::unexplained_changes(), effects, network,
     )?;
     Ok(opened.map(|(_, exporter)| Telemetry { exporter, incidents, registrations }))
 }
@@ -101,7 +101,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         }
     };
     let accepts = Arc::new(AcceptMetrics::default());
-    let telemetry = match telemetry(&configuration, Process::placed(Role::Worker, &identity), &memory, disk.as_ref(), &effects, &network, &accepts) {
+    let telemetry = match telemetry(&configuration, crate::meters::process(Role::Worker, &identity), &memory, disk.as_ref(), &effects, &network, &accepts) {
         Ok(telemetry) => telemetry,
         Err(error) => {
             if let Some(disk) = disk {
@@ -250,7 +250,7 @@ mod tests {
             let memory = MemoryBudget::new(1 << 24);
             let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
             let mut configuration = configuration();
-            configuration.modules = vec![crate::config::ModuleSettings::CloudWatch { namespace: "rtdb.metrics".into() }];
+            configuration.modules = vec![rtdb_telemetry::settings::ModuleSettings::CloudWatch { namespace: "rtdb.metrics".into() }];
             let accepts = Arc::new(AcceptMetrics::default());
             let result = telemetry(&configuration, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network, &accepts);
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));

@@ -4,6 +4,8 @@
 mod memory_step;
 #[path = "../../../rust/crates/host/src/config/config_step.rs"]
 mod config_step;
+#[path = "../../../rust/crates/telemetry/src/settings_step.rs"]
+mod settings_step;
 #[path = "../../../rust/crates/cell/src/residency/residency_step.rs"]
 mod residency_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/seats_step.rs"]

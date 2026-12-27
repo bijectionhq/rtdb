@@ -1,11 +1,12 @@
 use super::*;
 use crate::{
-    config::NodeConfiguration,
     metric_export::{MetricsExporter, Role},
-    metrics::trace::{OtlpKeyValue, OtlpValue},
+    metrics::{ObservedCounters, trace::{OtlpKeyValue, OtlpValue}},
+    settings::{ModuleSettings, OtlpSettings},
 };
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
+use rtdb_outbound::binding::ExportEndpoint;
 use rtdb_observe::{ExecutionError, ExecutionObserver, ExecutionTimer};
 use tokio::net::TcpListener;
 
@@ -186,15 +187,11 @@ async fn periodic_export_retries_identical_bytes_and_accounts_for_partial_and_te
     let network: Arc<dyn rtdb_net::Network> =
         Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let settings = format!(
-        "modules: [!Otlp {{endpoint: 'http://{}/api/v1/otlp/v1/metrics', interval: PT0.02S}}]",
-        listener.local_addr().unwrap()
-    );
-    let config = NodeConfiguration::from_engine(
-        crate::config::yaml::parse_yaml(&settings).unwrap(),
-        std::time::UNIX_EPOCH,
-    )
-    .unwrap();
+    let endpoint = ExportEndpoint {
+        url: format!("http://{}/api/v1/otlp/v1/metrics", listener.local_addr().unwrap()),
+        anchors: None,
+    };
+    let settings = OtlpSettings::new(endpoint, Duration::from_millis(20)).unwrap();
     let memory = MemoryBudget::new(1 << 24);
     let registry = Registry::new("node-a", memory.clone(), effects.monotonic().clone()).unwrap();
     let process = Process {
@@ -204,10 +201,11 @@ async fn periodic_export_retries_identical_bytes_and_accounts_for_partial_and_te
         pool: "pool-b".into(),
     };
     let (handle, exporter) = MetricsExporter::open(
-        &config.modules,
+        &[ModuleSettings::Otlp(settings)],
         None,
         registry.clone(),
         process,
+        ObservedCounters { series: Vec::new(), totals: Arc::new(Vec::new) },
         &effects,
         &network,
     )

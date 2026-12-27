@@ -1,11 +1,11 @@
 {
   "summary": "Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and table versions.",
   "caller_sources": [
-    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
     "rust/crates/value/src/order/placed.rs",
     "rust/crates/catalog/src/page_view.rs",
     "rust/crates/format/src/probe.rs",
-    "rust/crates/host/src/metrics/due_failures.rs",
+    "rust/crates/host/src/meters/due_failures.rs",
     "rust/crates/typed-memory/src/memory/table_versions.rs"
   ],
   "flags": [
@@ -30,10 +30,10 @@
     "laws"
   ],
   "required_functions": {
-    "proof::batch_step::batch_points": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
-    "proof::batch_step::deadline_seconds": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
-    "proof::batch_step::second_nanos": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
-    "proof::batch_step::unit_label": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+    "proof::batch_step::batch_points": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
+    "proof::batch_step::deadline_seconds": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
+    "proof::batch_step::second_nanos": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
+    "proof::batch_step::unit_label": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
     "proof::placed::placed_step::resolved_second": "rust/crates/value/src/order/placed/placed_step.rs",
     "proof::placed::placed_step::first_moment": "rust/crates/value/src/order/placed/placed_step.rs",
     "proof::placed::local": "rust/crates/value/src/order/placed.rs",
@@ -45,8 +45,8 @@
     "proof::page_view_step::names_twice": "rust/crates/catalog/src/page_view/page_view_step.rs",
     "proof::page_view_step::reason": "rust/crates/catalog/src/page_view/page_view_step.rs",
     "proof::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
-    "proof::due_failures_step::series_name": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
-    "proof::due_failures_step::tags": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+    "proof::due_failures_step::series_name": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
+    "proof::due_failures_step::tags": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
     "proof::table_versions_step::removed_row": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
     "proof::table_versions_step::checked_version": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
     "proof::laws::a_full_request_is_small": "verification/verus/w27_c06_steps/laws.rs",
@@ -59,14 +59,14 @@
       "defect": "Sends a request of one point less.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "find": "-> usize {\n    256\n",
           "replace": "-> usize {\n    255\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "function": "batch_points",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "A publication may take a minute.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "find": "-> u64 {\n    10\n",
           "replace": "-> u64 {\n    60\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "function": "deadline_seconds",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "Counts a second as so many microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "find": "{\n    1_000_000_000\n",
           "replace": "{\n    1_000_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "function": "second_nanos",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "A point without a unit is told in seconds.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "find": "        None => \"\",\n",
           "replace": "        None => \"s\",\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/batch_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/batch_step.rs",
           "function": "unit_label",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "Exports the series under a name that no alert reads.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "file": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
           "find": "    \"rtdb_due_failures_total\"\n",
           "replace": "    \"rtdb_due_failures\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "file": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
           "function": "series_name",
           "category": "postcondition not satisfied"
         }
@@ -331,14 +331,14 @@
       "defect": "Tags the kind with the phase.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "file": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
           "find": "[(\"kind\", kind), (\"phase\", phase)]",
           "replace": "[(\"kind\", phase), (\"phase\", kind)]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
+          "file": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
           "function": "tags",
           "category": "postcondition not satisfied"
         }

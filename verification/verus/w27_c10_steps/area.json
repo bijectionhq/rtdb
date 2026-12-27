@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family/delta.rs",
     "rust/crates/fold-persisted/src/history/fences_enrolled.rs",
-    "rust/crates/host/src/otlp.rs",
+    "rust/crates/telemetry/src/otlp.rs",
     "rust/crates/tx/src/transact/ended_labels.rs"
   ],
   "flags": [
@@ -16,13 +16,13 @@
   "required_functions": {
     "proof::fences_enrolled_step::is_own": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
     "proof::fences_enrolled_step::keeps_lineage": "rust/crates/fold-persisted/src/history/fences_enrolled_step.rs",
-    "proof::otlp_step::is_retried": "rust/crates/host/src/otlp_step.rs",
-    "proof::otlp_step::answer_of": "rust/crates/host/src/otlp_step.rs",
-    "proof::otlp_step::backoff_seconds": "rust/crates/host/src/otlp_step.rs",
-    "proof::otlp_step::wait_seconds": "rust/crates/host/src/otlp_step.rs",
-    "proof::otlp_step::is_last": "rust/crates/host/src/otlp_step.rs",
-    "proof::otlp_step::decode_room": "rust/crates/host/src/otlp_step.rs",
-    "proof::otlp_step::is_silent": "rust/crates/host/src/otlp_step.rs",
+    "proof::otlp_step::is_retried": "rust/crates/telemetry/src/otlp_step.rs",
+    "proof::otlp_step::answer_of": "rust/crates/telemetry/src/otlp_step.rs",
+    "proof::otlp_step::backoff_seconds": "rust/crates/telemetry/src/otlp_step.rs",
+    "proof::otlp_step::wait_seconds": "rust/crates/telemetry/src/otlp_step.rs",
+    "proof::otlp_step::is_last": "rust/crates/telemetry/src/otlp_step.rs",
+    "proof::otlp_step::decode_room": "rust/crates/telemetry/src/otlp_step.rs",
+    "proof::otlp_step::is_silent": "rust/crates/telemetry/src/otlp_step.rs",
     "proof::removed_label_step::has_columns": "rust/crates/tx/src/transact/removed_label_step.rs",
     "proof::removed_label_step::generation_of": "rust/crates/tx/src/transact/removed_label_step.rs",
     "proof::removed_label_step::takes_place": "rust/crates/tx/src/transact/removed_label_step.rs",
@@ -72,14 +72,14 @@
       "defect": "Gives up where a gateway timed out.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "find": "    code == 429 || code == 502 || code == 503 || code == 504\n}\n\n/// What a status",
           "replace": "    code == 429 || code == 502 || code == 503\n}\n\n/// What a status"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "function": "is_retried",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "Sends a payload again that the endpoint never takes.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "find": "{ Answered::Later } else { Answered::Refused }\n}\n\n#[",
           "replace": "{ Answered::Later } else { Answered::Later }\n}\n\n#["
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "function": "answer_of",
           "category": "postcondition not satisfied"
         }
@@ -106,14 +106,14 @@
       "defect": "Stops doubling the wait.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "find": "        3 => 8,\n",
           "replace": "        3 => 4,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "function": "backoff_seconds",
           "category": "postcondition not satisfied"
         }
@@ -123,14 +123,14 @@
       "defect": "Ignores the wait that the endpoint states.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "find": "        Some(seconds) => seconds,\n        None => backoff_seconds",
           "replace": "        Some(_) => backoff_seconds(attempt),\n        None => backoff_seconds"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "function": "wait_seconds",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "Waits once more after the last attempt.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "find": "    attempt >= ATTEMPTS - 1\n",
           "replace": "    attempt >= ATTEMPTS\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "function": "is_last",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "Reserves only the bytes of the answer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "find": "    limit * 32\n}",
           "replace": "    limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "function": "decode_room",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "Takes an answer with a body for one without.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "find": "    length == 0\n",
           "replace": "    length != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/otlp_step.rs",
           "function": "is_silent",
           "category": "postcondition not satisfied"
         }

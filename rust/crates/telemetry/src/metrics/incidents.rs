@@ -60,7 +60,7 @@ impl Registry {
     /// Registers the incident series a root supplies before its components start, and the [`UNREGISTERED_INCIDENT_TOTAL`]
     /// fallback that counts every other incident.
     /// The returned sink retains the registration and records without allocating metric labels.
-    pub(crate) fn register_incidents(
+    pub fn register_incidents(
         &self, keys: impl IntoIterator<Item = (&'static str, Code)>,
     ) -> Result<Arc<dyn IncidentSink>> {
         let keys: BTreeSet<_> = keys.into_iter().map(|(kind, code)| (kind, code.name)).collect();

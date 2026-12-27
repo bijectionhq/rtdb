@@ -11,9 +11,9 @@ mod advance_reads_step;
 mod bound_merge_step;
 #[path = "../../../rust/crates/query-scan/src/bound_tie.rs"]
 pub mod bound_tie;
-#[path = "../../../rust/crates/host/src/metrics/carry_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/carry_step.rs"]
 mod carry_step;
-#[path = "../../../rust/crates/host/src/metrics/counter_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/counter_step.rs"]
 mod counter_step;
 #[path = "../../../rust/crates/blob/src/object/gathering.rs"]
 mod gathering;
@@ -21,9 +21,9 @@ mod gathering;
 mod lru_step;
 #[path = "../../../rust/crates/blob/src/object/reading_step.rs"]
 mod reading_step;
-#[path = "../../../rust/crates/host/src/metrics/rollover_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/rollover_step.rs"]
 mod rollover_step;
-#[path = "../../../rust/crates/host/src/metrics/turn_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/turn_step.rs"]
 mod turn_step;
 
 #[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]

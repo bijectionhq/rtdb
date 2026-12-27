@@ -45,7 +45,7 @@ fn totals(accept: &AcceptMetrics) -> Vec<u64> {
 
 impl Registry {
     /// Publishes `accept`'s totals tagged `listener=<listener>` for as long as the returned registration is kept.
-    pub(crate) fn register_accept(&self, listener: &str, accept: Arc<AcceptMetrics>) -> Result<MetricRegistration> {
+    pub fn register_accept(&self, listener: &str, accept: Arc<AcceptMetrics>) -> Result<MetricRegistration> {
         let series = listed()
             .map(|total| ObservedSeries { name: name(total), tags: BTreeMap::from([("listener".to_owned(), listener.to_owned())]) })
             .collect();

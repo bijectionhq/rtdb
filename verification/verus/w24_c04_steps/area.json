@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for step meters, dated readings, single-log owner archives, shared advance reads, bound-ordered merges and weighted caches.",
   "caller_sources": [
-    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/blob/src/object/reading.rs",
     "rust/crates/cell/src/head_access/owner_archive.rs",
     "rust/crates/host/src/logkeeper_logs/advance_reads.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::counter_step::opened": "rust/crates/host/src/metrics/counter_step.rs",
-    "proof::counter_step::settled": "rust/crates/host/src/metrics/counter_step.rs",
-    "proof::counter_step::rolled": "rust/crates/host/src/metrics/counter_step.rs",
-    "proof::counter_step::values_rolled": "rust/crates/host/src/metrics/counter_step.rs",
-    "proof::counter_step::pairs_rolled": "rust/crates/host/src/metrics/counter_step.rs",
-    "proof::counter_step::reader_rolls": "rust/crates/host/src/metrics/counter_step.rs",
-    "proof::counter_step::no_values": "rust/crates/host/src/metrics/counter_step.rs",
-    "proof::counter_step::tallied": "rust/crates/host/src/metrics/counter_step.rs",
+    "proof::counter_step::opened": "rust/crates/telemetry/src/metrics/counter_step.rs",
+    "proof::counter_step::settled": "rust/crates/telemetry/src/metrics/counter_step.rs",
+    "proof::counter_step::rolled": "rust/crates/telemetry/src/metrics/counter_step.rs",
+    "proof::counter_step::values_rolled": "rust/crates/telemetry/src/metrics/counter_step.rs",
+    "proof::counter_step::pairs_rolled": "rust/crates/telemetry/src/metrics/counter_step.rs",
+    "proof::counter_step::reader_rolls": "rust/crates/telemetry/src/metrics/counter_step.rs",
+    "proof::counter_step::no_values": "rust/crates/telemetry/src/metrics/counter_step.rs",
+    "proof::counter_step::tallied": "rust/crates/telemetry/src/metrics/counter_step.rs",
     "proof::reading_step::spanned": "rust/crates/blob/src/object/reading_step.rs",
     "proof::reading_step::began": "rust/crates/blob/src/object/reading_step.rs",
     "proof::reading_step::ended": "rust/crates/blob/src/object/reading_step.rs",
@@ -193,14 +193,14 @@
       "defect": "Opens a meter in the first step whatever the time.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "position: step_index(now) }",
           "replace": "position: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "opened",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "Keeps the old state where a step ended.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "        Some(new) => new,\n",
           "replace": "        Some(_) => held,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -227,14 +227,14 @@
       "defect": "Forgets the last whole step where no step ended.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "Turn { previous, current, position })",
           "replace": "Turn { previous: empty, current, position })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "rolled",
           "category": "postcondition not satisfied"
         }
@@ -244,14 +244,14 @@
       "defect": "Keeps the count of a step that no poll closed in time.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "rolled(position, now, closing, false, previous",
           "replace": "rolled(position, now, closing, true, previous"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "values_rolled",
           "category": "postcondition not satisfied"
         }
@@ -261,14 +261,14 @@
       "defect": "Drops the count of a step that no poll closed in time.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "rolled(position, now, closing, true, previous",
           "replace": "rolled(position, now, closing, false, previous"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "pairs_rolled",
           "category": "postcondition not satisfied"
         }
@@ -278,14 +278,14 @@
       "defect": "Rolls a closed meter.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "    step && !is_closed(position)\n",
           "replace": "    step\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "reader_rolls",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "Counts one value that never came.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "    (0, zero)\n",
           "replace": "    (1, zero)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "no_values",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "Leaves the count of values as it was.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "find": "    (counted(count), sum)\n",
           "replace": "    (count, sum)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/counter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/counter_step.rs",
           "function": "tallied",
           "category": "postcondition not satisfied"
         }

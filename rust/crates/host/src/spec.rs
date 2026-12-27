@@ -198,5 +198,5 @@ pub struct ControlSections {
     /// configured-grant access.
     pub configured_access: rtdb_auth::AuthConfig,
     /// Where the process sends its metrics. It keeps none without a module.
-    pub modules: Vec<crate::config::ModuleSettings>,
+    pub modules: Vec<rtdb_telemetry::settings::ModuleSettings>,
 }

@@ -31,10 +31,10 @@ pgwire = ["servers", "dep:rtdb-pgwire"]
 native-api = ["servers", "dep:rtdb-native-api"]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
 dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "logkeeper-contract/dst-fast-crypto", "logkeeper-contract/buggify"]
-cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
+cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
-test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "dep:rcgen", "dep:rtdb-typed", "dep:tempfile"]
+test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-typed", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
@@ -79,6 +79,7 @@ verus = [
     "rtdb-session/verus",
     "rtdb-sql/verus",
     "rtdb-store/verus",
+    "rtdb-telemetry/verus",
     "rtdb-trust/verus",
     "rtdb-tx/verus",
     "rtdb-tx-contract/verus",
@@ -90,6 +91,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-telemetry.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }
@@ -139,8 +141,6 @@ rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
-aws-config = { workspace = true, optional = true }
-aws-sdk-cloudwatch = { version = "=1.146.0", default-features = false, features = ["rt-tokio"], optional = true }
 serde.workspace = true
 rtdb-outbound.workspace = true
 rtdb-writer.workspace = true
@@ -175,10 +175,10 @@ zeroize.workspace = true
 futures.workspace = true
 fs2.workspace = true
 tracing.workspace = true
-prost.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+prost.workspace = true
 rtdb-principal.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }
 rtdb-query-scan.workspace = true

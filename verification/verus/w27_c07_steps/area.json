@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for windows of whole commits, the gauges of waiting erases and the pairing of members of one kind.",
   "caller_sources": [
-    "rust/crates/host/src/metrics/pending_retirements.rs",
+    "rust/crates/host/src/meters/pending_retirements.rs",
     "rust/crates/typed/src/changes/whole.rs",
     "rust/crates/value/src/order.rs"
   ],
@@ -18,9 +18,9 @@
     "proof::whole_step::sheds": "rust/crates/typed/src/changes/whole_step.rs",
     "proof::whole_step::covered": "rust/crates/typed/src/changes/whole_step.rs",
     "proof::whole_step::last_shown": "rust/crates/typed/src/changes/whole_step.rs",
-    "proof::pending_retirements_step::pending_name": "rust/crates/host/src/metrics/pending_retirements_step.rs",
-    "proof::pending_retirements_step::oldest_age_name": "rust/crates/host/src/metrics/pending_retirements_step.rs",
-    "proof::pending_retirements_step::scrape_bytes": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+    "proof::pending_retirements_step::pending_name": "rust/crates/host/src/meters/pending_retirements_step.rs",
+    "proof::pending_retirements_step::oldest_age_name": "rust/crates/host/src/meters/pending_retirements_step.rs",
+    "proof::pending_retirements_step::scrape_bytes": "rust/crates/host/src/meters/pending_retirements_step.rs",
     "proof::matching::of_one_kind": "rust/crates/value/src/order/matching.rs",
     "proof::matching::last_together": "rust/crates/value/src/order/matching.rs",
     "proof::matching::paired": "rust/crates/value/src/order/matching.rs",
@@ -120,14 +120,14 @@
       "defect": "The count goes out under another name.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
           "find": "    \"rtdb_erase_retirement_pending\"\n",
           "replace": "    \"rtdb_erase_retirement\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
           "function": "pending_name",
           "category": "postcondition not satisfied"
         }
@@ -137,14 +137,14 @@
       "defect": "The alert on the oldest wait reads a series that no node exports.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
           "find": "    \"rtdb_erase_retirement_pending_oldest_age_seconds\"\n",
           "replace": "    \"rtdb_erase_retirement_pending_oldest_age\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
           "function": "oldest_age_name",
           "category": "postcondition not satisfied"
         }
@@ -154,14 +154,14 @@
       "defect": "A scrape reserves no memory for its rows.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
           "find": "    1024\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/pending_retirements_step.rs",
+          "file": "rust/crates/host/src/meters/pending_retirements_step.rs",
           "function": "scrape_bytes",
           "category": "postcondition not satisfied"
         }

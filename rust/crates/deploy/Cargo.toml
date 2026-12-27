@@ -12,8 +12,8 @@ verify = true
 
 [features]
 verus = [
-    "logkeeper-effects/verus",
     "logkeeper-contract/verus",
+    "logkeeper-effects/verus",
     "rtdb-adapter-server/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
@@ -21,20 +21,22 @@ verus = [
     "rtdb-cell/verus",
     "rtdb-cell-records/verus",
     "rtdb-domain/verus",
+    "rtdb-dr-recovery/verus",
     "rtdb-head-look/verus",
     "rtdb-host/verus",
     "rtdb-identity/verus",
     "rtdb-keys/verus",
     "rtdb-log/verus",
+    "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
     "rtdb-store-fs/verus",
+    "rtdb-telemetry/verus",
     "rtdb-trust/verus",
     "rtdb-value/verus",
-    "rtdb-recovery-proof/verus",
-    "rtdb-dr-recovery/verus",
 ]
 
 [dependencies]
+rtdb-telemetry.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 async-trait.workspace = true

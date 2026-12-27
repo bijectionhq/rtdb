@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/blob/src/namespace.rs",
     "rust/crates/geometry/src/predicates/collection.rs",
-    "rust/crates/host/src/metric_export/mod.rs",
+    "rust/crates/telemetry/src/metric_export/mod.rs",
     "rust/crates/typed/src/submit/columnar.rs",
     "rust/crates/value/src/numeric.rs"
   ],
@@ -18,8 +18,8 @@
     "proof::namespace_step::names_something": "rust/crates/blob/src/namespace_step.rs",
     "proof::collection_step::member_asks": "rust/crates/geometry/src/predicates/collection_step.rs",
     "proof::collection_step::traces_union": "rust/crates/geometry/src/predicates/collection_step.rs",
-    "proof::stepping::stepping_step::posture_of": "rust/crates/host/src/metric_export/stepping_step.rs",
-    "proof::stepping::stepping_step::place_of": "rust/crates/host/src/metric_export/stepping_step.rs",
+    "proof::stepping::stepping_step::posture_of": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
+    "proof::stepping::stepping_step::place_of": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
     "proof::whole_float::whole_float_step::is_negative": "rust/crates/scalar/src/whole_float_step.rs",
     "proof::whole_float::whole_float_step::without_sign": "rust/crates/scalar/src/whole_float_step.rs",
     "proof::whole_float::whole_float_step::with_hidden_bit": "rust/crates/scalar/src/whole_float_step.rs",
@@ -95,14 +95,14 @@
       "defect": "A close publishes the partial step where the step before it is still to be finished.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
           "find": "Stepping::Finishing => Posture::Acting(SteppingAct::FinishStep),",
           "replace": "Stepping::Finishing => Posture::Acting(SteppingAct::CloseRegistry),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
           "function": "posture_of",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "A close does not hear the end of its time.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
           "find": "(Stepping::Finishing | Stepping::Closing, SteppingSource::Deadline) => Some(0),",
           "replace": "(Stepping::Finishing | Stepping::Closing, SteppingSource::Deadline) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/stepping_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/stepping_step.rs",
           "function": "place_of",
           "category": "postcondition not satisfied"
         }

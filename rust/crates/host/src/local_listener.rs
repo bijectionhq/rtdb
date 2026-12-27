@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::NodeConfiguration;
-use crate::metrics::MetricRegistration;
+use rtdb_telemetry::metrics::MetricRegistration;
 use crate::runtime::ServerHandle;
 use crate::spec::LocalListener;
 

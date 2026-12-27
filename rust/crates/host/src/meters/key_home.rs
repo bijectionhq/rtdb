@@ -16,16 +16,16 @@ const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total
 const SECONDARY_FAILURES_TOTAL: &str = "rtdb_key_home_secondary_failures_total";
 const SECONDARY_SILENT_SECONDS: &str = "rtdb_key_home_secondary_silent_seconds";
 
-fn counter_series(counter: step::Counter) -> Vec<crate::metrics::ObservedSeries> {
+fn counter_series(counter: step::Counter) -> Vec<rtdb_telemetry::metrics::ObservedSeries> {
     let name = step::counter_name(counter, SECONDARY_REPAIR_STUCK_TOTAL, SECONDARY_FAILURES_TOTAL, SECONDARY_SILENT_SECONDS);
-    step::single_row(crate::metrics::ObservedSeries { name, tags: Default::default() })
+    step::single_row(rtdb_telemetry::metrics::ObservedSeries { name, tags: Default::default() })
 }
 
 /// Exports what this process sees of the second bucket of each of its key homes. One series counts for all of them: any
 /// second bucket that does not answer stops a writer at its next new key, so the longest silence is the one that matters.
 pub(crate) fn register_key_homes(
-    metrics: &crate::metrics::Registry, homes: &[NodeKeyHome],
-) -> Result<Vec<crate::metrics::MetricRegistration>> {
+    metrics: &rtdb_telemetry::metrics::Registry, homes: &[NodeKeyHome],
+) -> Result<Vec<rtdb_telemetry::metrics::MetricRegistration>> {
     if homes.is_empty() { return Ok(Vec::new()); }
     let stuck = homes.iter().map(|home| Arc::clone(&home.home)).collect::<Vec<_>>();
     let seconds: Arc<[Arc<SecondKeyBucket>]> = homes.iter().map(|home| Arc::clone(&home.second)).collect();
@@ -33,15 +33,15 @@ pub(crate) fn register_key_homes(
     let repairs = metrics.register_observed_counters(
         counter_series(step::repair_counter()),
         Arc::new(move || step::sample(total(stuck.iter().map(|home| home.stuck_secondary_repairs()))).into()),
-        crate::metrics::MetricScope::Process,
+        rtdb_telemetry::metrics::MetricScope::Process,
     )?;
     let failures = metrics.register_observed_counters(
         counter_series(step::failure_counter()),
         Arc::new(move || step::sample(total(counted.iter().map(|second| second.reading().failures))).into()),
-        crate::metrics::MetricScope::Process,
+        rtdb_telemetry::metrics::MetricScope::Process,
     )?;
     let silence = SecondBucketSilence { seconds, memory: Arc::clone(metrics.memory()) };
-    let provider = metrics.register_provider(Arc::new(silence), crate::metrics::MetricScope::Process)?;
+    let provider = metrics.register_provider(Arc::new(silence), rtdb_telemetry::metrics::MetricScope::Process)?;
     Ok(std::iter::once(repairs).chain(step::registrations(failures, provider)).collect())
 }
 
@@ -76,7 +76,7 @@ mod tests {
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
         let memory = MemoryBudget::new(1 << 22);
-        let registry = crate::metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
+        let registry = rtdb_telemetry::metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
         det.block_on(async {
             let mut homes = Vec::new();
             for name in ["rtdb", "log"] {

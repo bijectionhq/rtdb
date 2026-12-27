@@ -16,6 +16,7 @@ use rtdb_value::error::{Anomaly, Result};
 pub const MAX_EXPORT_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 
 /// Deployment settings for one exact exporter endpoint.
+#[derive(Clone, Debug)]
 pub struct ExportEndpoint {
     pub url: String,
     pub anchors: Option<TrustAnchors>,

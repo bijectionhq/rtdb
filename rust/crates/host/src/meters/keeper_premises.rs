@@ -17,11 +17,11 @@ const TIME_BEYOND_REACH_TOTAL: &str = "rtdb_keeper_time_beyond_reach_total";
 const NODE_CLOCK_BEHIND_TOTAL: &str = "rtdb_node_clock_behind_total";
 
 /// Exports how often a keeper store that is recorded as destroyed answered this process (premise X-4).
-pub(crate) fn register_destroyed_store_answers(metrics: &crate::metrics::Registry) -> Result<crate::metrics::MetricRegistration> {
+pub(crate) fn register_destroyed_store_answers(metrics: &rtdb_telemetry::metrics::Registry) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
     metrics.register_observed_counters(
-        step::single(crate::metrics::ObservedSeries { name: DESTROYED_STORE_ANSWERED_TOTAL, tags: Default::default() }),
+        step::single(rtdb_telemetry::metrics::ObservedSeries { name: DESTROYED_STORE_ANSWERED_TOTAL, tags: Default::default() }),
         Arc::new(|| step::single(rtdb_cell::destroyed_store_answers())),
-        crate::metrics::MetricScope::Process,
+        rtdb_telemetry::metrics::MetricScope::Process,
     )
 }
 
@@ -33,17 +33,17 @@ struct WallGapMetrics {
 /// Exports the two incidents of time, a time beyond reach and a node clock far behind, and how far this host's wall clock is certainly from the keepers' time (premise X-19). Nothing is exported before
 /// the first round.
 pub(crate) fn register_wall_gap(
-    metrics: &crate::metrics::Registry, gap: Arc<WallGap>,
-) -> Result<[crate::metrics::MetricRegistration; 2]> {
+    metrics: &rtdb_telemetry::metrics::Registry, gap: Arc<WallGap>,
+) -> Result<[rtdb_telemetry::metrics::MetricRegistration; 2]> {
     let memory = Arc::clone(metrics.memory());
     let counted = Arc::clone(&gap);
     let incidents = metrics.register_observed_counters(
         [TIME_BEYOND_REACH_TOTAL, NODE_CLOCK_BEHIND_TOTAL]
-            .map(|name| crate::metrics::ObservedSeries { name, tags: Default::default() }).into(),
+            .map(|name| rtdb_telemetry::metrics::ObservedSeries { name, tags: Default::default() }).into(),
         Arc::new(move || step::incident_totals(counted.beyond_reach(), counted.clock_behind())),
-        crate::metrics::MetricScope::Process,
+        rtdb_telemetry::metrics::MetricScope::Process,
     )?;
-    let gauges = metrics.register_provider(Arc::new(WallGapMetrics { gap, memory }), crate::metrics::MetricScope::Process)?;
+    let gauges = metrics.register_provider(Arc::new(WallGapMetrics { gap, memory }), rtdb_telemetry::metrics::MetricScope::Process)?;
     Ok([gauges, incidents])
 }
 

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for step meters, expiry entries, terminal revocations, clock records, batch removals and walks of fired databases.",
   "caller_sources": [
-    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/fold-persisted/src/expiry_entries.rs",
     "rust/crates/fold-persisted/src/history/principal_revocations.rs",
     "rust/crates/typed-memory/src/memory/controls.rs",
@@ -16,15 +16,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::sample_step::started": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::credited": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::turned_to": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::stepped": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::shown": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::tally_started": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::tally_credited": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::tally_stepped": "rust/crates/host/src/metrics/sample_step.rs",
-    "proof::sample_step::tally_shown": "rust/crates/host/src/metrics/sample_step.rs",
+    "proof::sample_step::started": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::credited": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::turned_to": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::stepped": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::shown": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_started": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_credited": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_stepped": "rust/crates/telemetry/src/metrics/sample_step.rs",
+    "proof::sample_step::tally_shown": "rust/crates/telemetry/src/metrics/sample_step.rs",
     "proof::expiry_entries_step::is_bounded": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
     "proof::expiry_entries_step::states_end": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
     "proof::expiry_entries_step::stated_end": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
@@ -73,14 +73,14 @@
       "defect": "Starts every meter in step 0.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "previous: turn.previous, position: turn.position }\n}\n\n/// The meter once a value",
           "replace": "previous: turn.previous, position: 0 }\n}\n\n/// The meter once a value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "started",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "Shows the open step as if it had ended.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "    Meter { total, current, previous: meter.previous,",
           "replace": "    Meter { total, current, previous: current,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "credited",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "Shows the step that goes on for the one that ended.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "    Meter { total, current: turn.current, previous: turn.previous,",
           "replace": "    Meter { total, current: turn.previous, previous: turn.current,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "turned_to",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "Lets a poll cut the total to the open step.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "turned_to(meter.total, values_rolled(",
           "replace": "turned_to(meter.current, values_rolled("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "stepped",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "Gives a reader of steps the total.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "reading(step, meter.previous, meter.total)",
           "replace": "reading(!step, meter.previous, meter.total)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "Starts every meter of pairs at the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "opened(now, no_values(zero))",
           "replace": "opened(0, no_values(zero))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "tally_started",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "Leaves the new value out.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "current: tallied(turn.current.0, sum),",
           "replace": "current: turn.current,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "tally_credited",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "Takes the shown pair for the counted one.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "closing, turn.previous, turn.current, no_values",
           "replace": "closing, turn.current, turn.previous, no_values"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "tally_stepped",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "Shows the pair of the open step.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "find": "    turn.previous\n",
           "replace": "    turn.current\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/sample_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
           "function": "tally_shown",
           "category": "postcondition not satisfied"
         }

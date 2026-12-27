@@ -131,9 +131,9 @@ impl ServedLogWatch {
 
     /// The gauge of this watch: the seconds that the break lasts, 0 where none stands. Once an operator was told, the label
     /// `segment` names the served segment.
-    pub(crate) fn register(self: &Arc<Self>, metrics: &crate::metrics::Registry) -> Result<crate::metrics::MetricRegistration> {
+    pub(crate) fn register(self: &Arc<Self>, metrics: &rtdb_telemetry::metrics::Registry) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
         let gauge = Failing { watch: Arc::clone(self), memory: Arc::clone(metrics.memory()) };
-        metrics.register_provider(Arc::new(gauge), crate::metrics::MetricScope::Process)
+        metrics.register_provider(Arc::new(gauge), rtdb_telemetry::metrics::MetricScope::Process)
     }
 }
 

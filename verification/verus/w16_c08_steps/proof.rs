@@ -10,7 +10,7 @@ mod census_pages_step;
 mod arrow_step;
 #[path = "../../../rust/crates/erasure/src/passes/collection/collection_step.rs"]
 mod collection_step;
-#[path = "../../../rust/crates/host/src/metrics/trace/trace_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/trace/trace_step.rs"]
 mod trace_step;
 
 mod laws;

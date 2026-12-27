@@ -582,7 +582,7 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     let pool = Pool::new("pool");
     let log = logs.of(&pool).await.unwrap().database(uuid::Uuid::from_u128(7));
     let capacity = Arc::clone(log.append_capacity().unwrap());
-    let registry = crate::metrics::Registry::new(
+    let registry = rtdb_telemetry::metrics::Registry::new(
         "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
     ).unwrap();
     let _registration = register_append_metrics(
@@ -632,10 +632,10 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
     use rtdb_observe::CatalogMetrics;
 
     let (logs, _) = keeper_logs().await;
-    let registry = crate::metrics::Registry::new(
+    let registry = rtdb_telemetry::metrics::Registry::new(
         "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
     ).unwrap();
-    let _registration = crate::metrics::register_writer_key(&registry, logs.client().unwrap()).unwrap();
+    let _registration = crate::meters::register_writer_key(&registry, logs.client().unwrap()).unwrap();
     let rows = registry.metrics().unwrap();
     // monitoring/rtdb-alerts.yml names this series.
     assert!(rows.rows().iter().any(|row| row.name() == "rtdb_writer_key_rival_batches_total"));
@@ -679,7 +679,7 @@ async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
     let clock = Arc::new(Moved::new());
     let pass = |seconds| clock.seconds.fetch_add(seconds, std::sync::atomic::Ordering::Relaxed);
     let watch = Arc::new(ServedLogWatch::new("node-1".into(), Arc::clone(&revocations), clock.clone()));
-    let registry = crate::metrics::Registry::new(
+    let registry = rtdb_telemetry::metrics::Registry::new(
         "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
     ).unwrap();
     let _registration = watch.register(&registry).unwrap();

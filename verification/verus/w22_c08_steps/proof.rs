@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/host/src/metrics/carry_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/carry_step.rs"]
 mod carry_step;
 #[path = "../../../rust/crates/geometry/src/float.rs"]
 mod float;

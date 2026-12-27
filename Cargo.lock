@@ -4308,6 +4308,7 @@ dependencies = [
  "rtdb-s3",
  "rtdb-store",
  "rtdb-store-fs",
+ "rtdb-telemetry",
  "rtdb-trust",
  "rtdb-value",
  "serde",
@@ -4898,8 +4899,6 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "async-trait",
- "aws-config",
- "aws-sdk-cloudwatch",
  "base64 0.22.1",
  "bcrypt",
  "bijection-effects",
@@ -4983,6 +4982,7 @@ dependencies = [
  "rtdb-sql",
  "rtdb-sql-indexes",
  "rtdb-store",
+ "rtdb-telemetry",
  "rtdb-text",
  "rtdb-text-epochs",
  "rtdb-token-issuer",
@@ -6112,6 +6112,38 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-telemetry"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-sdk-cloudwatch",
+ "bijection-effects",
+ "bytes",
+ "chrono",
+ "futures",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "libc",
+ "parking_lot",
+ "prost",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-net",
+ "rtdb-observe",
+ "rtdb-outbound",
+ "rtdb-telemetry",
+ "rtdb-value",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

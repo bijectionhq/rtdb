@@ -6,7 +6,7 @@ mod index_key_step;
 mod record_floor_step;
 #[path = "../../../rust/crates/cell-due/src/selected_move_step.rs"]
 mod selected_move_step;
-#[path = "../../../rust/crates/host/src/metrics/untaken_jobs_step.rs"]
+#[path = "../../../rust/crates/host/src/meters/untaken_jobs_step.rs"]
 mod untaken_jobs_step;
 
 mod laws;

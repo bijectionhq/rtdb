@@ -7,6 +7,7 @@
     "rust/crates/cell/src/residency.rs",
     "rust/crates/cell/src/lifecycle/seats.rs",
     "rust/crates/host/src/config/mod.rs",
+    "rust/crates/telemetry/src/settings.rs",
     "rust/crates/cell-records/src/standing/mod.rs",
     "rust/crates/cell/src/lifecycle/acts/terminal.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs"
@@ -73,8 +74,8 @@
     "proof::config_step::analytical_mode_is_reader": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::analytical_endpoint_text_valid": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::analytical_endpoint_parts_valid": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::otlp_uri_valid": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::otlp_interval_nanos_valid": "rust/crates/host/src/config/config_step.rs",
+    "proof::settings_step::otlp_uri_valid": "rust/crates/telemetry/src/settings_step.rs",
+    "proof::settings_step::otlp_interval_nanos_valid": "rust/crates/telemetry/src/settings_step.rs",
     "proof::config_step::duration_is_positive": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::ca_bundle_size_valid": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::statement_timeout_kept": "rust/crates/host/src/config/config_step.rs",
@@ -1092,14 +1093,14 @@
       "defect": "Admits OTLP URI containing fragment '#'.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/telemetry/src/settings_step.rs",
           "find": "    has_authority && !has_hash && ends_with_metrics\n}",
           "replace": "    has_authority && ends_with_metrics\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/telemetry/src/settings_step.rs",
           "function": "otlp_uri_valid",
           "category": "postcondition not satisfied"
         }
@@ -1109,14 +1110,14 @@
       "defect": "Admits OTLP interval below 1 ms.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/telemetry/src/settings_step.rs",
           "find": "    nanos >= MIN_OTLP_INTERVAL_NANOS && nanos <= MAX_OTLP_INTERVAL_NANOS\n}",
           "replace": "    nanos <= MAX_OTLP_INTERVAL_NANOS\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/config_step.rs",
+          "file": "rust/crates/telemetry/src/settings_step.rs",
           "function": "otlp_interval_nanos_valid",
           "category": "postcondition not satisfied"
         }

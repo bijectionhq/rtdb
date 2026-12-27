@@ -6,11 +6,11 @@ mod prefetch_step;
 mod binary_step;
 #[path = "../../../rust/crates/eval/src/selection_step.rs"]
 mod selection_step;
-#[path = "../../../rust/crates/host/src/metric_export/otlp/ledger_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs"]
 mod ledger_step;
 #[path = "../../../rust/crates/typed/src/submit/ordinal_step.rs"]
 mod ordinal_step;
-#[path = "../../../rust/crates/host/src/metric_export/otlp/otlp_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs"]
 mod otlp_step;
 
 #[path = "../../../rust/crates/session/src/inputs/input_step.rs"]

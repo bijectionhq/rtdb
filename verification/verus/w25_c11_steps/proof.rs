@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/host/src/metric_export/otlp/publication_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/otlp/publication_step.rs"]
 mod publication_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/quarantine_step.rs"]
 mod quarantine_step;

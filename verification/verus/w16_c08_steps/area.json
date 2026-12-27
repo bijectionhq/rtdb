@@ -6,7 +6,7 @@
     "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs",
     "rust/crates/pg-codec/src/output/arrow.rs",
     "rust/crates/erasure/src/passes/collection.rs",
-    "rust/crates/host/src/metrics/trace.rs"
+    "rust/crates/telemetry/src/metrics/trace.rs"
   ],
   "flags": [
     "--edition",
@@ -68,17 +68,17 @@
     "proof::collection_step::later_of": "rust/crates/erasure/src/passes/collection/collection_step.rs",
     "proof::collection_step::begins_kept": "rust/crates/erasure/src/passes/collection/collection_step.rs",
     "proof::collection_step::owes_retirement": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::trace_step::span_charge": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::queue_charge": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::payload_charge": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::attribute_charge": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::value_length": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::span_base": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::refuses_attribute": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::one_more": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::signed": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::admits": "rust/crates/host/src/metrics/trace/trace_step.rs",
-    "proof::trace_step::unix_nanos": "rust/crates/host/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::span_charge": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::queue_charge": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::payload_charge": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::attribute_charge": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::value_length": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::span_base": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::refuses_attribute": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::one_more": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::signed": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::admits": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
+    "proof::trace_step::unix_nanos": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
     "proof::laws::reads_that_meet_ask_for_what_one_read_asks": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::reads_that_follow_share_no_position": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_restriction_admits_no_more": "verification/verus/w16_c08_steps/laws.rs",
@@ -979,14 +979,14 @@
       "defect": "Charges no room for the rest of a span.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "    named.checked_add(4096)\n",
           "replace": "    Some(named)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "span_charge",
           "category": "postcondition not satisfied"
         }
@@ -996,14 +996,14 @@
       "defect": "Reserves no room beside the waiting spans.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "    records.checked_add(4096)\n",
           "replace": "    Some(records)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "queue_charge",
           "category": "postcondition not satisfied"
         }
@@ -1013,14 +1013,14 @@
       "defect": "Charges the encoding of a request nothing.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "{ bytes.checked_mul(2) }",
           "replace": "{ Some(bytes) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "payload_charge",
           "category": "postcondition not satisfied"
         }
@@ -1030,14 +1030,14 @@
       "defect": "Charges the slot of an attribute nothing.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "    both.checked_add(256)\n",
           "replace": "    Some(both)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "attribute_charge",
           "category": "postcondition not satisfied"
         }
@@ -1047,14 +1047,14 @@
       "defect": "Charges a number nothing.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "Some(length) => length, None => 32",
           "replace": "Some(length) => length, None => 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "value_length",
           "category": "postcondition not satisfied"
         }
@@ -1064,14 +1064,14 @@
       "defect": "Leaves the message of a span out of its bound.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "    named.checked_add(message)\n",
           "replace": "    let _ = message;\n    Some(named)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "span_base",
           "category": "postcondition not satisfied"
         }
@@ -1081,14 +1081,14 @@
       "defect": "Takes one attribute more than a span holds.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "{ !known && held >= most }",
           "replace": "{ !known && held > most }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "refuses_attribute",
           "category": "postcondition not satisfied"
         }
@@ -1098,14 +1098,14 @@
       "defect": "Counts no dropped attribute.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "{ dropped + 1 } else { dropped }",
           "replace": "{ dropped } else { dropped }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "one_more",
           "category": "postcondition not satisfied"
         }
@@ -1115,14 +1115,14 @@
       "defect": "Tells a value beyond the signed ones as zero.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "{ value as i64 } else { i64::MAX }",
           "replace": "{ value as i64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "signed",
           "category": "postcondition not satisfied"
         }
@@ -1132,14 +1132,14 @@
       "defect": "Takes one span more than the queue holds.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "{ !closed && waiting < capacity }",
           "replace": "{ !closed && waiting <= capacity }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -1149,14 +1149,14 @@
       "defect": "A time past the last one becomes the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "find": "    } else {\n        u64::MAX\n    }",
           "replace": "    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/trace/trace_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/trace/trace_step.rs",
           "function": "unix_nanos",
           "category": "postcondition not satisfied"
         }

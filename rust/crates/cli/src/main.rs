@@ -352,13 +352,11 @@ fn driver_result(finished: std::result::Result<Result<()>, tokio::task::JoinErro
 /// supervisor's ready-file handshake, and a cloud process writes to stdout for its log collector.
 fn install_process_logging(config: &Config) -> Result<()> {
     use rtdb_cli::cli_step::{LogDestination, process_log_destination};
-    use rtdb_host::host_effects::{install_logging, process_environment};
-    use rtdb_host::logging::{LogConfig, LogOutput};
-    let output = match process_log_destination(config.is_local()) {
-        LogDestination::Stderr => LogOutput::Stderr,
-        LogDestination::Stdout => LogOutput::Stdout,
-    };
-    install_logging(LogConfig::from_environment(process_environment())?, output)
+    use rtdb_host::host_effects::{log_to_stderr, log_to_stdout};
+    match process_log_destination(config.is_local()) {
+        LogDestination::Stderr => log_to_stderr(),
+        LogDestination::Stdout => log_to_stdout(),
+    }
 }
 
 fn node_ready_payload(addresses: &Addresses, control: Option<(&dyn std::fmt::Display, &dyn std::fmt::Display)>) -> serde_json::Value {

@@ -1,9 +1,10 @@
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_outbound::binding::{ExportEndpoint, Otlp, bind};
-use rtdb_host::tracing::{OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest, OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response};
+use rtdb_telemetry::tracing::{OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest, OtlpExportTraceResponse,
+    OtlpValue, decode_trace_request, encode_trace_response};
 use rtdb_observe::{TraceValue, Tracer};
-use rtdb_host::{config::TracingSettings, tracing::TraceExporter};
+use rtdb_telemetry::{settings::TracingSettings, tracing::TraceExporter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn bind_otlp(settings: &TracingSettings, memory: &Arc<MemoryBudget>) -> Otlp {

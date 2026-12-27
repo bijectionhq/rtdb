@@ -4,7 +4,7 @@
 mod change_step;
 #[path = "../../../rust/crates/flight-sql/src/upload_step.rs"]
 mod upload_step;
-#[path = "../../../rust/crates/host/src/metrics/rollover_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/rollover_step.rs"]
 mod rollover_step;
 #[path = "../../../rust/crates/typed/src/summary_witness/witness_step.rs"]
 mod witness_step;

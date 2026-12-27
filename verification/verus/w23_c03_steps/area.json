@@ -2,8 +2,8 @@
   "summary": "Pure decisions for EDN reading, CloudWatch points, step meters and vector indexes.",
   "caller_sources": [
     "rust/crates/xtql/src/edn.rs",
-    "rust/crates/host/src/metric_export/points.rs",
-    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/telemetry/src/metric_export/points.rs",
+    "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/sql-indexes/src/vector.rs"
   ],
   "flags": [
@@ -28,20 +28,20 @@
     "proof::edn_step::ratio_is_wide": "rust/crates/xtql/src/edn_step.rs",
     "proof::edn_step::radix_text": "rust/crates/xtql/src/edn_step.rs",
     "proof::edn_step::radix_allowed": "rust/crates/xtql/src/edn_step.rs",
-    "proof::points_step::named_bytes": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::tagged_bytes": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::takes_tag": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::units_after": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::java_white": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::is_negative": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::magnitude": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::is_no_number": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::bounded": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::clamped_bits": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::points_step::shows_extremes": "rust/crates/host/src/metric_export/points_step.rs",
-    "proof::turn_step::carried": "rust/crates/host/src/metrics/turn_step.rs",
-    "proof::turn_step::turned": "rust/crates/host/src/metrics/turn_step.rs",
-    "proof::turn_step::observation": "rust/crates/host/src/metrics/turn_step.rs",
+    "proof::points_step::named_bytes": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::tagged_bytes": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::takes_tag": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::units_after": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::java_white": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::is_negative": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::magnitude": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::is_no_number": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::bounded": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::clamped_bits": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::points_step::shows_extremes": "rust/crates/telemetry/src/metric_export/points_step.rs",
+    "proof::turn_step::carried": "rust/crates/telemetry/src/metrics/turn_step.rs",
+    "proof::turn_step::turned": "rust/crates/telemetry/src/metrics/turn_step.rs",
+    "proof::turn_step::observation": "rust/crates/telemetry/src/metrics/turn_step.rs",
     "proof::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs",
     "proof::vector_step::dimension_count": "rust/crates/sql-indexes/src/vector_step.rs",
     "proof::vector_step::recall_fits": "rust/crates/sql-indexes/src/vector_step.rs",
@@ -293,14 +293,14 @@
       "defect": "Charges nothing for the suffix of a name.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "Some(name + suffix)",
           "replace": "Some(name)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "named_bytes",
           "category": "postcondition not satisfied"
         }
@@ -310,14 +310,14 @@
       "defect": "Charges a tag for its text alone.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "Some(valued + TAG_BYTES)",
           "replace": "Some(valued)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "tagged_bytes",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "Sends one dimension too many.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "    !blank && taken < MAX_TAGS\n",
           "replace": "    !blank && taken <= MAX_TAGS\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "takes_tag",
           "category": "postcondition not satisfied"
         }
@@ -344,14 +344,14 @@
       "defect": "Never uses up the room of a text.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "Some(left - size)",
           "replace": "Some(left)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "units_after",
           "category": "postcondition not satisfied"
         }
@@ -361,14 +361,14 @@
       "defect": "Forgets the last separator that Java calls white space.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "(0x1c <= code && code <= 0x1f)",
           "replace": "(0x1c <= code && code <= 0x1e)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "java_white",
           "category": "postcondition not satisfied"
         }
@@ -378,14 +378,14 @@
       "defect": "Takes negative zero for a positive number.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "    bits >= SIGN\n",
           "replace": "    bits > SIGN\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "is_negative",
           "category": "postcondition not satisfied"
         }
@@ -395,14 +395,14 @@
       "defect": "Takes every negative value for zero.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "{ bits - SIGN } else { bits }",
           "replace": "{ 0 } else { bits }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "magnitude",
           "category": "postcondition not satisfied"
         }
@@ -412,14 +412,14 @@
       "defect": "Drops an infinite value.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "    magnitude(bits) > INFINITY\n",
           "replace": "    magnitude(bits) >= INFINITY\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "is_no_number",
           "category": "postcondition not satisfied"
         }
@@ -429,14 +429,14 @@
       "defect": "Leaves a value above the greatest as it is.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "        highest\n",
           "replace": "        size\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "bounded",
           "category": "postcondition not satisfied"
         }
@@ -446,14 +446,14 @@
       "defect": "Loses the sign of a negative value.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "{ SIGN + size }",
           "replace": "{ size }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "clamped_bits",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "Divides by the count of an empty meter.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "find": "    count > 0\n",
           "replace": "    count >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/points_step.rs",
           "function": "shows_extremes",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "Never leaves a step that was skipped.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/turn_step.rs",
           "find": "Rollover::Skip => Some(false),",
           "replace": "Rollover::Skip => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/turn_step.rs",
           "function": "carried",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "Lets a closed meter roll again.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/turn_step.rs",
           "find": "position: next_position(step, closing),",
           "replace": "position: step,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/turn_step.rs",
           "function": "turned",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Lets the total that growth is measured from go back.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/turn_step.rs",
           "find": "highest: highest(observed, total) }",
           "replace": "highest: total }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/turn_step.rs",
           "function": "observation",
           "category": "postcondition not satisfied"
         }

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for step meters, local write cuts, restore openings, bound ledgers and geodesic encounters.",
   "caller_sources": [
-    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/database/src/held_read.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/typed/src/bound/ledger.rs",
@@ -16,9 +16,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::carry_step::ended": "rust/crates/host/src/metrics/carry_step.rs",
-    "proof::carry_step::going_on": "rust/crates/host/src/metrics/carry_step.rs",
-    "proof::carry_step::reading": "rust/crates/host/src/metrics/carry_step.rs",
+    "proof::carry_step::ended": "rust/crates/telemetry/src/metrics/carry_step.rs",
+    "proof::carry_step::going_on": "rust/crates/telemetry/src/metrics/carry_step.rs",
+    "proof::carry_step::reading": "rust/crates/telemetry/src/metrics/carry_step.rs",
     "proof::local_cut_step::local_head": "rust/crates/database/src/local_cut_step.rs",
     "proof::restored_opening_step::opening_len": "rust/crates/history/src/frame_header/restored_opening_step.rs",
     "proof::restored_opening_step::opening_bytes": "rust/crates/history/src/frame_header/restored_opening_step.rs",
@@ -137,14 +137,14 @@
       "defect": "Shows nothing for a step that was closed in time.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/carry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/carry_step.rs",
           "find": "    if carries { counted } else { empty }\n",
           "replace": "    if carries { empty } else { counted }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/carry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/carry_step.rs",
           "function": "ended",
           "category": "postcondition not satisfied"
         }
@@ -154,14 +154,14 @@
       "defect": "Counts the value of a carried step again in the next one.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/carry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/carry_step.rs",
           "find": "    if carries || !keeps { empty } else { counted }\n",
           "replace": "    if !keeps { empty } else { counted }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/carry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/carry_step.rs",
           "function": "going_on",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "Tells a reader of steps the total.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/carry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/carry_step.rs",
           "find": "    if step { previous } else { total }\n",
           "replace": "    if step { total } else { previous }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/carry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/carry_step.rs",
           "function": "reading",
           "category": "postcondition not satisfied"
         }

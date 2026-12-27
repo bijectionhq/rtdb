@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/catalog/src/io/derived.rs",
     "rust/crates/geometry/src/affine.rs",
-    "rust/crates/host/src/metrics/awaited_births.rs",
+    "rust/crates/host/src/meters/awaited_births.rs",
     "rust/crates/typed-memory/src/memory/points.rs"
   ],
   "flags": [
@@ -23,9 +23,9 @@
     "proof::affine_step::stored": "rust/crates/geometry/src/affine_step.rs",
     "proof::affine_step::admission_steps": "rust/crates/geometry/src/affine_step.rs",
     "proof::affine_step::raw_bytes": "rust/crates/geometry/src/affine_step.rs",
-    "proof::awaited_births_step::shown": "rust/crates/host/src/metrics/awaited_births_step.rs",
-    "proof::awaited_births_step::name_of": "rust/crates/host/src/metrics/awaited_births_step.rs",
-    "proof::awaited_births_step::measure": "rust/crates/host/src/metrics/awaited_births_step.rs",
+    "proof::awaited_births_step::shown": "rust/crates/host/src/meters/awaited_births_step.rs",
+    "proof::awaited_births_step::name_of": "rust/crates/host/src/meters/awaited_births_step.rs",
+    "proof::awaited_births_step::measure": "rust/crates/host/src/meters/awaited_births_step.rs",
     "proof::derived_step::is_replaced": "rust/crates/catalog/src/io/derived_step.rs",
     "proof::derived_step::one_derivation": "rust/crates/catalog/src/io/derived_step.rs",
     "proof::memory_step::point_bucket": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -193,14 +193,14 @@
       "defect": "Leaves out the age.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "file": "rust/crates/host/src/meters/awaited_births_step.rs",
           "find": "    [Gauge::Births, Gauge::OldestAge]\n",
           "replace": "    [Gauge::Births, Gauge::Births]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "file": "rust/crates/host/src/meters/awaited_births_step.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "Shows the age under the name of the count.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "file": "rust/crates/host/src/meters/awaited_births_step.rs",
           "find": "        Gauge::OldestAge => oldest,\n    }\n}\n\n",
           "replace": "        Gauge::OldestAge => births,\n    }\n}\n\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "file": "rust/crates/host/src/meters/awaited_births_step.rs",
           "function": "name_of",
           "category": "postcondition not satisfied"
         }
@@ -227,14 +227,14 @@
       "defect": "Shows milliseconds as seconds.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "file": "rust/crates/host/src/meters/awaited_births_step.rs",
           "find": "(oldest_age_millis as i128, 1_000)",
           "replace": "(oldest_age_millis as i128, 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/awaited_births_step.rs",
+          "file": "rust/crates/host/src/meters/awaited_births_step.rs",
           "function": "measure",
           "category": "postcondition not satisfied"
         }

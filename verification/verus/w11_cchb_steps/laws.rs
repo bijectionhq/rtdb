@@ -4,6 +4,7 @@
 //! and `rtdb-cell-records` (`standing`, `fences`).
 
 use crate::config_step;
+use crate::settings_step;
 use crate::fork_step;
 use crate::memory_step;
 use crate::residency_step;
@@ -155,9 +156,9 @@ fn config_step_invariants_hold(parallelism: usize, nanos: i128) {
     let is_rw = config_step::analytical_mode_is_reader(config_step::AnalyticalModeTag::ReadWrite);
     let uri_empty = config_step::analytical_endpoint_text_valid(true, true);
     let uri_query = config_step::analytical_endpoint_parts_valid(true, true, true, false, true, false);
-    let otlp_hash = config_step::otlp_uri_valid(true, true, true);
-    let otlp_short = config_step::otlp_interval_nanos_valid(999_999u128);
-    let otlp_min = config_step::otlp_interval_nanos_valid(config_step::MIN_OTLP_INTERVAL_NANOS);
+    let otlp_hash = settings_step::otlp_uri_valid(true, true, true);
+    let otlp_short = settings_step::otlp_interval_nanos_valid(999_999u128);
+    let otlp_min = settings_step::otlp_interval_nanos_valid(settings_step::MIN_OTLP_INTERVAL_NANOS);
     let dur_zero = config_step::duration_is_positive(0u64, 0u32);
     let dur_ns = config_step::duration_is_positive(0u64, 1u32);
     let ca_ok = config_step::ca_bundle_size_valid(config_step::MAX_CA_CERT_BYTES);

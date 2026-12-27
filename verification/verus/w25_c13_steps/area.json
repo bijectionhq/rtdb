@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/reclaim/src/disposal.rs",
     "rust/crates/cell/src/lifecycle/ledger_loss.rs",
-    "rust/crates/host/src/tracing.rs",
+    "rust/crates/telemetry/src/tracing.rs",
     "rust/crates/query-operators/src/list_collection.rs",
     "rust/crates/reclaim/src/unit_evidence.rs",
     "rust/crates/adapter-server/src/protocol/database.rs"
@@ -24,15 +24,15 @@
     "proof::ledger_loss_step::parent_budget": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
     "proof::ledger_loss_step::expand_chain": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
     "proof::ledger_loss_step::other_ledger": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
-    "proof::tracing_step::add_bytes": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::settings_bytes": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::batch_bytes": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::reservation": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::batch_has_room": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::reported_rejections": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::rejected_count": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::delivery_counts": "rust/crates/host/src/tracing_step.rs",
-    "proof::tracing_step::warning_only": "rust/crates/host/src/tracing_step.rs",
+    "proof::tracing_step::add_bytes": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::settings_bytes": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::batch_bytes": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::reservation": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::batch_has_room": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::reported_rejections": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::rejected_count": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::delivery_counts": "rust/crates/telemetry/src/tracing_step.rs",
+    "proof::tracing_step::warning_only": "rust/crates/telemetry/src/tracing_step.rs",
     "proof::list_collection_step::add_charge": "rust/crates/query-operators/src/list_collection_step.rs",
     "proof::list_collection_step::field_charge": "rust/crates/query-operators/src/list_collection_step.rs",
     "proof::list_collection_step::span_charge": "rust/crates/query-operators/src/list_collection_step.rs",
@@ -221,14 +221,14 @@
       "defect": "Drops the second allocation.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    if left > usize::MAX - right { None } else { Some(left + right) }\n",
           "replace": "    if left > usize::MAX - right { None } else { Some(left) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "add_bytes",
           "category": "postcondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "Omits the expansion of the settings.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    if length > usize::MAX / 8 { None } else { Some(length * 8) }\n",
           "replace": "    if length > usize::MAX / 8 { None } else { Some(length) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "settings_bytes",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "Omits the fixed export buffer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    if size > usize::MAX / MAX_BATCH_SPANS { return None; }\n    add_bytes(65_536, MAX_BATCH_SPANS * size)\n",
           "replace": "    if size > usize::MAX / MAX_BATCH_SPANS { return None; }\n    add_bytes(0, MAX_BATCH_SPANS * size)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "batch_bytes",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "Forgets the batch reservation.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    let Some(length) = add_bytes(endpoint, service) else { return None };\n    let Some(settings) = settings_bytes(length) else { return None };\n    let Some(batch) = batch_bytes(size) else { return None };\n    add_bytes(settings, batch)\n",
           "replace": "    let Some(length) = add_bytes(endpoint, service) else { return None };\n    let Some(settings) = settings_bytes(length) else { return None };\n    let Some(batch) = batch_bytes(size) else { return None };\n    add_bytes(settings, 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "reservation",
           "category": "postcondition not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "Accepts another record at capacity.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    count < MAX_BATCH_SPANS\n",
           "replace": "    count <= MAX_BATCH_SPANS\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "batch_has_room",
           "category": "postcondition not satisfied"
         }
@@ -306,14 +306,14 @@
       "defect": "Invents a rejection for a nonpositive count.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    if count > 0 { count as u64 } else { 0 }\n",
           "replace": "    if count > 0 { count as u64 } else { 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "reported_rejections",
           "category": "postcondition not satisfied"
         }
@@ -323,14 +323,14 @@
       "defect": "Loses oversized rejection reports.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    if reported > sent { sent } else { reported }\n",
           "replace": "    if reported > sent { 0 } else { reported }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "rejected_count",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "Omits failures from the delivery counters.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    let rejected = rejected_count(sent, reported);\n    (sent - rejected, rejected)\n",
           "replace": "    let rejected = rejected_count(sent, reported);\n    (sent - rejected, 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "delivery_counts",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "Warns only for an empty message.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "find": "    rejected == 0 && message_len != 0\n",
           "replace": "    rejected == 0 && message_len == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/tracing_step.rs",
+          "file": "rust/crates/telemetry/src/tracing_step.rs",
           "function": "warning_only",
           "category": "postcondition not satisfied"
         }

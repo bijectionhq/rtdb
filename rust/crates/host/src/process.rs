@@ -1017,7 +1017,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
             effects.clone(), settings.network.clone(),
-            crate::metric_export::Process::placed(crate::metric_export::Role::Node, &settings.identity),
+            crate::meters::process(rtdb_telemetry::metric_export::Role::Node, &settings.identity),
             |configuration, cache, metrics| {
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;
@@ -1063,11 +1063,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     own_log.append_capacity().map(|capacity| {
                         crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
-                    crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
+                    crate::meters::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     settings.served_watch.as_ref().map(|watch| watch.register(metrics)).transpose()?,
-                    crate::metrics::register_destroyed_store_answers(metrics)?,
-                    crate::metrics::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
-                    own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
+                    crate::meters::register_destroyed_store_answers(metrics)?,
+                    crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
+                    own_log.wall_gap().map(|gap| crate::meters::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
                 );
                 #[cfg(feature = "servers")]
                 let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
@@ -1441,11 +1441,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     }
     driver.hold((
         demand_registration,
-        crate::metrics::register_due_failures(server.metric_registry(), Arc::clone(agent.due_runner()))?,
-        crate::metrics::register_row_dues(server.metric_registry(), Arc::clone(agent.due_runner()))?,
-        crate::metrics::register_awaited_births(server.metric_registry(), Arc::clone(agent.awaited_births()))?,
-        crate::metrics::register_pending_retirements(server.metric_registry(), Arc::clone(agent.pending_retirements()))?,
-        crate::metrics::register_untaken_jobs(server.metric_registry(), Arc::clone(agent.untaken_jobs()))?,
+        crate::meters::register_due_failures(server.metric_registry(), Arc::clone(agent.due_runner()))?,
+        crate::meters::register_row_dues(server.metric_registry(), Arc::clone(agent.due_runner()))?,
+        crate::meters::register_awaited_births(server.metric_registry(), Arc::clone(agent.awaited_births()))?,
+        crate::meters::register_pending_retirements(server.metric_registry(), Arc::clone(agent.pending_retirements()))?,
+        crate::meters::register_untaken_jobs(server.metric_registry(), Arc::clone(agent.untaken_jobs()))?,
     ));
     let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts {
         server, agent,
@@ -1704,7 +1704,7 @@ async fn stateless_analytical_node(
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
             effects.clone(), settings.network.clone(),
-            crate::metric_export::Process::placed(crate::metric_export::Role::AnalyticalReader, &settings.identity),
+            crate::meters::process(rtdb_telemetry::metric_export::Role::AnalyticalReader, &settings.identity),
             |configuration, cache, metrics| {
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;

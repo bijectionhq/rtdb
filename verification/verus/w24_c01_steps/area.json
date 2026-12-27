@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell-membership/src/peer_protocol.rs",
     "rust/crates/cell-records/src/records/routes/feed.rs",
-    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
     "rust/crates/typed-memory/src/memory/family/transition.rs",
     "rust/crates/typed-memory/src/memory/purge.rs"
   ],
@@ -24,14 +24,14 @@
     "proof::feed_step::resumes_listing": "rust/crates/cell-records/src/records/routes/feed_step.rs",
     "proof::feed_step::covered_mark": "rust/crates/cell-records/src/records/routes/feed_step.rs",
     "proof::feed_step::is_archived": "rust/crates/cell-records/src/records/routes/feed_step.rs",
-    "proof::otlp_step::base_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
-    "proof::otlp_step::row_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
-    "proof::otlp_step::tag_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
-    "proof::otlp_step::reserved_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
-    "proof::otlp_step::point_count": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
-    "proof::otlp_step::delivered": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
-    "proof::otlp_step::left_after": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
-    "proof::otlp_step::buckets_hold": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::base_bytes": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::row_bytes": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::tag_bytes": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::reserved_bytes": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::point_count": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::delivered": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::left_after": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::buckets_hold": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
     "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
@@ -66,7 +66,7 @@
     "proof::laws::the_last_key_target_covers_both_erasures": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_direct_child_has_one_retained_birth": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::an_absent_reading_has_no_restore_target": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::otlp_step::first_buckets_hold_no_more": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+    "proof::otlp_step::first_buckets_hold_no_more": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
     "proof::laws::a_length_has_one_header": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_written_frame_is_admitted": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_charge_ignores_the_order_of_rows_and_tags": "verification/verus/w24_c01_steps/laws.rs",
@@ -370,14 +370,14 @@
       "defect": "Leaves one byte of the request uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "Some(4_096 + resource)",
           "replace": "Some(4_095 + resource)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "base_bytes",
           "category": "postcondition not satisfied"
         }
@@ -387,14 +387,14 @@
       "defect": "Does not charge the name of a row.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "Some(framed + name)",
           "replace": "Some(framed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "row_bytes",
           "category": "postcondition not satisfied"
         }
@@ -404,14 +404,14 @@
       "defect": "Does not charge the value of a tag.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "Some(keyed + value)",
           "replace": "Some(keyed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "tag_bytes",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "Reserves the messages without their encoding.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "Some(bound * 2)",
           "replace": "Some(bound)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "reserved_bytes",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "Refuses a count of zero.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "if told < 0 { None }",
           "replace": "if told <= 0 { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "point_count",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "Counts a batch that was rejected whole as exported.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "else { (0, count) }",
           "replace": "else { (count, 0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "delivered",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "Keeps points that were already told.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "    if count <= remaining { remaining - count } else { 0 }\n",
           "replace": "    if count <= remaining { remaining - count } else { remaining }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "left_after",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Takes a timer whose buckets miss an observation.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "find": "    left == 0\n}",
           "replace": "    left <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
           "function": "buckets_hold",
           "category": "postcondition not satisfied"
         }

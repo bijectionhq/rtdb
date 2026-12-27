@@ -8,7 +8,7 @@ mod opener_step;
 mod bucket_step;
 #[path = "../../../rust/crates/log/src/served/served_step.rs"]
 mod served_step;
-#[path = "../../../rust/crates/host/src/metrics/registry_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/registry_step.rs"]
 mod registry_step;
 #[path = "../../../rust/crates/text/src/text_step.rs"]
 mod text_step;

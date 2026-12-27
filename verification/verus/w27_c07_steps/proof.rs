@@ -17,7 +17,7 @@ pub mod changes { pub use crate::delivery; }
 #[path = "../../../rust/crates/typed/src/changes/whole_step.rs"]
 mod whole_step;
 
-#[path = "../../../rust/crates/host/src/metrics/pending_retirements_step.rs"]
+#[path = "../../../rust/crates/host/src/meters/pending_retirements_step.rs"]
 mod pending_retirements_step;
 
 mod laws;

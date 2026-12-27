@@ -1,5 +1,5 @@
 ------------------------------ MODULE Stepping ------------------------------
-\* The step metrics of one process: MetricsExporter::run_steps in rust/crates/host/src/metric_export/mod.rs.
+\* The step metrics of one process: MetricsExporter::run_steps in rust/crates/telemetry/src/metric_export/mod.rs.
 \* SteppingTransitions is written by the step that ships (metric_export/stepping.rs).
 EXTENDS Naturals, SteppingTransitions
 

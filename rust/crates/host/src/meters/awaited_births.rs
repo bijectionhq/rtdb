@@ -20,10 +20,10 @@ struct AwaitedBirthMetrics {
 
 /// Exports how many unborn births wait for their callers on this node and the age of the oldest. No series names a database.
 pub(crate) fn register_awaited_births(
-    metrics: &crate::metrics::Registry, births: Arc<AwaitedBirths>,
-) -> Result<crate::metrics::MetricRegistration> {
+    metrics: &rtdb_telemetry::metrics::Registry, births: Arc<AwaitedBirths>,
+) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
     let memory = Arc::clone(metrics.memory());
-    metrics.register_provider(Arc::new(AwaitedBirthMetrics { births, memory }), crate::metrics::MetricScope::Process)
+    metrics.register_provider(Arc::new(AwaitedBirthMetrics { births, memory }), rtdb_telemetry::metrics::MetricScope::Process)
 }
 
 impl CatalogMetrics for AwaitedBirthMetrics {

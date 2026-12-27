@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/history/src/history_pin_follow_step.rs"]
 mod history_pin_follow_step;
-#[path = "../../../rust/crates/host/src/metric_export/export_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/export_step.rs"]
 mod export_step;
 #[path = "../../../rust/crates/index/src/occupancy_step.rs"]
 mod occupancy_step;

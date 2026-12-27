@@ -6,7 +6,7 @@ mod mark_codec_step;
 mod keyed_message_step;
 #[path = "../../../rust/crates/host/src/health/checks_step.rs"]
 mod checks_step;
-#[path = "../../../rust/crates/host/src/metrics/row_dues_step.rs"]
+#[path = "../../../rust/crates/host/src/meters/row_dues_step.rs"]
 mod row_dues_step;
 #[path = "../../../rust/crates/tx/src/typed/cells/common_step.rs"]
 mod common_step;

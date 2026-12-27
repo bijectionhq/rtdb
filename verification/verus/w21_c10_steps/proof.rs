@@ -12,7 +12,7 @@ mod total_step;
 mod verdict_step;
 #[path = "../../../rust/crates/cell/src/agent/pool_acts_step.rs"]
 mod pool_acts_step;
-#[path = "../../../rust/crates/host/src/metrics/processor_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metrics/processor_step.rs"]
 mod processor_step;
 
 mod laws;

@@ -20230,97 +20230,97 @@ rust/crates/host/src/local_listener.rs	pgwire_loop	shell	connects pgwire admissi
 rust/crates/host/src/local_listener.rs	serve	shell	hands ordered accept futures to supervision with their child cancellation tokens
 rust/crates/host/src/local_listener.rs	shared_loop	shell	keeps the metric registration with the shared gRPC listener
 rust/crates/host/src/local_listener.rs	unserved	shell	reports the unserved local protocol in INVALID_NODE_CONFIG
-rust/crates/host/src/logging.rs	build_subscriber	shell	makes a logger over the sink of the output
-rust/crates/host/src/logging.rs	configured	shell	holds_for decides for each logger; gives the first
-rust/crates/host/src/logging.rs	enabled	shell	is_written decides; the configuration compares the level with that of the logger
-rust/crates/host/src/logging.rs	enter	shell	records nothing of a span
-rust/crates/host/src/logging.rs	event	shell	is_incident decides the count; writes the line
-rust/crates/host/src/logging.rs	exit	shell	records nothing of a span
-rust/crates/host/src/logging.rs	from_environment	shell	setting decides for each variable; stores its value
-rust/crates/host/src/logging.rs	incident_lines	shell	one atomic load; open callees: load (host/src/logging/template.rs)
-rust/crates/host/src/logging.rs	is_incident	shell	logging_step::is_incident decides
-rust/crates/host/src/logging.rs	json_line	shell	renders the event with the template
-rust/crates/host/src/logging.rs	level	shell	gives the configured level or that of the root
-rust/crates/host/src/logging.rs	line	shell	gives the line of the configured form its end
-rust/crates/host/src/logging.rs	logger_name	shell	target_form decides
-rust/crates/host/src/logging.rs	logger_of_variable	shell	level_scope decides
-rust/crates/host/src/logging.rs	max_level_hint	shell	gives the greatest level, at least that of an incident
-rust/crates/host/src/logging.rs	most_verbose	shell	gives the greatest of the levels
-rust/crates/host/src/logging.rs	named_logger	shell	is_component decides for each part; joins the parts
-rust/crates/host/src/logging.rs	new_span	shell	gives every span one id, since no span is recorded
-rust/crates/host/src/logging.rs	parse_format	shell	line_form decides
-rust/crates/host/src/logging.rs	parse_level	shell	names the level of each word
-rust/crates/host/src/logging.rs	record	shell	records nothing of a span
-rust/crates/host/src/logging.rs	record_debug	shell	keeps a formatted field as the message or in the context
-rust/crates/host/src/logging.rs	record_follows_from	shell	records nothing of a span
-rust/crates/host/src/logging.rs	record_str	shell	keeps a text field as the message or in the context
-rust/crates/host/src/logging.rs	register_callsite	shell	enabled decides the interest
-rust/crates/host/src/logging.rs	rtdb_logger	shell	joins the parts of a module path; logger_char writes each character
-rust/crates/host/src/logging.rs	set	shell	replaces the level of a logger and keeps the longest names first
-rust/crates/host/src/logging.rs	text_line	shell	formats the event
-rust/crates/host/src/logging.rs	write	shell	writes a line to the sink
-rust/crates/host/src/logging/template.rs	boolean	shell	gives a flag of the object, or refuses another kind of value
-rust/crates/host/src/logging/template.rs	clock_number	shell	gives the number that the form asks for
-rust/crates/host/src/logging/template.rs	compile	shell	goes over the nodes of the JSON; resolver decides on each resolver
-rust/crates/host/src/logging/template.rs	converter	shell	finds the reader of the options that a converter of this name has
-rust/crates/host/src/logging/template.rs	converter_name	shell	reads the letters of a converter
-rust/crates/host/src/logging/template.rs	counter	shell	reads the options of a counter
-rust/crates/host/src/logging/template.rs	date_field	shell	counts the letters of a field; field_supported decides
-rust/crates/host/src/logging/template.rs	date_field_text	shell	date_form decides how a field is written
-rust/crates/host/src/logging/template.rs	date_format	shell	cuts the format into quoted texts, fields and literals
-rust/crates/host/src/logging/template.rs	date_number	shell	writes the number that the form asks for
-rust/crates/host/src/logging/template.rs	epoch_timestamp	shell	the table of the epoch units
-rust/crates/host/src/logging/template.rs	expect_close	shell	reads one closing brace, or refuses
-rust/crates/host/src/logging/template.rs	expect_open	shell	reads one opening brace, or refuses
-rust/crates/host/src/logging/template.rs	file_path	shell	admits an absolute path of this host; percent_decoded decodes it
-rust/crates/host/src/logging/template.rs	fixed_offset	shell	offset_digits reads the digits and offset_seconds decides
-rust/crates/host/src/logging/template.rs	fixed_zone	shell	the names of UTC; fixed_offset decides on any other zone
-rust/crates/host/src/logging/template.rs	format_date	shell	writes each part after the other
-rust/crates/host/src/logging/template.rs	hex_pair	shell	the standard library reads the two digits
-rust/crates/host/src/logging/template.rs	invalid	shell	passes the text to refused
-rust/crates/host/src/logging/template.rs	level	shell	level_name reads each entry of the option
-rust/crates/host/src/logging/template.rs	level_field	shell	the table of the fields of a level
-rust/crates/host/src/logging/template.rs	level_name	shell	cuts one entry at its equals sign
-rust/crates/host/src/logging/template.rs	load	shell	template_source decides where the text comes from
-rust/crates/host/src/logging/template.rs	mdc	shell	reads the options of the context resolver
-rust/crates/host/src/logging/template.rs	named	shell	admits the one field that the resolver has
-rust/crates/host/src/logging/template.rs	named_file	shell	file_path decides whether the URI names a file
-rust/crates/host/src/logging/template.rs	number	shell	the standard library reads the digits
-rust/crates/host/src/logging/template.rs	offset_digits	shell	offset_shape decides what the digits name
-rust/crates/host/src/logging/template.rs	offset_text	shell	offset_clock and zone_form decide
-rust/crates/host/src/logging/template.rs	option	shell	reads one option up to its closing brace
-rust/crates/host/src/logging/template.rs	parse	shell	parses the JSON; compile decides on each node
-rust/crates/host/src/logging/template.rs	parts	shell	pattern_char decides what each character does
-rust/crates/host/src/logging/template.rs	pattern	shell	starts the parser at the first character
-rust/crates/host/src/logging/template.rs	pattern_resolver	shell	reads the one option of a pattern
-rust/crates/host/src/logging/template.rs	percent_decoded	shell	decodes each escape through hex_pair
-rust/crates/host/src/logging/template.rs	plain_converter	shell	the table of the converters without options
-rust/crates/host/src/logging/template.rs	plain_resolver	shell	the table of the resolvers without own options
-rust/crates/host/src/logging/template.rs	push_literal	shell	ends a literal that holds anything
-rust/crates/host/src/logging/template.rs	quoted_text	shell	quoted decides what each character does
-rust/crates/host/src/logging/template.rs	read_file	shell	reads one file up to its limit; template_fits decides
-rust/crates/host/src/logging/template.rs	refused	shell	puts one error together
-rust/crates/host/src/logging/template.rs	renamed	shell	one search of the names of the levels
-rust/crates/host/src/logging/template.rs	render	shell	gives the value of the root, or an empty object
-rust/crates/host/src/logging/template.rs	render_parts	shell	writes each part after the other
-rust/crates/host/src/logging/template.rs	render_replaced	shell	writes the replacement for exactly the literal
-rust/crates/host/src/logging/template.rs	replace	shell	reads the parts of a replacement; whole_literal decides on its expression
-rust/crates/host/src/logging/template.rs	resolve	shell	epoch_form, epoch_divisor and severity_code decide; every other value is what the event holds
-rust/crates/host/src/logging/template.rs	resolve_context	shell	gives one entry of the context, or all of it
-rust/crates/host/src/logging/template.rs	resolve_counter	shell	counted gives the value; one past the numbers of JSON resolves to nothing
-rust/crates/host/src/logging/template.rs	resolve_fields	shell	leaves out each field that resolves to nothing
-rust/crates/host/src/logging/template.rs	resolve_pattern	shell	writes the parts into one text
-rust/crates/host/src/logging/template.rs	resolver	shell	finds the reader of the options that a resolver of this name has
-rust/crates/host/src/logging/template.rs	rest	shell	gives the text that is not read yet
-rust/crates/host/src/logging/template.rs	severity_field	shell	the table of the fields of a severity
-rust/crates/host/src/logging/template.rs	source_resolver	shell	the table of the fields of a source
-rust/crates/host/src/logging/template.rs	string	shell	gives a string of the object, or refuses another kind of value
-rust/crates/host/src/logging/template.rs	text	shell	gives the text of one field of the event
-rust/crates/host/src/logging/template.rs	timestamp	shell	date_format, fixed_zone and epoch_timestamp decide on its options
-rust/crates/host/src/logging/template.rs	unsupported	shell	puts one error together
-rust/crates/host/src/logging/template.rs	uses_counter	shell	looks for a counter among the nodes
-rust/crates/host/src/logging/template.rs	value	shell	gives one field of the event as JSON
-rust/crates/host/src/logging/template.rs	whole_literal	shell	regex_char decides what each character does
+rust/crates/telemetry/src/logging.rs	build_subscriber	shell	makes a logger over the sink of the output
+rust/crates/telemetry/src/logging.rs	configured	shell	holds_for decides for each logger; gives the first
+rust/crates/telemetry/src/logging.rs	enabled	shell	is_written decides; the configuration compares the level with that of the logger
+rust/crates/telemetry/src/logging.rs	enter	shell	records nothing of a span
+rust/crates/telemetry/src/logging.rs	event	shell	is_incident decides the count; writes the line
+rust/crates/telemetry/src/logging.rs	exit	shell	records nothing of a span
+rust/crates/telemetry/src/logging.rs	from_environment	shell	setting decides for each variable; stores its value
+rust/crates/telemetry/src/logging.rs	incident_lines	shell	one atomic load; open callees: load (host/src/logging/template.rs)
+rust/crates/telemetry/src/logging.rs	is_incident	shell	logging_step::is_incident decides
+rust/crates/telemetry/src/logging.rs	json_line	shell	renders the event with the template
+rust/crates/telemetry/src/logging.rs	level	shell	gives the configured level or that of the root
+rust/crates/telemetry/src/logging.rs	line	shell	gives the line of the configured form its end
+rust/crates/telemetry/src/logging.rs	logger_name	shell	target_form decides
+rust/crates/telemetry/src/logging.rs	logger_of_variable	shell	level_scope decides
+rust/crates/telemetry/src/logging.rs	max_level_hint	shell	gives the greatest level, at least that of an incident
+rust/crates/telemetry/src/logging.rs	most_verbose	shell	gives the greatest of the levels
+rust/crates/telemetry/src/logging.rs	named_logger	shell	is_component decides for each part; joins the parts
+rust/crates/telemetry/src/logging.rs	new_span	shell	gives every span one id, since no span is recorded
+rust/crates/telemetry/src/logging.rs	parse_format	shell	line_form decides
+rust/crates/telemetry/src/logging.rs	parse_level	shell	names the level of each word
+rust/crates/telemetry/src/logging.rs	record	shell	records nothing of a span
+rust/crates/telemetry/src/logging.rs	record_debug	shell	keeps a formatted field as the message or in the context
+rust/crates/telemetry/src/logging.rs	record_follows_from	shell	records nothing of a span
+rust/crates/telemetry/src/logging.rs	record_str	shell	keeps a text field as the message or in the context
+rust/crates/telemetry/src/logging.rs	register_callsite	shell	enabled decides the interest
+rust/crates/telemetry/src/logging.rs	rtdb_logger	shell	joins the parts of a module path; logger_char writes each character
+rust/crates/telemetry/src/logging.rs	set	shell	replaces the level of a logger and keeps the longest names first
+rust/crates/telemetry/src/logging.rs	text_line	shell	formats the event
+rust/crates/telemetry/src/logging.rs	write	shell	writes a line to the sink
+rust/crates/telemetry/src/logging/template.rs	boolean	shell	gives a flag of the object, or refuses another kind of value
+rust/crates/telemetry/src/logging/template.rs	clock_number	shell	gives the number that the form asks for
+rust/crates/telemetry/src/logging/template.rs	compile	shell	goes over the nodes of the JSON; resolver decides on each resolver
+rust/crates/telemetry/src/logging/template.rs	converter	shell	finds the reader of the options that a converter of this name has
+rust/crates/telemetry/src/logging/template.rs	converter_name	shell	reads the letters of a converter
+rust/crates/telemetry/src/logging/template.rs	counter	shell	reads the options of a counter
+rust/crates/telemetry/src/logging/template.rs	date_field	shell	counts the letters of a field; field_supported decides
+rust/crates/telemetry/src/logging/template.rs	date_field_text	shell	date_form decides how a field is written
+rust/crates/telemetry/src/logging/template.rs	date_format	shell	cuts the format into quoted texts, fields and literals
+rust/crates/telemetry/src/logging/template.rs	date_number	shell	writes the number that the form asks for
+rust/crates/telemetry/src/logging/template.rs	epoch_timestamp	shell	the table of the epoch units
+rust/crates/telemetry/src/logging/template.rs	expect_close	shell	reads one closing brace, or refuses
+rust/crates/telemetry/src/logging/template.rs	expect_open	shell	reads one opening brace, or refuses
+rust/crates/telemetry/src/logging/template.rs	file_path	shell	admits an absolute path of this host; percent_decoded decodes it
+rust/crates/telemetry/src/logging/template.rs	fixed_offset	shell	offset_digits reads the digits and offset_seconds decides
+rust/crates/telemetry/src/logging/template.rs	fixed_zone	shell	the names of UTC; fixed_offset decides on any other zone
+rust/crates/telemetry/src/logging/template.rs	format_date	shell	writes each part after the other
+rust/crates/telemetry/src/logging/template.rs	hex_pair	shell	the standard library reads the two digits
+rust/crates/telemetry/src/logging/template.rs	invalid	shell	passes the text to refused
+rust/crates/telemetry/src/logging/template.rs	level	shell	level_name reads each entry of the option
+rust/crates/telemetry/src/logging/template.rs	level_field	shell	the table of the fields of a level
+rust/crates/telemetry/src/logging/template.rs	level_name	shell	cuts one entry at its equals sign
+rust/crates/telemetry/src/logging/template.rs	load	shell	template_source decides where the text comes from
+rust/crates/telemetry/src/logging/template.rs	mdc	shell	reads the options of the context resolver
+rust/crates/telemetry/src/logging/template.rs	named	shell	admits the one field that the resolver has
+rust/crates/telemetry/src/logging/template.rs	named_file	shell	file_path decides whether the URI names a file
+rust/crates/telemetry/src/logging/template.rs	number	shell	the standard library reads the digits
+rust/crates/telemetry/src/logging/template.rs	offset_digits	shell	offset_shape decides what the digits name
+rust/crates/telemetry/src/logging/template.rs	offset_text	shell	offset_clock and zone_form decide
+rust/crates/telemetry/src/logging/template.rs	option	shell	reads one option up to its closing brace
+rust/crates/telemetry/src/logging/template.rs	parse	shell	parses the JSON; compile decides on each node
+rust/crates/telemetry/src/logging/template.rs	parts	shell	pattern_char decides what each character does
+rust/crates/telemetry/src/logging/template.rs	pattern	shell	starts the parser at the first character
+rust/crates/telemetry/src/logging/template.rs	pattern_resolver	shell	reads the one option of a pattern
+rust/crates/telemetry/src/logging/template.rs	percent_decoded	shell	decodes each escape through hex_pair
+rust/crates/telemetry/src/logging/template.rs	plain_converter	shell	the table of the converters without options
+rust/crates/telemetry/src/logging/template.rs	plain_resolver	shell	the table of the resolvers without own options
+rust/crates/telemetry/src/logging/template.rs	push_literal	shell	ends a literal that holds anything
+rust/crates/telemetry/src/logging/template.rs	quoted_text	shell	quoted decides what each character does
+rust/crates/telemetry/src/logging/template.rs	read_file	shell	reads one file up to its limit; template_fits decides
+rust/crates/telemetry/src/logging/template.rs	refused	shell	puts one error together
+rust/crates/telemetry/src/logging/template.rs	renamed	shell	one search of the names of the levels
+rust/crates/telemetry/src/logging/template.rs	render	shell	gives the value of the root, or an empty object
+rust/crates/telemetry/src/logging/template.rs	render_parts	shell	writes each part after the other
+rust/crates/telemetry/src/logging/template.rs	render_replaced	shell	writes the replacement for exactly the literal
+rust/crates/telemetry/src/logging/template.rs	replace	shell	reads the parts of a replacement; whole_literal decides on its expression
+rust/crates/telemetry/src/logging/template.rs	resolve	shell	epoch_form, epoch_divisor and severity_code decide; every other value is what the event holds
+rust/crates/telemetry/src/logging/template.rs	resolve_context	shell	gives one entry of the context, or all of it
+rust/crates/telemetry/src/logging/template.rs	resolve_counter	shell	counted gives the value; one past the numbers of JSON resolves to nothing
+rust/crates/telemetry/src/logging/template.rs	resolve_fields	shell	leaves out each field that resolves to nothing
+rust/crates/telemetry/src/logging/template.rs	resolve_pattern	shell	writes the parts into one text
+rust/crates/telemetry/src/logging/template.rs	resolver	shell	finds the reader of the options that a resolver of this name has
+rust/crates/telemetry/src/logging/template.rs	rest	shell	gives the text that is not read yet
+rust/crates/telemetry/src/logging/template.rs	severity_field	shell	the table of the fields of a severity
+rust/crates/telemetry/src/logging/template.rs	source_resolver	shell	the table of the fields of a source
+rust/crates/telemetry/src/logging/template.rs	string	shell	gives a string of the object, or refuses another kind of value
+rust/crates/telemetry/src/logging/template.rs	text	shell	gives the text of one field of the event
+rust/crates/telemetry/src/logging/template.rs	timestamp	shell	date_format, fixed_zone and epoch_timestamp decide on its options
+rust/crates/telemetry/src/logging/template.rs	unsupported	shell	puts one error together
+rust/crates/telemetry/src/logging/template.rs	uses_counter	shell	looks for a counter among the nodes
+rust/crates/telemetry/src/logging/template.rs	value	shell	gives one field of the event as JSON
+rust/crates/telemetry/src/logging/template.rs	whole_literal	shell	regex_char decides what each character does
 rust/crates/host/src/logkeeper_logs.rs	bound	shell	gives a process without a member certificate the read-only ports alone
 rust/crates/host/src/logkeeper_logs.rs	carry_out	shell	does the one act that the core decided on, and tells how it ended
 rust/crates/host/src/logkeeper_logs.rs	checked_replay_bounds	shell	reads both cursors of a replay and refuses a ceiling of another replay; require_ascending compares them
@@ -20414,199 +20414,199 @@ rust/crates/host/src/maintenance.rs	flush	shell	Checks login and grant before an
 rust/crates/host/src/maintenance.rs	merge_config	shell	Puts the cold tier policy into the default merge configuration.
 rust/crates/host/src/maintenance.rs	request_drain	shell	sends one command to the driver
 rust/crates/host/src/maintenance.rs	warn_of_small_merges	shell	Logs the shortage that missing_bytes finds.
-rust/crates/host/src/metric_export/cloudwatch.rs	batch_size	shell	stops at the first point outside the checked request bounds
-rust/crates/host/src/metric_export/cloudwatch.rs	datum	shell	maps the point units and dimensions into the AWS SDK builder
-rust/crates/host/src/metric_export/cloudwatch.rs	invalid	shell	attaches the CloudWatch export anomaly code to the supplied diagnostic
-rust/crates/host/src/metric_export/cloudwatch.rs	open	shell	reserves the namespace charge and builds the scoped AWS client
-rust/crates/host/src/metric_export/cloudwatch.rs	publish	shell	reserves and sends each admitted batch and returns the first failure
-rust/crates/host/src/metric_export/cloudwatch.rs	request_size	shell	folds string charges over point names and tags
-rust/crates/host/src/metric_export/cloudwatch.rs	send_batch	shell	applies the request deadline and maps transport failures
-rust/crates/host/src/metric_export/mod.rs	carry_out	shell	runs the act that Stepping::turn chose; open callees: roll (this file), publish_due (this file), finish_step (this file), close_registry (this file)
-rust/crates/host/src/metric_export/mod.rs	close	shell	one cancellation
-rust/crates/host/src/metric_export/mod.rs	close_registry	shell	rolls the registry a last time, starts every destination and joins them
-rust/crates/host/src/metric_export/mod.rs	drop	shell	passes the call to close
-rust/crates/host/src/metric_export/mod.rs	ended	shell	clears the busy mark of one destination and reports the result
-rust/crates/host/src/metric_export/mod.rs	finish_step	shell	owes_step decides which destinations are started again
-rust/crates/host/src/metric_export/mod.rs	hear	shell	passes the event on, logs a deadline and settles a publication
-rust/crates/host/src/metric_export/mod.rs	incident_series	shell	names one series for the incident lines and one for each kind of unexplained change
-rust/crates/host/src/metric_export/mod.rs	invalid	shell	words an export anomaly
-rust/crates/host/src/metric_export/mod.rs	join	shell	awaits every publication that runs
-rust/crates/host/src/metric_export/mod.rs	open	shell	reserved_bytes, stream_bytes and first_delay_ms decide the sizes and the delay; opens each configured destination
-rust/crates/host/src/metric_export/mod.rs	open_cloudwatch	shell	opens the client that the build has, or refuses
-rust/crates/host/src/metric_export/mod.rs	placed	shell	copies the names of the node identity
-rust/crates/host/src/metric_export/mod.rs	publish_due	shell	takes_turn answers for each destination whether to start it
-rust/crates/host/src/metric_export/mod.rs	report	shell	logs a failed publication
-rust/crates/host/src/metric_export/mod.rs	roll	shell	step_of decides the step; moves the next roll past now and rolls the registry
-rust/crates/host/src/metric_export/mod.rs	run	shell	runs the step loop and every cumulative stream together; open callees: take (host/src/config/yaml.rs), run_steps (this file)
-rust/crates/host/src/metric_export/mod.rs	run_steps	shell	exports decides; hands the desk to the stepping loop
-rust/crates/host/src/metric_export/mod.rs	sources	shell	is_closing decides the source of the close; names each source with the instant that it waits for
-rust/crates/host/src/metric_export/mod.rs	start	shell	starts the publication of one destination
-rust/crates/host/src/metric_export/mod.rs	step_ms	shell	elapsed_ms decides; reads the clock
-rust/crates/host/src/metric_export/mod.rs	stream_bytes	shell	lengthened and stream_bytes of export_step decide
-rust/crates/host/src/metric_export/mod.rs	takes_turn	shell	samples_now decides; moves the next turn past now
-rust/crates/host/src/metric_export/mod.rs	told_at	shell	waits for the given instant, or for ever without one
-rust/crates/host/src/metric_export/otlp/mod.rs	add	shell	adds what gained tells to the two counters
-rust/crates/host/src/metric_export/otlp/mod.rs	append_point	shell	pairs each OTLP kind with its catalog kind and refuses any other pair
-rust/crates/host/src/metric_export/otlp/mod.rs	decode	shell	reads the partial success and translates point_count
-rust/crates/host/src/metric_export/otlp/mod.rs	empty_metric	shell	names the OTLP message of each kind and follows monotonic
-rust/crates/host/src/metric_export/otlp/mod.rs	encode	shell	reserves encoded_bound, then groups the rows by name and refuses two units of one name
-rust/crates/host/src/metric_export/otlp/mod.rs	encoded_bound	shell	folds base_bytes, row_bytes and tag_bytes over the rows, then reserved_bytes
-rust/crates/host/src/metric_export/otlp/mod.rs	kind_of	shell	names the kind of each catalog metric
-rust/crates/host/src/metric_export/otlp/mod.rs	new	shell	builds the resource attributes and the publisher
-rust/crates/host/src/metric_export/otlp/mod.rs	next_tick	shell	translates pending_tick
-rust/crates/host/src/metric_export/otlp/mod.rs	note	shell	counts and logs a failed publication
-rust/crates/host/src/metric_export/otlp/mod.rs	register	shell	names the three counters of a destination
-rust/crates/host/src/metric_export/otlp/mod.rs	settle	shell	follows settled or abandoned, then tells the counters what gained says
-rust/crates/host/src/metric_export/otlp/mod.rs	summary_point	shell	translates point_count, then builds the point
-rust/crates/host/src/metric_export/otlp/mod.rs	timer_point	shell	translates point_count and buckets_hold, then builds the point
-rust/crates/host/src/metric_export/otlp/mod.rs	unit_name	shell	says which catalog unit is which, and follows declared and unit_label
-rust/crates/host/src/metric_export/points.rs	add	shell	leaves out what is_no_number names, charges the point and pushes it
-rust/crates/host/src/metric_export/points.rs	bytes	shell	sums the text of the name and the tags with named_bytes and tagged_bytes
-rust/crates/host/src/metric_export/points.rs	dimensions	shell	keeps the tags that takes_tag names, each cut to its length
-rust/crates/host/src/metric_export/points.rs	from_catalog	shell	names the CloudWatch unit of each catalog unit
-rust/crates/host/src/metric_export/points.rs	java_whitespace	shell	hands java_white the code point and what Unicode says of it
-rust/crates/host/src/metric_export/points.rs	milliseconds	shell	divides nanoseconds by a million, in floating point
-rust/crates/host/src/metric_export/points.rs	new	shell	adds the points of each metric under one credit
-rust/crates/host/src/metric_export/points.rs	percentiles	shell	adds one point for each percentile
-rust/crates/host/src/metric_export/points.rs	points	shell	names the points of each kind of meter
-rust/crates/host/src/metric_export/points.rs	size_error	shell	answers the one anomaly of a size that overflows
-rust/crates/host/src/metric_export/points.rs	summary	shell	adds the sum and the count, and the average and the maximum where shows_extremes says so
-rust/crates/host/src/metric_export/points.rs	truncate_utf16	shell	takes characters while units_after leaves room
-rust/crates/host/src/metrics/accept.rs	counted	shell	reads the counter of each total
-rust/crates/host/src/metrics/accept.rs	listed	shell	counts up from zero until total_at ends the list
-rust/crates/host/src/metrics/accept.rs	register_accept	shell	tags the name of each total with the listener and registers them in the order of total_at
-rust/crates/host/src/metrics/accept.rs	totals	shell	reads each total in the order of total_at
-rust/crates/host/src/metrics/awaited_births.rs	metrics	shell	reads the births once; shown, name_of and measure of the verified awaited_births_step decide
-rust/crates/host/src/metrics/awaited_births.rs	register_awaited_births	shell	registers the provider of both gauges for the process
-rust/crates/host/src/metrics/due_failures.rs	register_due_failures	shell	registers series with the totals of the runner
-rust/crates/host/src/metrics/due_failures.rs	series	shell	names each total by series_name and tags
-rust/crates/host/src/metrics/histogram.rs	add	shell	adds the bins of another histogram
-rust/crates/host/src/metrics/histogram.rs	bin_of	shell	joins raw_exponent, has_bins, cover, sixteenth and bin of the verified histogram_step
-rust/crates/host/src/metrics/histogram.rs	cover	shell	takes the range that histogram_step::cover answers
-rust/crates/host/src/metrics/histogram.rs	drain_into	shell	adds the interval to the total and clears it
-rust/crates/host/src/metrics/histogram.rs	empty_like	shell	makes an empty histogram of the same range
-rust/crates/host/src/metrics/histogram.rs	lower_value	shell	scales histogram_step::mantissa by the power that exponent_at names
-rust/crates/host/src/metrics/histogram.rs	new	shell	makes the empty counters from a start time
-rust/crates/host/src/metrics/histogram.rs	nonzero_bounds	shell	reads the exponents of the first and last counted bin by histogram_step::exponent_at
-rust/crates/host/src/metrics/histogram.rs	percentile	shell	walks the bins up to the rank that histogram_step::rank_floor bounds
-rust/crates/host/src/metrics/histogram.rs	record	shell	counts one value in the bin or bucket that the verified histogram_step names
-rust/crates/host/src/metrics/histogram.rs	reset	shell	clears the counters
-rust/crates/host/src/metrics/histogram.rs	roll_step	shell	passes the time to poll; open callees: poll (host/src/metrics/step.rs)
-rust/crates/host/src/metrics/histogram.rs	rotate	shell	clears as many windows as histogram_step::rotations counts, each by next_window
-rust/crates/host/src/metrics/histogram.rs	sample	shell	swaps the active histogram for the cleared one
-rust/crates/host/src/metrics/histogram.rs	snapshot	shell	rotates the windows and reads their values
-rust/crates/host/src/metrics/histogram.rs	step_snapshot	shell	reads the pair of the step
-rust/crates/host/src/metrics/incidents.rs	counted	shell	looks up the series by the verified key predicate with the final slot as fallback
-rust/crates/host/src/metrics/incidents.rs	record	shell	increments the selected atomic counter and logs its registration status
-rust/crates/host/src/metrics/incidents.rs	register_incidents	shell	allocates the checked series charge and registers labels and a counter callback
-rust/crates/host/src/metrics/keeper_premises.rs	metrics	shell	reserves the gauge budget and converts the paired microsecond readings to seconds
-rust/crates/host/src/metrics/keeper_premises.rs	register_destroyed_store_answers	shell	registers the process counter with a single sample callback
-rust/crates/host/src/metrics/keeper_premises.rs	register_wall_gap	shell	installs the paired incident counters and the wall gap provider
-rust/crates/host/src/metrics/key_home.rs	metrics	shell	reserves and publishes a single silence gauge from the bucket clock
-rust/crates/host/src/metrics/meter.rs	add	shell	Adds the delta to the atomic counter.
-rust/crates/host/src/metrics/meter.rs	deregister	shell	Removes a registration under the surviving registry lock and drops it outside the lock.
-rust/crates/host/src/metrics/meter.rs	descriptor_size	shell	Folds descriptor labels through with_label.
-rust/crates/host/src/metrics/meter.rs	label_bytes	shell	Folds instrument sizes through scrape_bytes and reports overflow.
-rust/crates/host/src/metrics/meter.rs	record	shell	Reads the monotonic clock and records the duration at the bounded timestamp.
-rust/crates/host/src/metrics/meter.rs	register_counter	shell	Builds the counter cell and attaches its registration.
-rust/crates/host/src/metrics/meter.rs	register_gauge	shell	Builds the gauge cell and attaches its registration.
-rust/crates/host/src/metrics/meter.rs	register_meter	shell	Reserves checked descriptor bytes and inserts a unique descriptor under its next registration id.
-rust/crates/host/src/metrics/meter.rs	register_timer	shell	registers the timer that the handle records into; open callees: register_meter (this file), origin (host/src/key_births.rs)
-rust/crates/host/src/metrics/meter.rs	rows	shell	Samples the registered counter, gauge or timer and attaches registry labels.
-rust/crates/host/src/metrics/meter.rs	set	shell	one atomic store
-rust/crates/host/src/metrics/mod.rs	absorb	shell	drains the shards and records the samples in the order of their clock
-rust/crates/host/src/metrics/mod.rs	connection_event	shell	adds one to the counter of the event
-rust/crates/host/src/metrics/mod.rs	counter	shell	puts a count in the field that names it
-rust/crates/host/src/metrics/mod.rs	counter_rows	shell	lists each counter under its name
-rust/crates/host/src/metrics/mod.rs	drop	shell	ends a registration, or records the time that a timer ran
-rust/crates/host/src/metrics/mod.rs	execution_rows	shell	absorbs the shards and lists the timers and counters under one lock
-rust/crates/host/src/metrics/mod.rs	gauge	shell	puts a value in the field that names it
-rust/crates/host/src/metrics/mod.rs	memory_rows	shell	lists the three gauges of the budget
-rust/crates/host/src/metrics/mod.rs	metric_bytes	shell	adds up named_row_bytes and tagged_row_bytes over the tags
-rust/crates/host/src/metrics/mod.rs	metric_rows	shell	reserves the rows and lists each group in its order
-rust/crates/host/src/metrics/mod.rs	metrics	shell	collects the rows of each provider and lists them
-rust/crates/host/src/metrics/mod.rs	new	shell	reserves sample_bytes and registry_bytes before it allocates, and starts every counter at zero
-rust/crates/host/src/metrics/mod.rs	now_ms	shell	reads the clock and asks clock_ms
-rust/crates/host/src/metrics/mod.rs	overflow	shell	one fixed anomaly
-rust/crates/host/src/metrics/mod.rs	processor_rows	shell	lists the readings of the processor
-rust/crates/host/src/metrics/mod.rs	provided_rows	shell	copies the rows of the providers and names the node on those of its own
-rust/crates/host/src/metrics/mod.rs	provided_size	shell	adds up the rows and their bytes with with_part
-rust/crates/host/src/metrics/mod.rs	provider_snapshot	shell	reserves snapshot_bytes and copies the list of providers
-rust/crates/host/src/metrics/mod.rs	record_durable_commit_lag	shell	records the lag, or counts a clock that gave none
-rust/crates/host/src/metrics/mod.rs	record_duration	shell	pushes the sample where has_room says so, and otherwise empties the shards first
-rust/crates/host/src/metrics/mod.rs	record_error	shell	adds one to the counter of the error
-rust/crates/host/src/metrics/mod.rs	record_query_warning	shell	adds one to the counter of warnings
-rust/crates/host/src/metrics/mod.rs	record_staged_commit_lag	shell	records the lag, or counts a clock that gave none
-rust/crates/host/src/metrics/mod.rs	register_provider	shell	reserves the registration and stores it under the number of next_registration
-rust/crates/host/src/metrics/mod.rs	reserve_rows	shell	reserves what row_count and rows_bytes answer
-rust/crates/host/src/metrics/mod.rs	retain_first_series	shell	keeps the rows whose name and tags a set meets first
-rust/crates/host/src/metrics/mod.rs	roll_step	shell	rolls the timers, counters, meters and providers in this order
-rust/crates/host/src/metrics/mod.rs	sample	shell	awaits the rows of each provider and lists them
-rust/crates/host/src/metrics/mod.rs	sample_step	shell	awaits the step rows of each provider and lists them
-rust/crates/host/src/metrics/mod.rs	shard_index	shell	draws a ticket once for each thread and asks shard_of
-rust/crates/host/src/metrics/mod.rs	start_timer	shell	reads the clock and keeps it with the timer
-rust/crates/host/src/metrics/mod.rs	tags	shell	one tag that names the node
-rust/crates/host/src/metrics/mod.rs	timer_metric	shell	puts the parts of a snapshot in the fields that name them
-rust/crates/host/src/metrics/observed.rs	metrics	shell	asks rows for the totals
-rust/crates/host/src/metrics/observed.rs	now_ms	shell	reads the clock and leaves the milliseconds to clock_ms
-rust/crates/host/src/metrics/observed.rs	observe	shell	gives each counter its total
-rust/crates/host/src/metrics/observed.rs	register_observed_counters	shell	reserves what with_series sums and registers the provider
-rust/crates/host/src/metrics/observed.rs	rows	shell	reserves reading_bytes and copies the value of each counter
-rust/crates/host/src/metrics/observed.rs	sample_step	shell	asks rows for the last step
-rust/crates/host/src/metrics/observed.rs	with_series	shell	adds up the tags of one series by observed_step
-rust/crates/host/src/metrics/pending_retirements.rs	metrics	shell	Reserves scrape_bytes and converts the count and the age of the reading to the two gauges named by pending_retirements_step.
-rust/crates/host/src/metrics/pending_retirements.rs	register_pending_retirements	shell	Registers the two gauges for the process with the memory budget of the registry.
-rust/crates/host/src/metrics/processor.rs	load_average	shell	requests the platform load sample and filters invalid readings
-rust/crates/host/src/metrics/processor.rs	new	shell	captures the first available CPU sample
-rust/crates/host/src/metrics/processor.rs	parse_system_ticks	shell	parses the aggregate fields and delegates checked tick arithmetic
-rust/crates/host/src/metrics/processor.rs	process_cpu_time	shell	reads process usage through the platform API and converts its time fields
-rust/crates/host/src/metrics/processor.rs	read	shell	normalizes interval usage and advances the stored sample on clock progress
-rust/crates/host/src/metrics/processor.rs	sample	shell	collects process time and optional system counters at the injected tick
-rust/crates/host/src/metrics/processor.rs	system_ticks	shell	reads the first aggregate line from procfs
-rust/crates/host/src/metrics/root_sizes.rs	metrics	shell	Reserves the rows and gives one gauge for each root section.
-rust/crates/host/src/metrics/root_sizes.rs	register_root_sizes	shell	Registers the provider of the root section gauges for the process.
-rust/crates/host/src/metrics/row_dues.rs	gauges	shell	Emits the idle gauge and converts only confirmed ages to the two labelled gauges from row_dues_step.
-rust/crates/host/src/metrics/row_dues.rs	metrics	shell	Reserves scrape memory and converts the longest steps to gauges in seconds.
-rust/crates/host/src/metrics/row_dues.rs	register_row_dues	shell	Registers the runner and memory budget as a process metric provider.
-rust/crates/host/src/metrics/step.rs	add	shell	adds the amount to both floats and passes them to credited; tally_credited and wrapping_sum hold the integers
-rust/crates/host/src/metrics/step.rs	new	shell	starts a counter, an observed counter or a counted pair with no samples
-rust/crates/host/src/metrics/step.rs	observe	shell	credits the growth from observed_change and installs the new high-water mark
-rust/crates/host/src/metrics/step.rs	value	shell	reads a counter or a counted pair and installs the returned meter state
-rust/crates/host/src/metrics/trace.rs	admit_span	shell	reserves the bytes of a span and draws the identity that it needs
-rust/crates/host/src/metrics/trace.rs	attribute	shell	trace_step::refuses_attribute and attribute_charge decide whether a span keeps an attribute
-rust/crates/host/src/metrics/trace.rs	attribute_bytes	shell	sums the encoded lengths of one attribute
-rust/crates/host/src/metrics/trace.rs	attributes	shell	projects the attributes of a record
-rust/crates/host/src/metrics/trace.rs	close	shell	closes the queue
-rust/crates/host/src/metrics/trace.rs	decode_trace_request	shell	one prost decoding
-rust/crates/host/src/metrics/trace.rs	decode_trace_response	shell	one prost decoding
-rust/crates/host/src/metrics/trace.rs	drop	shell	trace_step::admits decides whether the queue takes a finished span; a receiver closes the queue
-rust/crates/host/src/metrics/trace.rs	encode_batch	shell	reserves trace_step::payload_charge and encodes the records of one request
-rust/crates/host/src/metrics/trace.rs	encode_trace_response	shell	one prost encoding
-rust/crates/host/src/metrics/trace.rs	exported_batch	shell	adds to one counter
-rust/crates/host/src/metrics/trace.rs	failed_batch	shell	adds to one counter
-rust/crates/host/src/metrics/trace.rs	funded	shell	reserves the charge of a span, or counts it as dropped
-rust/crates/host/src/metrics/trace.rs	nanos	shell	passes a time to trace_step::unix_nanos
-rust/crates/host/src/metrics/trace.rs	new	shell	refuses an empty queue, and reserves trace_step::queue_charge
-rust/crates/host/src/metrics/trace.rs	next	shell	receives one record
-rust/crates/host/src/metrics/trace.rs	of	shell	the owned value of one recorded attribute; trace_step::signed bounds an integer
-rust/crates/host/src/metrics/trace.rs	otlp	shell	projects a record onto its OTLP message
-rust/crates/host/src/metrics/trace.rs	overflow	shell	one size error
-rust/crates/host/src/metrics/trace.rs	random	shell	fills one identity from the source of randomness
-rust/crates/host/src/metrics/trace.rs	register_trace_stats	shell	registers the counters
-rust/crates/host/src/metrics/trace.rs	size	shell	one size error
-rust/crates/host/src/metrics/trace.rs	span_bytes	shell	sums the bounds of a span from trace_step::span_base
-rust/crates/host/src/metrics/trace.rs	start	shell	draws the identity of a span and reserves trace_step::span_charge
-rust/crates/host/src/metrics/trace.rs	stats	shell	three atomic loads; open callees: load (host/src/logging/template.rs)
-rust/crates/host/src/metrics/trace.rs	text	shell	projects the text of a value
-rust/crates/host/src/metrics/trace.rs	try_next	shell	receives one record without waiting
-rust/crates/host/src/metrics/untaken_jobs.rs	register_untaken_jobs	shell	registers the series with a reader of the counts, whose order is proved
-rust/crates/host/src/metrics/untaken_jobs.rs	series	shell	makes one series of each kind, in the proved order of the kinds
-rust/crates/host/src/metrics/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
-rust/crates/host/src/otlp.rs	encode	shell	Encodes the request, drops it and settles a lease that nobody shares to the bytes held.
-rust/crates/host/src/otlp.rs	read	shell	Reads the body inside the reserved decode_room and decodes one that is not is_silent.
-rust/crates/host/src/otlp.rs	refused	shell	Names the status in the refusal that the caller makes.
-rust/crates/host/src/otlp.rs	stated_wait	shell	Reads the retry-after header as seconds. Another form states no wait, and wait_seconds then backs off.
-rust/crates/host/src/otlp.rs	unavailable	shell	Names the one refusal of a delivery that did not end in time.
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	batch_size	shell	stops at the first point outside the checked request bounds
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	datum	shell	maps the point units and dimensions into the AWS SDK builder
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	invalid	shell	attaches the CloudWatch export anomaly code to the supplied diagnostic
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	open	shell	reserves the namespace charge and builds the scoped AWS client
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	publish	shell	reserves and sends each admitted batch and returns the first failure
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	request_size	shell	folds string charges over point names and tags
+rust/crates/telemetry/src/metric_export/cloudwatch.rs	send_batch	shell	applies the request deadline and maps transport failures
+rust/crates/telemetry/src/metric_export/mod.rs	carry_out	shell	runs the act that Stepping::turn chose; open callees: roll (this file), publish_due (this file), finish_step (this file), close_registry (this file)
+rust/crates/telemetry/src/metric_export/mod.rs	close	shell	one cancellation
+rust/crates/telemetry/src/metric_export/mod.rs	close_registry	shell	rolls the registry a last time, starts every destination and joins them
+rust/crates/telemetry/src/metric_export/mod.rs	drop	shell	passes the call to close
+rust/crates/telemetry/src/metric_export/mod.rs	ended	shell	clears the busy mark of one destination and reports the result
+rust/crates/telemetry/src/metric_export/mod.rs	finish_step	shell	owes_step decides which destinations are started again
+rust/crates/telemetry/src/metric_export/mod.rs	hear	shell	passes the event on, logs a deadline and settles a publication
+rust/crates/telemetry/src/metric_export/mod.rs	incident_series	shell	names one series for the incident lines and one for each kind of unexplained change
+rust/crates/telemetry/src/metric_export/mod.rs	invalid	shell	words an export anomaly
+rust/crates/telemetry/src/metric_export/mod.rs	join	shell	awaits every publication that runs
+rust/crates/telemetry/src/metric_export/mod.rs	open	shell	reserved_bytes, stream_bytes and first_delay_ms decide the sizes and the delay; opens each configured destination
+rust/crates/telemetry/src/metric_export/mod.rs	open_cloudwatch	shell	opens the client that the build has, or refuses
+rust/crates/telemetry/src/metric_export/mod.rs	placed	shell	copies the names of the node identity
+rust/crates/telemetry/src/metric_export/mod.rs	publish_due	shell	takes_turn answers for each destination whether to start it
+rust/crates/telemetry/src/metric_export/mod.rs	report	shell	logs a failed publication
+rust/crates/telemetry/src/metric_export/mod.rs	roll	shell	step_of decides the step; moves the next roll past now and rolls the registry
+rust/crates/telemetry/src/metric_export/mod.rs	run	shell	runs the step loop and every cumulative stream together; open callees: take (host/src/config/yaml.rs), run_steps (this file)
+rust/crates/telemetry/src/metric_export/mod.rs	run_steps	shell	exports decides; hands the desk to the stepping loop
+rust/crates/telemetry/src/metric_export/mod.rs	sources	shell	is_closing decides the source of the close; names each source with the instant that it waits for
+rust/crates/telemetry/src/metric_export/mod.rs	start	shell	starts the publication of one destination
+rust/crates/telemetry/src/metric_export/mod.rs	step_ms	shell	elapsed_ms decides; reads the clock
+rust/crates/telemetry/src/metric_export/mod.rs	stream_bytes	shell	lengthened and stream_bytes of export_step decide
+rust/crates/telemetry/src/metric_export/mod.rs	takes_turn	shell	samples_now decides; moves the next turn past now
+rust/crates/telemetry/src/metric_export/mod.rs	told_at	shell	waits for the given instant, or for ever without one
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	add	shell	adds what gained tells to the two counters
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	append_point	shell	pairs each OTLP kind with its catalog kind and refuses any other pair
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	decode	shell	reads the partial success and translates point_count
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	empty_metric	shell	names the OTLP message of each kind and follows monotonic
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	encode	shell	reserves encoded_bound, then groups the rows by name and refuses two units of one name
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	encoded_bound	shell	folds base_bytes, row_bytes and tag_bytes over the rows, then reserved_bytes
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	kind_of	shell	names the kind of each catalog metric
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	new	shell	builds the resource attributes and the publisher
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	next_tick	shell	translates pending_tick
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	note	shell	counts and logs a failed publication
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	register	shell	names the three counters of a destination
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	settle	shell	follows settled or abandoned, then tells the counters what gained says
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	summary_point	shell	translates point_count, then builds the point
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	timer_point	shell	translates point_count and buckets_hold, then builds the point
+rust/crates/telemetry/src/metric_export/otlp/mod.rs	unit_name	shell	says which catalog unit is which, and follows declared and unit_label
+rust/crates/telemetry/src/metric_export/points.rs	add	shell	leaves out what is_no_number names, charges the point and pushes it
+rust/crates/telemetry/src/metric_export/points.rs	bytes	shell	sums the text of the name and the tags with named_bytes and tagged_bytes
+rust/crates/telemetry/src/metric_export/points.rs	dimensions	shell	keeps the tags that takes_tag names, each cut to its length
+rust/crates/telemetry/src/metric_export/points.rs	from_catalog	shell	names the CloudWatch unit of each catalog unit
+rust/crates/telemetry/src/metric_export/points.rs	java_whitespace	shell	hands java_white the code point and what Unicode says of it
+rust/crates/telemetry/src/metric_export/points.rs	milliseconds	shell	divides nanoseconds by a million, in floating point
+rust/crates/telemetry/src/metric_export/points.rs	new	shell	adds the points of each metric under one credit
+rust/crates/telemetry/src/metric_export/points.rs	percentiles	shell	adds one point for each percentile
+rust/crates/telemetry/src/metric_export/points.rs	points	shell	names the points of each kind of meter
+rust/crates/telemetry/src/metric_export/points.rs	size_error	shell	answers the one anomaly of a size that overflows
+rust/crates/telemetry/src/metric_export/points.rs	summary	shell	adds the sum and the count, and the average and the maximum where shows_extremes says so
+rust/crates/telemetry/src/metric_export/points.rs	truncate_utf16	shell	takes characters while units_after leaves room
+rust/crates/telemetry/src/metrics/accept.rs	counted	shell	reads the counter of each total
+rust/crates/telemetry/src/metrics/accept.rs	listed	shell	counts up from zero until total_at ends the list
+rust/crates/telemetry/src/metrics/accept.rs	register_accept	shell	tags the name of each total with the listener and registers them in the order of total_at
+rust/crates/telemetry/src/metrics/accept.rs	totals	shell	reads each total in the order of total_at
+rust/crates/host/src/meters/awaited_births.rs	metrics	shell	reads the births once; shown, name_of and measure of the verified awaited_births_step decide
+rust/crates/host/src/meters/awaited_births.rs	register_awaited_births	shell	registers the provider of both gauges for the process
+rust/crates/host/src/meters/due_failures.rs	register_due_failures	shell	registers series with the totals of the runner
+rust/crates/host/src/meters/due_failures.rs	series	shell	names each total by series_name and tags
+rust/crates/telemetry/src/metrics/histogram.rs	add	shell	adds the bins of another histogram
+rust/crates/telemetry/src/metrics/histogram.rs	bin_of	shell	joins raw_exponent, has_bins, cover, sixteenth and bin of the verified histogram_step
+rust/crates/telemetry/src/metrics/histogram.rs	cover	shell	takes the range that histogram_step::cover answers
+rust/crates/telemetry/src/metrics/histogram.rs	drain_into	shell	adds the interval to the total and clears it
+rust/crates/telemetry/src/metrics/histogram.rs	empty_like	shell	makes an empty histogram of the same range
+rust/crates/telemetry/src/metrics/histogram.rs	lower_value	shell	scales histogram_step::mantissa by the power that exponent_at names
+rust/crates/telemetry/src/metrics/histogram.rs	new	shell	makes the empty counters from a start time
+rust/crates/telemetry/src/metrics/histogram.rs	nonzero_bounds	shell	reads the exponents of the first and last counted bin by histogram_step::exponent_at
+rust/crates/telemetry/src/metrics/histogram.rs	percentile	shell	walks the bins up to the rank that histogram_step::rank_floor bounds
+rust/crates/telemetry/src/metrics/histogram.rs	record	shell	counts one value in the bin or bucket that the verified histogram_step names
+rust/crates/telemetry/src/metrics/histogram.rs	reset	shell	clears the counters
+rust/crates/telemetry/src/metrics/histogram.rs	roll_step	shell	passes the time to poll; open callees: poll (host/src/metrics/step.rs)
+rust/crates/telemetry/src/metrics/histogram.rs	rotate	shell	clears as many windows as histogram_step::rotations counts, each by next_window
+rust/crates/telemetry/src/metrics/histogram.rs	sample	shell	swaps the active histogram for the cleared one
+rust/crates/telemetry/src/metrics/histogram.rs	snapshot	shell	rotates the windows and reads their values
+rust/crates/telemetry/src/metrics/histogram.rs	step_snapshot	shell	reads the pair of the step
+rust/crates/telemetry/src/metrics/incidents.rs	counted	shell	looks up the series by the verified key predicate with the final slot as fallback
+rust/crates/telemetry/src/metrics/incidents.rs	record	shell	increments the selected atomic counter and logs its registration status
+rust/crates/telemetry/src/metrics/incidents.rs	register_incidents	shell	allocates the checked series charge and registers labels and a counter callback
+rust/crates/host/src/meters/keeper_premises.rs	metrics	shell	reserves the gauge budget and converts the paired microsecond readings to seconds
+rust/crates/host/src/meters/keeper_premises.rs	register_destroyed_store_answers	shell	registers the process counter with a single sample callback
+rust/crates/host/src/meters/keeper_premises.rs	register_wall_gap	shell	installs the paired incident counters and the wall gap provider
+rust/crates/host/src/meters/key_home.rs	metrics	shell	reserves and publishes a single silence gauge from the bucket clock
+rust/crates/telemetry/src/metrics/meter.rs	add	shell	Adds the delta to the atomic counter.
+rust/crates/telemetry/src/metrics/meter.rs	deregister	shell	Removes a registration under the surviving registry lock and drops it outside the lock.
+rust/crates/telemetry/src/metrics/meter.rs	descriptor_size	shell	Folds descriptor labels through with_label.
+rust/crates/telemetry/src/metrics/meter.rs	label_bytes	shell	Folds instrument sizes through scrape_bytes and reports overflow.
+rust/crates/telemetry/src/metrics/meter.rs	record	shell	Reads the monotonic clock and records the duration at the bounded timestamp.
+rust/crates/telemetry/src/metrics/meter.rs	register_counter	shell	Builds the counter cell and attaches its registration.
+rust/crates/telemetry/src/metrics/meter.rs	register_gauge	shell	Builds the gauge cell and attaches its registration.
+rust/crates/telemetry/src/metrics/meter.rs	register_meter	shell	Reserves checked descriptor bytes and inserts a unique descriptor under its next registration id.
+rust/crates/telemetry/src/metrics/meter.rs	register_timer	shell	registers the timer that the handle records into; open callees: register_meter (this file), origin (host/src/key_births.rs)
+rust/crates/telemetry/src/metrics/meter.rs	rows	shell	Samples the registered counter, gauge or timer and attaches registry labels.
+rust/crates/telemetry/src/metrics/meter.rs	set	shell	one atomic store
+rust/crates/telemetry/src/metrics/mod.rs	absorb	shell	drains the shards and records the samples in the order of their clock
+rust/crates/telemetry/src/metrics/mod.rs	connection_event	shell	adds one to the counter of the event
+rust/crates/telemetry/src/metrics/mod.rs	counter	shell	puts a count in the field that names it
+rust/crates/telemetry/src/metrics/mod.rs	counter_rows	shell	lists each counter under its name
+rust/crates/telemetry/src/metrics/mod.rs	drop	shell	ends a registration, or records the time that a timer ran
+rust/crates/telemetry/src/metrics/mod.rs	execution_rows	shell	absorbs the shards and lists the timers and counters under one lock
+rust/crates/telemetry/src/metrics/mod.rs	gauge	shell	puts a value in the field that names it
+rust/crates/telemetry/src/metrics/mod.rs	memory_rows	shell	lists the three gauges of the budget
+rust/crates/telemetry/src/metrics/mod.rs	metric_bytes	shell	adds up named_row_bytes and tagged_row_bytes over the tags
+rust/crates/telemetry/src/metrics/mod.rs	metric_rows	shell	reserves the rows and lists each group in its order
+rust/crates/telemetry/src/metrics/mod.rs	metrics	shell	collects the rows of each provider and lists them
+rust/crates/telemetry/src/metrics/mod.rs	new	shell	reserves sample_bytes and registry_bytes before it allocates, and starts every counter at zero
+rust/crates/telemetry/src/metrics/mod.rs	now_ms	shell	reads the clock and asks clock_ms
+rust/crates/telemetry/src/metrics/mod.rs	overflow	shell	one fixed anomaly
+rust/crates/telemetry/src/metrics/mod.rs	processor_rows	shell	lists the readings of the processor
+rust/crates/telemetry/src/metrics/mod.rs	provided_rows	shell	copies the rows of the providers and names the node on those of its own
+rust/crates/telemetry/src/metrics/mod.rs	provided_size	shell	adds up the rows and their bytes with with_part
+rust/crates/telemetry/src/metrics/mod.rs	provider_snapshot	shell	reserves snapshot_bytes and copies the list of providers
+rust/crates/telemetry/src/metrics/mod.rs	record_durable_commit_lag	shell	records the lag, or counts a clock that gave none
+rust/crates/telemetry/src/metrics/mod.rs	record_duration	shell	pushes the sample where has_room says so, and otherwise empties the shards first
+rust/crates/telemetry/src/metrics/mod.rs	record_error	shell	adds one to the counter of the error
+rust/crates/telemetry/src/metrics/mod.rs	record_query_warning	shell	adds one to the counter of warnings
+rust/crates/telemetry/src/metrics/mod.rs	record_staged_commit_lag	shell	records the lag, or counts a clock that gave none
+rust/crates/telemetry/src/metrics/mod.rs	register_provider	shell	reserves the registration and stores it under the number of next_registration
+rust/crates/telemetry/src/metrics/mod.rs	reserve_rows	shell	reserves what row_count and rows_bytes answer
+rust/crates/telemetry/src/metrics/mod.rs	retain_first_series	shell	keeps the rows whose name and tags a set meets first
+rust/crates/telemetry/src/metrics/mod.rs	roll_step	shell	rolls the timers, counters, meters and providers in this order
+rust/crates/telemetry/src/metrics/mod.rs	sample	shell	awaits the rows of each provider and lists them
+rust/crates/telemetry/src/metrics/mod.rs	sample_step	shell	awaits the step rows of each provider and lists them
+rust/crates/telemetry/src/metrics/mod.rs	shard_index	shell	draws a ticket once for each thread and asks shard_of
+rust/crates/telemetry/src/metrics/mod.rs	start_timer	shell	reads the clock and keeps it with the timer
+rust/crates/telemetry/src/metrics/mod.rs	tags	shell	one tag that names the node
+rust/crates/telemetry/src/metrics/mod.rs	timer_metric	shell	puts the parts of a snapshot in the fields that name them
+rust/crates/telemetry/src/metrics/observed.rs	metrics	shell	asks rows for the totals
+rust/crates/telemetry/src/metrics/observed.rs	now_ms	shell	reads the clock and leaves the milliseconds to clock_ms
+rust/crates/telemetry/src/metrics/observed.rs	observe	shell	gives each counter its total
+rust/crates/telemetry/src/metrics/observed.rs	register_observed_counters	shell	reserves what with_series sums and registers the provider
+rust/crates/telemetry/src/metrics/observed.rs	rows	shell	reserves reading_bytes and copies the value of each counter
+rust/crates/telemetry/src/metrics/observed.rs	sample_step	shell	asks rows for the last step
+rust/crates/telemetry/src/metrics/observed.rs	with_series	shell	adds up the tags of one series by observed_step
+rust/crates/host/src/meters/pending_retirements.rs	metrics	shell	Reserves scrape_bytes and converts the count and the age of the reading to the two gauges named by pending_retirements_step.
+rust/crates/host/src/meters/pending_retirements.rs	register_pending_retirements	shell	Registers the two gauges for the process with the memory budget of the registry.
+rust/crates/telemetry/src/metrics/processor.rs	load_average	shell	requests the platform load sample and filters invalid readings
+rust/crates/telemetry/src/metrics/processor.rs	new	shell	captures the first available CPU sample
+rust/crates/telemetry/src/metrics/processor.rs	parse_system_ticks	shell	parses the aggregate fields and delegates checked tick arithmetic
+rust/crates/telemetry/src/metrics/processor.rs	process_cpu_time	shell	reads process usage through the platform API and converts its time fields
+rust/crates/telemetry/src/metrics/processor.rs	read	shell	normalizes interval usage and advances the stored sample on clock progress
+rust/crates/telemetry/src/metrics/processor.rs	sample	shell	collects process time and optional system counters at the injected tick
+rust/crates/telemetry/src/metrics/processor.rs	system_ticks	shell	reads the first aggregate line from procfs
+rust/crates/host/src/meters/root_sizes.rs	metrics	shell	Reserves the rows and gives one gauge for each root section.
+rust/crates/host/src/meters/root_sizes.rs	register_root_sizes	shell	Registers the provider of the root section gauges for the process.
+rust/crates/host/src/meters/row_dues.rs	gauges	shell	Emits the idle gauge and converts only confirmed ages to the two labelled gauges from row_dues_step.
+rust/crates/host/src/meters/row_dues.rs	metrics	shell	Reserves scrape memory and converts the longest steps to gauges in seconds.
+rust/crates/host/src/meters/row_dues.rs	register_row_dues	shell	Registers the runner and memory budget as a process metric provider.
+rust/crates/telemetry/src/metrics/step.rs	add	shell	adds the amount to both floats and passes them to credited; tally_credited and wrapping_sum hold the integers
+rust/crates/telemetry/src/metrics/step.rs	new	shell	starts a counter, an observed counter or a counted pair with no samples
+rust/crates/telemetry/src/metrics/step.rs	observe	shell	credits the growth from observed_change and installs the new high-water mark
+rust/crates/telemetry/src/metrics/step.rs	value	shell	reads a counter or a counted pair and installs the returned meter state
+rust/crates/telemetry/src/metrics/trace.rs	admit_span	shell	reserves the bytes of a span and draws the identity that it needs
+rust/crates/telemetry/src/metrics/trace.rs	attribute	shell	trace_step::refuses_attribute and attribute_charge decide whether a span keeps an attribute
+rust/crates/telemetry/src/metrics/trace.rs	attribute_bytes	shell	sums the encoded lengths of one attribute
+rust/crates/telemetry/src/metrics/trace.rs	attributes	shell	projects the attributes of a record
+rust/crates/telemetry/src/metrics/trace.rs	close	shell	closes the queue
+rust/crates/telemetry/src/metrics/trace.rs	decode_trace_request	shell	one prost decoding
+rust/crates/telemetry/src/metrics/trace.rs	decode_trace_response	shell	one prost decoding
+rust/crates/telemetry/src/metrics/trace.rs	drop	shell	trace_step::admits decides whether the queue takes a finished span; a receiver closes the queue
+rust/crates/telemetry/src/metrics/trace.rs	encode_batch	shell	reserves trace_step::payload_charge and encodes the records of one request
+rust/crates/telemetry/src/metrics/trace.rs	encode_trace_response	shell	one prost encoding
+rust/crates/telemetry/src/metrics/trace.rs	exported_batch	shell	adds to one counter
+rust/crates/telemetry/src/metrics/trace.rs	failed_batch	shell	adds to one counter
+rust/crates/telemetry/src/metrics/trace.rs	funded	shell	reserves the charge of a span, or counts it as dropped
+rust/crates/telemetry/src/metrics/trace.rs	nanos	shell	passes a time to trace_step::unix_nanos
+rust/crates/telemetry/src/metrics/trace.rs	new	shell	refuses an empty queue, and reserves trace_step::queue_charge
+rust/crates/telemetry/src/metrics/trace.rs	next	shell	receives one record
+rust/crates/telemetry/src/metrics/trace.rs	of	shell	the owned value of one recorded attribute; trace_step::signed bounds an integer
+rust/crates/telemetry/src/metrics/trace.rs	otlp	shell	projects a record onto its OTLP message
+rust/crates/telemetry/src/metrics/trace.rs	overflow	shell	one size error
+rust/crates/telemetry/src/metrics/trace.rs	random	shell	fills one identity from the source of randomness
+rust/crates/telemetry/src/metrics/trace.rs	register_trace_stats	shell	registers the counters
+rust/crates/telemetry/src/metrics/trace.rs	size	shell	one size error
+rust/crates/telemetry/src/metrics/trace.rs	span_bytes	shell	sums the bounds of a span from trace_step::span_base
+rust/crates/telemetry/src/metrics/trace.rs	start	shell	draws the identity of a span and reserves trace_step::span_charge
+rust/crates/telemetry/src/metrics/trace.rs	stats	shell	three atomic loads; open callees: load (host/src/logging/template.rs)
+rust/crates/telemetry/src/metrics/trace.rs	text	shell	projects the text of a value
+rust/crates/telemetry/src/metrics/trace.rs	try_next	shell	receives one record without waiting
+rust/crates/host/src/meters/untaken_jobs.rs	register_untaken_jobs	shell	registers the series with a reader of the counts, whose order is proved
+rust/crates/host/src/meters/untaken_jobs.rs	series	shell	makes one series of each kind, in the proved order of the kinds
+rust/crates/host/src/meters/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
+rust/crates/telemetry/src/otlp.rs	encode	shell	Encodes the request, drops it and settles a lease that nobody shares to the bytes held.
+rust/crates/telemetry/src/otlp.rs	read	shell	Reads the body inside the reserved decode_room and decodes one that is not is_silent.
+rust/crates/telemetry/src/otlp.rs	refused	shell	Names the status in the refusal that the caller makes.
+rust/crates/telemetry/src/otlp.rs	stated_wait	shell	Reads the retry-after header as seconds. Another form states no wait, and wait_seconds then backs off.
+rust/crates/telemetry/src/otlp.rs	unavailable	shell	Names the one refusal of a delivery that did not end in time.
 rust/crates/host/src/peer_cache_server.rs	attach_peer_cache	shell	puts the transport of the peers behind the cache
 rust/crates/host/src/peer_cache_server.rs	checkout	shell	the live check decides; takes an idle channel of the same route or dials
 rust/crates/host/src/peer_cache_server.rs	fetch	shell	passes the range with the limit of a range
@@ -20720,14 +20720,14 @@ rust/crates/host/src/second_key_bucket.rs	put_retired	shell	forwards the retirem
 rust/crates/host/src/second_key_bucket.rs	reading	shell	samples the counter and the time since the last answer
 rust/crates/host/src/second_key_bucket.rs	versioning	shell	forwards the version query and observes its reply
 rust/crates/host/src/spec.rs	new	shell	listener_step::judge rules on both addresses with their loopback flags, and each ruling has one answer
-rust/crates/host/src/tracing.rs	account_batch	shell	applies delivery_counts to receiver counters or reports a failed request
-rust/crates/host/src/tracing.rs	close	shell	closes the recorder and cancels the drain; open callees: close (host/src/runtime.rs)
-rust/crates/host/src/tracing.rs	decode	shell	decodes OTLP partial success and logs the rejection or warning selected by tracing_step
-rust/crates/host/src/tracing.rs	drop	shell	passes the call to close
-rust/crates/host/src/tracing.rs	export	shell	encodes one batch and passes it to otlp::send; open callees: encode_batch (host/src/metrics/trace.rs)
-rust/crates/host/src/tracing.rs	invalid	shell	wraps a trace transport failure with the tracing export anomaly code
-rust/crates/host/src/tracing.rs	open	shell	reserves the checked tracing_step allocation and connects the recorder to its receiver
-rust/crates/host/src/tracing.rs	size_error	shell	reports a checked allocation overflow through invalid
+rust/crates/telemetry/src/tracing.rs	account_batch	shell	applies delivery_counts to receiver counters or reports a failed request
+rust/crates/telemetry/src/tracing.rs	close	shell	closes the recorder and cancels the drain; open callees: close (host/src/runtime.rs)
+rust/crates/telemetry/src/tracing.rs	decode	shell	decodes OTLP partial success and logs the rejection or warning selected by tracing_step
+rust/crates/telemetry/src/tracing.rs	drop	shell	passes the call to close
+rust/crates/telemetry/src/tracing.rs	export	shell	encodes one batch and passes it to otlp::send; open callees: encode_batch (host/src/metrics/trace.rs)
+rust/crates/telemetry/src/tracing.rs	invalid	shell	wraps a trace transport failure with the tracing export anomaly code
+rust/crates/telemetry/src/tracing.rs	open	shell	reserves the checked tracing_step allocation and connects the recorder to its receiver
+rust/crates/telemetry/src/tracing.rs	size_error	shell	reports a checked allocation overflow through invalid
 rust/crates/host/src/worker.rs	telemetry	shell	Opens no registry unless has_reader holds, else registers the cache, accept and incident series and opens the exporter.
 rust/crates/iam/src/key_home.rs	allow	shell	puts each value in the field of an allowing statement
 rust/crates/iam/src/key_home.rs	arns	shell	joins the buckets of the home that home_of names with a pattern; needs_pool tells whether a pool is due

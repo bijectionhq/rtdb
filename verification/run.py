@@ -1095,7 +1095,7 @@ def main():
         "rust/crates/catalog/src/trie_catalog.rs",
         "rust/crates/catalog/tests/catalogs.rs",
         "rust/crates/erasure/src/incidents.rs",
-        "rust/crates/host/src/metrics/incidents.rs",
+        "rust/crates/telemetry/src/metrics/incidents.rs",
         "rust/crates/writer/src/incidents.rs",
         "rust/crates/fold-persisted/src/partition.rs",
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs",

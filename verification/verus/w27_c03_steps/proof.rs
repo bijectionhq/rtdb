@@ -23,7 +23,7 @@ mod collection_step;
 #[path = "../../../rust/crates/effects/src/actor/exclusive.rs"]
 pub mod exclusive;
 pub mod actor { pub use crate::exclusive; }
-#[path = "../../../rust/crates/host/src/metric_export/stepping.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/stepping.rs"]
 mod stepping;
 
 #[path = "../../../rust/crates/columnar/src/builders/bit_run.rs"]

@@ -2,7 +2,7 @@
   "summary": "Pure decisions of the URI grammar, JSON log templates, certified Cell points, stored unit ranges, the log tier's feed and family subject scans.",
   "caller_sources": [
     "rust/crates/value/src/uri.rs",
-    "rust/crates/host/src/logging/template.rs",
+    "rust/crates/telemetry/src/logging/template.rs",
     "rust/crates/recovery-proof/src/cell.rs",
     "rust/crates/recovery-proof/src/verified.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
@@ -39,21 +39,21 @@
     "proof::uri_step::groups_complete": "rust/crates/value/src/uri/uri_step.rs",
     "proof::uri_step::authority_shape": "rust/crates/value/src/uri/uri_step.rs",
     "proof::uri_step::labels_end": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::template_step::offset_seconds": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::offset_clock": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::zone_form": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::field_supported": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::date_form": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::severity_code": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::template_source": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::template_fits": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::epoch_divisor": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::epoch_form": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::counted": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::offset_shape": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::quoted": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::pattern_char": "rust/crates/host/src/logging/template/template_step.rs",
-    "proof::template_step::regex_char": "rust/crates/host/src/logging/template/template_step.rs",
+    "proof::template_step::offset_seconds": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::offset_clock": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::zone_form": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::field_supported": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::date_form": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::severity_code": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::template_source": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::template_fits": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::epoch_divisor": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::epoch_form": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::counted": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::offset_shape": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::quoted": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::pattern_char": "rust/crates/telemetry/src/logging/template/template_step.rs",
+    "proof::template_step::regex_char": "rust/crates/telemetry/src/logging/template/template_step.rs",
     "proof::cell_step::birth_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::witness_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::manifest_admitted": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -550,14 +550,14 @@
       "defect": "Turns an offset west of UTC into one east of it.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "Some(if east { seconds } else { -seconds })",
           "replace": "Some(if east { seconds } else { seconds })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "offset_seconds",
           "category": "postcondition not satisfied"
         }
@@ -567,14 +567,14 @@
       "defect": "Gives the minutes of the whole offset instead of those past the hour.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "seconds % 3600 / 60)",
           "replace": "seconds / 60)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "offset_clock",
           "category": "postcondition not satisfied"
         }
@@ -584,14 +584,14 @@
       "defect": "Writes UTC as `Z` for the lower-case letter only.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "    if letter == 'X' && offset == 0 {",
           "replace": "    if letter == 'x' && offset == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "zone_form",
           "category": "postcondition not satisfied"
         }
@@ -601,14 +601,14 @@
       "defect": "Admits ten digits of a second's fraction.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "        'S' => count <= 9,",
           "replace": "        'S' => count <= 10,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "field_supported",
           "category": "postcondition not satisfied"
         }
@@ -618,14 +618,14 @@
       "defect": "Writes the hour of the day where the format asks for that of its half.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "        'h' => Some(DateForm::HalfDayHour),",
           "replace": "        'h' => Some(DateForm::Hour),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "date_form",
           "category": "postcondition not satisfied"
         }
@@ -635,14 +635,14 @@
       "defect": "Gives a warning the severity of an error.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "else if warn { 4 }",
           "replace": "else if warn { 3 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "severity_code",
           "category": "postcondition not satisfied"
         }
@@ -652,14 +652,14 @@
       "defect": "Reads an unknown bundled name as a file.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "    else if own_scheme { Source::Unknown }",
           "replace": "    else if own_scheme { Source::File }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "template_source",
           "category": "postcondition not satisfied"
         }
@@ -669,14 +669,14 @@
       "defect": "Refuses a template of the greatest size.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "    length <= most\n",
           "replace": "    length < most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "template_fits",
           "category": "postcondition not satisfied"
         }
@@ -686,14 +686,14 @@
       "defect": "Counts seconds in milliseconds.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "EpochUnit::SecsNanos => 1_000_000_000,",
           "replace": "EpochUnit::SecsNanos => 1_000_000,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "epoch_divisor",
           "category": "postcondition not satisfied"
         }
@@ -703,14 +703,14 @@
       "defect": "Writes a rounded epoch with its fraction.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "if rounded { EpochForm::Whole } else { EpochForm::Fraction }",
           "replace": "if rounded { EpochForm::Fraction } else { EpochForm::Fraction }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "epoch_form",
           "category": "postcondition not satisfied"
         }
@@ -720,14 +720,14 @@
       "defect": "Starts every counter at zero.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "    start as i128 + counter as i128",
           "replace": "    counter as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "Reads four digits as hours.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "        4 => OffsetShape::HoursMinutes,",
           "replace": "        4 => OffsetShape::Hours,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "offset_shape",
           "category": "postcondition not satisfied"
         }
@@ -754,14 +754,14 @@
       "defect": "Ends a text at two quotes.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "        (true, true) => Quoted::Doubled,",
           "replace": "        (true, true) => Quoted::End,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "quoted",
           "category": "postcondition not satisfied"
         }
@@ -771,14 +771,14 @@
       "defect": "Ends the outer pattern at a brace.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "    if nested && character == '}' {",
           "replace": "    if character == '}' {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "pattern_char",
           "category": "postcondition not satisfied"
         }
@@ -788,14 +788,14 @@
       "defect": "Takes a refused character for itself.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "find": "'^' | '$' => RegexChar::Refused,",
           "replace": "'^' | '$' => RegexChar::Literal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/template/template_step.rs",
+          "file": "rust/crates/telemetry/src/logging/template/template_step.rs",
           "function": "regex_char",
           "category": "postcondition not satisfied"
         }

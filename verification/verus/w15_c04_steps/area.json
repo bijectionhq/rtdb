@@ -5,7 +5,7 @@
     "rust/crates/database/src/ordered_reads.rs",
     "rust/crates/sql-indexes/src/common.rs",
     "rust/crates/cell-records/src/records/principal_receipt_births.rs",
-    "rust/crates/host/src/metrics/histogram.rs",
+    "rust/crates/telemetry/src/metrics/histogram.rs",
     "rust/crates/cell/src/control/balancer/pressure.rs",
     "rust/crates/cell/src/control/balancer.rs"
   ],
@@ -61,21 +61,21 @@
     "proof::births_step::keeps_tenure": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
     "proof::births_step::lease_stands": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
     "proof::births_step::tries_again": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::histogram_step::exponent_at": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::mantissa": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::raw_exponent": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::sixteenth": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::has_bins": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::bin": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::turn": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::cover": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::rank_floor": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::lowest": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::highest": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::rotations": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::window_start": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::next_window": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
-    "proof::histogram_step::capped_nanos": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::exponent_at": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::mantissa": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::raw_exponent": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::sixteenth": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::has_bins": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::bin": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::turn": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::cover": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::rank_floor": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::lowest": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::highest": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::rotations": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::window_start": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::next_window": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
+    "proof::histogram_step::capped_nanos": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
     "proof::balancer_step::is_overdue": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::balancer_step::first_look": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::balancer_step::still_waits": "rust/crates/cell/src/control/balancer/balancer_step.rs",
@@ -860,14 +860,14 @@
       "defect": "Gives each bin the smallest exponent.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "    minimum + ((index - 1) / 16) as i32\n",
           "replace": "    minimum\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "exponent_at",
           "category": "postcondition not satisfied"
         }
@@ -877,14 +877,14 @@
       "defect": "Moves each bin on by one sixteenth.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "-> usize {\n    16 + (index - 1) % 16\n",
           "replace": "-> usize {\n    16 + index % 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "mantissa",
           "category": "postcondition not satisfied"
         }
@@ -894,14 +894,14 @@
       "defect": "Doubles each value.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "as i32 - 1023\n}",
           "replace": "as i32 - 1022\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "raw_exponent",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "Counts every value in the first bin of its exponent.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "    ((bits >> 48u64) & 15u64) as usize\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "sixteenth",
           "category": "postcondition not satisfied"
         }
@@ -928,14 +928,14 @@
       "defect": "Finds a place for the exponent after the last.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "exponent < minimum + ((bins - 1) / 16) as i32",
           "replace": "exponent <= minimum + ((bins - 1) / 16) as i32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "has_bins",
           "category": "postcondition not satisfied"
         }
@@ -945,14 +945,14 @@
       "defect": "Counts the smallest value among the zeros.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "    1 + (exponent - minimum) as usize * 16 + sixteenth\n",
           "replace": "    (exponent - minimum) as usize * 16 + sixteenth\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "bin",
           "category": "postcondition not satisfied"
         }
@@ -962,14 +962,14 @@
       "defect": "Turns the range farther than one step may.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "if near <= 50 { near } else { 50 }",
           "replace": "near"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }
@@ -979,14 +979,14 @@
       "defect": "Answers the range as it was before the value came.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "    (true, at, span)\n",
           "replace": "    (true, low, width)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "cover",
           "category": "postcondition not satisfied"
         }
@@ -996,14 +996,14 @@
       "defect": "Asks for the value before the first.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "if rank < 1 { 1 } else { rank }",
           "replace": "rank"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "rank_floor",
           "category": "postcondition not satisfied"
         }
@@ -1013,14 +1013,14 @@
       "defect": "Forgets a lower bin that is counted already.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "Some(held) => if held < index { held } else { index },",
           "replace": "Some(_) => index,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "lowest",
           "category": "postcondition not satisfied"
         }
@@ -1030,14 +1030,14 @@
       "defect": "Forgets a higher bin that is counted already.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "if held < index { index } else { held }",
           "replace": "index"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "highest",
           "category": "postcondition not satisfied"
         }
@@ -1047,14 +1047,14 @@
       "defect": "Clears every window when one ended.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "if ended <= windows as u64 { ended as i64 } else { windows }",
           "replace": "windows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "rotations",
           "category": "postcondition not satisfied"
         }
@@ -1064,14 +1064,14 @@
       "defect": "Starts a window at the moment of the count instead of its own.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "    now - (elapsed as u64 % period as u64) as i64\n",
           "replace": "    now\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "window_start",
           "category": "postcondition not satisfied"
         }
@@ -1081,14 +1081,14 @@
       "defect": "Writes each new window over the first.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "if current + 1 < windows { current + 1 } else { 0 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "next_window",
           "category": "postcondition not satisfied"
         }
@@ -1098,14 +1098,14 @@
       "defect": "Counts the longest duration for each.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "find": "if nanos <= i64::MAX as u128 { nanos as i64 } else { i64::MAX }",
           "replace": "i64::MAX"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/histogram/histogram_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
           "function": "capped_nanos",
           "category": "postcondition not satisfied"
         }

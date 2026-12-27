@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/format/src/ipc_decimal.rs",
     "rust/crates/query/src/join_statistics.rs",
-    "rust/crates/host/src/metrics/meter.rs",
+    "rust/crates/telemetry/src/metrics/meter.rs",
     "rust/crates/typed/src/count_contributors.rs",
     "rust/crates/host/src/config/authentication.rs",
     "rust/crates/sql/src/role_membership.rs",
@@ -39,14 +39,14 @@
     "proof::join_statistics_step::add_partition": "rust/crates/query/src/join_statistics_step.rs",
     "proof::join_statistics_step::at_least_one": "rust/crates/query/src/join_statistics_step.rs",
     "proof::join_statistics_step::distinct_count": "rust/crates/query/src/join_statistics_step.rs",
-    "proof::meter_step::label_bytes": "rust/crates/host/src/metrics/meter_step.rs",
-    "proof::meter_step::with_label": "rust/crates/host/src/metrics/meter_step.rs",
-    "proof::meter_step::scrape_bytes": "rust/crates/host/src/metrics/meter_step.rs",
-    "proof::meter_step::descriptor_copies": "rust/crates/host/src/metrics/meter_step.rs",
-    "proof::meter_step::retained_bytes": "rust/crates/host/src/metrics/meter_step.rs",
-    "proof::meter_step::registration_bytes": "rust/crates/host/src/metrics/meter_step.rs",
-    "proof::meter_step::next_registration": "rust/crates/host/src/metrics/meter_step.rs",
-    "proof::meter_step::timer_ms": "rust/crates/host/src/metrics/meter_step.rs",
+    "proof::meter_step::label_bytes": "rust/crates/telemetry/src/metrics/meter_step.rs",
+    "proof::meter_step::with_label": "rust/crates/telemetry/src/metrics/meter_step.rs",
+    "proof::meter_step::scrape_bytes": "rust/crates/telemetry/src/metrics/meter_step.rs",
+    "proof::meter_step::descriptor_copies": "rust/crates/telemetry/src/metrics/meter_step.rs",
+    "proof::meter_step::retained_bytes": "rust/crates/telemetry/src/metrics/meter_step.rs",
+    "proof::meter_step::registration_bytes": "rust/crates/telemetry/src/metrics/meter_step.rs",
+    "proof::meter_step::next_registration": "rust/crates/telemetry/src/metrics/meter_step.rs",
+    "proof::meter_step::timer_ms": "rust/crates/telemetry/src/metrics/meter_step.rs",
     "proof::count_contributors_step::sole_exact": "rust/crates/typed/src/count_contributors_step.rs",
     "proof::count_contributors_step::redemption": "rust/crates/typed/src/count_contributors_step.rs",
     "proof::count_contributors_step::primary_key": "rust/crates/typed/src/count_contributors_step.rs",
@@ -411,14 +411,14 @@
       "defect": "Omits the label value from its size.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "    key.checked_add(value)\n",
           "replace": "    Some(key)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "label_bytes",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "Forgets the accumulated descriptor size.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "        Some(pair) => bytes.checked_add(pair),\n",
           "replace": "        Some(pair) => Some(pair),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "with_label",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "Skips the next instrument's label charge.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "        Some(size) => bytes.checked_add(size),\n",
           "replace": "        Some(size) => Some(bytes),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "scrape_bytes",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "Charges only one copy of the descriptor.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "    labels.checked_add(labels)\n",
           "replace": "    Some(labels)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "descriptor_copies",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +479,14 @@
       "defect": "Drops the retained instrument state.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "    copies.checked_add(retained)\n",
           "replace": "    Some(copies)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "retained_bytes",
           "category": "postcondition not satisfied"
         }
@@ -496,14 +496,14 @@
       "defect": "Undercharges the fixed registry overhead.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "        Some(bytes) => bytes.checked_add(512),\n",
           "replace": "        Some(bytes) => bytes.checked_add(511),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "registration_bytes",
           "category": "postcondition not satisfied"
         }
@@ -513,14 +513,14 @@
       "defect": "Reuses the current registration identifier.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "    id.checked_add(1)\n",
           "replace": "    id.checked_add(0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "next_registration",
           "category": "postcondition not satisfied"
         }
@@ -530,14 +530,14 @@
       "defect": "Resets a timer that reaches the signed clock ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "find": "    if elapsed <= i64::MAX as u128 { elapsed as i64 } else { i64::MAX }\n",
           "replace": "    if elapsed <= i64::MAX as u128 { elapsed as i64 } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/meter_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/meter_step.rs",
           "function": "timer_ms",
           "category": "postcondition not satisfied"
         }

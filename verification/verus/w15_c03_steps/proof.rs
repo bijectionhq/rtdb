@@ -12,7 +12,7 @@ pub use binary_op::BinaryOp;
 mod expressions_step;
 #[path = "../../../rust/crates/collection/src/collection_step.rs"]
 mod collection_step;
-#[path = "../../../rust/crates/host/src/logging/logging_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/logging/logging_step.rs"]
 mod logging_step;
 #[path = "../../../rust/crates/deploy/src/deployment/deployment_step.rs"]
 mod deployment_step;

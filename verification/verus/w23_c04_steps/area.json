@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
     "rust/crates/grpc/src/egress.rs",
-    "rust/crates/host/src/metrics/observed.rs",
+    "rust/crates/telemetry/src/metrics/observed.rs",
     "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs",
     "rust/crates/xtql/src/cast.rs"
   ],
@@ -17,9 +17,9 @@
   "required_functions": {
     "proof::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
     "proof::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
-    "proof::observed_step::with_tag": "rust/crates/host/src/metrics/observed_step.rs",
-    "proof::observed_step::with_series": "rust/crates/host/src/metrics/observed_step.rs",
-    "proof::observed_step::reading_bytes": "rust/crates/host/src/metrics/observed_step.rs",
+    "proof::observed_step::with_tag": "rust/crates/telemetry/src/metrics/observed_step.rs",
+    "proof::observed_step::with_series": "rust/crates/telemetry/src/metrics/observed_step.rs",
+    "proof::observed_step::reading_bytes": "rust/crates/telemetry/src/metrics/observed_step.rs",
     "proof::sql_argument_table_step::batches_page": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
     "proof::sql_argument_table_step::takes_columns": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
     "proof::sql_argument_table_step::argument_column": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
@@ -90,14 +90,14 @@
       "defect": "Leaves the values of tags out of the charge.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/observed_step.rs",
           "find": "    keyed.checked_add(value)\n",
           "replace": "    Some(keyed)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/observed_step.rs",
           "function": "with_tag",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "Charges a series one byte too much.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/observed_step.rs",
           "find": "    named.checked_add(64)\n",
           "replace": "    named.checked_add(65)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/observed_step.rs",
           "function": "with_series",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "Charges a reading one byte too little.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/observed_step.rs",
           "find": "    rows.checked_add(256)\n",
           "replace": "    rows.checked_add(255)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/observed_step.rs",
           "function": "reading_bytes",
           "category": "postcondition not satisfied"
         }

@@ -1,7 +1,7 @@
 {
   "summary": "Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion.",
   "caller_sources": [
-    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/fold-persisted/src/census/live.rs",
     "rust/crates/fold-persisted/src/durable_roots/staged_selection.rs",
     "rust/crates/query-operators/src/record.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::read_step::looked_at": "rust/crates/host/src/metrics/read_step.rs",
-    "proof::read_step::read": "rust/crates/host/src/metrics/read_step.rs",
-    "proof::read_step::report": "rust/crates/host/src/metrics/read_step.rs",
-    "proof::read_step::initial_observation": "rust/crates/host/src/metrics/read_step.rs",
-    "proof::read_step::observed_change": "rust/crates/host/src/metrics/read_step.rs",
-    "proof::read_step::tally_at": "rust/crates/host/src/metrics/read_step.rs",
-    "proof::read_step::report_tally": "rust/crates/host/src/metrics/read_step.rs",
-    "proof::read_step::read_tally": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::looked_at": "rust/crates/telemetry/src/metrics/read_step.rs",
+    "proof::read_step::read": "rust/crates/telemetry/src/metrics/read_step.rs",
+    "proof::read_step::report": "rust/crates/telemetry/src/metrics/read_step.rs",
+    "proof::read_step::initial_observation": "rust/crates/telemetry/src/metrics/read_step.rs",
+    "proof::read_step::observed_change": "rust/crates/telemetry/src/metrics/read_step.rs",
+    "proof::read_step::tally_at": "rust/crates/telemetry/src/metrics/read_step.rs",
+    "proof::read_step::report_tally": "rust/crates/telemetry/src/metrics/read_step.rs",
+    "proof::read_step::read_tally": "rust/crates/telemetry/src/metrics/read_step.rs",
     "proof::live_step::clocks": "rust/crates/fold-persisted/src/census/live_step.rs",
     "proof::live_step::coordinate_at": "rust/crates/fold-persisted/src/census/live_step.rs",
     "proof::live_step::time": "rust/crates/fold-persisted/src/census/live_step.rs",
@@ -211,14 +211,14 @@
       "defect": "Closes the meter during a read.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "stepped(meter, now, false, zero)",
           "replace": "stepped(meter, now, true, zero)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "looked_at",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Exchanges total and step reports.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "report(after, step)",
           "replace": "report(after, !step)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Reports the open interval.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "value: shown(meter, step)",
           "replace": "value: meter.current"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "report",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "Begins at a nonzero high-water mark.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "(0, started(now, zero))",
           "replace": "(1, started(now, zero))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "initial_observation",
           "category": "postcondition not satisfied"
         }
@@ -279,14 +279,14 @@
       "defect": "Discards an increase in the observed total.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "(grown, highest)",
           "replace": "(grown, previous)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "observed_change",
           "category": "postcondition not satisfied"
         }
@@ -296,14 +296,14 @@
       "defect": "Reverses the request to close a pair.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "tally_stepped(turn, now, closing, zero)",
           "replace": "tally_stepped(turn, now, !closing, zero)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "tally_at",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "Reports the open pair.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "let value = tally_shown(&turn);",
           "replace": "let value = turn.current;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "report_tally",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "Reads at a step number instead of the supplied time.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "find": "report_tally(tally_at(turn, now, closing, zero))",
           "replace": "report_tally(tally_at(turn, turn.position, closing, zero))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/read_step.rs",
           "function": "read_tally",
           "category": "postcondition not satisfied"
         }

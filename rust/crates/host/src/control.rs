@@ -21,8 +21,8 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use crate::metric_export::{MetricsExporter, Process, Role};
-use crate::metrics::{MetricRegistration, Registry};
+use rtdb_telemetry::metric_export::{MetricsExporter, Process, Role};
+use rtdb_telemetry::metrics::{MetricRegistration, Registry};
 use crate::providers::ControlProviders;
 use crate::spec::ControlSections;
 use control_step::{Presence, Readiness};
@@ -34,14 +34,14 @@ const TELEMETRY_BYTES: usize = 16 << 20;
 /// stopped fork attach that no pass can finish, and the totals of its listeners `doors` for as long as the
 /// registrations are kept.
 fn telemetry(
-    modules: &[crate::config::ModuleSettings], process: Process, effects: &rtdb_effects::Effects, network: &Arc<dyn rtdb_net::Network>,
+    modules: &[rtdb_telemetry::settings::ModuleSettings], process: Process, effects: &rtdb_effects::Effects, network: &Arc<dyn rtdb_net::Network>,
     doors: &[(&str, &Arc<AcceptMetrics>)],
 ) -> Result<Option<(MetricsExporter, Vec<MetricRegistration>)>> {
     if !control_step::exports(modules.len()) { return Ok(None); }
     let memory = rtdb_budget::memory::MemoryBudget::new(TELEMETRY_BYTES);
     let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
     let doors = doors.iter().map(|(listener, accepts)| registry.register_accept(listener, Arc::clone(accepts))).collect::<Result<_>>()?;
-    Ok(MetricsExporter::open(modules, None, registry, process, effects, network)?.map(|(_, exporter)| (exporter, doors)))
+    Ok(MetricsExporter::open(modules, None, registry, process, crate::meters::unexplained_changes(), effects, network)?.map(|(_, exporter)| (exporter, doors)))
 }
 
 #[cfg(feature = "servers")]
@@ -103,7 +103,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         #[cfg(feature = "servers")]
         ("operator", &operator_accepts),
     ];
-    let exporter = telemetry(&modules, Process::placed(Role::Control, &identity), &effects, &network, &doors)?;
+    let exporter = telemetry(&modules, crate::meters::process(Role::Control, &identity), &effects, &network, &doors)?;
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(network.clone(), identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let registers = Registers::new(store.clone());

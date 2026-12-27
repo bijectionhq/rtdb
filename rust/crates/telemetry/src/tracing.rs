@@ -38,7 +38,7 @@ pub struct TraceExporter {
 impl TraceExporter {
     /// Construction starts no work; the owner starts `run`, then closes admission before joining it.
     pub fn open(
-        settings: &crate::config::TracingSettings,
+        settings: &crate::settings::TracingSettings,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/value/src/uri/uri_step.rs"]
 mod uri_step;
-#[path = "../../../rust/crates/host/src/logging/template/template_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/logging/template/template_step.rs"]
 mod template_step;
 #[path = "../../../rust/crates/recovery-proof/src/cell/cell_step.rs"]
 mod cell_step;

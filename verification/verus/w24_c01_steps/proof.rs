@@ -4,7 +4,7 @@
 mod frame_step;
 #[path = "../../../rust/crates/cell-records/src/records/routes/feed_step.rs"]
 mod feed_step;
-#[path = "../../../rust/crates/host/src/metric_export/otlp/otlp_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs"]
 mod otlp_step;
 
 extern crate self as rtdb_history;

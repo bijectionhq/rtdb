@@ -177,7 +177,7 @@ It also refuses there a fresh UUID, a system random source and a `tokio::spawn`:
 It also refuses a hash map or hash set in the crates its `DECIDING` names, unless the file allows `clippy::disallowed_types` and says why no walk decides anything.
 Deciding crates also deny the methods in the root `clippy.toml`, which resolves types and so sees `Instant::elapsed`.
 A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `panic` and `unreachable` there may not panic: a state that should be impossible is a typed refusal, or a narrow allowance names what rules it out.
-Observation recorders and exporters belong at the roots.
+`rtdb-telemetry` owns their recorders and exporters.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
 The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-history`'s `settle` modules and `rtdb-effects`' `relay` module, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
@@ -210,7 +210,7 @@ No crate of Foundation takes one of these.
 
 ## 3. Transport and security
 
-**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-net`, `rtdb-outbound`, `rtdb-principal`, `rtdb-recovery-proof`, `rtdb-trust`.
+**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-net`, `rtdb-outbound`, `rtdb-principal`, `rtdb-recovery-proof`, `rtdb-telemetry`, `rtdb-trust`.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
@@ -234,6 +234,8 @@ It proves nobody and opens no connection.
 `rtdb-auth` owns native credentials, OIDC authentication, login rules, and capability admission against `rtdb-trust`; it proves an account and forms its principal.
 `rtdb-recovery-proof` owns what anyone can check about the recovery of a lost Cell from bytes and public keys alone: the certificates, cuts, fences and failover receipts, their COSE codec and the verified values that only their checks make.
 It opens no key, reads no store and waits on nothing, so it has no edge above Foundation.
+`rtdb-telemetry` owns the log lines, the metric registry and the spans of a process, and their export to an OTLP collector or CloudWatch.
+A crate that counts something itself registers its totals there, and the process root chooses the destinations.
 
 **Allowed dependencies.** Foundation plus these named edges, within this band or to Storage and log.
 `rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`), `rtdb-principal` and `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.
@@ -241,6 +243,7 @@ It opens no key, reads no store and waits on nothing, so it has no edge above Fo
 
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
+- `rtdb-telemetry -> rtdb-net` and `rtdb-telemetry -> rtdb-outbound` count the accepts of a listener and send an export to its bound collector.
 - `rtdb-net -> logkeeper-net` only under `test-support`, without default features and with `sim-wire`, for the one deterministic pipe (`SimWire`).
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
@@ -597,7 +600,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   A bare `cargo build` at the root leaves out `rtdb-acceptance`, `rtdb-conformance` and `rtdb-sim` (`default-members`), whose dependencies would turn these features on for every crate that they share.
   `rtdb-embedded` declares `sim` and `test-support` for the tests of its consumers, and `tools/crate-graph/production_features.py` checks that nothing else in it reaches them.
   Of the two process roots `rtdb` and `rtdb-ffi`, only `rtdb-ffi` may depend on `rtdb-embedded` and `rtdb-typed-memory`.
-- `rtdb-host::metrics` installs concrete observers and exposes their measurements to process exporters.
+- `rtdb-host::meters` registers with `rtdb-telemetry` what the crates that the process assembles count of themselves.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 

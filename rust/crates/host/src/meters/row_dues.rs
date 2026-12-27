@@ -18,10 +18,10 @@ struct RowDueMetrics {
 /// longest step of an act that was asked to stop, by kind. No series names a
 /// database.
 pub(crate) fn register_row_dues(
-    metrics: &crate::metrics::Registry, runner: Arc<DueRunner>,
-) -> Result<crate::metrics::MetricRegistration> {
+    metrics: &rtdb_telemetry::metrics::Registry, runner: Arc<DueRunner>,
+) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
     let memory = Arc::clone(metrics.memory());
-    metrics.register_provider(Arc::new(RowDueMetrics { runner, memory }), crate::metrics::MetricScope::Process)
+    metrics.register_provider(Arc::new(RowDueMetrics { runner, memory }), rtdb_telemetry::metrics::MetricScope::Process)
 }
 
 impl CatalogMetrics for RowDueMetrics {

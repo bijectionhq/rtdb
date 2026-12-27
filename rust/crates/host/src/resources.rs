@@ -5,7 +5,7 @@ use resources_step as step;
 
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
-use crate::metrics::Registry;
+use rtdb_telemetry::metrics::Registry;
 use rtdb_value::error::Result;
 use rtdb_read_tiers::DiskCache;
 
@@ -14,7 +14,7 @@ use crate::{config::NodeConfiguration, second_key_bucket::SecondKeyBucket};
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
     config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-) -> Result<(Option<Arc<DiskCache>>, Vec<crate::metrics::MetricRegistration>)> {
+) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_telemetry::metrics::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
     let capacity = match step::capacity(settings.maximum_bytes) {
@@ -42,11 +42,11 @@ struct DiskCacheMetrics {
     memory: Arc<MemoryBudget>,
     monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     origin: logkeeper_effects::Tick,
-    traffic: parking_lot::Mutex<[crate::metrics::step::ObservedCounter; 4]>,
+    traffic: parking_lot::Mutex<[rtdb_telemetry::metrics::ObservedCounter; 4]>,
     _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
-pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<crate::metrics::MetricRegistration> {
+pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
     let reservation = registry.memory().reserve(step::reservation(step::Storage::Provider))?;
     let now = registry.now_ms();
     registry.register_provider(Arc::new(DiskCacheMetrics {
@@ -54,9 +54,9 @@ pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) ->
         memory: Arc::clone(registry.memory()),
         monotonic: Arc::clone(registry.monotonic()),
         origin: registry.origin(),
-        traffic: parking_lot::Mutex::new([crate::metrics::step::ObservedCounter::new(now); 4]),
+        traffic: parking_lot::Mutex::new([rtdb_telemetry::metrics::ObservedCounter::new(now); 4]),
         _reservation: reservation,
-    }), crate::metrics::MetricScope::Process)
+    }), rtdb_telemetry::metrics::MetricScope::Process)
 }
 
 impl DiskCacheMetrics {

@@ -382,7 +382,7 @@ impl Drop for TraceReceiver {
 }
 impl crate::metrics::Registry {
     /// Publishes `recorder`'s dropped, exported and failed span totals for as long as the registration is kept.
-    pub(crate) fn register_trace_stats(&self, recorder: Arc<TraceRecorder>) -> Result<crate::metrics::MetricRegistration> {
+    pub fn register_trace_stats(&self, recorder: Arc<TraceRecorder>) -> Result<crate::metrics::MetricRegistration> {
         let series = ["rtdb.trace.dropped", "rtdb.trace.exported", "rtdb.trace.failed"].into_iter()
             .map(|name| crate::metrics::ObservedSeries { name, tags: BTreeMap::new() })
             .collect();

@@ -6,7 +6,7 @@
     "rust/crates/query-operators/src/expressions.rs",
     "rust/crates/query-operators/src/expressions/lists.rs",
     "rust/crates/collection/src/lib.rs",
-    "rust/crates/host/src/logging.rs",
+    "rust/crates/telemetry/src/logging.rs",
     "rust/crates/deploy/src/deployment.rs"
   ],
   "flags": [
@@ -56,16 +56,16 @@
     "proof::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::collection_step::retains_root": "rust/crates/collection/src/collection_step.rs",
-    "proof::logging_step::is_incident": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::is_written": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::setting": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::line_form": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::names_logger": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::is_component": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::holds_for": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::level_scope": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::target_form": "rust/crates/host/src/logging/logging_step.rs",
-    "proof::logging_step::logger_char": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::is_incident": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::is_written": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::setting": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::line_form": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::names_logger": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::is_component": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::holds_for": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::level_scope": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::target_form": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::logging_step::logger_char": "rust/crates/telemetry/src/logging/logging_step.rs",
     "proof::deployment_step::has_letter": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::spells": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::custom_namespace": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -710,14 +710,14 @@
       "defect": "Counts a note as an incident.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "    event && target && error\n",
           "replace": "    event && target\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "is_incident",
           "category": "postcondition not satisfied"
         }
@@ -727,14 +727,14 @@
       "defect": "Writes a span as if it were an event.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "    incident || (event && admitted)\n",
           "replace": "    incident || admitted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "is_written",
           "category": "postcondition not satisfied"
         }
@@ -744,14 +744,14 @@
       "defect": "Loads a template that has no name.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "        if empty { Setting::Nothing } else { Setting::Template }\n",
           "replace": "        Setting::Template\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "setting",
           "category": "postcondition not satisfied"
         }
@@ -761,14 +761,14 @@
       "defect": "Refuses the JSON form.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "        Some(LineForm::Json)\n",
           "replace": "        None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "line_form",
           "category": "postcondition not satisfied"
         }
@@ -778,14 +778,14 @@
       "defect": "Refuses a logger whose name has a hyphen.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "    (b'a' <= byte && byte <= b'z') || byte == b'-'\n",
           "replace": "    b'a' <= byte && byte <= b'z'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "names_logger",
           "category": "postcondition not satisfied"
         }
@@ -795,14 +795,14 @@
       "defect": "Takes nothing for a part of a name.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "    part.len() > 0\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "is_component",
           "category": "postcondition not satisfied"
         }
@@ -812,14 +812,14 @@
       "defect": "Sets the level of a logger that only begins alike.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "    name.len() == logger.len() || logger[name.len()] == b'.'\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "holds_for",
           "category": "postcondition not satisfied"
         }
@@ -829,14 +829,14 @@
       "defect": "Ignores the variable of a named logger.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "        LevelScope::Named\n",
           "replace": "        LevelScope::Unknown\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "level_scope",
           "category": "postcondition not satisfied"
         }
@@ -846,14 +846,14 @@
       "defect": "Takes one colon for the end of a crate name.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "    } else if rest.len() >= 2 && rest[0] == b':' && rest[1] == b':' {",
           "replace": "    } else if rest.len() >= 2 && rest[0] == b':' {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "target_form",
           "category": "postcondition not satisfied"
         }
@@ -863,14 +863,14 @@
       "defect": "Leaves an underscore in the name of a logger.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "    if letter == '_' { '-' } else { letter }\n",
           "replace": "    letter\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "function": "logger_char",
           "category": "postcondition not satisfied"
         }

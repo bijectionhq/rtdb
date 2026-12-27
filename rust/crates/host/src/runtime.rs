@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::MemoryBudget;
-use crate::metrics::Registry;
+use rtdb_telemetry::metrics::Registry;
 use rtdb_net::Network;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -167,7 +167,7 @@ pub struct ServerDriver {
     grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
     #[cfg(feature = "flight-sql")]
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
-    registrations: Vec<crate::metrics::MetricRegistration>,
+    registrations: Vec<rtdb_telemetry::metrics::MetricRegistration>,
     second_key_buckets: Vec<Arc<crate::SecondKeyBucket>>,
     exports: Exports,
     /// `None` once they run apart from the server.
@@ -176,8 +176,8 @@ pub struct ServerDriver {
 
 /// The server's hold on its exporters. It closes them once the server stopped, or was dropped before it ran.
 struct Exports {
-    tracing: Option<crate::tracing::TraceExportHandle>,
-    metrics: Option<crate::metric_export::MetricExportHandle>,
+    tracing: Option<rtdb_telemetry::tracing::TraceExportHandle>,
+    metrics: Option<rtdb_telemetry::metric_export::MetricExportHandle>,
     ended: CancellationToken,
 }
 
@@ -191,8 +191,8 @@ impl Exports {
 impl Drop for Exports { fn drop(&mut self) { self.close(); } }
 
 struct Exporters {
-    tracing: Option<crate::tracing::TraceExporter>,
-    metrics: Option<crate::metric_export::MetricsExporter>,
+    tracing: Option<rtdb_telemetry::tracing::TraceExporter>,
+    metrics: Option<rtdb_telemetry::metric_export::MetricsExporter>,
     _ended: tokio_util::sync::DropGuard,
 }
 
@@ -219,7 +219,7 @@ impl ServerDriver {
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: HostedOptions,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
     ) -> Result<(ServerHandle, Self)> {
-        let process = crate::metric_export::Process::fixture(crate::metric_export::Role::Node, &config.node_id);
+        let process = rtdb_telemetry::metric_export::Process::fixture(rtdb_telemetry::metric_export::Role::Node, &config.node_id);
         let ((handle, driver), ()) = Self::open_hosted_application_with(
             config, allocation_limit_bytes, memory, session_state, effects, network, process,
             |_, _, _| Ok((placed, ())),
@@ -231,7 +231,7 @@ impl ServerDriver {
     pub(crate) async fn open_hosted_application_with<T>(
         mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
-        process: crate::metric_export::Process,
+        process: rtdb_telemetry::metric_export::Process,
         place: impl FnOnce(
             &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry,
         ) -> Result<(HostedOptions, T)>,
@@ -257,11 +257,11 @@ impl ServerDriver {
             &network,
             &memory,
         ));
-        let metric_export = crate::metric_export::MetricsExporter::open(
-            &config.modules, config.cloudwatch.as_ref(), metrics.clone(), process, &effects, &network,
+        let metric_export = rtdb_telemetry::metric_export::MetricsExporter::open(
+            &config.modules, config.cloudwatch.as_ref(), metrics.clone(), process, crate::meters::unexplained_changes(), &effects, &network,
         )?;
         let tracing = if let Some(export) = telemetry {
-            match export.and_then(|export| crate::tracing::TraceExporter::open(
+            match export.and_then(|export| rtdb_telemetry::tracing::TraceExporter::open(
                 &config.tracing,
                 Arc::clone(&memory),
                 Arc::clone(effects.monotonic()),
@@ -346,11 +346,11 @@ impl ServerDriver {
         let cancellation = CancellationToken::new();
         #[cfg(feature = "servers")]
         let listeners = async {
-        registrations.push(metrics.register_provider(node.metrics_provider()?, crate::metrics::MetricScope::Process)?);
+        registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_telemetry::metrics::MetricScope::Process)?);
         if let Some((handle, _)) = &tracing {
             registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
         }
-        registrations.extend(crate::metrics::register_key_homes(&metrics, &key_homes)?);
+        registrations.extend(crate::meters::register_key_homes(&metrics, &key_homes)?);
         // Native Transact/TxStatus and every SQL commit resolve a client key's original birth through one port.
         let session_node = match key_births {
             Some(births) => node.clone().with_key_births(births),
@@ -369,7 +369,7 @@ impl ServerDriver {
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
                 let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
-                registrations.push(metrics.register_provider(handle.metrics_provider()?, crate::metrics::MetricScope::Process)?);
+                registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_telemetry::metrics::MetricScope::Process)?);
                 Some((handle, driver))
             }
             None => None,
@@ -502,11 +502,11 @@ impl ServerDriver {
                 ));
             }
             let setup = (|| -> Result<()> {
-                registrations.push(metrics.register_provider(node.metrics_provider()?, crate::metrics::MetricScope::Process)?);
+                registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_telemetry::metrics::MetricScope::Process)?);
                 if let Some((handle, _)) = &tracing {
                     registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
                 }
-                registrations.extend(crate::metrics::register_key_homes(&metrics, &key_homes)?);
+                registrations.extend(crate::meters::register_key_homes(&metrics, &key_homes)?);
                 Ok(())
             })();
             if let Err(error) = setup {

@@ -109,7 +109,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/key_home.rs"
+        "rust/crates/host/src/meters/key_home.rs"
       ]
     },
     {
@@ -149,7 +149,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -159,7 +159,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -169,7 +169,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -199,7 +199,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -209,7 +209,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -229,7 +229,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -271,7 +271,7 @@
       "otlp_unit": "By",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -281,7 +281,7 @@
       "otlp_unit": "By",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -291,7 +291,7 @@
       "otlp_unit": "By",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -301,7 +301,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -311,7 +311,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/awaited_births.rs"
+        "rust/crates/host/src/meters/awaited_births.rs"
       ]
     },
     {
@@ -321,7 +321,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/awaited_births.rs"
+        "rust/crates/host/src/meters/awaited_births.rs"
       ]
     },
     {
@@ -391,7 +391,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/keeper_premises.rs"
+        "rust/crates/host/src/meters/keeper_premises.rs"
       ]
     },
     {
@@ -442,7 +442,7 @@
       "sources": [
         "rust/crates/cell-due/src/due_queue.rs",
         "rust/crates/cell-due/src/due_runner.rs",
-        "rust/crates/host/src/metrics/due_failures/due_failures_step.rs"
+        "rust/crates/host/src/meters/due_failures/due_failures_step.rs"
       ]
     },
     {
@@ -475,7 +475,7 @@
       },
       "sources": [
         "rust/crates/cell-due/src/due_queue.rs",
-        "rust/crates/host/src/metrics/row_dues_step.rs"
+        "rust/crates/host/src/meters/row_dues_step.rs"
       ]
     },
     {
@@ -485,7 +485,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/row_dues_step.rs"
+        "rust/crates/host/src/meters/row_dues_step.rs"
       ]
     },
     {
@@ -591,7 +591,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/pending_retirements_step.rs"
+        "rust/crates/host/src/meters/pending_retirements_step.rs"
       ]
     },
     {
@@ -601,7 +601,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/pending_retirements_step.rs"
+        "rust/crates/host/src/meters/pending_retirements_step.rs"
       ]
     },
     {
@@ -1023,7 +1023,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/keeper_premises.rs"
+        "rust/crates/host/src/meters/keeper_premises.rs"
       ]
     },
     {
@@ -1033,7 +1033,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/keeper_premises.rs"
+        "rust/crates/host/src/meters/keeper_premises.rs"
       ]
     },
     {
@@ -1043,7 +1043,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metric_export/mod.rs"
+        "rust/crates/telemetry/src/metric_export/mod.rs"
       ]
     },
     {
@@ -1086,7 +1086,7 @@
         ]
       },
       "sources": [
-        "rust/crates/host/src/metrics/untaken_jobs.rs",
+        "rust/crates/host/src/meters/untaken_jobs.rs",
         "rust/crates/maintenance/src/jobs/untaken_step.rs"
       ]
     },
@@ -1109,7 +1109,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/keeper_premises.rs"
+        "rust/crates/host/src/meters/keeper_premises.rs"
       ]
     },
     {
@@ -1143,7 +1143,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/key_home.rs"
+        "rust/crates/host/src/meters/key_home.rs"
       ]
     },
     {
@@ -1153,7 +1153,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/key_home.rs"
+        "rust/crates/host/src/meters/key_home.rs"
       ]
     },
     {
@@ -1201,7 +1201,7 @@
         "module": []
       },
       "sources": [
-        "rust/crates/host/src/metric_export/otlp/mod.rs"
+        "rust/crates/telemetry/src/metric_export/otlp/mod.rs"
       ]
     },
     {
@@ -1213,7 +1213,7 @@
         "module": []
       },
       "sources": [
-        "rust/crates/host/src/metric_export/otlp/mod.rs"
+        "rust/crates/telemetry/src/metric_export/otlp/mod.rs"
       ]
     },
     {
@@ -1225,7 +1225,7 @@
         "module": []
       },
       "sources": [
-        "rust/crates/host/src/metric_export/otlp/mod.rs"
+        "rust/crates/telemetry/src/metric_export/otlp/mod.rs"
       ]
     },
     {
@@ -1248,9 +1248,9 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/driver.rs",
         "rust/crates/host/src/local_listener.rs",
-        "rust/crates/host/src/metrics/accept.rs",
         "rust/crates/host/src/process.rs",
-        "rust/crates/host/src/worker.rs"
+        "rust/crates/host/src/worker.rs",
+        "rust/crates/telemetry/src/metrics/accept.rs"
       ]
     },
     {
@@ -1273,9 +1273,9 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/driver.rs",
         "rust/crates/host/src/local_listener.rs",
-        "rust/crates/host/src/metrics/accept.rs",
         "rust/crates/host/src/process.rs",
-        "rust/crates/host/src/worker.rs"
+        "rust/crates/host/src/worker.rs",
+        "rust/crates/telemetry/src/metrics/accept.rs"
       ]
     },
     {
@@ -1298,9 +1298,9 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/driver.rs",
         "rust/crates/host/src/local_listener.rs",
-        "rust/crates/host/src/metrics/accept.rs",
         "rust/crates/host/src/process.rs",
-        "rust/crates/host/src/worker.rs"
+        "rust/crates/host/src/worker.rs",
+        "rust/crates/telemetry/src/metrics/accept.rs"
       ]
     },
     {
@@ -1323,9 +1323,9 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/driver.rs",
         "rust/crates/host/src/local_listener.rs",
-        "rust/crates/host/src/metrics/accept.rs",
         "rust/crates/host/src/process.rs",
-        "rust/crates/host/src/worker.rs"
+        "rust/crates/host/src/worker.rs",
+        "rust/crates/telemetry/src/metrics/accept.rs"
       ]
     },
     {
@@ -1348,9 +1348,9 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/driver.rs",
         "rust/crates/host/src/local_listener.rs",
-        "rust/crates/host/src/metrics/accept.rs",
         "rust/crates/host/src/process.rs",
-        "rust/crates/host/src/worker.rs"
+        "rust/crates/host/src/worker.rs",
+        "rust/crates/telemetry/src/metrics/accept.rs"
       ]
     },
     {
@@ -1373,9 +1373,9 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/driver.rs",
         "rust/crates/host/src/local_listener.rs",
-        "rust/crates/host/src/metrics/accept.rs",
         "rust/crates/host/src/process.rs",
-        "rust/crates/host/src/worker.rs"
+        "rust/crates/host/src/worker.rs",
+        "rust/crates/telemetry/src/metrics/accept.rs"
       ]
     },
     {
@@ -1398,9 +1398,9 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/driver.rs",
         "rust/crates/host/src/local_listener.rs",
-        "rust/crates/host/src/metrics/accept.rs",
         "rust/crates/host/src/process.rs",
-        "rust/crates/host/src/worker.rs"
+        "rust/crates/host/src/worker.rs",
+        "rust/crates/telemetry/src/metrics/accept.rs"
       ]
     },
     {
@@ -1410,7 +1410,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/keeper_premises.rs"
+        "rust/crates/host/src/meters/keeper_premises.rs"
       ]
     },
     {
@@ -1588,7 +1588,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -1608,7 +1608,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -1691,7 +1691,7 @@
       },
       "sources": [
         "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
-        "rust/crates/host/src/metrics/root_sizes.rs"
+        "rust/crates/host/src/meters/root_sizes.rs"
       ]
     },
     {
@@ -1706,7 +1706,7 @@
         ]
       },
       "sources": [
-        "rust/crates/host/src/metrics/row_dues_step.rs"
+        "rust/crates/host/src/meters/row_dues_step.rs"
       ]
     },
     {
@@ -1858,7 +1858,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/trace.rs"
+        "rust/crates/telemetry/src/metrics/trace.rs"
       ]
     },
     {
@@ -1868,7 +1868,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/trace.rs"
+        "rust/crates/telemetry/src/metrics/trace.rs"
       ]
     },
     {
@@ -1878,7 +1878,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/trace.rs"
+        "rust/crates/telemetry/src/metrics/trace.rs"
       ]
     },
     {
@@ -1935,7 +1935,7 @@
         ]
       },
       "sources": [
-        "rust/crates/host/src/metric_export/mod.rs",
+        "rust/crates/host/src/meters/unexplained.rs",
         "rust/crates/tx/src/unexplained.rs"
       ]
     },
@@ -1970,7 +1970,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/incidents.rs"
+        "rust/crates/telemetry/src/metrics/incidents.rs"
       ]
     },
     {
@@ -1992,7 +1992,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/writer_key.rs"
+        "rust/crates/host/src/meters/writer_key.rs"
       ]
     },
     {
@@ -2002,7 +2002,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -2012,7 +2012,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -2022,7 +2022,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {
@@ -2032,7 +2032,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/metrics/mod.rs"
+        "rust/crates/telemetry/src/metrics/mod.rs"
       ]
     },
     {

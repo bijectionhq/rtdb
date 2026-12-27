@@ -59,15 +59,15 @@ pub mod key;
 #[path = "../../../rust/crates/value/src/order/placed.rs"]
 pub mod placed;
 
-#[path = "../../../rust/crates/host/src/metric_export/otlp/batch_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/otlp/batch_step.rs"]
 mod batch_step;
-#[path = "../../../rust/crates/host/src/metric_export/otlp/otlp_step.rs"]
+#[path = "../../../rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs"]
 mod otlp_step;
 #[path = "../../../rust/crates/catalog/src/page_view/page_view_step.rs"]
 mod page_view_step;
 #[path = "../../../rust/crates/format/src/probe/probe_step.rs"]
 mod probe_step;
-#[path = "../../../rust/crates/host/src/metrics/due_failures/due_failures_step.rs"]
+#[path = "../../../rust/crates/host/src/meters/due_failures/due_failures_step.rs"]
 mod due_failures_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs"]
 mod table_versions_step;

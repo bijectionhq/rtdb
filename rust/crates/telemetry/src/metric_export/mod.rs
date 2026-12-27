@@ -11,11 +11,11 @@ use logkeeper_effects::{Monotonic, Tick, WallClock};
 use rtdb_effects::Effects;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_net::Network;
-use crate::metrics::{MetricRegistration, MetricScope, ObservedSeries, Registry};
+use crate::metrics::{MetricRegistration, MetricScope, ObservedCounters, ObservedSeries, Registry};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
-use crate::config::ModuleSettings;
+use crate::settings::ModuleSettings;
 use stepping::{Stepping, SteppingAct, SteppingEvent, SteppingSource};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -27,18 +27,8 @@ mod export_step;
 /// it, so an incident reaches an operator whatever part of the process found it.
 const INCIDENT_LINES_TOTAL: &str = "rtdb_incident_lines_total";
 
-/// The records of the logs that hold a change which no operation explains, by the kind of the change.
-const UNEXPLAINED_CHANGES_TOTAL: &str = "rtdb_unexplained_changes_total";
-
-fn incident_series() -> Vec<ObservedSeries> {
-    let lines = ObservedSeries { name: INCIDENT_LINES_TOTAL, tags: Default::default() };
-    let kinds = rtdb_tx::unexplained::totals().map(|(kind, _)| ObservedSeries {
-        name: UNEXPLAINED_CHANGES_TOTAL, tags: std::collections::BTreeMap::from([("kind".into(), kind.into())]),
-    });
-    [lines].into_iter().chain(kinds).collect()
-}
-
-pub(crate) enum Role { Node, Follower, AnalyticalReader, Worker, Control }
+/// What the process is to its pool.
+pub enum Role { Node, Follower, AnalyticalReader, Worker, Control }
 impl Role {
     fn name(&self) -> &'static str {
         match self {
@@ -51,20 +41,16 @@ impl Role {
     }
 }
 
-pub(crate) struct Process {
-    pub(crate) instance: String,
-    role: Role,
-    cell: String,
-    pool: String,
+/// Which process of which pool exports. Every series that it exports carries these names.
+pub struct Process {
+    pub instance: String,
+    pub role: Role,
+    pub cell: String,
+    pub pool: String,
 }
+#[cfg(any(test, feature = "test-support"))]
 impl Process {
-    pub(crate) fn placed(role: Role, identity: &rtdb_identity::NodeIdentity) -> Self {
-        let scope = identity.scope();
-        Self { instance: identity.node().to_string(), role, cell: scope.cell.to_string(), pool: scope.pool().to_owned() }
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn fixture(role: Role, instance: &str) -> Self {
+    pub fn fixture(role: Role, instance: &str) -> Self {
         Self { instance: instance.into(), role, cell: "test".into(), pool: "test".into() }
     }
 }
@@ -91,16 +77,18 @@ pub struct MetricsExporter {
     wall: Arc<dyn WallClock>,
     handle: MetricExportHandle, metrics: Arc<dyn CatalogMetrics>, publishers: Vec<Publisher>,
     cumulative: Vec<otlp::Publisher>,
-    _incidents: Option<MetricRegistration>,
+    _incidents: Vec<MetricRegistration>,
     _reservation: Arc<MemoryReservation>,
 }
 impl MetricsExporter {
     /// Initializes configured clients without starting a task; the server owns and joins `run`.
-    pub(crate) fn open(
+    /// `found` are the incidents that the process counts outside its log, which every process that exports reports too.
+    pub fn open(
         modules: &[ModuleSettings],
         cloudwatch: Option<&rtdb_outbound::AwsScope>,
         metrics: Arc<Registry>,
         process: Process,
+        found: ObservedCounters,
         effects: &Effects,
         network: &Arc<dyn Network>,
     ) -> Result<Option<(MetricExportHandle, Self)>> {
@@ -110,12 +98,13 @@ impl MetricsExporter {
         if !export_step::exports(modules.len()) { return Ok(None); }
         let reservation = memory.reserve(export_step::reserved_bytes(modules.len())
             .ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
-        let incidents = metrics.register_observed_counters(
-            incident_series(),
-            Arc::new(|| [crate::logging::incident_lines()].into_iter()
-                .chain(rtdb_tx::unexplained::totals().map(|(_, total)| total)).collect()),
-            MetricScope::Process,
-        )?;
+        let lines = ObservedCounters {
+            series: vec![ObservedSeries { name: INCIDENT_LINES_TOTAL, tags: Default::default() }],
+            totals: Arc::new(|| vec![crate::logging::incident_lines()]),
+        };
+        let incidents = [lines, found].into_iter()
+            .map(|ObservedCounters { series, totals }| metrics.register_observed_counters(series, totals, MetricScope::Process))
+            .collect::<Result<_>>()?;
         let origin = monotonic.now();
         let mut publishers = Vec::with_capacity(modules.len());
         let mut cumulative = Vec::new();
@@ -136,7 +125,7 @@ impl MetricsExporter {
             publishers.push(Publisher { value, next: monotonic.now().saturating_add(delay), busy: false, last_published_step: 0 });
         }
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        Ok(Some((handle.clone(), Self { handle, metrics, publishers, cumulative, monotonic, origin, wall, _incidents: Some(incidents), _reservation: reservation })))
+        Ok(Some((handle.clone(), Self { handle, metrics, publishers, cumulative, monotonic, origin, wall, _incidents: incidents, _reservation: reservation })))
     }
 
     fn step_ms(&self) -> i64 {
@@ -157,7 +146,7 @@ impl MetricsExporter {
     }
 
     /// Runs until `cancellation`, then drains as [`Self::run`] does.
-    pub(crate) async fn run_until(self, cancellation: CancellationToken) {
+    pub async fn run_until(self, cancellation: CancellationToken) {
         let handle = self.handle.clone();
         let run = self.run();
         tokio::pin!(run);
@@ -403,7 +392,7 @@ mod tests {
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
                 None,
-                registry, Process::fixture(Role::Node, "fixture"), &effects,
+                registry, Process::fixture(Role::Node, "fixture"), ObservedCounters { series: Vec::new(), totals: Arc::new(Vec::new) }, &effects,
                 &(Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())) as Arc<dyn Network>),
             );
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
@@ -420,7 +409,7 @@ mod tests {
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
                 None,
-                registry, Process::fixture(Role::Node, "fixture"), &effects,
+                registry, Process::fixture(Role::Node, "fixture"), ObservedCounters { series: Vec::new(), totals: Arc::new(Vec::new) }, &effects,
                 &(Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())) as Arc<dyn Network>),
             );
             assert!(matches!(result, Err(error) if error.code == crate::errors::METRICS_EXPORT));
@@ -445,7 +434,7 @@ mod tests {
                 metrics: registry.clone(),
                 cumulative: Vec::new(),
                 publishers: vec![Publisher { value: sink.clone(), next: origin.saturating_add(Duration::from_secs(60)), busy: false, last_published_step: i64::MAX }],
-                _incidents: None,
+                _incidents: Vec::new(),
                 _reservation: memory.reserve(4096).unwrap(),
             };
             handle.close(); exporter.run().await;
@@ -478,7 +467,7 @@ mod tests {
                 metrics,
                 cumulative: Vec::new(),
                 publishers: vec![Publisher { value: sink.clone(), next: origin, busy: true, last_published_step: 0 }],
-                _incidents: None,
+                _incidents: Vec::new(),
                 _reservation: memory.reserve(4096).unwrap(),
             };
             let mut close = CloseLimit { handle: exporter.handle.clone(), monotonic: Arc::clone(effects.monotonic()), until: None };

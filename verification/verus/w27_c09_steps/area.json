@@ -4,7 +4,7 @@
     "rust/crates/value/src/index_key.rs",
     "rust/crates/cell-due/src/selected_move.rs",
     "rust/crates/fold-persisted/src/history/placement_values.rs",
-    "rust/crates/host/src/metrics/untaken_jobs.rs",
+    "rust/crates/host/src/meters/untaken_jobs.rs",
     "rust/crates/tx/src/transact/record_floor.rs"
   ],
   "flags": [
@@ -18,8 +18,8 @@
     "proof::index_key_step::first_value": "rust/crates/value/src/index_key_step.rs",
     "proof::index_key_step::undamaged": "rust/crates/value/src/index_key_step.rs",
     "proof::selected_move_step::names_move": "rust/crates/cell-due/src/selected_move_step.rs",
-    "proof::untaken_jobs_step::kinds": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
-    "proof::untaken_jobs_step::counts": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
+    "proof::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
+    "proof::untaken_jobs_step::counts": "rust/crates/host/src/meters/untaken_jobs_step.rs",
     "proof::record_floor_step::put_rows": "rust/crates/tx/src/transact/record_floor_step.rs",
     "proof::record_floor_step::states_text": "rust/crates/tx/src/transact/record_floor_step.rs",
     "proof::record_floor_step::least": "rust/crates/tx/src/transact/record_floor_step.rs",
@@ -82,14 +82,14 @@
       "defect": "Names no kind.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
+          "file": "rust/crates/host/src/meters/untaken_jobs_step.rs",
           "find": "assert(out@ =~= firsts(rows@)); }\n    out\n",
           "replace": "assert(out@ =~= firsts(rows@)); }\n    Vec::new()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
+          "file": "rust/crates/host/src/meters/untaken_jobs_step.rs",
           "function": "kinds",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Gives no count.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
+          "file": "rust/crates/host/src/meters/untaken_jobs_step.rs",
           "find": "assert(out@ =~= seconds(rows@)); }\n    out\n",
           "replace": "assert(out@ =~= seconds(rows@)); }\n    Vec::new()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
+          "file": "rust/crates/host/src/meters/untaken_jobs_step.rs",
           "function": "counts",
           "category": "postcondition not satisfied"
         }

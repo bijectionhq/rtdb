@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/database/src/feeds/feed.rs",
     "rust/crates/flight-sql/src/upload.rs",
-    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/typed/src/summary_witness.rs",
     "rust/crates/catalog/src/unit_set.rs",
     "rust/crates/query/src/side_indexes.rs"
@@ -50,14 +50,14 @@
     "proof::upload_step::total_rows": "rust/crates/flight-sql/src/upload_step.rs",
     "proof::upload_step::acknowledged": "rust/crates/flight-sql/src/upload_step.rs",
     "proof::upload_step::is_foreign_catalog": "rust/crates/flight-sql/src/upload_step.rs",
-    "proof::rollover_step::step_index": "rust/crates/host/src/metrics/rollover_step.rs",
-    "proof::rollover_step::is_closed": "rust/crates/host/src/metrics/rollover_step.rs",
-    "proof::rollover_step::rollover": "rust/crates/host/src/metrics/rollover_step.rs",
-    "proof::rollover_step::next_position": "rust/crates/host/src/metrics/rollover_step.rs",
-    "proof::rollover_step::growth": "rust/crates/host/src/metrics/rollover_step.rs",
-    "proof::rollover_step::highest": "rust/crates/host/src/metrics/rollover_step.rs",
-    "proof::rollover_step::wrapping_sum": "rust/crates/host/src/metrics/rollover_step.rs",
-    "proof::rollover_step::counted": "rust/crates/host/src/metrics/rollover_step.rs",
+    "proof::rollover_step::step_index": "rust/crates/telemetry/src/metrics/rollover_step.rs",
+    "proof::rollover_step::is_closed": "rust/crates/telemetry/src/metrics/rollover_step.rs",
+    "proof::rollover_step::rollover": "rust/crates/telemetry/src/metrics/rollover_step.rs",
+    "proof::rollover_step::next_position": "rust/crates/telemetry/src/metrics/rollover_step.rs",
+    "proof::rollover_step::growth": "rust/crates/telemetry/src/metrics/rollover_step.rs",
+    "proof::rollover_step::highest": "rust/crates/telemetry/src/metrics/rollover_step.rs",
+    "proof::rollover_step::wrapping_sum": "rust/crates/telemetry/src/metrics/rollover_step.rs",
+    "proof::rollover_step::counted": "rust/crates/telemetry/src/metrics/rollover_step.rs",
     "proof::witness_step::fields_before": "rust/crates/typed/src/summary_witness/witness_step.rs",
     "proof::witness_step::ends_first": "rust/crates/typed/src/summary_witness/witness_step.rs",
     "proof::witness_step::entry_role": "rust/crates/typed/src/summary_witness/witness_step.rs",
@@ -348,14 +348,14 @@
       "defect": "Counts steps of half a minute.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "(now_millis as u64 / 60_000)",
           "replace": "(now_millis as u64 / 30_000)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "step_index",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "Takes a closed meter for an open one.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "    position == i64::MAX\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "is_closed",
           "category": "postcondition not satisfied"
         }
@@ -382,14 +382,14 @@
       "defect": "Loses the open step at the close.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "    } else if closing {\n        Rollover::Carry\n",
           "replace": "    } else if closing {\n        Rollover::Skip\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "rollover",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "Leaves a meter open at its close.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "    if closing { i64::MAX } else { step }\n",
           "replace": "    step\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "next_position",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "Counts a total that went back as growth.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "    if total > observed { total - observed } else { 0 }\n",
           "replace": "    if total > observed { total - observed } else { observed }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "growth",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "Follows a total that went back.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "    if observed < total { total } else { observed }\n",
           "replace": "    total\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "highest",
           "category": "postcondition not satisfied"
         }
@@ -450,14 +450,14 @@
       "defect": "Stops a sum at the highest number.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "        (sum - 0x1_0000_0000_0000_0000) as i64\n",
           "replace": "        i64::MAX\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "wrapping_sum",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Stops a count at the highest number.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "find": "    if count == i64::MAX { i64::MIN } else { count + 1 }\n",
           "replace": "    if count == i64::MAX { i64::MAX } else { count + 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/rollover_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/rollover_step.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }

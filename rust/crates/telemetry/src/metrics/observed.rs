@@ -10,11 +10,14 @@ use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::
 use crate::metrics::{MetricRegistration, MetricScope, Registry, overflow, registry_step::clock_ms, step::ObservedCounter};
 
 /// Reads the current process-wide totals, one per series, in registration order.
-pub(crate) type ObservedTotals = Arc<dyn Fn() -> Vec<u64> + Send + Sync>;
+pub type ObservedTotals = Arc<dyn Fn() -> Vec<u64> + Send + Sync>;
+
+/// Counter series, and the reader of the total of each.
+pub struct ObservedCounters { pub series: Vec<ObservedSeries>, pub totals: ObservedTotals }
 
 /// One counter series published from a total its owner accumulates elsewhere.
 #[derive(Clone, Debug)]
-pub(crate) struct ObservedSeries { pub(crate) name: &'static str, pub(crate) tags: BTreeMap<String, String> }
+pub struct ObservedSeries { pub name: &'static str, pub tags: BTreeMap<String, String> }
 
 struct ObservedMetrics {
     series: Vec<ObservedSeries>,
@@ -29,7 +32,7 @@ impl Registry {
     /// Publishes counters over totals that `totals` reads, such as process-wide atomics owned by another crate.
     /// `totals` must return one value per series, in the order of `series`, and must not block.
     /// `scope` says whether the series are this process's own or shared by its group ([`MetricScope`]).
-    pub(crate) fn register_observed_counters(&self, series: Vec<ObservedSeries>, totals: ObservedTotals, scope: MetricScope) -> Result<MetricRegistration> {
+    pub fn register_observed_counters(&self, series: Vec<ObservedSeries>, totals: ObservedTotals, scope: MetricScope) -> Result<MetricRegistration> {
         let reservation = self.memory.reserve(series.iter().try_fold(512, with_series).ok_or_else(overflow)?)?;
         let now = self.now_ms();
         let counters = Mutex::new(vec![ObservedCounter::new(now); series.len()]);

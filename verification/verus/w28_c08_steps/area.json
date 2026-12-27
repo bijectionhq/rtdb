@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the kinds of OTLP metrics, the opening of staged files and the head behind a key deletion.",
   "caller_sources": [
-    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
     "rust/crates/unit-store/src/artefact_io/staging.rs",
     "rust/crates/log/src/database_scope/dead_keys.rs"
   ],
@@ -13,9 +13,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::kind_step::declared": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
-    "proof::kind_step::accumulates": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
-    "proof::kind_step::monotonic": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
+    "proof::kind_step::declared": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
+    "proof::kind_step::accumulates": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
+    "proof::kind_step::monotonic": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
     "proof::staging_step::reads": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
     "proof::staging_step::writes": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
     "proof::staging_step::must_be_absent": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
@@ -34,14 +34,14 @@
       "defect": "Sends a counter with the unit of a timer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "find": "        Kind::Counter => None,\n        Kind::Timer => Some(false),\n    }\n}\n\n/// Whether a point",
           "replace": "        Kind::Counter => Some(false),\n        Kind::Timer => Some(false),\n    }\n}\n\n/// Whether a point"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "function": "declared",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +51,14 @@
       "defect": "Starts a gauge with the process.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "find": "        Kind::Gauge => false,\n        Kind::Counter |",
           "replace": "        Kind::Gauge => true,\n        Kind::Counter |"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "function": "accumulates",
           "category": "postcondition not satisfied"
         }
@@ -68,14 +68,14 @@
       "defect": "Says that a gauge never falls.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "find": "Kind::Gauge | Kind::Timer | Kind::Summary => false,",
           "replace": "Kind::Gauge | Kind::Timer | Kind::Summary => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/otlp/kind_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "function": "monotonic",
           "category": "postcondition not satisfied"
         }

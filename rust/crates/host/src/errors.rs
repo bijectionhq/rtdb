@@ -8,17 +8,12 @@ pub(crate) const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(Incor
 /// A serving node outside any cell: its configured access and capability chains have no grant-root stream to hold under.
 pub(crate) const CELL_TRUST: Code = Code::new("rtdb.host/cell-trust", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const CERTIFICATE_ROLE: Code = Code::new("rtdb.host/certificate-role", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub(crate) const CLOUDWATCH_EXPORT: Code = Code::new("rtdb.metrics/cloudwatch-export", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const CLOUDWATCH_NOT_COMPILED: Code = Code::new("rtdb.metrics/cloudwatch-not-compiled", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const COMPONENT: Code = Code::new("rtdb.host/component", Kind::Fault(FaultKind::Internal));
 pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stopped", Kind::Fault(FaultKind::Internal));
 pub(crate) const DATABASE_ADMIN_PRINCIPAL: Code = Code::new("rtdb/database-admin-principal", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
-#[cfg(any(feature = "cloudwatch", test))]
-pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
 #[allow(dead_code)]
 pub(crate) const HOST_INVALID_CONFIG: Code = Code::new("rtdb.host/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
@@ -26,17 +21,14 @@ pub(crate) const INSTALLED: Code = Code::new("rtdb.logging/installed", Kind::Fau
 pub(crate) const INVALID_MEMORY_BUDGET: Code = Code::new("rtdb.server/invalid-memory-budget", Kind::Incorrect(IncorrectKind::Invalid));
 /// A node's configuration cannot be applied.
 pub const INVALID_NODE_CONFIG: Code = Code::new("rtdb.host/invalid-node-config", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const JSON_TEMPLATE: Code = Code::new("rtdb.logging/json-template", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const KEEPER_HINTS: Code = Code::new("rtdb.multi/keeper-hints", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const KEY_HOME: Code = Code::new("rtdb.server/key-home", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The process's `Keys` arm does not match its role (cross-pass X13-p).
 pub const KEY_RETIREMENT_ROLE: Code = Code::new("rtdb.host/key-retirement-role", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const LEVEL: Code = Code::new("rtdb.logging/level", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const LOG_TIER: Code = Code::new("rtdb.multi/log-tier", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const LOG_TIER_INPUT: Code = Code::new("rtdb.multi/log-tier-input", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const MEMORY_MEDIA: Code = Code::new("rtdb.host/memory-media", Kind::Fault(FaultKind::Internal));
 pub(crate) const MEMORY_POOL_NAME: Code = Code::new("rtdb.host/memory-pool-name", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const METRICS_EXPORT: Code = Code::new("rtdb.metrics/export", Kind::Incorrect(IncorrectKind::Invalid));
 /// The cell lets another node write the database.
 pub const NOT_SERVED: Code = Code::new("rtdb.multi/embedded-not-served", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const NOT_SERVING: Code = Code::new("rtdb.host/not-serving", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -45,8 +37,6 @@ pub const ROLE_MISMATCH: Code = Code::new("rtdb.host/role-mismatch", Kind::Incor
 pub(crate) const SERVER_TASK: Code = Code::new("rtdb.server/task", Kind::Fault(FaultKind::Internal));
 /// The cell's store admission lists other builds than this one.
 pub(crate) const STORE_NOT_ADMITTED: Code = Code::new("rtdb.host/store-not-admitted", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub(crate) const TRACING_EXPORT: Code = Code::new("rtdb.tracing/export", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const TRACING_TASK: Code = Code::new("rtdb.tracing/task", Kind::Fault(FaultKind::Internal));
-pub(crate) const UNAVAILABLE: Code = Code::new("rtdb.tracing/unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The node's keeper port and its certificate name different keys (`LogkeeperLogs::over`).
 pub(crate) const WRITER_KEY_MISMATCH: Code = Code::new("rtdb.multi/writer-key-mismatch", Kind::Fault(FaultKind::Internal));

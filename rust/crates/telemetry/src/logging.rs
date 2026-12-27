@@ -2,7 +2,9 @@
 
 use std::fmt::{self, Write as _};
 use std::io::Write;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+use chrono::{DateTime, Local, Utc};
+use logkeeper_effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
 use tracing::field::{Field, Visit};
 use tracing::level_filters::LevelFilter;
@@ -150,7 +152,7 @@ fn is_incident(metadata: &Metadata<'_>) -> bool {
     step::is_incident(metadata.is_event(), metadata.target() == INCIDENT_TARGET, *metadata.level() == Level::ERROR)
 }
 
-enum Sink { Stdout, Stderr, #[cfg(test)] Buffer(std::sync::Arc<parking_lot::Mutex<Vec<u8>>>) }
+enum Sink { Stdout, Stderr, #[cfg(test)] Buffer(Arc<parking_lot::Mutex<Vec<u8>>>) }
 impl Sink {
     fn write(&self, line: &[u8]) {
         let _ = match self {
@@ -163,9 +165,11 @@ impl Sink {
 }
 
 /// Writes one line per enabled event and records no spans.
-struct Logger { config: LogConfig, sink: Sink, inserted: AtomicU64 }
+struct Logger { config: LogConfig, sink: Sink, wall: Arc<dyn WallClock>, inserted: AtomicU64 }
 impl Logger {
-    fn new(config: LogConfig, sink: Sink) -> Self { Self { config, sink, inserted: AtomicU64::new(0) } }
+    fn new(config: LogConfig, sink: Sink, wall: Arc<dyn WallClock>) -> Self { Self { config, sink, wall, inserted: AtomicU64::new(0) } }
+
+    fn now(&self) -> DateTime<Utc> { DateTime::from_timestamp_micros(self.wall.now().as_micros()).unwrap_or_default() }
 
     fn line(&self, event: &Event<'_>) -> String {
         let metadata = event.metadata();
@@ -173,7 +177,7 @@ impl Logger {
         event.record(&mut fields);
         let logger = logger_name(metadata.target());
         let mut line = match self.config.format {
-            LogFormat::Text => text_line(metadata, &logger, &fields),
+            LogFormat::Text => text_line(self.now(), metadata, &logger, &fields),
             LogFormat::Json => self.json_line(metadata, &logger, &fields),
         };
         line.push('\n');
@@ -185,14 +189,14 @@ impl Logger {
         let template = &self.config.json_template;
         let counter = if template.uses_counter() { self.inserted.fetch_add(1, Ordering::Relaxed) } else { 0 };
         template.render(&template::Event {
-            timestamp: chrono::Utc::now(), level: *metadata.level(), logger, message: &fields.message, thread: &thread,
+            timestamp: self.now(), level: *metadata.level(), logger, message: &fields.message, thread: &thread,
             context: &fields.context, file: metadata.file(), line: metadata.line(), module: metadata.module_path(), counter,
         }).to_string()
     }
 }
 
-fn text_line(metadata: &Metadata<'_>, logger: &str, fields: &Fields) -> String {
-    let mut line = format!("{} | {:<5} {logger} | {}", chrono::Local::now().format("%H:%M:%S"), metadata.level().as_str(), fields.message);
+fn text_line(now: DateTime<Utc>, metadata: &Metadata<'_>, logger: &str, fields: &Fields) -> String {
+    let mut line = format!("{} | {:<5} {logger} | {}", now.with_timezone(&Local).format("%H:%M:%S"), metadata.level().as_str(), fields.message);
     for (name, value) in &fields.context { let _ = write!(line, " {name}={value}"); }
     line
 }
@@ -227,15 +231,14 @@ impl Visit for Fields {
     }
 }
 
-/// Builds a `tracing` subscriber for the root process to install.
-pub(crate) fn build_subscriber(config: LogConfig, output: LogOutput) -> impl Subscriber + Send + Sync + 'static {
+/// Builds a `tracing` subscriber for the root process to install. `wall` dates its lines.
+pub fn build_subscriber(config: LogConfig, output: LogOutput, wall: Arc<dyn WallClock>) -> impl Subscriber + Send + Sync + 'static {
     let sink = match output { LogOutput::Stdout => Sink::Stdout, LogOutput::Stderr => Sink::Stderr };
-    Logger::new(config, sink)
+    Logger::new(config, sink, wall)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use parking_lot::Mutex;
     use super::*;
 
@@ -244,7 +247,7 @@ mod tests {
     }
     fn capture(config: LogConfig, emit: impl FnOnce()) -> String {
         let buffer = Arc::new(Mutex::new(Vec::new()));
-        tracing::subscriber::with_default(Logger::new(config, Sink::Buffer(Arc::clone(&buffer))), emit);
+        tracing::subscriber::with_default(Logger::new(config, Sink::Buffer(Arc::clone(&buffer)), rtdb_effects::system::wall()), emit);
         let bytes = buffer.lock().clone();
         String::from_utf8(bytes).unwrap()
     }

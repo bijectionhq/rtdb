@@ -2,7 +2,7 @@
   "summary": "Pure decisions for pin records, metric export, place occupancy, Cell orders, sealed ranges and unit removal.",
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
-    "rust/crates/host/src/metric_export/mod.rs",
+    "rust/crates/telemetry/src/metric_export/mod.rs",
     "rust/crates/index/src/occupancy.rs",
     "rust/crates/adapter-server/src/admin/region_admin.rs",
     "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
@@ -18,15 +18,15 @@
   "required_functions": {
     "proof::history_pin_follow_step::starts_no_earlier": "rust/crates/history/src/history_pin_follow_step.rs",
     "proof::history_pin_follow_step::is_first_record": "rust/crates/history/src/history_pin_follow_step.rs",
-    "proof::export_step::exports": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::reserved_bytes": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::lengthened": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::stream_bytes": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::first_delay_ms": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::elapsed_ms": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::step_of": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::samples_now": "rust/crates/host/src/metric_export/export_step.rs",
-    "proof::export_step::owes_step": "rust/crates/host/src/metric_export/export_step.rs",
+    "proof::export_step::exports": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::reserved_bytes": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::lengthened": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::stream_bytes": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::first_delay_ms": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::elapsed_ms": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::step_of": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::samples_now": "rust/crates/telemetry/src/metric_export/export_step.rs",
+    "proof::export_step::owes_step": "rust/crates/telemetry/src/metric_export/export_step.rs",
     "proof::occupancy_step::is_family": "rust/crates/index/src/occupancy_step.rs",
     "proof::occupancy_step::is_put": "rust/crates/index/src/occupancy_step.rs",
     "proof::occupancy_step::ends_key": "rust/crates/index/src/occupancy_step.rs",
@@ -96,14 +96,14 @@
       "defect": "Exports where there is no destination.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "    destinations > 0\n",
           "replace": "    destinations == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "exports",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "Reserves less than the destinations take.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "Some(modules * 4_096 + 4_096)",
           "replace": "Some(modules * 4_096)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "reserved_bytes",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "Leaves the last name out of the length.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "Some(held + more)",
           "replace": "Some(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "lengthened",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "Reserves only the fixed part of a stream.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "Some(text * 8 + 65_536)",
           "replace": "Some(65_536)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "stream_bytes",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "Lets the shortest delay end inside the first step.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "if part < 2 { 60_002 }",
           "replace": "if part < 2 { 60_000 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "first_delay_ms",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "Starts the time again where it leaves its range.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "{ elapsed as i64 } else { i64::MAX }",
           "replace": "{ elapsed as i64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "elapsed_ms",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "Puts every instant in the first step.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "(ms as u64 / 60_000) as i64",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "step_of",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "Samples a destination that is still busy.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "    due && !busy\n",
           "replace": "    due\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "samples_now",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "Publishes a step again that a destination has published.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "find": "Some(step) => !busy && step > published",
           "replace": "Some(step) => !busy && step >= published"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metric_export/export_step.rs",
+          "file": "rust/crates/telemetry/src/metric_export/export_step.rs",
           "function": "owes_step",
           "category": "postcondition not satisfied"
         }

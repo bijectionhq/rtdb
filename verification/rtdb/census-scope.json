@@ -1080,51 +1080,51 @@
       "model": "Settling",
       "test": "rust/crates/host/src/logkeeper_logs/settling/tests.rs::a_stop_waits_for_the_pass_and_then_goes_first"
     },
-    "rust/crates/host/src/metric_export/mod.rs::publish": {
+    "rust/crates/telemetry/src/metric_export/mod.rs::publish": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metric_export/mod.rs::dropping_publication_cancels_provider_sampling_and_releases_its_memory"
+      "test": "rust/crates/telemetry/src/metric_export/mod.rs::dropping_publication_cancels_provider_sampling_and_releases_its_memory"
     },
-    "rust/crates/host/src/metric_export/mod.rs::run_until": {
+    "rust/crates/telemetry/src/metric_export/mod.rs::run_until": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metric_export/stepping/tests.rs::only_the_deadline_interrupts_a_close"
+      "test": "rust/crates/telemetry/src/metric_export/stepping/tests.rs::only_the_deadline_interrupts_a_close"
     },
-    "rust/crates/host/src/metric_export/otlp/mod.rs::publish": {
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs::publish": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metric_export/otlp/tests.rs::periodic_export_retries_identical_bytes_and_accounts_for_partial_and_terminal_failures"
+      "test": "rust/crates/telemetry/src/metric_export/otlp/tests.rs::periodic_export_retries_identical_bytes_and_accounts_for_partial_and_terminal_failures"
     },
-    "rust/crates/host/src/metric_export/otlp/mod.rs::run": {
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs::run": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metric_export/stepping/tests.rs::a_close_finishes_the_step_before_the_partial_one"
+      "test": "rust/crates/telemetry/src/metric_export/stepping/tests.rs::a_close_finishes_the_step_before_the_partial_one"
     },
-    "rust/crates/host/src/metrics/histogram.rs::roll_step": {
+    "rust/crates/telemetry/src/metrics/histogram.rs::roll_step": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metrics/histogram.rs::long_idle_histogram_catches_up_three_slots_per_call_while_maximum_aligns_to_clock"
+      "test": "rust/crates/telemetry/src/metrics/histogram.rs::long_idle_histogram_catches_up_three_slots_per_call_while_maximum_aligns_to_clock"
     },
-    "rust/crates/host/src/metrics/meter.rs::roll_step": {
+    "rust/crates/telemetry/src/metrics/meter.rs::roll_step": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metrics/meter.rs::counters_and_timers_step_by_the_minute_and_keep_their_totals"
+      "test": "rust/crates/telemetry/src/metrics/meter.rs::counters_and_timers_step_by_the_minute_and_keep_their_totals"
     },
-    "rust/crates/host/src/metrics/mod.rs::roll": {
+    "rust/crates/telemetry/src/metrics/mod.rs::roll": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metric_export/mod.rs::step_meter_registry_close_waits_for_inflight_sampling_across_rollover_without_republishing_that_step"
+      "test": "rust/crates/telemetry/src/metric_export/mod.rs::step_meter_registry_close_waits_for_inflight_sampling_across_rollover_without_republishing_that_step"
     },
-    "rust/crates/host/src/metrics/observed.rs::roll_step": {
+    "rust/crates/telemetry/src/metrics/observed.rs::roll_step": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metrics/observed.rs::observed_counters_publish_the_owner_totals_and_unregister_on_drop"
+      "test": "rust/crates/telemetry/src/metrics/observed.rs::observed_counters_publish_the_owner_totals_and_unregister_on_drop"
     },
-    "rust/crates/host/src/metrics/step.rs::poll": {
+    "rust/crates/telemetry/src/metrics/step.rs::poll": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metrics/step.rs::closing_rollover_exports_current_partial_step_and_backward_time_does_not_roll"
+      "test": "rust/crates/telemetry/src/metrics/step.rs::closing_rollover_exports_current_partial_step_and_backward_time_does_not_roll"
     },
-    "rust/crates/host/src/metrics/step.rs::value": {
+    "rust/crates/telemetry/src/metrics/step.rs::value": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metrics/step.rs::step_value_resets_on_missed_poll_while_step_tuple_retains_its_supplier_values"
+      "test": "rust/crates/telemetry/src/metrics/step.rs::step_value_resets_on_missed_poll_while_step_tuple_retains_its_supplier_values"
     },
     "rust/crates/engine/src/node_assembly.rs::committed": {
       "model": "HostLifecycle",
       "test": "rust/crates/engine/src/node_assembly.rs::the_assembly_registers_side_index_plugins_and_row_local_scalars"
     },
-    "rust/crates/host/src/otlp.rs::send": {
+    "rust/crates/telemetry/src/otlp.rs::send": {
       "model": "Stepping",
       "test": "rust/crates/host/src/worker.rs::a_worker_can_cancel_an_otlp_request_without_waiting_for_the_receiver"
     },
@@ -1162,7 +1162,7 @@
     },
     "rust/crates/host/src/resources.rs::roll_step": {
       "model": "Stepping",
-      "test": "rust/crates/host/src/metrics/step.rs::an_observed_counter_steps_by_what_its_total_grew"
+      "test": "rust/crates/telemetry/src/metrics/step.rs::an_observed_counter_steps_by_what_its_total_grew"
     },
     "rust/crates/host/src/runtime.rs::run": {
       "model": "HostLifecycle",
@@ -1172,13 +1172,13 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/second_key_bucket.rs::a_probe_shows_a_region_that_never_replies_while_no_key_is_made"
     },
-    "rust/crates/host/src/tracing.rs::export_all": {
+    "rust/crates/telemetry/src/tracing.rs::export_all": {
       "model": "Stepping",
-      "test": "rust/crates/host/tests/tracing.rs::otlp_partial_rejection_is_counted_without_retrying_accepted_http_request"
+      "test": "rust/crates/telemetry/tests/tracing.rs::otlp_partial_rejection_is_counted_without_retrying_accepted_http_request"
     },
-    "rust/crates/host/src/tracing.rs::run": {
+    "rust/crates/telemetry/src/tracing.rs::run": {
       "model": "Stepping",
-      "test": "rust/crates/host/tests/tracing.rs::configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns"
+      "test": "rust/crates/telemetry/tests/tracing.rs::configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns"
     },
     "rust/crates/host/src/worker.rs::start_worker": {
       "model": "HostLifecycle",

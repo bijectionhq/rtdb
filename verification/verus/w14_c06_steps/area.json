@@ -8,7 +8,7 @@
     "rust/crates/typed/src/series_resample.rs",
     "rust/crates/log/src/served.rs",
     "rust/crates/log/src/ended_node.rs",
-    "rust/crates/host/src/metrics/mod.rs",
+    "rust/crates/telemetry/src/metrics/mod.rs",
     "rust/crates/text/src/letters.rs",
     "rust/crates/text/src/lib.rs",
     "rust/crates/text/src/spec.rs"
@@ -63,18 +63,18 @@
     "proof::served_step::wait_budget": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::fits_wait_budget": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::database_bytes": "rust/crates/log/src/served/served_step.rs",
-    "proof::registry_step::shard_of": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::has_room": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::sample_bytes": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::registry_bytes": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::clock_ms": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::next_registration": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::snapshot_bytes": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::with_part": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::row_count": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::rows_bytes": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::named_row_bytes": "rust/crates/host/src/metrics/registry_step.rs",
-    "proof::registry_step::tagged_row_bytes": "rust/crates/host/src/metrics/registry_step.rs",
+    "proof::registry_step::shard_of": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::has_room": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::sample_bytes": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::registry_bytes": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::clock_ms": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::next_registration": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::snapshot_bytes": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::with_part": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::row_count": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::rows_bytes": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::named_row_bytes": "rust/crates/telemetry/src/metrics/registry_step.rs",
+    "proof::registry_step::tagged_row_bytes": "rust/crates/telemetry/src/metrics/registry_step.rs",
     "proof::text_step::placed": "rust/crates/text/src/text_step.rs",
     "proof::text_step::ascii_token": "rust/crates/text/src/text_step.rs",
     "proof::text_step::has_rest": "rust/crates/text/src/text_step.rs",
@@ -829,14 +829,14 @@
       "defect": "Puts every thread on one shard.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "{ ticket % shards }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "shard_of",
           "category": "postcondition not satisfied"
         }
@@ -846,14 +846,14 @@
       "defect": "Grows a full shard past its charge.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "{ pending < room }",
           "replace": "{ pending <= room }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "has_room",
           "category": "postcondition not satisfied"
         }
@@ -863,14 +863,14 @@
       "defect": "Leaves the waiting samples uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "    waiting.checked_add(around)",
           "replace": "    Some(around)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "sample_bytes",
           "category": "postcondition not satisfied"
         }
@@ -880,14 +880,14 @@
       "defect": "Leaves the fixed part of a registry uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "    sampled.checked_add(4096)",
           "replace": "    Some(sampled)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "registry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -897,14 +897,14 @@
       "defect": "Starts the metric clock again at its end.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "{ elapsed as i64 } else { i64::MAX }",
           "replace": "{ elapsed as i64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "clock_ms",
           "category": "postcondition not satisfied"
         }
@@ -914,14 +914,14 @@
       "defect": "Gives one number to two providers.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "{ id.checked_add(1) }",
           "replace": "{ Some(id) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "next_registration",
           "category": "postcondition not satisfied"
         }
@@ -931,14 +931,14 @@
       "defect": "Leaves the fixed part of a provider list uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "    listed.checked_add(256)",
           "replace": "    Some(listed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "snapshot_bytes",
           "category": "postcondition not satisfied"
         }
@@ -948,14 +948,14 @@
       "defect": "Drops a part of a total.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "{ total.checked_add(part) }",
           "replace": "{ Some(total) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "with_part",
           "category": "postcondition not satisfied"
         }
@@ -965,14 +965,14 @@
       "defect": "Counts no row of a provider.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "    metered.checked_add(provided)",
           "replace": "    Some(metered)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "row_count",
           "category": "postcondition not satisfied"
         }
@@ -982,14 +982,14 @@
       "defect": "Leaves the fixed part of a snapshot uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "    labelled.checked_add(4096)",
           "replace": "    Some(labelled)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "rows_bytes",
           "category": "postcondition not satisfied"
         }
@@ -999,14 +999,14 @@
       "defect": "Leaves the fixed part of a row uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "{ name.checked_add(512) }",
           "replace": "{ Some(name) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "named_row_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1016,14 +1016,14 @@
       "defect": "Leaves the fixed part of a tag uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "find": "    whole.checked_add(256)",
           "replace": "    Some(whole)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/registry_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/registry_step.rs",
           "function": "tagged_row_bytes",
           "category": "postcondition not satisfied"
         }

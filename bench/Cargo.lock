@@ -3867,6 +3867,7 @@ dependencies = [
  "rtdb-s3",
  "rtdb-store",
  "rtdb-store-fs",
+ "rtdb-telemetry",
  "rtdb-trust",
  "rtdb-value",
  "serde",
@@ -4324,7 +4325,6 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-proto",
  "parking_lot",
- "prost",
  "regex",
  "rtdb-adapter-api",
  "rtdb-adapter-server",
@@ -4370,6 +4370,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-store",
+ "rtdb-telemetry",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-tx-contract",
@@ -5306,6 +5307,31 @@ dependencies = [
  "serde",
  "tempfile",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-telemetry"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "bytes",
+ "chrono",
+ "futures",
+ "http",
+ "libc",
+ "parking_lot",
+ "prost",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-net",
+ "rtdb-observe",
+ "rtdb-outbound",
+ "rtdb-value",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

@@ -13,17 +13,17 @@ const JOB_UNTAKEN_TOTAL: &str = "rtdb_job_untaken_total";
 
 /// Exports the jobs that no worker took, by the kind of the job. No series names a database.
 pub(crate) fn register_untaken_jobs(
-    metrics: &crate::metrics::Registry, jobs: Arc<UntakenJobs>,
-) -> Result<crate::metrics::MetricRegistration> {
+    metrics: &rtdb_telemetry::metrics::Registry, jobs: Arc<UntakenJobs>,
+) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
     metrics.register_observed_counters(
         series(&jobs),
         Arc::new(move || untaken_jobs_step::counts(&jobs.totals())),
-        crate::metrics::MetricScope::Process,
+        rtdb_telemetry::metrics::MetricScope::Process,
     )
 }
 
-fn series(jobs: &UntakenJobs) -> Vec<crate::metrics::ObservedSeries> {
-    untaken_jobs_step::kinds(&jobs.totals()).into_iter().map(|kind| crate::metrics::ObservedSeries {
+fn series(jobs: &UntakenJobs) -> Vec<rtdb_telemetry::metrics::ObservedSeries> {
+    untaken_jobs_step::kinds(&jobs.totals()).into_iter().map(|kind| rtdb_telemetry::metrics::ObservedSeries {
         name: JOB_UNTAKEN_TOTAL,
         tags: BTreeMap::from([("kind".into(), kind.into())]),
     }).collect()

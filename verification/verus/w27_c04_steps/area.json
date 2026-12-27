@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell-membership/src/peer_protocol.rs",
     "rust/crates/value/src/spatial_geometry.rs",
-    "rust/crates/host/src/metrics/accept.rs",
+    "rust/crates/telemetry/src/metrics/accept.rs",
     "rust/crates/geometry/src/centroid.rs"
   ],
   "flags": [
@@ -21,7 +21,7 @@
     "proof::spatial_geometry_step::is_accuracy": "rust/crates/value/src/spatial_geometry_step.rs",
     "proof::spatial_geometry_step::encoded_bytes": "rust/crates/value/src/spatial_geometry_step.rs",
     "proof::spatial_geometry_step::framed": "rust/crates/value/src/spatial_geometry_step.rs",
-    "proof::accept_step::total_at": "rust/crates/host/src/metrics/accept_step.rs",
+    "proof::accept_step::total_at": "rust/crates/telemetry/src/metrics/accept_step.rs",
     "proof::centroid_step::higher": "rust/crates/geometry/src/centroid_step.rs",
     "proof::centroid_step::weighing": "rust/crates/geometry/src/centroid_step.rs",
     "proof::centroid_step::is_linear": "rust/crates/geometry/src/centroid_step.rs",
@@ -165,14 +165,14 @@
       "defect": "Lists the handshake failures twice and the mismatches of a protocol never.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/metrics/accept_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/accept_step.rs",
           "find": "4 => Some(Total::AlpnMismatches),",
           "replace": "4 => Some(Total::HandshakeFailures),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/metrics/accept_step.rs",
+          "file": "rust/crates/telemetry/src/metrics/accept_step.rs",
           "function": "total_at",
           "category": "postcondition not satisfied"
         }

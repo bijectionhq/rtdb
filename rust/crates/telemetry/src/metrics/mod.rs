@@ -2,24 +2,6 @@
 
 pub(crate) mod histogram;
 mod accept;
-mod awaited_births;
-pub(crate) use awaited_births::register_awaited_births;
-mod due_failures;
-pub(crate) use due_failures::register_due_failures;
-mod pending_retirements;
-pub(crate) use pending_retirements::register_pending_retirements;
-mod root_sizes;
-pub(crate) use root_sizes::register_root_sizes;
-mod row_dues;
-pub(crate) use row_dues::register_row_dues;
-mod untaken_jobs;
-pub(crate) use untaken_jobs::register_untaken_jobs;
-mod key_home;
-pub(crate) use key_home::register_key_homes;
-mod keeper_premises;
-pub(crate) use keeper_premises::{register_destroyed_store_answers, register_wall_gap};
-mod writer_key;
-pub(crate) use writer_key::register_writer_key;
 mod incidents;
 mod meter;
 pub(crate) mod trace;
@@ -30,7 +12,8 @@ mod processor;
 mod observed;
 pub(crate) mod errors;
 pub(crate) use incidents::UNREGISTERED_INCIDENT_TOTAL;
-pub(crate) use observed::{ObservedSeries, ObservedTotals};
+pub use step::ObservedCounter;
+pub use observed::{ObservedCounters, ObservedSeries, ObservedTotals};
 pub(crate) use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, OtlpResourceSpans,
@@ -81,7 +64,7 @@ impl State {
 }
 /// Whose series a provider's rows are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MetricScope {
+pub enum MetricScope {
     /// This process's own series: the registry tags each row with its `node-id`.
     Process,
     /// A series every process of a group publishes alike, such as a pool's read followers' bounded read load: its rows
@@ -92,10 +75,10 @@ struct Provider { value: Arc<dyn CatalogMetrics>, scope: MetricScope, _reservati
 #[derive(Default)]
 struct Providers { next: u64, entries: BTreeMap<u64, Provider> }
 
-pub(crate) struct MetricRegistration { providers: Arc<Mutex<Providers>>, id: u64 }
+pub struct MetricRegistration { providers: Arc<Mutex<Providers>>, id: u64 }
 impl Drop for MetricRegistration { fn drop(&mut self) { self.providers.lock().entries.remove(&self.id); } }
 
-pub(crate) struct Registry {
+pub struct Registry {
     node_id: String,
     memory: Arc<MemoryBudget>,
     monotonic: Arc<dyn Monotonic>,
@@ -111,7 +94,7 @@ impl Registry {
     /// Registry allocations and returned catalog snapshots share the supplied execution budget.
     /// Step windows roll on the injected [`Monotonic`] timeline.
     /// Callbacks allocate no metric names or labels; source registrations retain their own charges until removed.
-    pub(crate) fn new(node_id: &str, memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Result<Arc<Self>> {
+    pub fn new(node_id: &str, memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Result<Arc<Self>> {
         let samples = registry_step::sample_bytes(SAMPLE_SHARDS * SHARD_SAMPLES, std::mem::size_of::<Sample>(), SAMPLE_SHARDS, std::mem::size_of::<Shard>()).ok_or_else(overflow)?;
         let reservation = memory.reserve(registry_step::registry_bytes(std::mem::size_of::<Self>(), ExecutionTimer::ALL.len(), histogram::Timer::RETAINED_BYTES, node_id.len(), samples).ok_or_else(overflow)?)?;
         let origin = monotonic.now();
@@ -122,21 +105,21 @@ impl Registry {
         }))
     }
     /// Elapsed milliseconds since this registry was created, measured on its [`Monotonic`] port.
-    pub(crate) fn now_ms(&self) -> i64 {
+    pub fn now_ms(&self) -> i64 {
         registry_step::clock_ms(self.monotonic.now().saturating_duration_since(self.origin).as_millis())
     }
-    pub(crate) fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.monotonic }
-    pub(crate) fn origin(&self) -> Tick { self.origin }
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.monotonic }
+    pub fn origin(&self) -> Tick { self.origin }
     /// The budget every provider registered here charges its rows and registrations to.
-    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    pub(crate) fn node_id(&self) -> &str { &self.node_id }
+    pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+    pub fn node_id(&self) -> &str { &self.node_id }
     fn tags(&self) -> BTreeMap<String, String> { BTreeMap::from([("node-id".into(), self.node_id.clone())]) }
     fn counter(&self, name: &str, count: f64) -> CatalogMetric { CatalogMetric::Counter { name: name.into(), tags: self.tags(), count } }
     fn gauge(&self, name: &str, value: f64) -> CatalogMetric { CatalogMetric::Gauge { name: name.into(), tags: self.tags(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value } }
     /// The provider must not sample or roll this registry recursively, mutate its registrations during rollover, or retain its node through a strong ownership cycle.
     /// Keep the returned guard for the provider's region; dropping it unregisters future observations.
     /// `scope` says whether its rows are this process's series or a series its group shares.
-    pub(crate) fn register_provider(&self, provider: Arc<dyn CatalogMetrics>, scope: MetricScope) -> Result<MetricRegistration> {
+    pub fn register_provider(&self, provider: Arc<dyn CatalogMetrics>, scope: MetricScope) -> Result<MetricRegistration> {
         let reservation = self.memory.reserve(512)?;
         let mut providers = self.providers.lock();
         let id = providers.next; providers.next = registry_step::next_registration(id).ok_or_else(overflow)?;
