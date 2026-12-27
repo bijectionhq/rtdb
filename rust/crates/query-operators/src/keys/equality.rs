@@ -78,7 +78,8 @@ impl KeyHash {
     /// The hash of a cell that a direct reader gives ([`Self::key`]).
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 { self.key(&key.order_key()) }
 
-    /// The hash of a key without members. It reads the key's [`Word`] and nothing else, and equal keys have one word
+    /// The hash of a key without members.
+    /// It reads only the key's [`Word`](rtdb_value::order::Word), and equal keys have one word
     /// (verified `order::key_word::equal_heads_have_one_word`), because the one zone of this hash places every date and time
     /// of a table (`OrderKey::from_day`, `OrderKey::from_timestamp`) and [`nearest`] reads only the value of a number. A URI
     /// can be written in more ways than one and is read by its normal form.
