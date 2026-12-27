@@ -7,9 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-sql = ["dep:rtdb-engine", "dep:rtdb-engine-memory", "dep:rtdb-trust", "dep:rtdb-schema-vocab", "dep:rtdb-session", "dep:tokio", "dep:tokio-util"]
+sql = ["dep:rtdb-sql-syntax"]
+ephemeral = ["dep:rtdb-engine", "dep:rtdb-engine-memory", "dep:rtdb-trust", "dep:rtdb-schema-vocab", "dep:rtdb-session", "dep:tokio", "dep:tokio-util"]
 
 [dependencies]
+rtdb-sql-syntax = { workspace = true, optional = true }
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
@@ -57,12 +59,16 @@ workspace = true
 
 [[test]]
 name = "abi_v8_conformance"
-required-features = ["sql"]
+required-features = ["ephemeral"]
 
 [[test]]
 name = "ephemeral_abi"
-required-features = ["sql"]
+required-features = ["ephemeral"]
 
 [[test]]
 name = "limits"
+required-features = ["ephemeral"]
+
+[[test]]
+name = "directory_sql"
 required-features = ["sql"]

@@ -293,7 +293,7 @@ class Architecture(unittest.TestCase):
         for name in ('embedded', 'adapter-api', 'client-api', 'engine', 'engine-memory', 'session', 'trust', 'value'):
             self.assertTrue(ideal.permits('rtdb-ffi-core', f'rtdb-{name}', 'normal'), name)
             self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
-        for artifact in ('rtdb-ffi', 'rtdb-ffi-sql'):
+        for artifact in ('rtdb-ffi', 'rtdb-ffi-ephemeral', 'rtdb-ffi-sql'):
             self.assertTrue(ideal.permits(artifact, 'rtdb-ffi-core', 'normal'))
         self.assertTrue(ideal.permits('rtdb-engine-memory', 'rtdb-engine', 'normal'))
         self.assertFalse(ideal.permits('rtdb-engine', 'rtdb-engine-memory', 'dev'))
@@ -440,6 +440,11 @@ class Architecture(unittest.TestCase):
             ('rtdb-ffi', 'parquet'),
             ('rtdb-ffi', 'logkeeper-net'),
             ('rtdb-ffi', 'logkeeper-keeper'),
+            ('rtdb-ffi-sql', 'rtdb-engine-memory'),
+            ('rtdb-ffi-sql', 'rtdb-session'),
+            ('rtdb-ffi-sql', 'keyhome'),
+            ('rtdb-ffi-sql', 'logkeeper-keeper'),
+            ('rtdb-ffi-sql', 'parquet'),
             ('rtdb-restore-plan', 'tokio'),
             ('rtdb-typed-memory', 'tokio'),
             ('rtdb-cell-records', 'rustls'),
@@ -447,24 +452,34 @@ class Architecture(unittest.TestCase):
             ('rtdb-embedded', 'rtdb-client'),
             ('rtdb-embedded', 'tonic'),
             ('rtdb-ffi', 'hyper'),
+            ('rtdb-ffi-ephemeral', 'hyper'),
             ('rtdb-ffi-sql', 'hyper'),
             ('rtdb-ffi', 'rtdb-auth'),
+            ('rtdb-ffi-ephemeral', 'rtdb-auth'),
             ('rtdb-ffi-sql', 'rtdb-auth'),
             ('rtdb-ffi', 'rtdb-cell'),
+            ('rtdb-ffi-ephemeral', 'rtdb-cell'),
             ('rtdb-ffi-sql', 'rtdb-cell'),
             ('rtdb-ffi', 'rtdb-client'),
+            ('rtdb-ffi-ephemeral', 'rtdb-client'),
             ('rtdb-ffi-sql', 'rtdb-client'),
             ('rtdb-ffi', 'rtdb-flight-sql'),
+            ('rtdb-ffi-ephemeral', 'rtdb-flight-sql'),
             ('rtdb-ffi-sql', 'rtdb-flight-sql'),
             ('rtdb-ffi', 'rtdb-grpc'),
+            ('rtdb-ffi-ephemeral', 'rtdb-grpc'),
             ('rtdb-ffi-sql', 'rtdb-grpc'),
             ('rtdb-ffi', 'rtdb-host'),
+            ('rtdb-ffi-ephemeral', 'rtdb-host'),
             ('rtdb-ffi-sql', 'rtdb-host'),
             ('rtdb-ffi', 'rtdb-outbound'),
+            ('rtdb-ffi-ephemeral', 'rtdb-outbound'),
             ('rtdb-ffi-sql', 'rtdb-outbound'),
             ('rtdb-ffi', 'rtdb-pgwire'),
+            ('rtdb-ffi-ephemeral', 'rtdb-pgwire'),
             ('rtdb-ffi-sql', 'rtdb-pgwire'),
             ('rtdb-ffi', 'tonic'),
+            ('rtdb-ffi-ephemeral', 'tonic'),
             ('rtdb-ffi-sql', 'tonic'),
             ('rtdb-flight-sql', 'rtdb-catalog'),
             ('rtdb-flight-sql', 'rtdb-cow-tree'),

@@ -115,7 +115,9 @@ rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_cases	Supplies RTDB-o
 # rtdb-ffi-core
 rtdb-ffi-core	rust/crates/ffi-core/src/keystore.rs	struct RtdbKey	Names a key of the host at the C ABI.
 rtdb-ffi-core	rust/crates/ffi-core/src/keystore.rs	struct RtdbKeystore	Defines the keystore callbacks passed at the C ABI.
-rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	fn sql_abi	Supplies the complete table for the SQL library.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	fn ephemeral_abi	Supplies the full session table for ephemeral databases.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	fn sql_abi	Supplies directory SQL and its cursor operations.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	struct RtdbSqlAbi	Declares the directory SQL table.
 rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	struct RtdbAbi	Defines the complete C ABI function table.
 rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
 rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	use keystore::RtdbKey	Names a key of the host at the C ABI.
@@ -132,9 +134,16 @@ rtdb-ffi	rust/crates/ffi/src/lib.rs	use rtdb_ffi_core::RtdbKey	The exported tabl
 rtdb-ffi	rust/crates/ffi/src/lib.rs	use rtdb_ffi_core::RtdbKeystore	The exported table and the types of its C interface.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	use rtdb_ffi_core::RtdbSlice	The exported table and the types of its C interface.
 
+# rtdb-ffi-ephemeral
+rtdb-ffi-ephemeral	rust/crates/ffi-ephemeral/src/lib.rs	fn rtdb_abi_v8	The exported table and the types of its C interface.
+rtdb-ffi-ephemeral	rust/crates/ffi-ephemeral/src/lib.rs	use rtdb_ffi_core::RtdbAbi	The exported table and the types of its C interface.
+rtdb-ffi-ephemeral	rust/crates/ffi-ephemeral/src/lib.rs	use rtdb_ffi_core::RtdbKey	The exported table and the types of its C interface.
+rtdb-ffi-ephemeral	rust/crates/ffi-ephemeral/src/lib.rs	use rtdb_ffi_core::RtdbKeystore	The exported table and the types of its C interface.
+rtdb-ffi-ephemeral	rust/crates/ffi-ephemeral/src/lib.rs	use rtdb_ffi_core::RtdbSlice	The exported table and the types of its C interface.
+
 # rtdb-ffi-sql
-rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	fn rtdb_abi_v8	The exported table and the types of its C interface.
-rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbAbi	The exported table and the types of its C interface.
+rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	fn rtdb_sql_v1	The exported table and the types of its C interface.
+rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbSqlAbi	The exported table and the types of its C interface.
 rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbKey	The exported table and the types of its C interface.
 rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbKeystore	The exported table and the types of its C interface.
 rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbSlice	The exported table and the types of its C interface.

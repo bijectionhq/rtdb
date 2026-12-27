@@ -24,7 +24,8 @@ def clean(**extra):
     return dict(
         {"rtdb-cli": ([dep("rtdb-host")], {"cloudwatch": ["rtdb-host/cloudwatch"]}),
          "rtdb-ffi": ([dep("rtdb-embedded")], {}),
-         "rtdb-ffi-sql": ([dep("rtdb-engine-memory")], {}),
+         "rtdb-ffi-sql": ([dep("rtdb-embedded")], {}),
+         "rtdb-ffi-ephemeral": ([dep("rtdb-engine-memory")], {}),
          "rtdb-engine-memory": ([dep("rtdb-log", ["memory"])], {"sim": ["rtdb-log/sim"]}),
          "rtdb-embedded": ([dep("rtdb-typed-memory"), dep("logkeeper-local")],
                            {"sim": ["logkeeper-local/sim"], "test-support": []}),
@@ -61,8 +62,8 @@ class ProductionFeatures(unittest.TestCase):
         packages = clean()
         packages["rtdb-engine-memory"][1]["default"] = ["sim"]
         found = production_features.problems(meta(**packages))
-        self.assertIn("rtdb-ffi-sql reaches simulation or test feature logkeeper-keeper/sim", found)
-        self.assertIn("rtdb-ffi-sql reaches simulation or test feature rtdb-log/sim", found)
+        self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature logkeeper-keeper/sim", found)
+        self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature rtdb-log/sim", found)
         self.assertFalse(any(problem.startswith("rtdb-cli") for problem in found))
 
     def test_fast_crypto_is_a_simulation_feature(self):
@@ -106,6 +107,7 @@ class ProductionFeatures(unittest.TestCase):
         packages["rtdb-embedded"][0].append(dep("rtdb-effects", ["deterministic"]))
         self.assertEqual(production_features.problems(meta(**packages)), [
             "rtdb-ffi reaches simulation or test feature rtdb-effects/deterministic",
+            "rtdb-ffi-sql reaches simulation or test feature rtdb-effects/deterministic",
             "rtdb-embedded reaches simulation or test feature rtdb-effects/deterministic",
         ])
 
@@ -121,7 +123,7 @@ class ProductionFeatures(unittest.TestCase):
         packages["rtdb-log"][0].append(dep("logkeeper-testkit"))
         found = production_features.problems(meta(**packages))
         self.assertIn("rtdb-cli links test package logkeeper-testkit", found)
-        self.assertIn("rtdb-ffi-sql links test package logkeeper-testkit", found)
+        self.assertIn("rtdb-ffi-ephemeral links test package logkeeper-testkit", found)
 
     def test_only_the_embedding_library_ships_the_embedded_engine(self):
         packages = clean(**{"rtdb-embedded": ([dep("rtdb-typed-memory")], {}), "rtdb-typed-memory": ([], {})})

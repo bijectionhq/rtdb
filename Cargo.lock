@@ -4732,6 +4732,7 @@ dependencies = [
  "rtdb-ipc",
  "rtdb-schema-vocab",
  "rtdb-session",
+ "rtdb-sql-syntax",
  "rtdb-trust",
  "rtdb-typed-model",
  "rtdb-value",
@@ -4741,6 +4742,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-ffi-ephemeral"
+version = "0.1.0"
+dependencies = [
+ "rtdb-ffi-core",
 ]
 
 [[package]]

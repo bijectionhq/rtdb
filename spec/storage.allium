@@ -44,7 +44,9 @@
 -- Registered and linked modes retain the opening clock for removal observations after each durable barrier.
 -- A memory read yields to its caller every 128 primary row windows so long scans can be interrupted.
 -- The directory C library exposes only the typed database, write, query and handle operations.
--- The separate SQL library also opens ephemeral databases and their sessions.
+-- Directory SQL accepts SELECT * and SELECT COUNT(*) over one app table across all places and valid times at one cut.
+-- It refuses other forms and returns the same cursors as the typed directory API.
+-- Only the separate ephemeral library opens memory databases and full SQL sessions.
 -- The memory engine uses the opening's scratch directory for keeper files, unit storage and merge work until its driver ends.
 -- Inline memory operations may yield cooperatively for at most 4096 polls. An unfinished operation returns no answer.
 -- An installed session holds the shared keeper generation guard through copy-out, including for groups with no new decisions.

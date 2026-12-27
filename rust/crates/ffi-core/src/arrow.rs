@@ -7,25 +7,25 @@ use arrow_array::{
     types::{BinaryViewType, Int16Type, Int32Type, Int64Type, StringViewType},
 };
 use arrow_buffer::Buffer;
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 use arrow_buffer::{BooleanBuffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::{FFI_ArrowSchema, Flags}};
 use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, FundedBatch}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 use {arrow_array::{RecordBatch, RecordBatchOptions, make_array}, rtdb_columnar::{FundedColumn, to_field}, rtdb_value::logical::LogicalType};
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 use rtdb_session::{ReadableSqlArgumentSchema, Schema as SqlSchema, UploadedSqlArguments};
 use rtdb_value::error::{Anomaly, Result};
 
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub(crate) fn logical_schema(schema: &SqlSchema) -> Result<Schema> {
     Ok(Schema::new(schema.fields().iter().map(|field| to_field(&field.name, &field.data_type)).collect::<Result<Vec<_>>>()?))
 }
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub(crate) struct OwnedSchema { pub schema: Schema, _reservation: Arc<MemoryReservation> }
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 impl OwnedSchema {
     pub(crate) fn logical(schema: &SqlSchema, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bound = schema.fields().iter().try_fold(4096, |bytes, field| super::add(bytes, super::add(super::mul(field.name.len(), 4)?, super::mul(field.data_type.retained_bytes()?, 16)?)?))?;
@@ -492,13 +492,13 @@ unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema, dictionary_orde
     Ok(needs_carrier)
 }
 
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub(crate) struct BoundArguments {
     pub arguments: UploadedSqlArguments,
     pub _reservation: Arc<MemoryReservation>,
 }
 
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub(crate) struct ParameterTypes {
     pub(crate) types: Vec<LogicalType>,
     _reservation: Arc<MemoryReservation>,
@@ -506,7 +506,7 @@ pub(crate) struct ParameterTypes {
 
 /// # Safety
 /// As for [`foreign_schema_bound`].
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
     if schema.release().is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
     // SAFETY: the caller's contract, and the schema is not released.
@@ -524,7 +524,7 @@ pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc
 ///
 /// # Safety
 /// Both structures are valid as the C Data Interface says, and the schema describes the array.
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub(crate) unsafe fn import_arguments(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
     // SAFETY: the caller's contract. Nothing of the producer is left in what this returns.
     bound_arguments(unsafe { import_rows(array, schema, memory) }?, memory, false)
@@ -534,14 +534,14 @@ pub(crate) unsafe fn import_arguments(array: &FFI_ArrowArray, schema: &FFI_Arrow
 ///
 /// # Safety
 /// As for `import_arguments`. The producer also keeps the buffers readable until the array is released.
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<BoundArguments> {
     // SAFETY: the caller's contract.
     bound_arguments(unsafe { take_rows(array, schema, memory) }?, memory, true)
 }
 
 /// The rows as arguments: over the producer's buffers with `retain`, and otherwise over copies.
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 fn bound_arguments(rows: ImportedRows, memory: &Arc<MemoryBudget>, retain: bool) -> Result<BoundArguments> {
     let ImportedRows { schema: native_schema, rows: array, charge: schema_charge } = rows;
     let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&native_schema), array.columns(), memory)?;
@@ -589,7 +589,7 @@ pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchem
 ///
 /// # Safety
 /// As for `import_retained_arguments`.
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 unsafe fn take_rows(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
     // SAFETY: the caller's contract.
     let charge = unsafe { charge_schema(array, schema, memory) }?;
@@ -699,7 +699,7 @@ unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
     Ok(imported)
 }
 
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 fn declared_foreign_buffer_bytes(columns: &[arrow_array::ArrayRef]) -> Result<usize> {
     fn visit(data: &ArrayData, seen: &mut Vec<(usize, usize)>, total: &mut usize) -> Result<()> {
         let mut add_buf = |buffer: &Buffer| -> Result<()> {
@@ -733,7 +733,7 @@ fn declared_foreign_buffer_bytes(columns: &[arrow_array::ArrayRef]) -> Result<us
 }
 
 /// Copies foreign buffers into funded allocations, collecting each copy's owner.
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 fn copy_foreign_data_funded(
     data: ArrayData, memory: &Arc<MemoryBudget>, owners: &mut Vec<Arc<rtdb_columnar::FundedAllocation>>,
 ) -> Result<ArrayData> {
@@ -917,7 +917,7 @@ fn c_schema_export_rejects_reserved_decimal_annotations_on_non_decimal_fields() 
 
 #[cfg(test)]
 #[test]
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
     use arrow_array::{ArrayRef, Int64Array, StringArray};
     use arrow_schema::Field;

@@ -3,7 +3,14 @@
 Build `rtdb-ffi` alone for the directory engine.
 Its only symbol is `rtdb_embedded_v1()`, whose table in `../ffi-core/include/rtdb_embedded.h` has 19 slots.
 It accepts typed writes and queries with the directory semantics below.
-Build `rtdb-ffi-sql` separately for the full SQL embedding described here.
+Build `rtdb-ffi-sql` separately for directory SQL.
+Its symbol `rtdb_sql_v1()` returns the table in `../ffi-core/include/rtdb_sql.h`.
+Ship `rtdb_embedded.h` alongside `rtdb_sql.h` for the directory table definition.
+Use its `directory` pointer for opening a database, writing rows, reading cursors and releasing handles.
+Its `query` slot accepts one UTF-8 statement, either `SELECT * FROM app.notes` or `SELECT COUNT(*) FROM app.notes` with the desired table name.
+Both read all places and valid times at one committed cut.
+Other forms, including filters and limits, are refused.
+Build `rtdb-ffi-ephemeral` separately for the full SQL sessions described below.
 This library also carries an in-process keeper and the analytical file readers.
 Distribute the selected header with `../ffi-core/include/rtdb_types.h` and `../ffi-core/include/rtdb.proto`.
 Each library owns its handles independently.
@@ -11,7 +18,7 @@ link:../ffi-core/include/rtdb.h[`../ffi-core/include/rtdb.h`] is the contract, a
 
 == SQL embedding table
 
-The SQL library exports one symbol, `rtdb_abi_v8()`, which returns a static `RtdbAbi`: `{ major, size }` and 35 function pointers that are never null.
+The ephemeral library exports one symbol, `rtdb_abi_v8()`, which returns a static `RtdbAbi`: `{ major, size }` and 35 function pointers that are never null.
 Any change of the table is a new major with a new symbol.
 
 |===
@@ -57,7 +64,7 @@ An operation that was cancelled ends every later call that names it as well.
 
 `database_open` opens a private directory with `rtdb_embedded::EmbeddedDatabase::open_local`.
 It is durable, takes typed writes and answers typed row pages and counts.
-It does not answer SQL.
+The session slots of the ephemeral library accept only memory databases.
 The directory holds these files.
 
 |===
@@ -89,4 +96,4 @@ The last release of a database closes it, and `close` ends it for every handle.
 
 `rtdb-ffi-core` compiles the shared protocol.
 Build the two artifacts in separate invocations so that enabling SQL does not unify the shared crate's features across both libraries.
-On macOS, install `rtdb_ffi` as `@rpath/librtdb_embedded.dylib` and `rtdb_ffi_sql` as `@rpath/librtdb.dylib`.
+On macOS, install `rtdb_ffi` as `@rpath/librtdb_embedded.dylib` and `rtdb_ffi_ephemeral` as `@rpath/librtdb.dylib`.

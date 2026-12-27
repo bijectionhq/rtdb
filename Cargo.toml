@@ -48,6 +48,7 @@ default-members = [
     "rust/crates/eval",
     "rust/crates/ffi",
     "rust/crates/ffi-core",
+    "rust/crates/ffi-ephemeral",
     "rust/crates/ffi-sql",
     "rust/crates/file-rewrite",
     "rust/crates/flight-sql",

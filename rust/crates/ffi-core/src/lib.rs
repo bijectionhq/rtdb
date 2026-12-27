@@ -1,4 +1,4 @@
-//! Shared implementation of the directory table and the SQL embedding. See `include/rtdb_embedded.h` and `include/rtdb.h`.
+//! Shared implementation of `include/rtdb_embedded.h`, `include/rtdb_sql.h` and `include/rtdb.h`.
 //!
 //! # Safety
 //! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
@@ -11,20 +11,22 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod arrow;
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 mod calls;
 mod durable;
+#[cfg(feature = "sql")]
+mod directory_sql;
 pub(crate) mod errors;
 mod fault;
 mod handles;
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 mod held;
 mod keystore;
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 mod region;
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 mod sql;
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 mod statement;
 
 /// The messages of `include/rtdb.proto`.
@@ -112,9 +114,46 @@ static EMBEDDED: RtdbEmbeddedAbi = RtdbEmbeddedAbi {
 
 pub fn embedded_abi() -> *const RtdbEmbeddedAbi { &EMBEDDED }
 
+/// Directory handles and SQL reads share one registry and one cursor contract.
+#[cfg(feature = "sql")]
+#[repr(C)]
+pub struct RtdbSqlAbi {
+    pub major: u32,
+    pub size: usize,
+    pub directory: &'static RtdbEmbeddedAbi,
+    pub query: unsafe extern "C" fn(database: u64, source: RtdbSlice, out: *mut u64, error: *mut u64) -> i32,
+}
+
+#[cfg(feature = "sql")]
+pub fn sql_abi() -> &'static RtdbSqlAbi {
+    static TABLE: RtdbSqlAbi = RtdbSqlAbi {
+        major: 1,
+        size: std::mem::size_of::<RtdbSqlAbi>(),
+        directory: &EMBEDDED,
+        query: directory_query,
+    };
+    &TABLE
+}
+
+#[cfg(feature = "sql")]
+unsafe extern "C" fn directory_query(database: u64, source: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
+    // SAFETY: the caller supplies the input span and output slots under the table contract.
+    unsafe {
+        call(error, || {
+            let out = output(out)?;
+            *out = 0;
+            let durable = handles::durable(database)?;
+            let query = directory_sql::parse(text(source)?, durable.memory())?;
+            let cursor = durable::TypedCursor::read(durable, query, None)?;
+            *out = handles::insert(Handle::TypedCursor(cursor))?;
+            Ok(())
+        })
+    }
+}
+
 /// The function table of major 8, in the order of `include/rtdb.h`. Every entry is there, and any change is a new major.
 #[repr(C)]
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 pub struct RtdbAbi {
     pub major: u32,
     pub size: usize,
@@ -181,7 +220,7 @@ pub struct RtdbAbi {
     pub statement_update: unsafe extern "C" fn(statement: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32,
 }
 
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 static ABI: RtdbAbi = RtdbAbi {
     major: 8,
     size: std::mem::size_of::<RtdbAbi>(),
@@ -222,8 +261,8 @@ static ABI: RtdbAbi = RtdbAbi {
     statement_update: sql::statement_update,
 };
 
-#[cfg(feature = "sql")]
-pub fn sql_abi() -> *const RtdbAbi {
+#[cfg(feature = "ephemeral")]
+pub fn ephemeral_abi() -> *const RtdbAbi {
     &ABI
 }
 
@@ -338,18 +377,18 @@ unsafe extern "C" fn close(handle: u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             match handles::any(handle)? {
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Database(value) => value.0.close()?,
                 Handle::Durable(value) => value.0.close(),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Session(value) => value.close(),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Statement(value) => value.close(),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Cursor(value) => value.close(),
                 Handle::TypedCursor(value) => value.close(),
                 Handle::Write(value) => value.close(),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Cancellation(value) => value.token.cancel(),
                 Handle::Error(_) | Handle::Bytes(_) => {
                     return Err(Fault::refused(errors::WRONG_HANDLE, "Immutable values are released, not closed"));
@@ -364,15 +403,15 @@ unsafe extern "C" fn cancel(handle: u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             match handles::get(handle)? {
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Database(value) => value.0.calls().cancel_all(),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Session(value) => value.region.calls().cancel_of_session(&value),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Statement(value) => value.session.region.calls().cancel_of_statement(&value),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Cancellation(value) => value.token.cancel(),
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Cursor(value) => value.close(),
                 Handle::TypedCursor(value) => value.close(),
                 // Their calls wait for nothing but the disk, and an append that has left cannot be taken back.
@@ -438,7 +477,7 @@ unsafe extern "C" fn database_open(
     }
 }
 
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usize, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
@@ -457,7 +496,7 @@ unsafe extern "C" fn database_status(database: u64, out: *mut u64, error: *mut u
             let out = output(out)?;
             *out = 0;
             *out = match handles::get(database)? {
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 Handle::Database(value) => {
                     let region = &value.0;
                     message(&region.reads(|| Ok(region.status()?))?, region.memory(), region.standing())?
@@ -549,7 +588,7 @@ unsafe extern "C" fn cursor_schema(cursor: u64, out: *mut FFI_ArrowSchema, error
             let out = output(out)?;
             vacant(out)?;
             match handles::any_cursor(cursor)? {
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 AnyCursor::Sql(cursor) => cursor.region.reads(|| {
                     Ok(cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)?)
                 }),
@@ -580,7 +619,7 @@ unsafe extern "C" fn cursor_next(
                 *has_batch = 1;
             };
             match handles::any_cursor(cursor)? {
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 AnyCursor::Sql(cursor) => cursor.region.reads(|| {
                     cursor.deliver(|batch| arrow::export_declared_batch(batch, cursor.region.memory()), accept)?;
                     Ok(())
@@ -608,7 +647,7 @@ unsafe extern "C" fn cursor_next_array(cursor: u64, array: *mut FFI_ArrowArray, 
                 *has_batch = 1;
             };
             match handles::any_cursor(cursor)? {
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 AnyCursor::Sql(cursor) => cursor.region.reads(|| {
                     cursor.deliver(|batch| arrow::export_declared_array(batch, cursor.region.memory()), accept)?;
                     Ok(())
@@ -627,7 +666,7 @@ unsafe extern "C" fn cursor_consumer_error(cursor: u64, error: *mut u64) -> i32 
     unsafe {
         call(error, || {
             match handles::any_cursor(cursor)? {
-                #[cfg(feature = "sql")]
+                #[cfg(feature = "ephemeral")]
                 AnyCursor::Sql(cursor) => cursor.consumer_error(),
                 AnyCursor::Typed(cursor) => cursor.consumer_error(),
             }
@@ -637,5 +676,5 @@ unsafe extern "C" fn cursor_consumer_error(cursor: u64, error: *mut u64) -> i32 
 }
 
 #[cfg(test)]
-#[cfg(feature = "sql")]
+#[cfg(feature = "ephemeral")]
 mod tests;

@@ -41,7 +41,11 @@ impl TypedCursor {
         if decoded.section_after.is_some() || !matches!(decoded.query.shape, Shape::Rows { .. } | Shape::Count) {
             return Err(Fault::refused(errors::UNSUPPORTED, "An embedded database answers row pages and counts"));
         }
-        let (position, schema, pages) = page(&durable, decoded.query, request.position)?;
+        Self::read(durable, decoded.query, request.position)
+    }
+
+    pub(crate) fn read(durable: Arc<Durable>, query: Query, at: Option<u64>) -> Answer<Arc<Self>> {
+        let (position, schema, pages) = page(&durable, query, at)?;
         Ok(Arc::new(Self { durable, position, schema, ended: AtomicBool::new(false), pages: Mutex::new(Ok(pages)) }))
     }
     pub(crate) fn durable(&self) -> &Arc<Durable> { &self.durable }

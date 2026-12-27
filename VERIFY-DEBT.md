@@ -12082,3 +12082,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(engine-memory): inject the scratch directory at open (unverified)
   Run `cargo test --locked -p rtdb-engine-memory` and `cargo test --locked -p rtdb-ffi-core --features ephemeral held::`.
   Verify that keeper, unit and merge scratch allocations stay under the supplied directory.
+
+- feat(ffi): separate directory SQL from ephemeral sessions (unverified)
+  Run `cargo test --locked -p rtdb-ffi-core --features sql --test directory_sql`, `cargo test --locked -p rtdb-ffi-core --features ephemeral`, `cargo test --locked -p rtdb-ffi-sql` and `cargo test --locked -p rtdb-ffi-ephemeral` separately.
+  Verify the standalone C tables, symbol and header layout, isolated handle tags and resolved dependency closures for each artifact.
