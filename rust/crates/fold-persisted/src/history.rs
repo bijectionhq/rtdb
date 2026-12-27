@@ -1024,6 +1024,16 @@ impl IndexHead {
         Ok((grouped_expiry_carries, custody_edep, owner_counters, global_generations))
     }
 
+    /// Validate the detached series subtree against the very same history
+    /// as a standalone snapshot, once during cold installation.
+    pub(crate) fn check_series_history(snapshots: &Entry, series: &InstantSeriesManifest) -> Result<()> {
+        let cut: HeadCut = snapshot(snapshots)?;
+        let retention: Retention = snapshot(snapshots)?;
+        let lineage: Lineage = snapshot(snapshots)?;
+        series.check_value_cut(cut.0.basis.version())?;
+        series.require_history(cut.0.basis.version(), retention.floor_version().0, lineage.heritable_undone().into_iter())
+    }
+
     fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
         // any snapshot written under that schema is decoded.

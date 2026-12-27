@@ -352,7 +352,7 @@ impl BoundedCatalog {
         let Some(shift) = rtdb_catalog::page_names::readback::published_shift(base, self.next_page(), top.next_page) else {
             return Ok(None);
         };
-        let mut next = self.with_shifted_fresh_pages(base, shift)?;
+        let mut next = self.with_shifted_fresh_pages(base, shift).await?;
         next.root.salt = top.salt;
         if next.adopts_sketches() { next = next.with_adopted_sketches(top.sketches).await?; }
         Ok(Some(next))

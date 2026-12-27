@@ -629,7 +629,7 @@ async fn write_salted(
             since.next_page(), catalog.next_page(), candidate.next_page(), &mut state, refusal,
         )?.ok_or(super::decision::PageLimit)?;
         inventory = Some(state);
-        candidate = catalog.with_shifted_fresh_pages(since.next_page(), shift)?;
+        candidate = catalog.with_shifted_fresh_pages(since.next_page(), shift).await?;
     }
 }
 
@@ -1275,7 +1275,7 @@ mod tests {
         let image = catalogs.checkpoint(&before, &parent_meta()).unwrap();
         let (_, sealed) = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap();
         for offset in 0..11 {
-            let orphan = sealed.with_shifted_fresh_pages(sealed.next_page(), offset).unwrap();
+            let orphan = sealed.with_shifted_fresh_pages(sealed.next_page(), offset).await.unwrap();
             let delta = orphan.write_delta(&sealed, Lsn(8)).unwrap();
             let names = delta.objects().unwrap();
             assert_eq!(names.len(), 1);
@@ -1302,8 +1302,8 @@ mod tests {
         assert!(width > 0);
         let full = 1u64 << 62;
         let advance = full - image.next_page() - width;
-        let since = before.with_shifted_fresh_pages(before.next_page(), advance).unwrap();
-        let ready = image.with_shifted_fresh_pages(before.next_page(), advance).unwrap();
+        let since = before.with_shifted_fresh_pages(before.next_page(), advance).await.unwrap();
+        let ready = image.with_shifted_fresh_pages(before.next_page(), advance).await.unwrap();
         let names = ready.write_delta(&since, Lsn(7)).unwrap().objects().unwrap();
         let probe = RetirementProbe::begin(&catalogs.store, &names[0].0).await.unwrap();
         assert!(probe.close(&catalogs.store).await.unwrap());

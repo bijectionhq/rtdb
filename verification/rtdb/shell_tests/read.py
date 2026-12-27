@@ -238,7 +238,7 @@ class ReadShellTests(ShellCase):
         for law, original, mutant in (
             (admission, "admitted_cut::admit(floor, cut)", "admitted_cut::admit(0, cut)"),
             (compaction, "admit_cut(self.retained_floor, floor)?;", ""),
-            (compaction, "store.merge_settled(floor)?", "store.clone()"),
+            (compaction, "store.merge_settled(self.block_cut(), floor)?", "store.clone()"),
             (mask, "cut: cut.version()", "cut: Version(0)"),
             (mask, "self.masks.is_retracted_at(slot, self.cut)", "self.masks.is_retracted_at(slot, Version(0))"),
             (mask, "self.masks.effective_at(self.cut)", "self.masks.effective_at(Version(u64::MAX))"),

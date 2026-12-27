@@ -575,7 +575,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         assert!(!edges[&delta.root().unwrap().name].contains(&page.edge()));
         assert!(edges.values().any(|children| children.contains(&page.edge())));
     }
-    let shifted = image.with_shifted_fresh_pages(0, 7)?;
+    let shifted = image.with_shifted_fresh_pages(0, 7).await?;
     let moved = shifted.write_delta(&empty, Lsn(1))?.life_edges()?;
     for page in shifted.root.series.pages() {
         assert!(moved.values().any(|children| children.contains(&page.edge())));
@@ -585,11 +585,11 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     rewritten.prepare_series_delta(&empty).await?;
     assert_eq!(rewritten.write_delta(&empty, Lsn(1))?.objects()?, delta.objects()?);
     let loaded = installed(root, &store).await.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
-    let (unchanged, carried, _) = loaded.instant_series().checkpoint_values(Version(2), &Default::default())?;
-    assert!(carried.values().all(|(_, payload)| payload.is_none()));
+    let (unchanged, carried) = loaded.instant_series().checkpoint_values(Version(2), &Default::default())?;
+    assert!(carried.values().all(|change| change.payload.is_none()));
     let block = &loaded.instant_series().series.values().next().unwrap().blocks()[0];
     assert!(Arc::ptr_eq(&block.bytes, &unchanged.series.values().next().unwrap().blocks()[0].bytes));
-    let mut feed = loaded.instant_series().events[&Version(1)][0].1.clone();
+    let mut feed = loaded.instant_series().events[&Version(1)][&0].clone();
     let Op::Put(row) = &mut feed.op else { panic!() };
     loaded.instant_series().materialize(Version(1), row, |bytes| {
         assert_eq!(bytes, 600_000 + (256 << 10));
@@ -635,11 +635,11 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         series.compact_through(Version(2))?;
         Ok(series)
     };
-    let (projected, _, prior) = head.instant_series().checkpoint_values(Version(1), &Default::default())?;
+    let (projected, _) = head.instant_series().checkpoint_values(Version(1), &Default::default())?;
     let mut live = head.instant_series().clone();
     live.apply_delta(&replacement)?;
-    let (again, _, _) = live.checkpoint_values(Version(2), &prior)?;
-    let (fresh, _, _) = live.checkpoint_values(Version(2), &Default::default())?;
+    let (again, _) = live.checkpoint_values(Version(2), &projected)?;
+    let (fresh, _) = live.checkpoint_values(Version(2), &Default::default())?;
     assert_eq!(again.encode_standalone()?, fresh.encode_standalone()?);
     assert!(Arc::ptr_eq(&projected.series.values().next().unwrap().blocks()[0].bytes,
         &again.series.values().next().unwrap().blocks()[0].bytes));
@@ -700,7 +700,7 @@ async fn schema_slices_survive_page_reassignment_and_reopen_and_each_is_required
     let empty = BoundedCatalog::empty(database_id(), schema, store.clone(), rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(4 << 20)));
     let catalog = empty.step(Version(1), &CatalogEvent::Advance).unwrap();
-    let moved = catalog.with_shifted_fresh_pages(empty.next_page(), 7)?;
+    let moved = catalog.with_shifted_fresh_pages(empty.next_page(), 7).await?;
     let pages = &moved.root.schema_page.pages;
     assert!(pages.len() >= 2);
     assert_eq!(pages.len(), catalog.root.schema_page.pages.len());
@@ -727,6 +727,7 @@ async fn schema_slices_survive_page_reassignment_and_reopen_and_each_is_required
 
 #[test]
 fn schema_slices_have_exact_extents_and_the_old_top_format_is_refused() {
+    refuses_retired_page_format(38);
     refuses_retired_page_format(34);
     refuses_retired_page_format(33);
     let width = root::SCHEMA_WIDTH;
@@ -1531,8 +1532,8 @@ fn a_catalog_tail_round_trips_the_frontier_independently_of_pruning() {
     }
 }
 
-#[test]
-fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
+#[tokio::test]
+async fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
     let store = rtdb_unit_store::memory::writer();
     let mut empty = BoundedCatalog::empty(
         database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
@@ -1552,10 +1553,10 @@ fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
     let mut earlier = empty.clone();
     earlier.root.next_page -= 3;
     let prepared = earlier.step(Version(2), &publish).unwrap();
-    let moved = prepared.with_shifted_fresh_pages(earlier.next_page(), 3)?;
+    let moved = prepared.with_shifted_fresh_pages(earlier.next_page(), 3).await?;
     assert_eq!(moved.write_delta(&earlier, Lsn(1))?, ready.write_delta(&empty, Lsn(1))?);
-    assert_eq!(prepared.with_shifted_fresh_pages(earlier.next_page(), 4).unwrap_err().code, crate::errors::PAGE_NUMBERS);
-    assert_eq!(prepared.with_shifted_fresh_pages(full, 0).unwrap_err().code, crate::errors::DELTA_BASE);
+    assert_eq!(prepared.with_shifted_fresh_pages(earlier.next_page(), 4).await.unwrap_err().code, crate::errors::PAGE_NUMBERS);
+    assert_eq!(prepared.with_shifted_fresh_pages(full, 0).await.unwrap_err().code, crate::errors::DELTA_BASE);
     let delta = ready.write_delta(&empty, Lsn(1))?;
     let mut issued: Vec<_> = delta.pages.iter().filter(|(name, _)| !is_top(name)).map(|(name, _)| name.seq).collect();
     issued.sort_unstable();
@@ -1572,7 +1573,7 @@ async fn a_digest_checked_top_cannot_reuse_part_of_the_old_preparation() -> Resu
     );
     let ready = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
     assert!(ready.next_page() > empty.next_page() + 1);
-    let overlapping = ready.with_shifted_fresh_pages(empty.next_page(), 1)?;
+    let overlapping = ready.with_shifted_fresh_pages(empty.next_page(), 1).await?;
     let root = written(&overlapping, &empty, &store).await;
     assert!(ready.with_publication_pages(empty.next_page(), root).await?.is_none());
     Ok(())
@@ -2420,9 +2421,9 @@ async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stor
     assert!(writer.top_digest(rtdb_value::coord::Lsn(0)).is_err() && follower.top_digest(rtdb_value::coord::Lsn(0)).is_err(), "no replica knows an unstored page's digest");
     let root = written(&writer, &base, &store).await;
     let punctured_writer = punctured(&writer.with_publication_pages(base.next_page(), root).await.unwrap().unwrap());
-    let retained = punctured_writer.with_shifted_fresh_pages(writer.next_page(), 1).unwrap();
+    let retained = punctured_writer.with_shifted_fresh_pages(writer.next_page(), 1).await.unwrap();
     assert_eq!(retained.sketches.page(oid(&table())), punctured_writer.sketches.page(oid(&table())));
-    let moved = punctured_writer.with_shifted_fresh_pages(base.next_page(), 1).unwrap();
+    let moved = punctured_writer.with_shifted_fresh_pages(base.next_page(), 1).await.unwrap();
     assert!(moved.sketches_pending());
     assert_eq!(moved.with_sealed_sketches(&store).await.unwrap_err().code, crate::errors::SKETCH_UNREADABLE);
     for (replica, what) in [(&writer, "the writer"), (&reader, "a replica that reads the sketches"), (&follower, "one that cannot")] {
@@ -2433,7 +2434,7 @@ async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stor
     }
 
     let width = writer.next_page() - base.next_page();
-    let shifted = writer.with_shifted_fresh_pages(base.next_page(), width).unwrap();
+    let shifted = writer.with_shifted_fresh_pages(base.next_page(), width).await.unwrap();
     let shifted_root = written(&shifted, &base, &store).await;
     let adopted = follower.with_publication_pages(base.next_page(), shifted_root).await.unwrap().unwrap();
     assert_eq!(adopted.next_page(), shifted.next_page());
@@ -2700,4 +2701,173 @@ fn an_event_naming_a_table_no_transaction_registered_is_refused() {
 fn an_owned_table_install_would_refuse_is_never_registered() {
     let unsupported = TableRef::new("rtdb_owned_v1", "unsupported");
     assert!(TableCatalog::default().with_entries_for([unsupported]).is_err());
+}
+
+#[tokio::test]
+async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> Result<()> {
+    use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
+    use rtdb_typed::{
+        filter::{Predicate, ValidSelect}, instant::{Edit, Op, Sample}, model::TableName,
+        query::{Query, SeriesDirection, Shape}, read::series::{Purpose, Values}, workspace::Workspace,
+    };
+    use {rtdb_value::coord::{Cut, TimedCut}, rtdb_domain::scope::RowAccess};
+
+    let media = rtdb_unit_store::memory::MemoryUnits::new();
+    let store = Arc::clone(media.writer());
+    let inventory = crate::catalog::roots::base_inventory();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)));
+    let name = TableName::new("public", "docs").unwrap();
+    let put = |id, value| Edit {
+        table: name.clone(), place: vec![1], series_id: vec![id], key_payload: vec![3], label: vec![4],
+        op: Op::Put(Sample {
+            at_micros: 10, value, label: vec![4], units: [vec![id; 8]].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    };
+    let genesis = DbHead::genesis([1; 16]);
+    let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
+        name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
+    })?.unwrap();
+    let cut = |at| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64) };
+    const N: u8 = 128;
+    let live = genesis.admit_schemas(admission, &inventory)?.advance(cut(1))?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(1), registrations: vec![table()], edits: (1..=N).map(|id| put(id, vec![id; 8])).collect(),
+        })?;
+    let first = empty.step(Version(1), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&live, &crate::BaseHead, &inventory)?;
+    let root = written(&first, &empty, &store).await;
+    let base = first.stored_series()?;
+    let cold = installed(root, &store).await;
+    let cold_head = cold.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    let payload = vec![171; SeriesPages::WIDTH + 41];
+    let update = InstantSeriesDelta { version: Version(2), registrations: vec![], edits: vec![put(9, payload.clone())] };
+    let live = live.advance(cut(2))?.apply_instant_series_delta(&update)?;
+    let recovered = cold_head.advance(cut(2))?.apply_instant_series_delta(&update)?;
+    let publish = |catalog: &BoundedCatalog, head: &DbHead| catalog.step(Version(2), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(head, &crate::BaseHead, &inventory);
+    let (projected, changes) = live.instant_series().checkpoint_values(Version(2), base.root.series_catalog.index())?;
+    assert_eq!(changes.len(), 1);
+    let change = &changes[&sha256(&payload)];
+    assert_eq!((change.added, change.removed), (2, 0));
+    let (_, unchanged) = live.instant_series().checkpoint_values(Version(2), &projected)?;
+    assert!(unchanged.is_empty());
+    let next = publish(&base, &live)?;
+    let replayed = publish(&cold, &recovered)?;
+    let before = base.root.series_catalog.pages().collect::<BTreeSet<_>>();
+    let after = next.root.series_catalog.pages().collect::<BTreeSet<_>>();
+    let rewritten = after.difference(&before).count();
+    assert!(rewritten > 0 && rewritten <= 10 * N.ilog2() as usize);
+    assert!(before.intersection(&after).count() >= before.len() - 10 * N.ilog2() as usize);
+    assert_eq!(base.root.series.changes(&next.root.series).count(), 2);
+    assert_eq!(next.write_delta(&base, Lsn(2))?.objects()?, replayed.write_delta(&cold, Lsn(2))?.objects()?);
+    let again = next.with_head_image_with(&live, &crate::BaseHead, &inventory)?;
+    assert_eq!(again.root.series_catalog.root(), next.root.series_catalog.root());
+    assert_eq!(again.next_page(), next.next_page());
+    let root = written(&next, &base, &store).await;
+    let opened = installed(root, &store).await;
+    let loaded = opened.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    let manifest = loaded.instant_series();
+    let (fresh, _) = live.instant_series().checkpoint_values(Version(2), &Default::default())?;
+    assert_eq!(manifest.encode_standalone()?, fresh.encode_standalone()?);
+    assert_eq!(next.section_sizes().bytes(RootSection::InstantSeries), manifest.catalog_bytes());
+    let mut feed = manifest.events[&Version(2)][&0].clone();
+    let Op::Put(row) = &mut feed.op else { panic!() };
+    manifest.materialize(Version(2), row, |_| Ok(())).await?;
+    assert_eq!(row.value, payload);
+    let query = Query {
+        predicate: Predicate { table: name, places: [vec![1]].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None },
+        shape: Shape::InstantSeries { reduction: None, direction: SeriesDirection::Ascending,
+            ids: [vec![9]].into(), prefix: None, limit: 1, after: None },
+        staged: Default::default(), section_after: None,
+    };
+    for at in [Version(1), Version(2)] {
+        let expected = live.instant_series().select_samples(&query, at, Timestamp(2), RowAccess::All, None,
+            |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
+        let actual = manifest.read_samples(&query, at, Timestamp(2), RowAccess::All, None,
+            |_| false, &mut Workspace::unlimited(), Purpose::Record).await?;
+        assert_eq!(actual, expected);
+    }
+    let id = sha256(&payload);
+    let len = payload.len() as u64;
+    let prefix = manifest.load_prefix(id, len, &mut Workspace::unlimited(), |_| Ok(7)).await?;
+    assert_eq!(prefix.as_ref(), &payload[..7]);
+    let mut wrong = SeriesPages::default();
+    wrong.install([0; 32], len, 1, opened.root.series.directory(&id).unwrap().2.to_vec())?;
+    wrong.attach(&opened.store);
+    assert!(wrong.load_prefix([0; 32], len, |_| Ok(7)).await.is_err());
+    let retained = *before.intersection(&after).next().unwrap();
+    media.retire(&opened.store.key(retained)?).await.unwrap();
+    assert!(BoundedCatalog::install(root, store, rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)), &crate::BaseHead).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference() -> Result<()> {
+    use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_value::{coord::{Cut, TimedCut}, key_id::KeyId};
+
+    let media = rtdb_unit_store::memory::MemoryUnits::new();
+    let store = Arc::clone(media.writer());
+    let inventory = crate::catalog::roots::base_inventory();
+    let mut base = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)));
+    let name = TableName::new("public", "docs").unwrap();
+    let put = |id, byte| Edit {
+        table: name.clone(), place: vec![1], series_id: vec![id], key_payload: vec![3], label: vec![4],
+        op: Op::Put(Sample {
+            at_micros: 10, value: vec![byte; 8], label: vec![4], units: [vec![id; 8]].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    };
+    let genesis = DbHead::genesis([1; 16]);
+    let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
+        name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
+    })?.unwrap();
+    let mut head = genesis.admit_schemas(admission, &inventory)?;
+    let mut shared = None;
+    for (position, count) in [(1, 4), (2, 2), (3, 1), (4, 0)] {
+        let at = Version(position);
+        head = head.advance(TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(position as i64) })?;
+        let mut series = head.instant_series().clone();
+        if position == 1 {
+            series.apply_delta(&InstantSeriesDelta { version: at, registrations: vec![table()],
+                edits: vec![put(1, 8), put(1, 9), put(2, 9)] })?;
+        } else if position == 2 {
+            series.apply_delta(&InstantSeriesDelta { version: at, registrations: vec![], edits: vec![put(3, 10)] })?;
+            series.compact_through(at)?;
+            assert!(series.check_retained_version(Version(1)).is_err());
+        } else {
+            series = series.close_at(at, &[KeyId::of(&[(position - 2) as u8; 8])].into())?.0;
+            assert_eq!(series.erased_at(&table()), Some(at));
+        }
+        let charge = series.catalog_bytes();
+        series.require_room(&[put(3, 10)], charge)?;
+        assert!(series.require_room(&[put(3, 10)], charge - 1).is_err());
+        head = head.with_instant_series(series);
+        let image = base.step(at, &CatalogEvent::Advance).unwrap().with_head_image_with(&head, &crate::BaseHead, &inventory)?;
+        assert_eq!(image.section_sizes().bytes(RootSection::InstantSeries), charge);
+        let root = written(&image, &base, &store).await;
+        let opened = installed(root, &store).await;
+        let cold = opened.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+        let fresh = head.instant_series().checkpoint_values(at, &Default::default())?.0;
+        assert_eq!(cold.instant_series().encode_standalone()?, fresh.encode_standalone()?);
+        assert_eq!(cold.instant_series().catalog_bytes(), charge);
+        let pages = &opened.root.series;
+        assert_eq!(pages.contains(&sha256(&[8; 8]), 8), position == 1);
+        let id = sha256(&[9; 8]);
+        if count == 0 {
+            assert!(!pages.contains(&id, 8));
+        } else {
+            assert!(pages.matches(&id, 8, count));
+            let page = pages.directory(&id).unwrap().2[0];
+            assert_eq!(*shared.get_or_insert(page), page);
+        }
+        base = image.stored_series()?;
+    }
+    Ok(())
 }

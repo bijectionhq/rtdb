@@ -108,7 +108,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 use rtdb_catalog::page_names::{address, database_id, is_top, object_key, page_directory, page_key, readback, root_key, root_name};
 #[cfg(test)]
 use rtdb_catalog::page_names::{readback::{LEAF_PAGE_SEQ, TOP_PAGE_SEQ}, root_ref};
-const PAGE_FORMAT: u32 = 38;
+const PAGE_FORMAT: u32 = 39;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
@@ -603,6 +603,12 @@ impl BoundedCatalog {
         let mut changes = CatalogChanges::default();
         self.record_fixed_page_changes(next, &mut changes)?;
         self.record_census_page_changes(next, &mut changes)?;
+        for (page, added) in self.root.series_catalog.changes(&next.root.series_catalog)
+            .chain(self.root.series.changes(&next.root.series))
+        {
+            if added { changes.added_pages.insert(next.store.key(page)?); }
+            else { changes.retired_pages.insert(self.store.key(page)?); }
+        }
         for table in self.tables.changed_pages(&next.tables) {
             self.record_table_changes(next, table, &mut changes).await?;
         }
@@ -611,7 +617,7 @@ impl BoundedCatalog {
 
     fn record_fixed_page_changes(&self, next: &BoundedCatalog, changes: &mut CatalogChanges) -> Result<()> {
         let fixed = |catalog: &BoundedCatalog| -> BTreeSet<PageRef> {
-            catalog.root.pages().chain(catalog.sketches.pages()).collect()
+            catalog.root.fixed_pages().chain(catalog.sketches.pages()).collect()
         };
         let (before, after) = (fixed(self), fixed(next));
         for page in before.difference(&after) {

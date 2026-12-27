@@ -24,7 +24,8 @@ pub(super) fn is_filled(count: usize, most: usize) -> bool {
     count >= 1 && count <= most
 }
 
-/// Whether a value begins a new page, so that an insertion does not shift every page behind it.
+/// The mounted proof area also exercises the content boundary predicate.
+#[cfg(verus_keep_ghost)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> first == Some(0u8) && items > 0))]
 pub(super) fn begins_page(first: Option<u8>, items: usize) -> bool {
     match first {
@@ -72,7 +73,20 @@ pub(super) fn after_chunk(full: bool, values: usize, length: usize, most: usize)
 }
 
 /// Whether a catalog that has a root was read without its register.
+#[cfg(verus_keep_ghost)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> rooted && chunks == 0))]
 pub(super) fn lacks_register(rooted: bool, chunks: usize) -> bool {
     rooted && chunks == 0
+}
+
+/// The bits of byte `index` retained in a high-bit radix prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        depth <= 8 * index ==> out == 0,
+        depth >= 8 * index + 8 ==> out == 255,
+))]
+pub(super) fn prefix_mask(depth: u16, index: u16) -> u8 {
+    let first = index as u32 * 8;
+    let end = depth as u32;
+    if end <= first { 0 } else if end >= first + 8 { 255 } else { 255u8 << (first + 8 - end) }
 }

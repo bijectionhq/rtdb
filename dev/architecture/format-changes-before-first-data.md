@@ -41,7 +41,7 @@ This comes from reading. Nobody opened an old database with the new build.
 | The history of versions (`rtdb.fold.TableVersionHistory`, before `StructuralEpochHistory`), in the head and in a filtered birth | each cut holds the version of each table by name, in place of an epoch for each domain and 64 buckets | A table that was written would answer version 0, so an expectation of 0 would hold for it |
 | A table's definition (`rtdb.tx.TypedTableDef`) | it names no domain | A domain that was declared would be passed over |
 
-The root format is 26, the page format 38 and the census snapshot format 5, so an earlier root is refused by its format.
+The root format is 26, the page format 39 and the census snapshot format 5, so an earlier root is refused by its format.
 
 **Pages of events.** Two later changes of a page's bytes need the reset too. The opening does not tell such a page.
 

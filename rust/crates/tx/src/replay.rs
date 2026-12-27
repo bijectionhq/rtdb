@@ -3697,7 +3697,7 @@ mod stream_index_tests {
         let block = rtdb_fold_persisted::persisted::timeseries_store::PersistedTimeSeriesBlock::from_samples(
             Version(1), &[kept.clone(), sample(2, b"unit/closed")],
         )?;
-        inherited.series.entry(key.clone()).or_default().append_entry(block)?;
+        inherited.append_inherited(key.clone(), block)?;
         let head = head.with_instant_series(inherited);
         let table = TableRef::new("app", "rows");
         let data_time = Timestamp(20);

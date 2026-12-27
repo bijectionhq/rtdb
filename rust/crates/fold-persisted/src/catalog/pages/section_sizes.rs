@@ -1,4 +1,4 @@
-//! What the head and the tables of a database take in its root, by section, counted from bytes that are encoded already.
+//! What the head and the tables of a database take in its root, by section, including the resident series reservation.
 
 use std::collections::BTreeMap;
 
@@ -76,6 +76,11 @@ impl SectionSizes {
     pub(super) fn with_catalog(mut self, tables: usize, statistics: usize) -> Self {
         self.add(RootSection::Tables, tables);
         self.add(RootSection::Statistics, statistics);
+        self
+    }
+
+    pub(super) fn with_series(mut self, bytes: usize) -> Self {
+        if bytes != 0 { self.0.insert(RootSection::InstantSeries, bytes); }
         self
     }
 

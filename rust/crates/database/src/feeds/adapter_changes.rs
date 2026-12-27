@@ -1185,12 +1185,12 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             // The puts of the commit by series. Only an erase makes them matter.
             let mut puts = BTreeMap::<_, Vec<_>>::new();
             if masks.has_closed_units() {
-                for (ordinal, edit) in edits {
+                for (ordinal, edit) in edits.iter() {
                     let Op::Put(sample) = &edit.op else { continue };
                     if edit.table.table_ref() == *table { puts.entry((&edit.place, &edit.series_id)).or_default().push((*ordinal, sample)); }
                 }
             }
-            for (ordinal, edit) in edits {
+            for (ordinal, edit) in edits.iter() {
                 if edit.table.table_ref() != *table { continue; }
                 let event_key = series_change_key(table, *ordinal);
                 let key = if edit.names_no_series() { Vec::new() } else { edit.row_key() };

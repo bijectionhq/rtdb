@@ -1161,14 +1161,20 @@ invariant ReadVerifiesDigestAndKey {
 -- Coalescing earlier masks must never enlarge the current operation's extent over staged samples.
 -- The transaction version identifies each appended block and each newly retracted slot.
 -- A checkpoint binds each sample and retained put to its payload digest and length.
--- Reuse checkpointed blocks through the previous value cut and project only the newer suffix, preserving masks and slot origins.
--- Repeated publication of a live head reuses the preceding projection for identical source blocks at the same input value cut.
--- Each publication takes masks from the current head and keeps projections only for its surviving blocks.
--- Trace surviving references from admitted slots and feed edits after packing, rewind or erase.
--- One block decode supplies history evidence and directory membership checks at install.
--- A cut identifies which slots carry commitments, including packed slots whose original commit precedes the cut.
+-- Compare the current revisions with the last projected revisions by series, creation version and feed ordinal.
+-- Project the changed extents and puts only, preserving slot origins and taking the current retraction masks.
+-- Subtract removed occurrences and add introduced occurrences once each, including masked slots and feed-only puts.
+-- A rewind, filter, floor advance or erase retires precisely the occurrences it removes.
 -- Keep labels, erasure membership, deadlines, acceptance time, signed starts and retraction masks in the visibility index.
--- The top page authenticates one series subtree containing the paged block manifest and ordered directory.
+-- A single top-page reference authenticates a compressed radix tree with distinct address domains.
+-- Key blocks by table, place, series and creation version, feed edits by version and ordinal, and value descriptors by digest.
+-- Assign separate keys to the cut header, table registrations, erase marks and edit times.
+-- Replace only changed records and their ancestor paths, reusing every unaffected child reference.
+-- A catalog page has at most 256 KiB and overflow parts belong to a single record.
+-- Drop serialized node bodies after publication and fetch cold pages under the opening node's read admission.
+-- Charge the resident index and directory reservation by logical lengths, independently of deduplication and cache contents.
+-- The incremental charge must equal a cold recount and replay must not refuse a previously admitted decision.
+-- Installation checks radix placement, block history and exact directory multiplicities against retained slots and puts.
 -- Each value extent is authenticated through that directory and contains at most 256 KiB.
 -- Installing a root and replaying evidence require no sample value reads.
 -- Rewriting an installed root against an older base resolves precisely the value pages in the publication interval.

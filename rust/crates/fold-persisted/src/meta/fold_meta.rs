@@ -323,7 +323,7 @@ pub struct HeadLimits {
     pub scoped_holds: usize,
     /// The pin register's budget per class (R45).
     pub pins: rtdb_history::history_pin::PinLimits,
-    /// The most bytes of a root that the instant series may take when a decision puts samples. A fold never refuses by it.
+    /// Resident series metadata reserved for a decision that puts samples. Replay never refuses by this limit.
     pub instant_series_bytes: usize,
 }
 

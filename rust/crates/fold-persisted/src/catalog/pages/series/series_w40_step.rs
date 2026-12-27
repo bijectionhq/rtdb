@@ -59,3 +59,15 @@ pub(super) fn taken(page: usize, wanted: usize, held: usize) -> usize {
     let rest = wanted - held;
     if page < rest { page } else { rest }
 }
+
+/// Replace the occurrences contributed by the records in one dirty set.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (removed <= held && held - removed + added <= usize::MAX),
+        out matches Some(count) ==> count as int == held - removed + added,
+))]
+pub(super) fn occurrences(held: usize, removed: usize, added: usize) -> Option<usize> {
+    if removed > held { return None; }
+    let rest = held - removed;
+    if added > usize::MAX - rest { None } else { Some(rest + added) }
+}

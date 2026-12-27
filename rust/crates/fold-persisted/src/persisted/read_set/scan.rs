@@ -460,10 +460,10 @@ impl SelectedLabels {
         keys: &LineageKeys, series: &crate::persisted::timeseries_store::InstantSeriesManifest, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let mut samples = BTreeMap::<Version, BTreeSet<Vec<u8>>>::new();
-        for (&at, edits) in &series.events {
+        for (&at, edits) in series.events.iter() {
             samples.entry(at).or_default().extend(edits.iter().map(|(_, edit)| batch_label(keys, &edit.label)));
         }
-        for block in series.series.values().flat_map(|store| store.blocks()) {
+        for block in series.series.values().flat_map(|store| store.blocks().iter()) {
             let mut held = None;
             let rows = block.samples(|need| { held = Some(memory.reserve(need)?); Ok(()) })?;
             samples.entry(block.created_at).or_default().extend(rows.iter().map(|sample| batch_label(keys, &sample.label)));

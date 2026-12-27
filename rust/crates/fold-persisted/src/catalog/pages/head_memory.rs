@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::RootSection;
 
 /// Passive: the charge for the registers, the schema page and the statistics page of one opened root. Every catalog derived
-/// from the opened one shares it, and it ends with the last of them. It counts their stored bytes, not what they decode to.
+/// from the opened one shares it, and it ends with the last of them. Series reserve their decoded indexes, other sections their stored bytes.
 #[derive(Debug)]
 pub struct HeadMemory {
     database: Uuid,
@@ -21,6 +21,12 @@ pub struct HeadMemory {
 impl HeadMemory {
     pub fn new(database: Uuid, node: Arc<MemoryBudget>) -> Arc<Self> {
         Arc::new(Self { database, node, held: Mutex::default() })
+    }
+
+    pub(super) fn series_scratch(&self, bytes: usize) -> Result<rtdb_catalog::Admission> {
+        let mut read = rtdb_catalog::Admission::read(&self.node)?;
+        read.charge(bytes as u64)?;
+        Ok(read)
     }
 
     /// Makes the charge `bytes`. Where the node has no room for them it stays as it was, and the answer is false.

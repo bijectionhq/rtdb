@@ -1,241 +1,328 @@
-//! The series register and its ordered value directory share one authenticated tree.
-//! Metadata is resident. Value leaves are opened only after read admission.
-use super::{Arc, BTreeMap, BTreeSet, Bytes, Digest, ObjectName, PageRef, PageStore, Result, RootImage,
-    SeriesPages, corrupt, decode, encode, series::Directory, sha256};
+//! A compressed binary radix tree over domain-separated record addresses.
+//! The resident routing index holds names and prefixes only. The first
+//! prefix in any nonempty interval is the root of that interval. Parent
+//! pages therefore need neither a resident body nor an I/O on the write path.
+use super::{BTreeMap, BTreeSet, Bytes, Digest, ObjectName, PageRef, PageStore, Result, RootImage,
+    SeriesPages, corrupt, decode, encode, sha256};
+use crate::{history::InstantSeriesManifest, persisted::timeseries_store::SeriesRecords};
+use imbl::OrdMap;
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_catalog_step;
+use series_catalog_step as step;
 
-const FANOUT: usize = 1024;
 const WIDTH: usize = 256 << 10;
-const CHUNK: usize = WIDTH - 12; // bincode variant and vector length
-const MAX_DEPTH: usize = 8;
+const CHUNK: usize = WIDTH - 12;
+const FANOUT: usize = 2048;
+const BITS: u16 = 256;
 
-#[derive(Serialize, Deserialize)]
-enum Item {
-    Value(Digest, u64),
-    Part(PageRef),
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+struct Path {
+    key: Digest,
+    // Above BITS, an overflow page of the leaf with this key.
+    depth: u16,
+}
+
+impl Path {
+    fn leaf(key: Digest) -> Self { Self { key, depth: BITS } }
+
+    fn prefix(mut key: Digest, depth: u16) -> Self {
+        for (index, byte) in key.iter_mut().enumerate() {
+            *byte &= step::prefix_mask(depth, index as u16);
+        }
+        Self { key, depth }
+    }
+
+    fn child(mut self, right: bool) -> Self {
+        if right && let Some(byte) = self.key.get_mut(usize::from(self.depth / 8)) {
+            *byte |= 128 >> (self.depth % 8);
+        }
+        self.depth += 1;
+        self
+    }
+
+    fn covers(self, path: Self) -> bool {
+        path.depth >= self.depth && Self::prefix(path.key, self.depth) == self
+    }
+}
+
+fn bit(key: Digest, depth: u16) -> bool {
+    key.get(usize::from(depth / 8)).is_some_and(|byte| byte & (128 >> (depth % 8)) != 0)
+}
+
+fn common(a: Digest, b: Digest) -> u16 {
+    a.iter().zip(b).enumerate().find_map(|(i, (&x, y))| {
+        (x != y).then(|| (i * 8) as u16 + (x ^ y).leading_zeros() as u16)
+    }).unwrap_or(BITS)
+}
+
+fn value_key(id: Digest) -> Digest {
+    use sha2::{Digest as _, Sha256};
+    Sha256::new_with_prefix(b"rtdb.series.value/v1").chain_update(id).finalize().into()
 }
 
 #[derive(Serialize, Deserialize)]
 enum Node {
-    Branch(Vec<PageRef>),
-    Manifest(Vec<u8>),
-    Directory(Vec<Item>),
+    Branch(Path, [PageRef; 2]),
+    Record(Vec<u8>),
+    Value(Digest, u64, u64, Vec<PageRef>),
+    Parts(Vec<PageRef>),
 }
 
 impl Node {
-    fn children(&self) -> impl Iterator<Item = PageRef> + '_ {
-        let (branches, items): (&[PageRef], &[Item]) = match self {
-            Self::Branch(children) => (children, &[]),
-            Self::Manifest(_) => (&[], &[]),
-            Self::Directory(items) => (&[], items),
-        };
-        branches.iter().copied().chain(items.iter().filter_map(|item| match item {
-            Item::Part(page) => Some(*page),
-            Item::Value(..) => None,
-        }))
+    fn children(&self) -> &[PageRef] {
+        match self {
+            Self::Branch(_, pair) => pair,
+            Self::Parts(parts) | Self::Value(.., parts) => parts,
+            Self::Record(_) => &[],
+        }
     }
 
     fn open(page: PageRef, bytes: &[u8]) -> Result<Self> {
         if bytes.len() > WIDTH { return Err(corrupt("Oversized series metadata page")); }
         let node: Self = decode(bytes)?;
         let valid = match &node {
-            Self::Branch(children) => series_catalog_step::is_filled(children.len(), FANOUT),
-            Self::Manifest(chunk) => series_catalog_step::is_filled(chunk.len(), CHUNK),
-            Self::Directory(items) => series_catalog_step::is_filled(items.len(), FANOUT),
+            Self::Branch(path, _) => path.depth < BITS && *path == Path::prefix(path.key, path.depth),
+            Self::Record(chunk) => step::is_filled(chunk.len(), CHUNK),
+            Self::Value(_, _, count, pages) => *count != 0 && pages.len() <= FANOUT,
+            Self::Parts(parts) => step::needs_level(parts.len()) && parts.len() <= FANOUT,
         };
-        if !valid || node.children().any(|child| !rtdb_catalog::page_names::readback::nested(
+        if !valid || node.children().iter().any(|child| !rtdb_catalog::page_names::readback::nested(
             page.name.seq, child.name.space == page.name.space, child.name.seq,
-        )) {
-            return Err(corrupt("Invalid series metadata children"));
-        }
+        )) { return Err(corrupt("Invalid series metadata children")); }
         Ok(node)
     }
-
-    /// The node with each child under its new name. `moved` has the children that were shifted before it.
-    fn shifted(mut self, shift: &impl Fn(PageRef) -> Result<PageRef>, moved: &BTreeMap<PageRef, PageRef>) -> Result<Self> {
-        match &mut self {
-            Self::Branch(children) => for child in children {
-                if shift(*child)? != *child {
-                    *child = *moved.get(&*child).ok_or_else(|| corrupt("Missing shifted series child"))?;
-                }
-            },
-            Self::Directory(items) => for item in items {
-                if let Item::Part(part) = item { *part = shift(*part)?; }
-            },
-            Self::Manifest(_) => {}
-        }
-        Ok(self)
-    }
 }
 
-/// Names the nodes of a revision. One that the prior catalog holds keeps its page.
-struct Naming<'a> {
-    root: &'a mut RootImage,
-    prior: BTreeMap<Digest, Vec<PageRef>>,
-    nodes: BTreeMap<PageRef, Bytes>,
-}
+type Link = (Path, PageRef);
 
-impl Naming<'_> {
-    fn put(&mut self, node: &Node) -> Result<PageRef> {
-        let bytes = encode(node)?;
-        let digest = sha256(&bytes);
-        let page = match self.prior.get_mut(&digest).and_then(Vec::pop) {
-            Some(page) => page,
-            None => self.root.rename(digest)?,
-        };
-        self.nodes.insert(page, bytes);
-        Ok(page)
-    }
-
-    fn put_directory(&mut self, values: &SeriesPages, level: &mut Vec<PageRef>) -> Result<()> {
-        let mut items = Vec::new();
-        for (id, length, parts) in values.directory() {
-            // Content boundaries keep an insertion from shifting every subsequent directory page.
-            if series_catalog_step::begins_page(id.first().copied(), items.len()) {
-                level.push(self.put(&Node::Directory(std::mem::take(&mut items)))?);
-            }
-            for item in std::iter::once(Item::Value(id, length)).chain(parts.into_iter().map(Item::Part)) {
-                items.push(item);
-                if series_catalog_step::is_full(items.len(), FANOUT) {
-                    level.push(self.put(&Node::Directory(std::mem::take(&mut items)))?);
-                }
-            }
-        }
-        if !items.is_empty() { level.push(self.put(&Node::Directory(items))?); }
-        Ok(())
-    }
-}
-
-/// What a reader has of a catalog so far.
-struct Gathered {
-    seen: BTreeSet<ObjectName>,
-    directory: Directory,
-    manifest: Vec<PageRef>,
-    /// Whether every register chunk so far was a full one.
-    full: bool,
-}
-
-impl Gathered {
-    /// Takes one node and returns the pages below it that are nodes themselves.
-    fn take(&mut self, page: PageRef, node: Node) -> Result<Vec<PageRef>> {
-        match node {
-            Node::Branch(children) => return Ok(children),
-            Node::Manifest(chunk) => {
-                self.full = series_catalog_step::after_chunk(self.full, self.directory.len(), chunk.len(), CHUNK)
-                    .ok_or_else(|| corrupt("Misplaced series register chunk"))?;
-                self.manifest.push(page);
-            }
-            Node::Directory(items) => for item in items { self.take_item(item)?; },
-        }
-        Ok(Vec::new())
-    }
-
-    fn take_item(&mut self, item: Item) -> Result<()> {
-        match item {
-            Item::Value(id, length) => self.directory.push((id, length, Vec::new())),
-            Item::Part(part) => {
-                if !self.seen.insert(part.name) { return Err(corrupt("Repeated series value page")); }
-                self.directory.last_mut().ok_or_else(|| corrupt("Series page without a value"))?.2.push(part);
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Children precede their parents so shifting a fresh interval rebuilds each digest once.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SeriesCatalog {
-    root: Option<PageRef>,
-    nodes: Arc<BTreeMap<PageRef, Bytes>>,
-    manifest: Arc<[PageRef]>,
+    paths: OrdMap<Path, PageRef>,
+    names: OrdMap<PageRef, Path>,
+    // Only unpublished pages and pages explicitly requested for republication.
+    pending: OrdMap<PageRef, Bytes>,
+    index: InstantSeriesManifest,
+    index_bytes: usize,
 }
 
 impl SeriesCatalog {
-    pub(super) fn root(&self) -> Option<PageRef> { self.root }
-    pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ { self.nodes.keys().copied() }
-    pub(super) fn held_bytes(&self) -> usize { self.nodes.values().map(Bytes::len).sum() }
-
-    pub(super) fn register(&self) -> Result<rtdb_history::Entry> {
-        use rtdb_value::schema::Schema;
-        let mut bytes = Vec::new();
-        for page in self.manifest.iter() {
-            let raw = self.nodes.get(page).ok_or_else(|| corrupt("Missing series register page"))?;
-            let Node::Manifest(chunk) = decode(raw)? else { return Err(corrupt("Expected series register bytes")); };
-            bytes.extend(chunk);
-        }
-        rtdb_history::Entry::try_decode(&bytes)
-    }
-
-    pub(super) fn revised(&self, root: &mut RootImage, register: &[u8], values: &SeriesPages) -> Result<Self> {
-        let prior = self.reusable(root);
-        let mut naming = Naming { root, prior, nodes: BTreeMap::new() };
-        let manifest = register.chunks(CHUNK).map(|part| naming.put(&Node::Manifest(part.to_vec()))).collect::<Result<Vec<_>>>()?;
-        let mut level = manifest.clone();
-        naming.put_directory(values, &mut level)?;
-        while series_catalog_step::needs_level(level.len()) {
-            level = level.chunks(FANOUT).map(|chunk| naming.put(&Node::Branch(chunk.to_vec()))).collect::<Result<_>>()?;
-        }
-        Ok(Self { root: level.pop(), nodes: Arc::new(naming.nodes), manifest: manifest.into() })
-    }
-
-    /// The pages of this database that a revision may keep, by what they hold. The last of each is the first by name.
-    fn reusable(&self, root: &RootImage) -> BTreeMap<Digest, Vec<PageRef>> {
-        let mut prior = BTreeMap::<Digest, Vec<PageRef>>::new();
-        for page in self.nodes.keys().rev().copied().filter(|page| page.name.space.bytes() == root.database_id.0) {
-            prior.entry(page.digest).or_default().push(page);
-        }
-        prior
-    }
-
-    pub(super) async fn read(store: &PageStore, root: Option<PageRef>, held: usize) -> Result<(Self, SeriesPages)> {
-        let mut nodes = BTreeMap::new();
-        let mut gathered = Gathered { seen: BTreeSet::new(), directory: Directory::new(), manifest: Vec::new(), full: true };
-        let mut pending = root.into_iter().map(|page| (page, 0usize)).collect::<Vec<_>>();
-        let mut bytes = held;
-        while let Some((page, depth)) = pending.pop() {
-            if !series_catalog_step::may_open(gathered.seen.insert(page.name), depth, MAX_DEPTH) {
-                return Err(corrupt("Repeated or too deep series page"));
-            }
-            let raw = store.fetch(page).await?;
-            bytes = series_catalog_step::held_with(bytes, raw.len());
-            if let Some(memory) = &store.memory { memory.require(bytes, None)?; }
-            let children = gathered.take(page, Node::open(page, &raw)?)?;
-            pending.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
-            nodes.insert(page, raw);
-        }
-        let Gathered { directory, manifest, .. } = gathered;
-        if series_catalog_step::lacks_register(root.is_some(), manifest.len()) { return Err(corrupt("Missing series register")); }
-        Ok((Self { root, nodes: Arc::new(nodes), manifest: manifest.into() }, SeriesPages::installed(directory)?))
-    }
-
-    pub(super) fn shifted(&self, shift: impl Fn(PageRef) -> Result<PageRef>) -> Result<Self> {
-        let mut moved = BTreeMap::<PageRef, PageRef>::new();
-        let mut nodes = BTreeMap::new();
-        for (&page, raw) in self.nodes.iter() {
-            let mut next = shift(page)?;
-            let bytes = if next == page { raw.clone() } else {
-                let bytes = encode(&Node::open(page, raw)?.shifted(&shift, &moved)?)?;
-                next.digest = sha256(&bytes);
-                bytes
-            };
-            moved.insert(page, next);
-            nodes.insert(next, bytes);
-        }
-        let renamed = |page: &PageRef| moved.get(page).copied().ok_or_else(|| corrupt("Missing shifted series page"));
-        Ok(Self {
-            root: self.root.as_ref().map(renamed).transpose()?,
-            manifest: self.manifest.iter().map(renamed).collect::<Result<Vec<_>>>()?.into(),
-            nodes: Arc::new(nodes),
+    pub(super) fn root(&self) -> Option<PageRef> { self.paths.get_min().map(|(_, p)| *p) }
+    pub(super) fn changes<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (PageRef, bool)> + 'a {
+        use imbl::ordmap::DiffItem;
+        self.names.diff(&next.names).filter_map(|change| match change {
+            DiffItem::Add(page, _) => Some((*page, true)),
+            DiffItem::Remove(page, _) => Some((*page, false)),
+            DiffItem::Update { .. } => None,
         })
     }
 
-    pub(super) fn write(&self, fresh: &impl Fn(&PageRef) -> bool, out: &mut Vec<(ObjectName, Bytes)>) {
-        for (&page, bytes) in self.nodes.iter() {
-            if fresh(&page) { out.push((page.name, bytes.clone())); }
+    pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ { self.names.keys().copied() }
+    pub(super) fn index(&self) -> &InstantSeriesManifest { &self.index }
+    pub(super) fn stored(&mut self) { self.pending = OrdMap::new(); }
+    pub(super) fn held_bytes(&self) -> usize {
+        self.index_bytes
+    }
+
+    fn child(&self, prefix: Path) -> Result<Link> {
+        let (&path, &page) = self.paths.range(prefix..).next().filter(|(path, _)| prefix.covers(**path))
+            .ok_or_else(|| corrupt("Missing series radix child"))?;
+        Ok((path, page))
+    }
+
+    fn forget(&mut self, (path, page): Link) {
+        self.paths.remove(&path);
+        self.names.remove(&page);
+        self.pending.remove(&page);
+    }
+
+    fn put(&mut self, root: &mut RootImage, path: Path, node: &Node) -> Result<Link> {
+        let raw = encode(node)?;
+        if raw.len() > WIDTH { return Err(corrupt("Oversized series node")); }
+        let digest = sha256(&raw);
+        if let Some(&old) = self.paths.get(&path) {
+            if old.digest == digest { return Ok((path, old)); }
+            self.forget((path, old));
         }
+        let page = root.rename(digest)?;
+        self.paths.insert(path, page);
+        self.names.insert(page, path);
+        self.pending.insert(page, raw);
+        Ok((path, page))
+    }
+
+    fn leaf(&mut self, root: &mut RootImage, key: Digest, node: Option<Node>) -> Result<Option<Link>> {
+        let path = Path::leaf(key);
+        let mut parts = Vec::new();
+        let mut part = |node: Node| -> Result<()> {
+            if step::is_full(parts.len(), FANOUT) { return Err(corrupt("Oversized series record")); }
+            let depth = BITS + 1 + parts.len() as u16;
+            parts.push(self.put(root, Path { key, depth }, &node)?.1);
+            Ok(())
+        };
+        let single = match node {
+            Some(Node::Record(bytes)) if bytes.len() > CHUNK => {
+                for chunk in bytes.chunks(CHUNK) { part(Node::Record(chunk.to_vec()))?; }
+                None
+            }
+            Some(Node::Value(id, length, count, pages)) if pages.len() > FANOUT => {
+                for chunk in pages.chunks(FANOUT) { part(Node::Value(id, length, count, chunk.to_vec()))?; }
+                None
+            }
+            other => other,
+        };
+        let mut tail = Path { key, depth: BITS + 1 + parts.len() as u16 };
+        while let Some(&page) = self.paths.get(&tail) {
+            self.forget((tail, page));
+            tail.depth += 1;
+        }
+        let node = if parts.is_empty() { single } else { Some(Node::Parts(parts)) };
+        if let Some(node) = node { return self.put(root, path, &node).map(Some); }
+        if let Some(&page) = self.paths.get(&path) { self.forget((path, page)); }
+        Ok(None)
+    }
+
+    /// Partition the sorted batch once at each fork. A split can be above
+    /// the old root, and removal of the last sibling collapses a fork.
+    fn apply(&mut self, root: &mut RootImage, old: Option<Link>, edits: &mut [(Digest, Option<Node>)]) -> Result<Option<Link>> {
+        let Some((first, _)) = edits.first() else { return Ok(old) };
+        let key = *first;
+        let mut depth = edits.last().map_or(BITS, |(last, _)| common(key, *last));
+        if let Some((path, _)) = old { depth = depth.min(path.depth).min(common(key, path.key)); }
+        if depth == BITS {
+            let item = edits.first_mut().ok_or_else(|| corrupt("Missing series edit"))?;
+            return self.leaf(root, key, item.1.take());
+        }
+        let path = Path::prefix(key, depth);
+        let (left, right) = match old {
+            Some((prior, _)) if prior == path => (Some(self.child(path.child(false))?), Some(self.child(path.child(true))?)),
+            Some((prior, _)) if bit(prior.key, depth) => (None, old),
+            _ => (old, None),
+        };
+        let split = edits.partition_point(|(k, _)| !bit(*k, depth));
+        let (a, b) = edits.split_at_mut(split);
+        let a = self.apply(root, left, a)?;
+        let b = self.apply(root, right, b)?;
+        if let (Some((_, l)), Some((_, r))) = (a, b) {
+            return self.put(root, path, &Node::Branch(path, [l, r])).map(Some);
+        }
+        if let Some(link) = old.filter(|(prior, _)| *prior == path) { self.forget(link); }
+        Ok(a.or(b))
+    }
+
+    pub(super) fn revised(
+        &self, root: &mut RootImage, index: InstantSeriesManifest, values: &SeriesPages, dirty: Vec<Digest>,
+    ) -> Result<Self> {
+        let mut edits = index.records_since(&self.index)?.into_iter()
+            .map(|(key, item)| (key, item.map(Node::Record))).collect::<BTreeMap<_, _>>();
+        for id in dirty {
+            let item = values.directory(&id).map(|(length, count, pages)| Node::Value(id, length, count, pages.to_vec()));
+            if edits.insert(value_key(id), item).is_some() { return Err(corrupt("Conflicting series addresses")); }
+        }
+        let mut next = self.clone();
+        let old = self.paths.get_min().copied();
+        next.apply(root, old, &mut edits.into_iter().collect::<Vec<_>>())?;
+        next.index_bytes = index.revised_bytes(&self.index, self.index_bytes)?;
+        next.index = index;
+        Ok(next)
+    }
+
+    pub(super) async fn read(store: &PageStore, root: Option<PageRef>, held: usize) -> Result<(Self, SeriesPages)> {
+        let mut catalog = Self::default();
+        let mut values = SeriesPages::default();
+        let Some(root) = root else { return Ok((catalog, values)) };
+        let mut reader = Reader { store, held, seen: BTreeSet::new(), records: SeriesRecords::default() };
+        let mut stack = vec![(root, Path { key: [0; 32], depth: 0 })];
+        while let Some((page, expected)) = stack.pop() {
+            let node = reader.open(page, expected.depth).await?;
+            let path = match node {
+                Node::Branch(path, [left, right]) => {
+                    stack.push((right, path.child(true)));
+                    stack.push((left, path.child(false)));
+                    path
+                }
+                Node::Parts(parts) => {
+                    let leaf = reader.join(&parts).await?;
+                    let key = reader.install(leaf, &mut values)?;
+                    for (i, part) in parts.into_iter().enumerate() {
+                        catalog.remember(Path { key, depth: BITS + 1 + i as u16 }, part)?;
+                    }
+                    Path::leaf(key)
+                }
+                leaf => Path::leaf(reader.install(leaf, &mut values)?),
+            };
+            if !expected.covers(path) { return Err(corrupt("Misplaced series radix page")); }
+            catalog.remember(path, page)?;
+        }
+        catalog.index = reader.records.finish()?;
+        catalog.index.check_directory(&values)?;
+        catalog.index_bytes = catalog.index.catalog_bytes();
+        Ok((catalog, values))
+    }
+
+    fn remember(&mut self, path: Path, page: PageRef) -> Result<()> {
+        if self.paths.insert(path, page).is_some() { return Err(corrupt("Repeated series radix path")); }
+        self.names.insert(page, path);
+        Ok(())
+    }
+
+    pub(super) async fn recheck(&self, store: &PageStore) -> Result<()> {
+        for page in self.pages() { fetch(store, page).await?; }
+        Ok(())
+    }
+
+    pub(super) async fn prepare(&mut self, store: &PageStore, range: Range<PageRef>) -> Result<()> {
+        for (&page, _) in self.names.range(range) {
+            if !self.pending.contains_key(&page) {
+                let (_scratch, raw) = fetch(store, page).await?;
+                self.pending.insert(page, raw);
+            }
+        }
+        Ok(())
+    }
+
+    /// The allocation interval is child-first. Remove the entire old interval
+    /// before inserting moved names since the two intervals may overlap.
+    pub(super) fn shifted(&self, range: Range<PageRef>, shift: impl Fn(PageRef) -> Result<PageRef>) -> Result<Self> {
+        let mut next = self.clone();
+        let mut moved = BTreeMap::<PageRef, PageRef>::new();
+        for (&page, _) in self.names.range(range.clone()) {
+            next.names.remove(&page);
+            next.pending.remove(&page);
+        }
+        for (&page, &path) in self.names.range(range) {
+            let raw = self.pending.get(&page).ok_or_else(|| corrupt("Unprepared series metadata shift"))?;
+            let mut node = Node::open(page, raw)?;
+            let child = |reference: &mut PageRef| -> Result<()> {
+                if shift(*reference)? != *reference {
+                    *reference = *moved.get(&*reference).ok_or_else(|| corrupt("Missing shifted series child"))?;
+                }
+                Ok(())
+            };
+            match &mut node {
+                Node::Branch(_, pair) => for page in pair { child(page)?; },
+                Node::Parts(parts) => for page in parts { child(page)?; },
+                Node::Value(.., pages) => for page in pages { *page = shift(*page)?; },
+                Node::Record(_) => {}
+            }
+            let bytes = encode(&node)?;
+            let new = PageRef { digest: sha256(&bytes), ..shift(page)? };
+            moved.insert(page, new);
+            next.names.insert(new, path);
+            next.paths.insert(path, new);
+            next.pending.insert(new, bytes);
+        }
+        Ok(next)
+    }
+
+    pub(super) fn write(&self, range: Range<PageRef>, out: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
+        for (&page, _) in self.names.range(range) {
+            let raw = self.pending.get(&page).ok_or_else(|| corrupt("Unprepared series metadata page"))?;
+            out.push((page.name, raw.clone()));
+        }
+        Ok(())
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -245,46 +332,107 @@ impl SeriesCatalog {
         while let Some(page) = pending.pop() {
             let Some(bytes) = super::delta_bytes(pages, page)? else { continue };
             let node = Node::open(page, bytes)?;
-            if edges.insert(page.name, node.children().map(PageRef::edge).collect()).is_some() {
+            if edges.insert(page.name, node.children().iter().copied().map(PageRef::edge).collect()).is_some() {
                 return Err(corrupt("Repeated series metadata page"));
             }
-            match node {
-                Node::Branch(children) => pending.extend(children),
-                Node::Directory(_) => for child in node.children() {
+            for &child in node.children() {
+                if matches!(node, Node::Value(..)) {
                     if super::delta_bytes(pages, child)?.is_some() { edges.insert(child.name, Vec::new()); }
-                },
-                Node::Manifest(_) => {}
+                } else { pending.push(child); }
             }
         }
         Ok(())
     }
 }
 
-#[test]
-fn register_and_directory_split_independently_and_reuse_unchanged_pages() -> Result<()> {
-    use crate::history::InstantSeriesManifest;
-    use rtdb_value::{coord::SpaceId, schema::Schema};
-    use rtdb_history::{Entry, Section};
+async fn fetch(store: &PageStore, page: PageRef) -> Result<(Option<rtdb_catalog::Admission>, Bytes)> {
+    let scratch = store.memory.as_ref().map(|memory| memory.series_scratch(3 * WIDTH)).transpose()?;
+    let raw = store.fetch(page).await?;
+    if raw.len() > WIDTH { return Err(corrupt("Oversized series metadata page")); }
+    Ok((scratch, raw))
+}
 
-    let mut root = RootImage::empty(SpaceId([1; 32]));
-    let entry = Entry::new(vec![Section::from_parts(InstantSeriesManifest::NAME.into(),
-        InstantSeriesManifest::ID, vec![7; 2 * WIDTH])])?;
-    let register = entry.encode()?;
-    let mut values = BTreeMap::new();
-    for index in 0..(FANOUT as u64) {
-        let data = Bytes::copy_from_slice(&index.to_be_bytes());
-        values.insert(sha256(&data), (8, Some(data)));
+struct Reader<'a> {
+    store: &'a PageStore,
+    held: usize,
+    seen: BTreeSet<ObjectName>,
+    records: SeriesRecords,
+}
+
+impl Reader<'_> {
+    async fn open(&mut self, page: PageRef, depth: u16) -> Result<Node> {
+        if !step::may_open(self.seen.insert(page.name), depth as usize, BITS as usize + 1) {
+            return Err(corrupt("Repeated or overdeep series page"));
+        }
+        let (_scratch, raw) = fetch(self.store, page).await?;
+        self.held = step::held_with(self.held, raw.len() + 6 * std::mem::size_of::<Link>());
+        if let Some(memory) = &self.store.memory { memory.require(self.held, None)?; }
+        Node::open(page, &raw)
     }
-    let empty = SeriesPages::default();
-    let values = empty.revised(&mut root, &empty, values)?;
-    let catalog = SeriesCatalog::default().revised(&mut root, &register, &values)?;
-    assert_eq!(catalog.manifest.len(), 3);
-    assert!(catalog.nodes.len() >= 6);
-    assert!(catalog.nodes.values().all(|raw| raw.len() <= WIDTH));
-    assert_eq!(catalog.register()?, entry);
-    let next = root.next_page;
-    let again = catalog.revised(&mut root, &register, &values)?;
-    assert_eq!(again.root(), catalog.root());
-    assert_eq!(root.next_page, next);
+
+    fn install(&mut self, node: Node, values: &mut SeriesPages) -> Result<Digest> {
+        match node {
+            Node::Record(bytes) => self.records.take(&bytes),
+            Node::Value(id, length, count, pages) => {
+                if pages.iter().any(|page| !self.seen.insert(page.name)) { return Err(corrupt("Repeated series extent")); }
+                values.install(id, length, count, pages)?;
+                Ok(value_key(id))
+            }
+            Node::Branch(..) | Node::Parts(_) => Err(corrupt("Expected series leaf")),
+        }
+    }
+
+    async fn join(&mut self, parts: &[PageRef]) -> Result<Node> {
+        let (&first, rest) = parts.split_first().ok_or_else(|| corrupt("Empty series overflow"))?;
+        let mut node = self.open(first, BITS + 1).await?;
+        let mut full = true;
+        for &page in rest {
+            match (&mut node, self.open(page, BITS + 1).await?) {
+                (Node::Record(bytes), Node::Record(chunk)) if bytes.len() % CHUNK == 0 => {
+                    full = step::after_chunk(full, 0, chunk.len(), CHUNK)
+                        .ok_or_else(|| corrupt("Short interior series chunk"))?;
+                    bytes.extend(chunk);
+                }
+                (Node::Value(id, length, count, pages), Node::Value(other, size, refs, chunk))
+                    if (*id, *length, *count) == (other, size, refs) && !pages.is_empty()
+                        && pages.len() % FANOUT == 0 && !chunk.is_empty() =>
+                {
+                    full = step::after_chunk(full, 0, chunk.len(), FANOUT)
+                        .ok_or_else(|| corrupt("Short interior value directory"))?;
+                    pages.extend(chunk);
+                }
+                _ => return Err(corrupt("Inconsistent series overflow pages")),
+            }
+        }
+        Ok(node)
+    }
+}
+
+#[test]
+fn overflow_pages_are_bounded_and_removing_a_sibling_promotes_the_old_leaf() -> Result<()> {
+    let mut root = RootImage::empty(super::SpaceId([1; 32]));
+    let mut catalog = SeriesCatalog::default();
+    let a = [0; 32];
+    let mut b = a;
+    b[31] = 1;
+    let first = catalog.apply(&mut root, None, &mut [(a, Some(Node::Record(vec![9; CHUNK + 1])))])?.unwrap();
+    assert_eq!(catalog.pending.len(), 3);
+    for (&page, bytes) in catalog.pending.iter() {
+        assert!(bytes.len() <= WIDTH);
+        Node::open(page, bytes)?;
+    }
+    catalog.stored();
+    assert!(catalog.pending.is_empty());
+    let fork = catalog.apply(&mut root, Some(first), &mut [(b, Some(Node::Record(vec![7])))])?.unwrap();
+    assert_eq!(fork.0.depth, BITS - 1);
+    assert_eq!(catalog.pending.len(), 2);
+    assert_eq!(catalog.root(), Some(fork.1));
+    let collapsed = catalog.apply(&mut root, Some(fork), &mut [(b, None)])?;
+    assert_eq!(collapsed, Some(first));
+    assert!(catalog.pending.is_empty());
+    assert_eq!(catalog.root(), Some(first.1));
+    catalog.apply(&mut root, collapsed, &mut [(a, None)])?;
+    assert_eq!(catalog.pages().count(), 0);
+    assert_eq!(catalog.root(), None);
     Ok(())
 }

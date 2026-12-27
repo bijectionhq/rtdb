@@ -193,9 +193,9 @@ class TransactionShellTests(ShellCase):
             ("a projected sample must name an installed value of the recorded length",
              "!self.pages.contains(&id, len)", "false"),
             ("checkpointing projects both retained edits and slots",
-             "self.project(version, row, &mut values)?;", ""),
+             "self.project(at, row, &mut changes)?;", ""),
             ("a projected block preserves all retractions",
-             "indexed.retractions = block.retractions.clone();", ""),
+             "image.retractions = block.retractions.clone();", ""),
         ):
             with self.subTest(law=law, original=original):
                 self.check_rejected_replacements("series-slots", law, original, (mutant,))

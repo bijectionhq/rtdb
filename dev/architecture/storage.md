@@ -1354,19 +1354,47 @@ A committed put through the checkpoint cut names its value by SHA-256 digest and
 Later log puts and staged values carry their original binary bytes, including values that happen to look like references.
 Slots retain the origin of their put when a floor packs them into a newer block.
 
-One optional reference on the top page authenticates a tree of register chunks and directory pages.
-The series register includes block lists and retained feed edits, separately from schema pages.
-Metadata pages take at most 256 KiB and branches name at most 1024 children.
-Opening verifies the tree and traces the ordered directory of distinct values.
-Each entry names immutable pages of at most 256 KiB and a value shared by a feed edit and a slot has one entry.
-Publication reuses unchanged pages, rebases newly allocated names with the catalog and records every child in the reachability walk.
-A filtered fork and a checkpoint after erasure emit only entries referenced by the retained slots and feed.
+Page format 39 puts one optional series root on the top page.
+It authenticates a compressed binary radix tree over domain-separated SHA-256 addresses.
+A block address includes the table, place, series identifier and creation version.
+A feed address includes the version and original ordinal, even when an erase blanks the address in the edit.
+The cut header, table registrations, table erase marks, commit times and value descriptors have independent addresses.
+A descriptor names a digest, byte length, occurrence count and ordered list of immutable value pages.
+Each page takes at most 256 KiB.
+A large record splits into numbered parts under its own leaf.
+
+The manifest owns the read floor and value cut.
+Persistent ordered maps associate a revision identity with each series, block, inline extent and feed edit.
+A projection shares those identities with its source and keeps only the projected payloads.
+A mask change keeps the immutable inline extent.
+Packing keeps the creation keys of unaffected blocks and erasure keeps the ordinals of unaffected edits.
+Comparing the identity maps skips shared subtrees, including across retries and divergent descendants of an installed image.
+The writer subtracts the old occurrences of changed extents and puts and adds their replacements.
+Masked slots and superseded feed puts count independently.
+A zero count removes the descriptor and its pages from the new root.
+
+The writer partitions the sorted edits at each affected fork and copies only the paths back to the root.
+An untouched child contributes its existing authenticated reference.
+Removing a last sibling promotes the surviving subtree directly.
+The path length has a 256-bit bound and is logarithmic in expectation.
+Page names are allocated child first.
+Inverse indexes by name select the publication interval for a retry, shift or rewrite against an older base.
+A fork that needs a new page namespace localizes the inherited references.
+
 A reader checks each page digest and the complete value length and digest before returning any bytes.
 An instant-series reduction requests a prefix whose length it reads from the first page.
 For multi-page values the catalog retains only the prefix and streams every page through the full value digest with one page of scratch.
 
-Opening an image rebuilds the start and evidence indexes without reading value pages.
+Opening an image streams the authenticated metadata pages and rebuilds the start and evidence indexes without reading value pages.
+It validates radix placement, history, block descriptors and occurrence counts independently of the writer.
 A time seek checks the applicable mask and zone map and resolves custody and expiry before fetching a result.
 Synchronous conflict replay uses commitments alone.
-Open memory still scales with retained starts, edits, unit references and distinct value descriptors.
-The directory has one entry per distinct value and is subject to the catalog top-page bound.
+
+The installed catalog retains no serialized series nodes.
+A charged open reserves page scratch through read admission and fetches each body from the page store.
+Only unpublished pages and pages needed for an explicit republication stay buffered for the write.
+The decoded visibility index, routing prefixes, references and directory remain resident for synchronous lookups.
+Their size grows with retained metadata.
+The series limit reserves space for these structures, including both routing directions, per-page references and a directory allowance per occurrence even when values deduplicate.
+The deterministic reservation uses logical value lengths on both sides of the checkpoint.
+The writer adjusts the series section charge by changed records and a cold opener recounts it.

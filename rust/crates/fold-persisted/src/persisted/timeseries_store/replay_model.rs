@@ -124,7 +124,7 @@ fn commit(version: u64, edits: &[(u8, Op)]) -> InstantSeriesDelta {
 fn by_masks(manifest: &InstantSeriesManifest, key: &InstantSeriesKey, cut: Version) -> Result<Vec<(Version, Sample)>> {
     let mut open = Vec::new();
     let admitted = manifest.check_retained_version(cut)?;
-    for block in manifest.series_store(key).into_iter().flat_map(|store| store.blocks()) {
+    for block in manifest.series_store(key).into_iter().flat_map(|store| store.blocks().iter()) {
         if block.created_at > cut { continue; }
         let mask = block.retractions.at(admitted).all();
         for (slot, row) in (0u32..).zip(block.versioned_samples(|_| Ok(()))?) {

@@ -2193,13 +2193,13 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             after = delivered.resume.clone();
             assert_eq!(after.is_some(), start != 40);
         }
-        let merged = series.merge_settled(cuts[2]).unwrap();
+        let merged = packed.series_store(&key).unwrap();
         assert_eq!(merged.blocks().len(), 1);
         assert!(merged.blocks()[0].retractions.base().contains(2));
         assert_eq!(merged.blocks()[0].retractions.deltas().len(), 1);
         let scan = |cut| {
             let block = &merged.blocks()[0];
-            let hidden = block.retractions.at(merged.admit(cut).unwrap());
+            let hidden = block.retractions.at(packed.check_retained_version(cut).unwrap());
             block.versioned_samples(|_| Ok(())).unwrap().into_iter().enumerate()
                 .filter(|(slot, (_, row))| (10..=39).contains(&row.at_micros) && !hidden.hides(*slot as u32))
                 .map(|(_, (origin, row))| (row.at_micros, origin)).collect::<Vec<_>>()
