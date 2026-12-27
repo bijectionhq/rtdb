@@ -6,10 +6,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::{CapabilityProofClock, READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
 use crate::capability::{RootRegisterRead, SignerCustody};
+use crate::root_watch::{Backstop, RefreshEvent, backstop};
 
 pub struct TrustRootFollower<R, C> {
     cached: Arc<TrustRootFreshness>,
-    monotonic: Arc<dyn Monotonic>,
     read: R,
     custody: C,
 }
@@ -21,7 +21,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
 
     pub fn with_proof_clock(clock: Arc<CapabilityProofClock>, read: R, custody: C) -> Self {
         let cached = Arc::new(TrustRootFreshness::with_proof_clock(clock));
-        Self { monotonic: Arc::clone(&cached.monotonic), cached, read, custody }
+        Self { cached, read, custody }
     }
 
     pub fn freshness(&self) -> Arc<TrustRootFreshness> {
@@ -39,73 +39,74 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
 
     pub async fn follow(self, cancellation: CancellationToken) {
         let step = ROOT_SET_REFRESH / 2;
-        let mut next_backstop = self.monotonic.now();
+        let mut next_backstop = self.cached.monotonic.now();
         loop {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => return,
                 _ = self.cached.refresh_requested.notified() => (),
-                _ = self.monotonic.sleep_until(next_backstop) => (),
+                _ = self.cached.monotonic.sleep_until(next_backstop) => (),
             }
             // A refresh request during custody opening starts a new register read immediately.
             loop {
-                let started = self.monotonic.now();
-                match self.refresh(started, &cancellation).await {
-                    RefreshOutcome::Refreshed => {
-                        next_backstop = started.saturating_add(step);
+                let started = self.cached.monotonic.now();
+                let event = self.refresh(started, &cancellation).await;
+                match backstop(event, step, READ_TIMEOUT) {
+                    Backstop::FromStart(delay) => {
+                        next_backstop = started.saturating_add(delay);
                         break;
                     }
-                    RefreshOutcome::RetrySoon => {
-                        next_backstop = self.monotonic.now().saturating_add(READ_TIMEOUT);
+                    Backstop::FromNow(delay) => {
+                        next_backstop = self.cached.monotonic.now().saturating_add(delay);
                         break;
                     }
-                    RefreshOutcome::RefreshAgain => {}
+                    Backstop::Immediate => {}
                 }
             }
         }
     }
 
     /// Refreshes the cached trust roots and attempts to open the pool signer.
-    async fn refresh(&self, started: logkeeper_effects::Tick, cancellation: &CancellationToken) -> RefreshOutcome {
+    async fn refresh(&self, started: logkeeper_effects::Tick, cancellation: &CancellationToken) -> RefreshEvent {
         let deadline = started.saturating_add(READ_TIMEOUT);
-        let read_started = rtdb_effects::HeldSince::now(&self.monotonic);
+        let read_started = rtdb_effects::HeldSince::now(&self.cached.monotonic);
         let roots = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => return RefreshOutcome::Refreshed,
+            _ = cancellation.cancelled() => return RefreshEvent::Cancelled,
             read = self.read.current() => match read {
                 Ok(roots) => roots,
                 Err(error) => {
                     tracing::debug!(code = %error.code.name, "trust_root_read_failed");
-                    return RefreshOutcome::RetrySoon;
+                    return RefreshEvent::ReadFailed;
                 }
             },
-            _ = self.monotonic.sleep_until(deadline) => {
+            _ = self.cached.monotonic.sleep_until(deadline) => {
                 tracing::debug!(code = "timeout", "trust_root_read_failed");
-                return RefreshOutcome::RetrySoon;
+                return RefreshEvent::ReadTimeout;
             }
         };
         // The installed snapshot's versions are the cursor, regardless of what prompted the read.
         self.cached.install(roots, read_started);
         tokio::select! {
             biased;
-            _ = cancellation.cancelled() => (),
-            _ = self.cached.refresh_requested.notified() => return RefreshOutcome::RefreshAgain,
+            _ = cancellation.cancelled() => RefreshEvent::Cancelled,
+            _ = self.cached.refresh_requested.notified() => RefreshEvent::Requested,
             open = self.open_signer() => match open {
-                Ok(()) => tracing::debug!(cell = self.cached.versions().cell, "trust_root_refresh"),
-                Err(error) => tracing::debug!(code = %error.code.name, "trust_root_signer_unavailable"),
+                Ok(()) => {
+                    tracing::debug!(cell = self.cached.versions().cell, "trust_root_refresh");
+                    RefreshEvent::SignerOpened
+                }
+                Err(error) => {
+                    tracing::debug!(code = %error.code.name, "trust_root_signer_unavailable");
+                    RefreshEvent::SignerFailed
+                }
             },
-            _ = self.monotonic.sleep_until(deadline) => {
+            _ = self.cached.monotonic.sleep_until(deadline) => {
                 tracing::debug!(code = "timeout", "trust_root_signer_unavailable");
+                RefreshEvent::SignerTimeout
             }
         }
-        RefreshOutcome::Refreshed
     }
-}
-
-enum RefreshOutcome {
-    Refreshed,
-    RetrySoon,
-    RefreshAgain,
 }
 
 #[cfg(test)]

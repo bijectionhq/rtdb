@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use rtdb_crypto::{KeyDigest, Signer, signed::Signed};
 use {rtdb_domain::{birth::feed_key, scope::ScopeGrant}, rtdb_value::{error::Result, timestamp::Timestamp}};
 
-use super::{Chain, Coverage, LabelCoverage, Leaf, MAX_LEAF_MICROS, Prefix, invalid_capability};
+use super::{Chain, Coverage, LabelCoverage, Leaf, MAX_LEAF_MICROS, Prefix, invalid_capability, narrowing};
 use crate::{access::Access, rights::{Right, RightSet}};
 
 /// How far the clock of a pool may be behind that of the signer. A leaf that lives longer than the pool's clock permits is
@@ -33,11 +33,16 @@ impl Prefix {
         let ReadGrant { database, birth_key, scopes, holder, deadline } = grant;
         let named = &self.coordinates;
         let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-        let access = match (named.assigned(), parent.access) {
-            (true, Some(held)) if held.bits() & Access::READ.bits() == Access::READ.bits() => Some(Access::READ),
-            (false, None) => None,
-            _ => return Err(invalid_capability()),
-        };
+        if !narrowing::read_access_allowed(named.assigned(), parent.access.map(Access::bits), Access::READ.bits()) {
+            return Err(invalid_capability());
+        }
+        let access = parent.access.map(|_| Access::READ);
+        if !narrowing::read_parent(
+            parent.cell == named.cell, parent.root == named.root, parent.root_version, named.root_version,
+            parent.delegate == *signer.public_key(), parent.rights.contains(Right::Read), parent.rights.contains(Right::ReadProtected),
+        ) {
+            return Err(invalid_capability());
+        }
         let birth_key = match &parent.coverage {
             Coverage::Database { birth_key, .. } => birth_key.clone(),
             Coverage::Cell | Coverage::KeyRanges { .. } => feed_key(&birth_key, &database).to_vec(),
@@ -45,14 +50,13 @@ impl Prefix {
         let coverage = Coverage::Database {
             id: database, birth_key, labels: LabelCoverage::Only(ScopeGrant { read: scopes, write: BTreeSet::new() }),
         };
-        let longest = Timestamp(now.0.saturating_add(MAX_LEAF_MICROS - CLOCK_MARGIN_MICROS));
-        let expires_at = deadline.min(parent.expires_at).min(longest);
-        let holds = parent.cell == named.cell && parent.root == named.root && parent.root_version == named.root_version
-            && parent.delegate == *signer.public_key()
-            && parent.rights.contains(Right::Read) && parent.rights.contains(Right::ReadProtected)
-            && database != [0; 16] && coverage.valid() && parent.coverage.contains(&coverage)
-            && now < expires_at;
-        if !holds { return Err(invalid_capability()); }
+        let longest = now.0.saturating_add(MAX_LEAF_MICROS - CLOCK_MARGIN_MICROS);
+        let expires_at = Timestamp(narrowing::read_expiry(deadline.0, parent.expires_at.0, longest));
+        if !narrowing::read_target(
+            database != [0; 16], coverage.valid(), parent.coverage.contains(&coverage), now.0, expires_at.0,
+        ) {
+            return Err(invalid_capability());
+        }
         let leaf = Leaf {
             cell: parent.cell.clone(), root: parent.root.clone(), root_version: parent.root_version,
             parent_digest: Chain::link_digest(&parent), subject_key: holder, pool_ceiling: parent.pool_ceiling.clone(),

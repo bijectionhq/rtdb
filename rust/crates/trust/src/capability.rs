@@ -245,10 +245,11 @@ impl RootRule {
     /// canonical content.
     pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {
         match self {
-            Self::Single { key } => match signed.signatures() {
-                [one] => one.verify(key).ok(),
-                _ => None,
-            },
+            Self::Single { key } => {
+                let signatures = signed.signatures();
+                if !threshold_step::signature_count(signatures.len(), 1, 1) { return None; }
+                signatures.first()?.verify(key).ok()
+            }
             Self::Threshold(rule) => rule.verify(signed.signatures()),
         }
     }
@@ -306,7 +307,7 @@ impl ThresholdRule {
     /// A second signature by a key that already signed is refused, as is a signature by no key of the rule, or one
     /// over different content.
     fn verify<T: Signable + PartialEq>(&self, signatures: &[Signed<T>]) -> Option<T> {
-        if signatures.len() < self.k || signatures.len() > self.keys.len() {
+        if !threshold_step::signature_count(signatures.len(), self.k, self.keys.len()) {
             return None;
         }
         let mut signers = Vec::with_capacity(signatures.len());
@@ -318,11 +319,10 @@ impl ThresholdRule {
                 .enumerate()
                 .find_map(|(index, key)| signed.verify(key).ok().map(|value| (index, value)))?;
             signers.push(signer);
-            match &content {
-                Some(prior) if *prior != value => return None,
-                Some(_) => {}
-                None => content = Some(value),
+            if !threshold_step::consistent_payload(content.as_ref().map(|prior| *prior == value)) {
+                return None;
             }
+            content.get_or_insert(value);
         }
         if threshold_step::enough(&signers, self.k, self.keys.len()) { content } else { None }
     }
@@ -1421,7 +1421,8 @@ impl Prefix {
             let mut links = self.delegations.signed(&root_rule)?;
             self.coordinates.join_delegations(&links, &ceiling, now)?;
             let last = links.pop().ok_or_else(invalid_capability)?;
-            last.pool_ceiling.admits(roots.pool()).then_some(last).ok_or_else(invalid_capability)
+            let admitted = last.pool_ceiling.admits(roots.pool());
+            chain_step::for_pool(last, admitted).ok_or_else(invalid_capability)
         })
     }
 }
@@ -1552,7 +1553,8 @@ impl Chain {
     ) -> Result<(Leaf, Option<KeyDigest>)> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
             let verified = self.verify_links(ceiling, root_rule, proved_key, now)?;
-            verified.0.pool_ceiling.admits(roots.pool()).then_some(verified).ok_or_else(invalid_capability)
+            let admitted = verified.0.pool_ceiling.admits(roots.pool());
+            chain_step::for_pool(verified, admitted).ok_or_else(invalid_capability)
         })
     }
 
@@ -1583,11 +1585,7 @@ impl Chain {
             return Err(invalid_capability());
         }
 
-        // The first delegate is the tenant, or the holder of a leaf directly under the root.
-        let member = match self.root() {
-            RootRef::Operator(_) => Some(links.first().map_or(proved_key, |first| first.delegate.digest())),
-            RootRef::PoolSigner { .. } => None,
-        };
+        let member = chain_step::tenant_candidate(issuer, proved_key, links.first().map(|first| first.delegate.digest()));
         Ok((leaf, member))
     }
 

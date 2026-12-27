@@ -70,3 +70,20 @@ pub(super) fn enough(signers: &[usize], k: usize, n: usize) -> bool {
     }
     true
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (minimum <= count <= keys),
+))]
+pub(super) fn signature_count(count: usize, minimum: usize, keys: usize) -> bool {
+    count >= minimum && count <= keys
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prior_matches != Some(false)),
+))]
+pub(super) fn consistent_payload(prior_matches: Option<bool>) -> bool {
+    match prior_matches {
+        None => true,
+        Some(equal) => equal,
+    }
+}

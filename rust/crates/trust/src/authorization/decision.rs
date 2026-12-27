@@ -100,3 +100,35 @@ pub(crate) fn copy_actor_bound(
 pub(crate) fn member_page_admitted(member: &[u8; 16], now: i64, expires_at: i64) -> bool {
     is_nonzero(member) && expires_at > now
 }
+
+pub(crate) enum DirectoryFacts {
+    Feed { same_pool: bool, ranges: usize, readable: bool },
+    Deadlines { same_pool: bool, unrestricted: bool, read: bool, births_readable: bool },
+    Route { pool_allowed: bool, key_len: usize, readable: bool },
+    Journal { cell_wide: bool, readable: bool },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_cell && match facts {
+        DirectoryFacts::Feed { same_pool, ranges, readable } => same_pool && ranges > 0 && readable,
+        DirectoryFacts::Deadlines { same_pool, unrestricted, read, births_readable } =>
+            same_pool && unrestricted && read && births_readable,
+        DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len > 0 && readable,
+        DirectoryFacts::Journal { cell_wide, readable } => cell_wide && readable,
+    }),
+))]
+pub(crate) fn directory_admitted(same_cell: bool, facts: DirectoryFacts) -> bool {
+    if !same_cell { return false; }
+    match facts {
+        DirectoryFacts::Feed { same_pool, ranges, readable } => same_pool && ranges != 0 && readable,
+        DirectoryFacts::Deadlines { same_pool, unrestricted, read, births_readable } =>
+            same_pool && unrestricted && read && births_readable,
+        DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len != 0 && readable,
+        DirectoryFacts::Journal { cell_wide, readable } => cell_wide && readable,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (key_len > 0 && readable)))]
+pub(crate) fn deadline_birth_admitted(key_len: usize, readable: bool) -> bool {
+    readable && key_len != 0
+}

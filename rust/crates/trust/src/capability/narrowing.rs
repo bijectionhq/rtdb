@@ -261,6 +261,45 @@ pub(super) fn leaf_stands(assigned: bool, above: Passed, leaf: Passed, now: i64,
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match access {
+        None => !assigned,
+        Some(bits) => assigned && bits & read == read,
+    }),
+))]
+pub(super) fn read_access_allowed(assigned: bool, access: Option<u16>, read: u16) -> bool {
+    match access {
+        Some(bits) => assigned && (bits & read) == read,
+        None => !assigned,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= requested && out <= parent && out <= limit,
+        out == requested || out == parent || out == limit,
+))]
+pub(super) fn read_expiry(requested: i64, parent: i64, limit: i64) -> i64 {
+    let end = if requested < parent { requested } else { parent };
+    if end < limit { end } else { limit }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cell && root && issued == named && delegate && read && protected),
+))]
+pub(super) fn read_parent(
+    cell: bool, root: bool, issued: u64, named: u64, delegate: bool, read: bool, protected: bool,
+) -> bool {
+    issued == named && cell && root && delegate && read && protected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (nonzero && valid && covered && now < end),
+))]
+pub(super) fn read_target(nonzero: bool, valid: bool, covered: bool, now: i64, end: i64) -> bool {
+    end > now && nonzero && valid && covered
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

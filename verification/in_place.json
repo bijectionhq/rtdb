@@ -107252,7 +107252,18 @@
         "rtdb_trust::principal::principal_step::over_whole_database": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::principal_allocation_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
-        "rtdb_trust::principal::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs"
+        "rtdb_trust::principal::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
+        "rtdb_trust::authorization::decision::directory_admitted": "rust/crates/trust/src/authorization/decision.rs",
+        "rtdb_trust::authorization::decision::deadline_birth_admitted": "rust/crates/trust/src/authorization/decision.rs",
+        "rtdb_trust::capability::threshold_step::signature_count": "rust/crates/trust/src/capability/threshold_step.rs",
+        "rtdb_trust::capability::threshold_step::consistent_payload": "rust/crates/trust/src/capability/threshold_step.rs",
+        "rtdb_trust::capability::chain_step::for_pool": "rust/crates/trust/src/capability/chain_step.rs",
+        "rtdb_trust::capability::narrowing::read_access_allowed": "rust/crates/trust/src/capability/narrowing.rs",
+        "rtdb_trust::capability::narrowing::read_expiry": "rust/crates/trust/src/capability/narrowing.rs",
+        "rtdb_trust::capability::narrowing::read_parent": "rust/crates/trust/src/capability/narrowing.rs",
+        "rtdb_trust::capability::narrowing::read_target": "rust/crates/trust/src/capability/narrowing.rs",
+        "rtdb_trust::root_watch::backstop": "rust/crates/trust/src/root_watch.rs",
+        "rtdb_trust::capability::chain_step::tenant_candidate": "rust/crates/trust/src/capability/chain_step.rs"
       },
       "controls": {
         "access_bits_unknown_bit_accepted": {
@@ -107421,6 +107432,72 @@
           "find": "    whole && every_place\n",
           "replace": "    whole\n",
           "defect": "Reads a whole footprint for a reader that sees some labels."
+        },
+        "trust_directory_wrong_cell": {
+          "function": "rtdb_trust::authorization::decision::directory_admitted",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "if !same_cell { return false; }",
+          "replace": "if !same_cell { return true; }"
+        },
+        "trust_deadline_empty_birth": {
+          "function": "rtdb_trust::authorization::decision::deadline_birth_admitted",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "readable && key_len != 0\n}",
+          "replace": "readable\n}"
+        },
+        "trust_extra_signatures": {
+          "function": "rtdb_trust::capability::threshold_step::signature_count",
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "count >= minimum && count <= keys",
+          "replace": "count >= minimum"
+        },
+        "trust_unequal_payloads": {
+          "function": "rtdb_trust::capability::threshold_step::consistent_payload",
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "Some(equal) => equal,",
+          "replace": "Some(equal) => !equal,"
+        },
+        "trust_wrong_pool": {
+          "function": "rtdb_trust::capability::chain_step::for_pool",
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "if admitted { Some(grant) } else { None }\n}",
+          "replace": "if !admitted { Some(grant) } else { None }\n}"
+        },
+        "trust_unsigned_read": {
+          "function": "rtdb_trust::capability::narrowing::read_access_allowed",
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "Some(bits) => assigned && (bits & read) == read,",
+          "replace": "Some(bits) => assigned,"
+        },
+        "trust_outlives_parent": {
+          "function": "rtdb_trust::capability::narrowing::read_expiry",
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "let end = if requested < parent { requested } else { parent };",
+          "replace": "let end = requested;"
+        },
+        "trust_wrong_delegate": {
+          "function": "rtdb_trust::capability::narrowing::read_parent",
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "issued == named && cell && root && delegate && read && protected",
+          "replace": "issued == named && cell && root && read && protected"
+        },
+        "trust_expired_read": {
+          "function": "rtdb_trust::capability::narrowing::read_target",
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "end > now && nonzero && valid && covered",
+          "replace": "end >= now && nonzero && valid && covered"
+        },
+        "trust_read_retry_period": {
+          "function": "rtdb_trust::root_watch::backstop",
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "RefreshEvent::Requested => Backstop::Immediate,\n        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(retry),",
+          "replace": "RefreshEvent::Requested => Backstop::Immediate,\n        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(period),"
+        },
+        "trust_holder_replaces_delegate": {
+          "function": "rtdb_trust::capability::chain_step::tenant_candidate",
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "(Issuer::Operator, Some(delegate)) => Some(delegate),",
+          "replace": "(Issuer::Operator, Some(delegate)) => Some(holder),"
         }
       },
       "areas_only": [

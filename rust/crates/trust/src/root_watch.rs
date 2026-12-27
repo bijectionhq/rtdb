@@ -180,3 +180,37 @@ pub(crate) fn may_cover_database(covered_id: Option<&[u8; 16]>, asked_id: &[u8; 
         None => true,
     }
 }
+
+pub(crate) enum RefreshEvent {
+    Cancelled,
+    ReadFailed,
+    ReadTimeout,
+    Requested,
+    SignerOpened,
+    SignerFailed,
+    SignerTimeout,
+}
+
+pub(crate) enum Backstop<D> {
+    FromStart(D),
+    FromNow(D),
+    Immediate,
+}
+
+/// A failed register read needs a retry. Once roots are installed, custody cannot delay a new request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match event {
+        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(retry),
+        RefreshEvent::Requested => Backstop::Immediate,
+        RefreshEvent::Cancelled | RefreshEvent::SignerOpened | RefreshEvent::SignerFailed | RefreshEvent::SignerTimeout =>
+            Backstop::FromStart(period),
+    }),
+))]
+pub(crate) fn backstop<D>(event: RefreshEvent, period: D, retry: D) -> Backstop<D> {
+    match event {
+        RefreshEvent::Requested => Backstop::Immediate,
+        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(retry),
+        RefreshEvent::Cancelled | RefreshEvent::SignerOpened | RefreshEvent::SignerFailed | RefreshEvent::SignerTimeout =>
+            Backstop::FromStart(period),
+    }
+}

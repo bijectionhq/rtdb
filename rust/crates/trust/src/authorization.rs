@@ -82,24 +82,28 @@ pub(crate) fn authorize_directory_page(
 
     let capability = observation.capability();
     let reads = |target| observation.rights_on(target).contains(Right::Read);
-    let admitted = match page {
-        DirectoryRead::Feed { pool, ranges } => {
-            pool == capability.pool().as_str() && !ranges.is_empty() && reads(AccessTarget::Feed(ranges))
-        }
-        DirectoryRead::Deadlines { pool, births } => {
-            pool == capability.pool().as_str() && capability.reader_scope() == ScopeFilter::Unrestricted
-                && capability.rights().contains(Right::Read)
-                && births.iter().all(|(id, key)| !key.is_empty() && reads(AccessTarget::FeedOf { id: *id, birth_key: key }))
-        }
-        DirectoryRead::Route { pool, id, birth_key } => {
-            capability.leaf().pool_ceiling.admits(pool) && !birth_key.is_empty()
-                && reads(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All })
-        }
-        DirectoryRead::Journal => {
-            matches!(capability.leaf().pool_ceiling, PoolCeiling::CellWide) && reads(AccessTarget::Cell)
-        }
+    use decision::DirectoryFacts;
+    let facts = match page {
+        DirectoryRead::Feed { pool, ranges } => DirectoryFacts::Feed {
+            same_pool: pool == capability.pool().as_str(), ranges: ranges.len(), readable: reads(AccessTarget::Feed(ranges)),
+        },
+        DirectoryRead::Deadlines { pool, births } => DirectoryFacts::Deadlines {
+            same_pool: pool == capability.pool().as_str(),
+            unrestricted: capability.reader_scope() == ScopeFilter::Unrestricted,
+            read: capability.rights().contains(Right::Read),
+            births_readable: births.iter().all(|(id, key)| decision::deadline_birth_admitted(
+                key.len(), reads(AccessTarget::FeedOf { id: *id, birth_key: key }),
+            )),
+        },
+        DirectoryRead::Route { pool, id, birth_key } => DirectoryFacts::Route {
+            pool_allowed: capability.leaf().pool_ceiling.admits(pool), key_len: birth_key.len(),
+            readable: reads(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All }),
+        },
+        DirectoryRead::Journal => DirectoryFacts::Journal {
+            cell_wide: matches!(capability.leaf().pool_ceiling, PoolCeiling::CellWide), readable: reads(AccessTarget::Cell),
+        },
     };
-    if cell != capability.cell().as_str() || !admitted {
+    if !decision::directory_admitted(cell == capability.cell().as_str(), facts) {
         return Err(invalid_grant());
     }
     Ok(Authorized { target: DirectoryPageTarget {

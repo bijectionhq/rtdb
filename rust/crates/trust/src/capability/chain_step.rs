@@ -555,6 +555,29 @@ pub(super) fn size_fits(length: usize) -> bool {
     length <= MAX_CHAIN_BYTES
 }
 
+/// Only an operator chain identifies a tenant, at its first delegation or its direct leaf.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match issuer {
+        Issuer::Operator => if first is Some { first } else { Some(holder) },
+        Issuer::PoolSigner { .. } => None,
+    },
+))]
+pub(super) fn tenant_candidate<T>(issuer: Issuer, holder: T, first: Option<T>) -> Option<T> {
+    match (issuer, first) {
+        (Issuer::Operator, Some(delegate)) => Some(delegate),
+        (Issuer::Operator, None) => Some(holder),
+        (Issuer::PoolSigner { .. }, _) => None,
+    }
+}
+
+/// Only the terminal grant of a verified prefix or chain can authorize the serving pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if admitted { Some(grant) } else { None }),
+))]
+pub(super) fn for_pool<T>(grant: T, admitted: bool) -> Option<T> {
+    if admitted { Some(grant) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
