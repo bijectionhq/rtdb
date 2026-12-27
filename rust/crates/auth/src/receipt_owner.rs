@@ -7,7 +7,7 @@
 
 use rtdb_crypto::KeyDigest;
 use rtdb_domain::names::CellName;
-use rtdb_trust::{capability::RootRef, receipt_namespace::OwnerId};
+use rtdb_trust::{capability::RootRef, receipt_namespace::{OwnerId, ReceiptNamespace}};
 
 mod layout;
 
@@ -16,6 +16,18 @@ use layout::Parts;
 const DOMAIN_ACTOR: &[u8] = b"rtdb.auth/receipt-namespace/actor/v2\0";
 const DOMAIN_CREDENTIAL: &[u8] = b"rtdb.auth/receipt-namespace/credential/v2\0";
 const _: () = assert!(rtdb_value::framing::apart(DOMAIN_ACTOR, DOMAIN_CREDENTIAL));
+
+/// The namespace an operator client expects for an independently commissioned
+/// account. This is a receipt address and confers no account authority.
+pub fn configured_account(name: &str, incarnation: &[u8; 16]) -> ReceiptNamespace {
+    ReceiptNamespace::of(owner_id(Owner::LocalAccount { name, incarnation: Some(incarnation) }))
+}
+
+/// The namespace a member client expects across leaf rotations. Supply the
+/// stable member digest from commissioning, never a transient signing leaf.
+pub fn capability_member(cell: &CellName, key_digest: [u8; 32]) -> ReceiptNamespace {
+    ReceiptNamespace::of(owner_id(Owner::CapabilityKey { cell, key_digest }))
+}
 
 /// The owner of a retry-key space.
 pub(crate) enum Owner<'a> {
@@ -59,6 +71,10 @@ mod tests {
         let billing = RootRef::Operator(RootId::try_from("billing".to_owned()).unwrap());
         let other = RootRef::Operator(RootId::try_from("other".to_owned()).unwrap());
         let signer = RootRef::PoolSigner { pool: PoolName::try_from("pool".to_owned()).unwrap() };
+        assert_eq!(configured_account("alice", &[1; 16]).into_bytes(),
+            owner_id(Owner::LocalAccount { name: "alice", incarnation: Some(&[1; 16]) }).into_bytes());
+        assert_eq!(capability_member(&east, [7; 32]).into_bytes(),
+            owner_id(Owner::CapabilityKey { cell: &east, key_digest: [7; 32] }).into_bytes());
         let owners = [
             owner_id(Owner::LocalAccount { name: "alice", incarnation: Some(&[1; 16]) }),
             owner_id(Owner::LocalAccount { name: "alice", incarnation: Some(&[2; 16]) }),

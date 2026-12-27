@@ -14,7 +14,7 @@ mod oidc;
 mod password;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod policy_step;
-mod receipt_owner;
+pub mod receipt_owner;
 pub mod chain;
 pub mod errors;
 #[cfg(any(test, feature = "test-support"))]

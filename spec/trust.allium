@@ -1,4 +1,6 @@
 -- allium: 3
+-- Clients project commissioned accounts and stable capability members through the same receipt owner encoding as authentication.
+-- A prospective receipt namespace grants no authority.
 -- Symmetric primitives consume caller-provided keys and nonces.
 -- Their callers own entropy selection and draw failures.
 -- The trust subsystem owns credential validation, principal rights, capability proofs, and signing custody scoping.
