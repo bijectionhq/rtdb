@@ -20143,7 +20143,7 @@ rust/crates/history/src/history_pin.rs	fold_pin	shell	Anomaly formatting, SHA-25
 rust/crates/history/src/history_pin.rs	free	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	from_expiry	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	from_number	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/history_pin.rs	holds	shell	History pin formatting, SHA-256 naming, and collection adapter delegating pin rules to history_pin_step, pin_charge, and contracted history_pin steps
+rust/crates/history/src/history_pin.rs	holds	shell	HistoryPinState delegates expiry to lapse::lapsed. ClosedPins looks up the named tombstone and delegates to closed_pin_holds and is_closed.
 rust/crates/history/src/history_pin.rs	latest_until	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	live_membership	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	name	shell	History pin formatting, SHA-256 naming, and collection adapter delegating pin rules to history_pin_step, pin_charge, and contracted history_pin steps

@@ -55698,8 +55698,8 @@
         "every_arming_names_the_request": {
           "function": "rtdb_history::history_pin::policy::PinSettling::names",
           "file": "rust/crates/history/src/history_pin/policy.rs",
-          "find": "        let same = self.request == *request;\n",
-          "replace": "        let _ = request;\n        let same = true;\n"
+          "find": "        same\n",
+          "replace": "        true\n"
         },
         "feed_forgets_an_unversioned_commit": {
           "function": "rtdb_history::feed_coverage::decision::owes_read",
@@ -55785,11 +55785,11 @@
           "find": "let hash = (*node)(l, r);",
           "replace": "let hash = (*node)(r, l);"
         },
-        "the_youngest_pin_is_named": {
+        "the_first_input_pin_is_always_named": {
           "function": "rtdb_history::history_pin::policy::first_to_hold",
           "file": "rust/crates/history/src/history_pin/policy.rs",
-          "find": "(one.0 == held.0 && one.1.0 < held.1.0) { first = next; }",
-          "replace": "(one.0 == held.0 && one.1.0 > held.1.0) { first = next; }"
+          "find": "    Some(first)\n}",
+          "replace": "    Some(0)\n}"
         },
         "two_different_instants_count_as_one": {
           "function": "rtdb_history::history_pin::policy::same_instant",

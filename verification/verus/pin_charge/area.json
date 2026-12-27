@@ -255,12 +255,12 @@
     },
     "pin_every_arming_names_the_request": {
       "defect": "Every arming names the request.",
-      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "        let same = self.request == *request;\n", "replace": "        let _ = request;\n        let same = true;\n"}],
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "        same\n", "replace": "        true\n"}],
       "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "names", "category": "postcondition not satisfied"}]
     },
-    "pin_the_youngest_pin_is_named": {
-      "defect": "The youngest pin is named.",
-      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "(one.0 == held.0 && one.1.0 < held.1.0) { first = next; }", "replace": "(one.0 == held.0 && one.1.0 > held.1.0) { first = next; }"}],
+    "pin_the_first_input_pin_is_always_named": {
+      "defect": "The register always names the first input pin even when another holds earlier history.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "    Some(first)\n}", "replace": "    Some(0)\n}"}],
       "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "first_to_hold", "category": "postcondition not satisfied"}]
     },
     "pin_two_different_instants_count_as_one": {
