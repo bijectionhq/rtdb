@@ -1,5 +1,5 @@
 {
-  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the statement of an owner over a drop, the decision about legal holds over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, the issuer of a fence, and how far a request reaches that may also reach everything. Fields of one type that stand beside each other in a message or a record are read under their own names, against the declarations in messages.rs. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
+  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the statement of an owner over a drop, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, the issuer of a fence, and how far a request reaches that may also reach everything. Fields of one type that stand beside each other in a message or a record are read under their own names, against the declarations in messages.rs. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed.rs",
     "rust/crates/adapter-api/src/typed/encode.rs",
@@ -9,7 +9,6 @@
     "rust/crates/adapter-api/src/typed/fences.rs",
     "rust/crates/adapter-api/src/typed/retention.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
-    "rust/crates/adapter-server/src/admin/cell_operator.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
@@ -105,9 +104,6 @@
     "proof::drop_statement::one_statement": "rust/crates/wire/src/told/disposal.rs",
     "proof::drop_statement::statement_form": "rust/crates/wire/src/told/disposal.rs",
     "proof::drop_statement::statement_of": "rust/crates/wire/src/told/disposal.rs",
-    "proof::holds::one_region_ruling": "rust/crates/wire/src/told/holds.rs",
-    "proof::holds::region_form": "rust/crates/wire/src/told/holds.rs",
-    "proof::holds::region_of": "rust/crates/wire/src/told/holds.rs",
     "proof::holds::placed": "rust/crates/wire/src/told/holds.rs",
     "proof::unit::one_unit": "rust/crates/wire/src/told/unit.rs",
     "proof::unit::unit_form": "rust/crates/wire/src/told/unit.rs",
@@ -261,8 +257,6 @@
     "proof::laws::a_statement_keeps_the_restore_that_it_names": "verification/verus/told/laws.rs",
     "proof::laws::a_family_statement_without_its_digest_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
-    "proof::laws::a_region_decision_crosses": "verification/verus/told/laws.rs",
-    "proof::laws::a_reading_without_its_time_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_named_cut_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_cut_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_lost_position_says_no_cut": "verification/verus/told/laws.rs",
@@ -680,40 +674,6 @@
         }
       ]
     },
-    "a_region_reading_without_its_time_is_zero": {
-      "defect": "A reading of the holds without its time is taken for one at the start of 1970.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "find": "            read_micros: present(\"holds.none_stands.read_micros\", read_micros)?,\n",
-          "replace": "            read_micros: match read_micros { Some(at) => at, None => 0 },\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "function": "region_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_released_region_is_one_without_holds": {
-      "defect": "The writer tells a release of the holds of a lost cell as one that had no holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "find": "RegionRuling::Released { statement } => RegionForm::Released { statement: statement.as_slice() },",
-          "replace": "RegionRuling::Released { statement } => RegionForm::NoneStands { readings: statement.as_slice(), read_micros: None },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "function": "region_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_empty_place_is_a_place": {
       "defect": "A hold with an empty place puts its copies where nobody looks for them.",
       "mutate": [
@@ -777,45 +737,6 @@
           "file": "verification/verus/told/laws.rs",
           "function": "silence_drops_nothing",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "the_reader_of_a_region_promises_nothing": {
-      "defect": "The reader of a decision over a lost region does not say when it refuses.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "find": "    out is Err ==> (form matches Some(told) ==> forall|ruling: RegionRuling| !#[trigger] told.says(ruling)),\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_region_decision_crosses",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "the_reader_of_a_region_may_invent": {
-      "defect": "The reader of a decision over a lost region does not say that it reads what was written.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "find": "    out matches Ok(ruling) ==> (form matches Some(told) && told.says(ruling)),\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_reading_without_its_time_is_refused",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_region_decision_crosses",
-          "category": "precondition not satisfied"
         }
       ]
     },

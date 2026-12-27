@@ -3,8 +3,8 @@
 //! The ledger and the progress of the issuer are gone, so no line says what became of a file or a log there. The replacement
 //! knows the erase from its image ([`rtdb_erase_ledger::carried`]) and holds nothing of it: it was born masked under it, and its
 //! birth wrote no erased row. What is left is the lost region alone. So the receipt rests on the operator's signed
-//! statement that the storage of each lost region is destroyed, which names the decision about legal holds, and it says so in
-//! `lost_regions`. Until each statement is on record here the erase stays pending.
+//! statement that the storage of each lost region is destroyed, and it says so in `lost_regions`. Until each statement is
+//! on record here the erase stays pending.
 
 use rtdb_typed::purge::{ErasureState, PurgeFacts};
 use rtdb_value::{

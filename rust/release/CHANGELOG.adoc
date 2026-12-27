@@ -162,6 +162,12 @@ Every End of a `family` order is named by this digest. Whoever has it can tell t
 The operator's JSON order `drop` has `statement` in place of `holds`.
 Stored drop records of an earlier build are not read: reset the deployment.
 
+=== The statement about a destroyed region carries no decision about legal holds
+
+`rtdb.operator.v1.RegionHoldDecision` is gone. `RecordDestroyedRegionRequest.holds` (5) and `DestroyedRegion.holds` (7) are reserved, and `rtdb destroyed-region` no longer takes `--holds`, `--readings`, `--read-micros` and `--release`.
+RTDB no longer asks whether somebody has to keep the commits of the lost cell above its certified cut, and no longer refuses a statement for it. Settle that before you destroy anything, and keep your own record of it.
+The signed statement (`destroyed-region/v4`), its record (format 4) and the recovery image that carries it (`image-base/v15`) change. Those of an earlier build are not read: reset the deployment.
+
 === A record names its actor by one opaque key
 
 `rtdb.admission.v1` no longer describes accounts: `Local`, `Oidc`, `Actor` and `Proof` are gone, and `PermitProvenance.actor` is a `CapabilityKey`.
@@ -401,7 +407,6 @@ The refusal has the cause `CAUSE_CUT_BEFORE_FLOOR`, and `least_position` is the 
 
 A field that was left out used to read as zero, and zero is a valid version, generation and time. These fields say now whether they are there, and a request without one is refused as `InvalidRequest` with the name of the field. Zero is still valid where it was.
 
-* `RegionHoldDecision.NoneStands.read_micros`: when the legal holds were read.
 * `GenerationUnit.generation`.
 * The position in `RestoreRequest.to`, `RestoreRequest.fence_cut`, `SealTerminalRequest.expected_head` and `ResumeRequest.expected_head`. Their type is `NamedCut` now, with the fields and the numbers of `Cut`. Leave `time_micros` out only where the cut has no time.
 * `Hold` has one choice `at` with `place` and `source_place`. A hold with neither, or with an empty place, is refused. Until now its copies went to the empty place. `Hold.On.stands` is required, true or false.
@@ -704,8 +709,6 @@ It says nothing about another database, and it is about when a change was acknow
 * `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
 It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
 `rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
-* `RecordDestroyedRegionRequest.holds` (field 5) is required: what the owner of the legal holds decided about the commits of the lost cell above its certified cut.
-A request without it is refused. `DestroyedRegion.holds` (field 7) gives it back, and `rtdb destroyed-region` takes it as `--holds`.
 * `rtdb failover-region` (`rtdb.admin.v1.RegionAdmin.FailoverRegion`) takes databases of a lost cell over in one call and prints one signed certificate.
 It replaces `Operator.FenceRegionLoss`, `Operator.ImportRegionLoss` and `Operator.ReleaseRegionImport`, which are gone.
 A database whose replacement ID was spent before the birth is freed by the same call. That is refused once the witness names a replacement for it, and when the witness cannot be read.

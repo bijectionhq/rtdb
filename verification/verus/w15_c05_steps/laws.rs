@@ -1,7 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{census_step, replaced_step, segment_step, transact_step, vector_step, window_step};
-use replaced_step::DecisionForm;
 use vstd::prelude::*;
 
 verus! {
@@ -39,13 +38,6 @@ proof fn stated_numbers_ascend(held: u64, gap: u64)
 /// No object space comes after itself, so none is stated twice in a row.
 proof fn no_space_follows_itself(space: Seq<u8>)
     ensures !segment_step::ascending(space, space),
-{
-}
-
-/// The number and the length of a decision tell every two of them apart.
-proof fn a_decision_has_one_wire_form(one: DecisionForm, other: DecisionForm)
-    requires replaced_step::tag_of(one) == replaced_step::tag_of(other),
-    ensures one == other, replaced_step::fields_of(one) + replaced_step::tag_of(one) == 3,
 {
 }
 

@@ -2,15 +2,13 @@
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::{field_refused, invalid_request_status}};
+use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::invalid_request_status};
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read, recovery_envelope::RecoveryCertificateEnvelope};
 use rtdb_cell::control::ControlPlane;
-use rtdb_keys::family_head::recovery::replaced::RegionHoldDecision;
 use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, OperatorRecovery, SurvivingCertificateRequest};
 use rtdb_keys::family_head::recovery::CertificateReadRefusal;
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
-use rtdb_value::{error::Anomaly, timestamp::Timestamp};
-use rtdb_wire::told::holds::{RegionForm, RegionRuling, region_of};
+use rtdb_value::error::Anomaly;
 use tonic::Status;
 
 use super::account_state_step::{Ordered, ordered};
@@ -61,7 +59,7 @@ impl CellOperatorService {
             let loss = uuid::Uuid::from_slice(&body.loss_operation_id)
                 .map_err(|_| invalid_request_status("The operation ID of the declared loss is required"))?;
             Ok((port, DestroyedRegionRequest {
-                database, source_cell: body.source_cell, loss, statement: body.statement, holds: decode_holds(body.holds)?,
+                database, source_cell: body.source_cell, loss, statement: body.statement,
             }))
         })?;
         let recorded = port.record_destroyed(request).await.map_err(WriteStatus::edited)?;
@@ -73,29 +71,8 @@ impl CellOperatorService {
             statement: destroyed.statement,
             signature: recorded.statement.signature,
             recorded_micros: recorded.recorded_at.0,
-            holds: Some(encode_holds(destroyed.holds)),
         })
     }
-}
-
-fn decode_holds(holds: Option<proto::RegionHoldDecision>) -> Result<RegionHoldDecision, Status> {
-    use proto::region_hold_decision::Decision;
-    let told = holds.and_then(|holds| holds.decision);
-    let form = told.as_ref().map(|told| match told {
-        Decision::NoneStands(none) => RegionForm::NoneStands { readings: &none.readings_digest, read_micros: none.read_micros },
-        Decision::Released(released) => RegionForm::Released { statement: &released.statement_digest },
-    });
-    Ok(match region_of(form).map_err(field_refused)? {
-        RegionRuling::NoneStands { readings, read_micros } => RegionHoldDecision::NoneStands { readings, read_at: Timestamp(read_micros) },
-        RegionRuling::Released { statement } => RegionHoldDecision::Released { statement },
-    })
-}
-
-fn encode_holds(holds: RegionHoldDecision) -> proto::RegionHoldDecision {
-    proto::RegionHoldDecision::of(&match holds {
-        RegionHoldDecision::NoneStands { readings, read_at } => RegionRuling::NoneStands { readings, read_micros: read_at.0 },
-        RegionHoldDecision::Released { statement } => RegionRuling::Released { statement },
-    })
 }
 
 impl OperatorReads<'_> {

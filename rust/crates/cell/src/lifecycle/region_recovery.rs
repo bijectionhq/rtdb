@@ -13,7 +13,7 @@ use rtdb_keys::family_head::recovery::{
         WriterGeneration, reader_live, verify_cell_cut, verify_fenced_database_cut,
     },
     failover::{FailedOver, Failover, FailoverEnd, MAX_FAILOVER_DATABASES, SignedFailover},
-    replaced::{DestroyedRegion, RegionHoldDecision},
+    replaced::DestroyedRegion,
 };
 use rtdb_lineage::lineage_secrets::RegionDestruction;
 use rtdb_value::{
@@ -128,7 +128,6 @@ pub struct DestroyedRegionRequest {
     pub source_cell: String,
     pub loss: Uuid,
     pub statement: String,
-    pub holds: RegionHoldDecision,
 }
 
 /// Whole-Cell operator routes share one qualified lifecycle and one coverage witness.
@@ -471,8 +470,8 @@ impl RegionalRecovery for RecoveryLifecycle {
     }
 
     async fn record_destroyed(&self, request: DestroyedRegionRequest) -> Result<RegionDestruction> {
-        let DestroyedRegionRequest { database, source_cell, loss, statement, holds } = request;
-        let destroyed = DestroyedRegion { source_cell, loss, replacement_cell: self.cell.clone(), statement, holds, carried_from: None };
+        let DestroyedRegionRequest { database, source_cell, loss, statement } = request;
+        let destroyed = DestroyedRegion { source_cell, loss, replacement_cell: self.cell.clone(), statement, carried_from: None };
         self.partner.record_destroyed(database, self.installer.sign_destroyed(destroyed).await?).await
     }
 }

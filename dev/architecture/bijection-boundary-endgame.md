@@ -180,7 +180,8 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    A declared loss asks nobody (built, unverified): `ReadLossHolds`, `DecideLossHolds` and the answer about holds in `DeclareLoss` are gone, and `DatabaseEnd` tells the pins that were lost with a database as `PinsLost`.
    A restore and an erase carry no statement about holds either: `RestoreHolds`, `EraseHolds` and `HeldLosses` are gone.
    A drop names no holds either (built, unverified): its order carries a `rtdb.disposal.v1.DropStatement`, which says what the end covers and names the owner's reason by an opaque digest.
-   What is left of a decision about holds is `RegionHoldDecision` in a regional recovery, and the copies in `sys.held`.
+   A regional recovery carries no decision about holds either (built, unverified): the statement that a lost region is destroyed says that alone.
+   What is left of the holds is the copies in `sys.held`.
    `sys.held` keeps the images that an erase must pass over, under an opaque hold id.
    In the other storage crates the identifiers and the hash domains of a held image say `retention_hold`.
    The stored message `rtdb.tx.LegalHold` keeps its name, which stands on four lines of `rtdb-tx`.

@@ -17,23 +17,8 @@ pub(super) struct StatementParts {
     pub(super) blank: bool,
 }
 
-/// The kinds of decision about legal holds, by the number that the wire form gives each.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum DecisionForm { NoneStands, Released }
-
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn tag_of(form: DecisionForm) -> int {
-    match form { DecisionForm::NoneStands => 0, DecisionForm::Released => 1 }
-}
-
-/// The length of the list that holds the tag and the parts of a decision.
-pub(super) open spec fn fields_of(form: DecisionForm) -> int {
-    match form { DecisionForm::NoneStands => 3, DecisionForm::Released => 2 }
-}
-
 pub(super) open spec fn is_whole(parts: StatementParts) -> bool {
     !parts.unnamed_source && !parts.unnamed_loss && !parts.unnamed_replacement && !parts.replaces_itself && !parts.blank
 }
@@ -103,74 +88,6 @@ pub(super) fn places_ascend(places: &[usize]) -> bool {
         at += 1;
     }
     true
-}
-
-/// Whether a decision names what it rests on: a digest that is not all zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (exists|at: int| 0 <= at < 32 && #[trigger] digest@[at] != 0),
-))]
-pub(super) fn names_digest(digest: &[u8; 32]) -> bool {
-    let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= 32,
-            forall|before: int| 0 <= before < at ==> #[trigger] digest@[before] == 0,
-        decreases 32 - at,
-    ))]
-    while at < 32 {
-        if digest[at] != 0 {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(digest@[at as int] != 0); }
-            return true;
-        }
-        at += 1;
-    }
-    false
-}
-
-/// Whether the holds were read too early: no later than the certified cut, so that one which came back was missed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> read_at <= cut,
-))]
-pub(super) fn read_too_early(read_at: i64, cut: i64) -> bool {
-    read_at <= cut
-}
-
-/// The number of a decision in its wire form.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out as int == tag_of(form),
-))]
-pub(super) fn decision_tag(form: DecisionForm) -> u8 {
-    match form {
-        DecisionForm::NoneStands => 0,
-        DecisionForm::Released => 1,
-    }
-}
-
-/// How many items the wire form of a decision has, its number included.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out as int == fields_of(form),
-))]
-pub(super) fn decision_fields(form: DecisionForm) -> u64 {
-    match form {
-        DecisionForm::NoneStands => 3,
-        DecisionForm::Released => 2,
-    }
-}
-
-/// The decision that a number and a count of items state. `None` where no decision has both.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    match out {
-        Some(form) => tag as int == tag_of(form) && fields as int == fields_of(form),
-        None => forall|form: DecisionForm| tag as int == tag_of(form) ==> fields as int != #[trigger] fields_of(form),
-    },
-))]
-pub(super) fn decision_form(tag: u8, fields: u64) -> Option<DecisionForm> {
-    match (tag, fields) {
-        (0, 3) => Some(DecisionForm::NoneStands),
-        (1, 2) => Some(DecisionForm::Released),
-        _ => None,
-    }
 }
 
 /// Whether a statement names all that it speaks of, and says something in at most `most` bytes.

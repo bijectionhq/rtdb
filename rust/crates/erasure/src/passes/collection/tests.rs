@@ -4060,7 +4060,6 @@ mod erase_retirement {
                 let statement = SignedDestroyedRegion {
                     destroyed: DestroyedRegion {
                         source_cell: format!("{region}-cell"), loss: Uuid::from_u128(loss), replacement_cell: "here".into(), statement: "Closed.".into(),
-                        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::Released { statement: [9; 32] },
                         carried_from: None,
                     },
                     signature: vec![1],

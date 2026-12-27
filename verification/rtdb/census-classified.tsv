@@ -986,8 +986,6 @@ rust/crates/adapter-api/src/whole_stream.rs	is_end_stream	shell	uses answer_end_
 rust/crates/adapter-api/src/whole_stream.rs	size_hint	shell	forwards the remaining request or answer body size hint with an empty default
 rust/crates/adapter-api/src/whole_stream.rs	whole_answer	shell	passes status header presence to answer_opens and pins the response body
 rust/crates/adapter-api/src/whole_stream.rs	whole_request	shell	wraps the tonic request body in WholeRequest for frame inspection
-rust/crates/adapter-server/src/admin/cell_operator.rs	decode_holds	shell	region_of decides; names each case of the decision
-rust/crates/adapter-server/src/admin/cell_operator.rs	encode_holds	shell	names each case of the decision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_record	shell	state_number decides; copies the revision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_surviving	shell	copies the opened certificate into its wire form
 rust/crates/adapter-server/src/admin/cell_operator.rs	get	shell	reads one account for a managing home; open callees: managing (this file)
@@ -7313,7 +7311,6 @@ rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
 rust/crates/cli/src/main.rs	print_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	publish_ready	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
-rust/crates/cli/src/main.rs	region_holds	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run_grant_root_subcommand	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run_iam_policy	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
@@ -21244,7 +21241,7 @@ rust/crates/keys/src/family_head/recovery/image.rs	write_selector	shell	reads or
 rust/crates/keys/src/family_head/recovery/opened.rs	check	shell	passes the bucket, window and time to check_live_bucket, which decides; open callees: check_live_bucket (keys/src/family_head/recovery.rs)
 rust/crates/keys/src/family_head/recovery/opened.rs	check_cut	shell	checks the bucket first and maps cut_retired on the signed floor and logical version to CutRetired
 rust/crates/keys/src/family_head/recovery/replaced.rs	admits	shell	places_ascend decides over the places of complete statements
-rust/crates/keys/src/family_head/recovery/replaced.rs	check	shell	states_destruction, carried_from_another and names_digest decide
+rust/crates/keys/src/family_head/recovery/replaced.rs	check	shell	states_destruction and carried_from_another decide
 rust/crates/keys/src/family_head/recovery/replaced.rs	checked	shell	refuses the statement of another Cell, and verifies the signature
 rust/crates/keys/src/family_head/recovery/replaced.rs	decode	shell	reads the list and refuses trailing bytes
 rust/crates/keys/src/family_head/recovery/replaced.rs	decode_cbor	shell	reads the statement and refuses trailing bytes
@@ -21252,18 +21249,15 @@ rust/crates/keys/src/family_head/recovery/replaced.rs	distinct	shell	are_apart d
 rust/crates/keys/src/family_head/recovery/replaced.rs	encode	shell	writes the list
 rust/crates/keys/src/family_head/recovery/replaced.rs	encode_cbor	shell	writes the statement
 rust/crates/keys/src/family_head/recovery/replaced.rs	followed_by	shell	distinct decides
-rust/crates/keys/src/family_head/recovery/replaced.rs	form	shell	names the kind of a decision
 rust/crates/keys/src/family_head/recovery/replaced.rs	images_end	shell	later_end decides over each loss
-rust/crates/keys/src/family_head/recovery/replaced.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/keys/src/family_head/recovery/replaced.rs	new	shell	names_loss decides
 rust/crates/keys/src/family_head/recovery/replaced.rs	parts	shell	reads what a statement leaves out
 rust/crates/keys/src/family_head/recovery/replaced.rs	place_of	shell	speaks_of decides over each loss
-rust/crates/keys/src/family_head/recovery/replaced.rs	read	shell	decision_form decides the kind of a decision, distinct a list; reads the fields in order
-rust/crates/keys/src/family_head/recovery/replaced.rs	read_after	shell	read_too_early decides
+rust/crates/keys/src/family_head/recovery/replaced.rs	read	shell	distinct decides over a list; reads the fields in order
 rust/crates/keys/src/family_head/recovery/replaced.rs	same_losses	shell	compares the operation and the Cell of each loss in order
 rust/crates/keys/src/family_head/recovery/replaced.rs	sign	shell	checks the statement before it signs it
 rust/crates/keys/src/family_head/recovery/replaced.rs	verify	shell	checks the statement, and then its detached signature
-rust/crates/keys/src/family_head/recovery/replaced.rs	write	shell	decision_fields and decision_tag decide the head of a decision; writes the fields in order
+rust/crates/keys/src/family_head/recovery/replaced.rs	write	shell	writes the fields in order
 rust/crates/keys/src/family_head/recovery/shipped.rs	certified_cut	shell	Copies authenticated certificate fields and digests the exact signed bytes.
 rust/crates/keys/src/family_head/recovery/shipped.rs	certified_family	shell	Obtains the tenure and reads the certificate from both regions between eligibility checks.
 rust/crates/keys/src/family_head/recovery/shipped.rs	confirm_shipped_cut	shell	Pairs the returned cut with the family identity from both readbacks.

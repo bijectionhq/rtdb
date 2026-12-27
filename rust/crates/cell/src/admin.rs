@@ -338,7 +338,6 @@ mod tests {
         alone::<TenantAccess>("state", "open", r#""identities":[]"#);
         alone::<TenantAccess>("state", "hidden", r#""identities":[]"#);
         alone::<rtdb_cell_records::records::ForkDisposition>("state", "expired", r#""binding":null"#);
-        assert!(serde_json::from_str::<rtdb_lineage::lineage_secrets::RegionHoldDecision>(r#"{"kind":"standalone"}"#).is_err());
         alone::<Reply>("outcome", "done", r#""name":"orders""#);
         alone::<Reply>("outcome", "gone", r#""name":"orders""#);
     }

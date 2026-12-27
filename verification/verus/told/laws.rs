@@ -7,7 +7,7 @@ use crate::carried::{
 use crate::cold_summary_fields;
 use crate::cut::{named_form, named_of, one_cut, said, Named, NamedForm};
 use crate::drop_statement::{one_statement, statement_form, statement_of, CoverageForm, Statement, StatementForm};
-use crate::holds::{one_region_ruling, placed, region_form, region_of, Placement, RegionForm, RegionRuling};
+use crate::holds::{placed, Placement};
 use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
 use crate::data::v1::{index_def::Total, EraseUnits, Retract};
 use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
@@ -85,22 +85,6 @@ fn silence_drops_nothing(form: StatementForm<'_>)
     requires form.coverage is None,
 {
     let read = statement_of(form);
-    assert(read is Err);
-}
-
-/// The decision over a lost region that was written is the one that is read.
-fn a_region_decision_crosses(ruling: &RegionRuling) {
-    let form = region_form(ruling);
-    let read = region_of(Some(form));
-    assert(form.says(*ruling));
-    assert(read is Ok);
-    proof { one_region_ruling(form, read->Ok_0, *ruling); }
-    assert(read->Ok_0 == *ruling);
-}
-
-/// A reading without its time is never taken for one at the start of all time, and never for one after the cut.
-fn a_reading_without_its_time_is_refused(readings: &[u8]) {
-    let read = region_of(Some(RegionForm::NoneStands { readings, read_micros: None }));
     assert(read is Err);
 }
 

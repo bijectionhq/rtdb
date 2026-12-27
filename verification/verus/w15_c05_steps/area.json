@@ -69,11 +69,6 @@
     "proof::replaced_step::speaks_of": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
     "proof::replaced_step::are_apart": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
     "proof::replaced_step::places_ascend": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::names_digest": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::read_too_early": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::decision_tag": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::decision_fields": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::decision_form": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
     "proof::replaced_step::states_destruction": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
     "proof::replaced_step::carried_from_another": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
     "proof::census_step::page_limit": "rust/crates/cell-records/src/fences/census/census_step.rs",
@@ -87,7 +82,6 @@
     "proof::laws::a_gap_states_one_number": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::stated_numbers_ascend": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::no_space_follows_itself": "verification/verus/w15_c05_steps/laws.rs",
-    "proof::laws::a_decision_has_one_wire_form": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::the_last_end_ignores_the_order": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::a_take_never_goes_back": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::a_coefficient_fills_its_bits": "verification/verus/w15_c05_steps/laws.rs"
@@ -990,91 +984,6 @@
         {
           "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
           "function": "places_ascend",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_replaced_names_digest": {
-      "defect": "Accepts a digest of zeros.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "find": "        at += 1;\n    }\n    false\n",
-          "replace": "        at += 1;\n    }\n    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "function": "names_digest",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_replaced_read_too_early": {
-      "defect": "Accepts a reading at the cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "find": "    read_at <= cut\n",
-          "replace": "    read_at < cut\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "function": "read_too_early",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_replaced_decision_tag": {
-      "defect": "Writes a release as no installation.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "find": "        DecisionForm::Released => 1,\n",
-          "replace": "        DecisionForm::Released => 2,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "function": "decision_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_replaced_decision_fields": {
-      "defect": "Leaves the time of a reading out of the count.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "find": "        DecisionForm::NoneStands => 3,\n",
-          "replace": "        DecisionForm::NoneStands => 2,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "function": "decision_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c05_replaced_decision_form": {
-      "defect": "Reads a release as no installation.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "find": "        (1, 2) => Some(DecisionForm::Released),\n",
-          "replace": "        (1, 2) => Some(DecisionForm::NoInstallation),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-          "function": "decision_form",
           "category": "postcondition not satisfied"
         }
       ]

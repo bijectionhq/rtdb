@@ -107,22 +107,6 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage_secrets.rs"
-      ],
-      "require": {
-        "a statement taken here is refused where the holds were read at or before the certified cut": "if named\\.carried_from\\.is_none\\(\\) \\{ named\\.holds\\.read_after\\(lost\\)\\?; \\}\\s*let statement = checked_statement\\(store, statement\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/admin/cell_operator.rs"
-      ],
-      "require": {
-        "a destroyed region is stated only with a decision about legal holds": "holds: decode_holds\\(body\\.holds\\)\\?,[\\s\\S]*?fn decode_holds\\([\\s\\S]*?match region_of\\(form\\)\\.map_err\\(field_refused\\)\\? \\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/image_export.rs"
       ],
       "require": {

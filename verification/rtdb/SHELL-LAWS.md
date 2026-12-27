@@ -242,7 +242,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`log-progress-coordinates`](shells/log-progress-coordinates.json) | 4 | 0 | - | `log`, `writer` |
 | [`logkeeper-domain-issuance`](shells/logkeeper-domain-issuance.json) | 6 | 0 | - | `aws/terraform`, `identity-aws`, `identity-issuer`, `identity` |
 | [`logkeeper-head-domains`](shells/logkeeper-head-domains.json) | 22 | 3 | - | `aws/terraform`, `cell-membership`, `cell-records`, `deploy`, `host` |
-| [`lost-regions`](shells/lost-regions.json) | 31 | 0 | - | `adapter-server`, `cell`, `erase-ledger`, `erasure`, `keys`, `lineage`, `writer` |
+| [`lost-regions`](shells/lost-regions.json) | 29 | 0 | - | `cell`, `erase-ledger`, `erasure`, `keys`, `lineage`, `writer` |
 | [`lost-roots`](shells/lost-roots.json) | 37 | 3 | - | `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
 | [`mark-fold-inputs`](shells/mark-fold-inputs.json) | 3 | 0 | - | `tx`, `writer` |
 | [`mark-fold`](shells/mark-fold.json) | 3 | 0 | - | `history` |

@@ -25,7 +25,6 @@ Usage: rtdb --build-info\n\
        rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
        rtdb ended-node-logs --config FILE --cell CELL --pool POOL --node UUID --statement TEXT\n\
        rtdb destroyed-region OPERATOR --control ADDR --db-id DATABASE --lost-cell CELL --loss UUID --statement TEXT\n\
-                    --holds none-stand --readings HEX --read-micros N | --holds released --release HEX\n\
        rtdb failover-region OPERATOR --control ADDR --lost-cell CELL --loss UUID --manifest HEX --databases LOST=NEW[,LOST=NEW...]\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb move-domain-media --from FILE --config FILE\n\
@@ -177,10 +176,8 @@ destroyed-region records for good that everything the lost cell CELL stored is d
 images in every region, its log on the keepers and the keys of each. DATABASE is a database of this cell whose family was\n\
 imported by the declared loss UUID. Every erase of a family imported by that loss waits for it, and RTDB cannot check it:\n\
 a false statement makes erase receipts false. Control signs it. A second loss needs a statement of its own.\n\
-The lost cell can hold commits above its certified cut that nobody else has, and a legal hold may cover them. Let the owner of\n\
-the legal holds decide BEFORE you destroy anything, and give that decision: none-stand with the SHA-256 of its list of\n\
-readings and the time of the earliest, or released with the SHA-256 of the signed release. While a hold\n\
-stands, or nobody can tell, destroy nothing and record nothing: only this statement waits.\n\
+The lost cell can hold commits above its certified cut that nobody else has. They go with it, so settle BEFORE you destroy\n\
+anything whether somebody has to keep them. RTDB does not ask, and only this statement waits meanwhile.\n\
 failover-region declares the cell CELL lost and brings databases of it back in this cell, each LOST database under the id NEW.\n\
 It retires every writer of the lost cell for good and cannot be undone. HEX is the digest of the certified cut that you read;\n\
 what the lost cell acknowledged after that cut stays lost. Repeat the same command until it prints the certificate that\n\
@@ -243,7 +240,7 @@ const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
     ("due-signing-key", &["config", "cell", "pool", "version"], false),
     ("destroyed-keeper-store", &["config", "cell", "keeper", "store", "statement"], false),
     ("ended-node-logs", &["config", "cell", "pool", "node", "statement"], false),
-    ("destroyed-region", &["control", "db-id", "lost-cell", "loss", "statement", "holds", "readings", "read-micros", "release"], true),
+    ("destroyed-region", &["control", "db-id", "lost-cell", "loss", "statement"], true),
     ("failover-region", &["control", "lost-cell", "loss", "manifest", "databases"], true),
     ("bind-pool-domain", &["config", "pool"], false),
     ("move-domain-media", &["config", "from"], false),

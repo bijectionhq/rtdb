@@ -192,8 +192,8 @@ impl Collector {
         Ok(Standing::owed(outstanding, MemberDue::of(&entry, issuer), self.time.witness_scope().await?))
     }
 
-    /// Tells an operator of an erase that waits for `regions` within its deadline margin. That is no failure of the review: a
-    /// legal hold may keep what is there, RTDB does not know the holds, and no repeat of the review ends the wait.
+    /// Tells an operator of an erase that waits for `regions` within its deadline margin. That is no failure of the review:
+    /// somebody may have to keep what is there, RTDB does not know, and no repeat of the review ends the wait.
     pub fn raise_lost_regions(&self, issuer: Uuid, position: u64, erase_by: Timestamp, regions: Vec<ReplacedRegion>) {
         ErasureIncident::LostRegionHeld { database: issuer, erase: Some((position, erase_by)), regions }.raise(self.storage.incidents());
     }
