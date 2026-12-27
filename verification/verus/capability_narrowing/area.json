@@ -512,6 +512,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ignores_finite_upper_bound": {
+      "defect": "Admits a key equal to the exclusive upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "Some(high) => matches!(compare(key, high), Ordering::Less),",
+          "replace": "Some(high) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "is_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unbounded_end_ties_finite_end": {
+      "defect": "Treats an absent upper bound as equal to a finite one at the same lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "(None, Some(_)) => Ordering::Greater,",
+          "replace": "(None, Some(_)) => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identical_open_ranges_sort_before_each_other": {
+      "defect": "Orders an unbounded range before itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "(None, None) => Ordering::Equal,",
+          "replace": "(None, None) => Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -214,6 +214,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "collects_at_end": {
+      "defect": "Requests collection after reaching the target while the effective limit is higher.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "collected < end && collected < in_force",
+          "replace": "collected <= end && collected < in_force"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "collection_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

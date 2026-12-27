@@ -302,6 +302,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "resends_absent_delete": {
+      "defect": "Resends a tagged delete after the predecessor has disappeared.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "pub(super) fn settle_tagged_delete(predecessor: Option<bool>) -> DeleteProof {\n    match predecessor {\n        None => DeleteProof::Absent,",
+          "replace": "pub(super) fn settle_tagged_delete(predecessor: Option<bool>) -> DeleteProof {\n    match predecessor {\n        None => DeleteProof::Resend,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "settle_tagged_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "supersedes_matching_delete": {
+      "defect": "Treats a matching predecessor as a superseding write.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Some(true) => DeleteProof::Resend,\n        Some(false) => DeleteProof::Superseded,\n    }\n}",
+          "replace": "Some(true) => DeleteProof::Superseded,\n        Some(false) => DeleteProof::Superseded,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "settle_tagged_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

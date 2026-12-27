@@ -499,6 +499,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "interests_without_timer": {
+      "defect": "Keeps interests without a timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "store && timer && seat && !placed\n}",
+          "replace": "store && seat && !placed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "may_keep_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interests_without_seat": {
+      "defect": "Keeps interests without an index seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "store && timer && seat && !placed\n}",
+          "replace": "store && timer && !placed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "may_keep_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interests_on_placed_database": {
+      "defect": "Keeps interests for a placed database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "store && timer && seat && !placed\n}",
+          "replace": "store && timer && seat\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "may_keep_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

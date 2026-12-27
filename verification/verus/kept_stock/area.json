@@ -178,6 +178,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "measures_without_limit": {
+      "defect": "Requests a measure for stale stock when no limit applies.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "pub(crate) fn owes_measure(limit: bool, stock: Stock, room: bool) -> bool { limit && (!stock.current || !room) }",
+          "replace": "pub(crate) fn owes_measure(limit: bool, stock: Stock, room: bool) -> bool { (!stock.current || !room) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "function": "owes_measure",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

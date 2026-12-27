@@ -325,6 +325,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "birth_witness_precedes_first_local_decision": {
+      "defect": "Accepts a first position at or before birth as the witness for a nonzero birth cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "Some(pos) if at < pos && pos <= head => Some(pos),",
+          "replace": "Some(pos) if pos <= head => Some(pos),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witnesses_inherited_cut": {
+      "defect": "Signs a position before birth when the local range includes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "if birth < at && is_signable(first, head, at) { Some(at) } else { None }",
+          "replace": "if is_signable(first, head, at) { Some(at) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witnesses_beyond_head": {
+      "defect": "Accepts a post-birth cut even when it exceeds the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "if birth < at && is_signable(first, head, at) { Some(at) } else { None }",
+          "replace": "if birth < at { Some(at) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loses_genesis_witness": {
+      "defect": "Drops the zero witness for a ledger born at genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "return if birth == 0 { Some(0) } else { None };",
+          "replace": "return if birth == 0 { None } else { None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drops_signable_local_cut": {
+      "defect": "Returns no witness for a signable post-birth position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "if birth < at && is_signable(first, head, at) { Some(at) } else { None }",
+          "replace": "if birth < at && is_signable(first, head, at) { None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

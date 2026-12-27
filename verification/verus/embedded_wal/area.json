@@ -419,6 +419,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "capture_ignores_changed_head": {
+      "defect": "Accepts a capture with the same floor after the head changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "floor == captured_floor && head == captured_head\n}",
+          "replace": "floor == captured_floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "function": "capture_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

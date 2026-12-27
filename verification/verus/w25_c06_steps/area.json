@@ -417,6 +417,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "rejects_equal_ends": {
+      "defect": "Rejects a contained probe that ends exactly at the held end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "(Some(end), Some(stop)) => stop <= end,",
+          "replace": "(Some(end), Some(stop)) => stop < end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rejects_open_hold": {
+      "defect": "Rejects a probe starting inside an open-ended hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "(None, _) => true,",
+          "replace": "(None, _) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finite_hold_admits_open_probe": {
+      "defect": "Admits an open-ended probe into a finite hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "(Some(_), None) => false,",
+          "replace": "(Some(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -305,6 +305,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "milliseconds_encode_as_microseconds": {
+      "defect": "Uses the microsecond code for milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,",
+          "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "unit_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "microseconds_encode_as_nanoseconds": {
+      "defect": "Uses the nanosecond code for microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 2,",
+          "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "unit_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nanoseconds_encode_as_seconds": {
+      "defect": "Uses the second code for nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 2,\n        TimeUnit::Nanosecond => 3,",
+          "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 2,\n        TimeUnit::Nanosecond => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "unit_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_content_differs_from_itself": {
+      "defect": "Treats two absent byte sequences as different.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "same_content",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

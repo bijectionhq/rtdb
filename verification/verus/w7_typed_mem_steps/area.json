@@ -1439,6 +1439,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decides_empty_interests": {
+      "defect": "Decides interests on a branch with no edits and no declarations.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "find": "has_branch && !(no_edits && none_declared)\n}",
+          "replace": "has_branch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
+          "function": "decides_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
