@@ -1012,11 +1012,10 @@ mod tests {
 
     #[test]
     fn only_a_detached_copy_can_add_a_child_to_a_journaled_database() -> io::Result<()> {
-        use crate::memory::ForkShare;
 
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut local = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
-        let branch = |db: &MemoryDatabase| db.fork([2; 16], db.cut().basis.position(), [7; 32], ForkShare::Branch);
+        let branch = |db: &MemoryDatabase| db.fork([2; 16], db.cut().basis.position(), [7; 32]);
         assert!(branch(local.database()).is_err());
         let _ = submit(&mut local);
         assert!(branch(local.database()).is_err());

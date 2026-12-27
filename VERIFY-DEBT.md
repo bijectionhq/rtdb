@@ -898,6 +898,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 ## Incoming
 
 - fix(graph): retire fork staging and document independent ABI builds (unverified) — Check the resolved dependency graph after the Logkeeper repin, then run `cargo build --locked -p rtdb-ffi` and `cargo build --locked -p rtdb-ffi-sql` separately and inspect their exported tables and install names.
+- `refactor(typed-memory): separate snapshot forks from in-place restore (unverified)`
+  Run `cargo test --locked -p rtdb-typed-memory an_explicit_fork_preserves_the_prior_head_across_rewind_and_reopen` and `cargo test --locked -p rtdb-typed-memory only_a_rewind_consumes_the_exact_held_writer`.
+  Exercise durable directory reopen after parent deletion, verify historical receipt inheritance, and update the embedded restore and child birth proofs.
+  Execution deferred under the implementation-only policy.
 
 - refactor(lang): own the statement wall-time conversion (unverified) — Run `cargo test --locked -p rtdb-lang query_labels_use_the_floor_second_across_the_epoch` and `cargo check --locked -p rtdb-session`, then requalify w24_c16_steps, the in-place controls, and the host-effects shell.
 

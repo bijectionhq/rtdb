@@ -21,7 +21,7 @@ use rtdb_typed_model::{
     submit::{EraseUnits, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
 use rtdb_typed_engine::read::AnswerWitness;
-use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, ReadOptions};
+use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 
 const NUM_PLACES: usize = 2;
@@ -1817,7 +1817,7 @@ impl Universe {
             };
             let child_db = parent_slot
                 .db
-                .fork(child_id, cut, [8; 32], ForkShare::Branch)
+                .fork(child_id, cut, [8; 32])
                 .expect("fork at retained cut must succeed");
             assert_eq!(child_db.birth_position(), cut);
             assert_eq!(child_db.cut().basis.position(), child_head);

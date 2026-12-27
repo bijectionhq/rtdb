@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
-use rtdb_typed_memory::memory::{ForkShare, LocalClock, MemoryDatabase, SubmitOrder, family::{Families, KeptCopy}};
+use rtdb_typed_memory::memory::{LocalClock, MemoryDatabase, SubmitOrder, family::{Families, ForkChild}};
 use {rtdb_value::{coord::{DatabaseId, LogId}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 fn main() -> Result<(), Anomaly> {
@@ -31,20 +31,20 @@ fn main() -> Result<(), Anomaly> {
 
     let before = families.epoch();
     let current = db.family_cut();
-    let unchanged = families.restore(&mut db, current, None)?;
-    assert!(unchanged.marker.is_none() && unchanged.copy.is_none());
+    let unchanged = families.restore(&mut db, current)?;
+    assert!(unchanged.marker.is_none());
     assert_eq!(families.epoch(), before);
     let first = rtdb_typed_memory::memory::family::transition::FamilyCut {
         database: root, position: 1, time: Some(Timestamp(1)),
     };
-    let restored = families.restore(&mut db, first, Some(KeptCopy { id: prior, token_key: [2; 32] }))?;
+    let mut copy = families.fork(&db, current.position, ForkChild { id: prior, token_key: [2; 32] })?;
+    let restored = families.restore(&mut db, first)?;
     let marker = restored.marker.unwrap();
-    let mut copy = restored.copy.unwrap();
     assert_eq!(families.head_at(root, before), Some(2));
     assert_eq!(families.head_at(prior, before), None);
     assert_eq!(families.head_at(prior, families.epoch()), Some(3));
 
-    let child = families.fork(&db, marker.basis.position(), KeptCopy { id: next, token_key: [3; 32] }, ForkShare::Continue)?;
+    let child = families.fork(&db, marker.basis.position(), ForkChild { id: next, token_key: [3; 32] })?;
     assert_eq!(families.head_at(next, families.epoch()), Some(child.cut().basis.position()));
     let closing = db.family_cut();
     let hold = rtdb_typed_memory::memory::family::transition::TerminalRetention::NONE;

@@ -14,11 +14,6 @@ verus! {
 /// What was not compared does not differ.
 pub(super) open spec fn agrees(compared: Option<bool>) -> bool { compared != Some(false) }
 
-/// A copy that keeps the positions of its source has its root at the very position that it was taken at.
-pub(super) open spec fn rooted(kept_root: Option<u64>, position: u64) -> bool {
-    kept_root matches Some(root) ==> root == position
-}
-
 }
 
 /// Whether the log of a child begins at a version that its source has. `excluded` says that the source's own birth skipped it.
@@ -65,14 +60,10 @@ pub(super) fn successor_stands(forked: bool, published: bool, at_cut: bool) -> b
 
 /// A copy carries the restore history of its source.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> same_edge && !bare && rooted(kept_root, position),
+    out <==> same_edge && !bare,
 ))]
-pub(super) fn copy_stands(same_edge: bool, bare: bool, kept_root: Option<u64>, position: u64) -> bool {
-    let at_root = match kept_root {
-        Some(root) => root == position,
-        None => true,
-    };
-    same_edge && !bare && at_root
+pub(super) fn copy_stands(same_edge: bool, bare: bool) -> bool {
+    same_edge && !bare
 }
 
 /// Whether the cut of a copy has one time in both histories. `own` is `None` once the copy no longer has that entry, and

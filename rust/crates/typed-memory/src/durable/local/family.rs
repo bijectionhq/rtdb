@@ -20,8 +20,8 @@ use rtdb_journal::{CommitError, Expectation, JournalDirectory, Settlement};
 use crate::memory::family::transition::{Retirement, SealError, TerminalRetention};
 use rtdb_domain::lapse::WitnessedLower;
 use crate::memory::{
-    ForkShare, LocalClock, MemoryDatabase, StampRefusal, SubmitOrder,
-    family::{Birth, FamilySet, FamilyWriters, Registered, Standalone, KeptCopy, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
+    LocalClock, MemoryDatabase, StampRefusal, SubmitOrder,
+    family::{Birth, FamilySet, FamilyWriters, Registered, Standalone, ForkChild, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -178,10 +178,9 @@ impl FamilyState<Standalone> {
         self.families.submit(id, &mut self.members, request, principal, visibility, clock).map_err(io::Error::other)
     }
 
-    pub fn restore(&mut self, selected: FamilyCut, keep: Option<KeptCopy>) -> io::Result<Option<TimedCut>> {
+    pub fn restore(&mut self, selected: FamilyCut) -> io::Result<Option<TimedCut>> {
         let db = self.members.get_mut(&selected.database).ok_or_else(|| invalid("missing restore member"))?;
-        let restored = self.families.restore(db, selected, keep).map_err(io::Error::other)?;
-        if let Some(copy) = restored.copy { self.members.insert(copy.cut().basis.database_id(), copy); }
+        let restored = self.families.restore(db, selected).map_err(io::Error::other)?;
         Ok(restored.marker)
     }
 
@@ -214,10 +213,10 @@ impl FamilyState<Standalone> {
     }
 
     /// Publish a whole database copy in one standalone transaction.
-    pub fn fork(&mut self, parent: Id, at: u64, child: KeptCopy, share: ForkShare) -> io::Result<()> {
+    pub fn fork(&mut self, parent: Id, at: u64, child: ForkChild) -> io::Result<()> {
         let source = self.members.get(&parent).ok_or_else(|| invalid("missing fork parent"))?;
         let id = child.id;
-        let copy = self.families.fork(source, at, child, share).map_err(io::Error::other)?;
+        let copy = self.families.fork(source, at, child).map_err(io::Error::other)?;
         self.members.insert(id, copy);
         Ok(())
     }
@@ -1148,7 +1147,7 @@ mod tests {
             let parent = MemoryDatabase::create(root, [5; 32]);
             state.families.register_root(&parent, None).map_err(io::Error::other)?;
             let branch = state.families.fork(
-                &parent, 0, KeptCopy { id: child, token_key: [6; 32] }, ForkShare::Branch,
+                &parent, 0, ForkChild { id: child, token_key: [6; 32] },
             ).map_err(io::Error::other)?;
             let cut = branch.cut();
             state.members.insert(root, parent);

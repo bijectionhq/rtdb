@@ -22,7 +22,7 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    Authority, Birth, FamilySet, FamilyWriters, Id, Member, MemoryDatabase, Origin, family_w30_step,
+    Authority, Birth, FamilySet, FamilyWriters, Id, Member, MemoryDatabase, family_w30_step,
     transition::{FamilyCut, Terminal, TerminalRoute},
 };
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
@@ -249,7 +249,7 @@ impl<A: FamilyWriters> FamilySet<A> {
             let db = live(id).ok_or_else(invalid)?;
             if !entry.authority.holds(db) { return Err(invalid()); }
             if let Some(source) = entry.origin.parent_cut() {
-                check_copy(entry, db, source, *parent == Some(edge(source)), live(source.database))?;
+                check_copy(db, source, *parent == Some(edge(source)), live(source.database))?;
             }
             if !image_step::member_history(parent.map(|(_, cap)| cap.0), db.birth.cut, entry.ancestors == ancestors, db.member.is_some())
                 || !image_step::head_matches(
@@ -266,13 +266,12 @@ impl<A: FamilyWriters> FamilySet<A> {
 /// Refuses a copy that is not what its order says. A retired direct parent, whose `origin` is `None`, can no longer supply its
 /// history. Its edge remains in the authenticated erasure ledger.
 fn check_copy(
-    entry: &Member, db: &MemoryDatabase, source: FamilyCut, same_edge: bool, origin: Option<&MemoryDatabase>,
+    db: &MemoryDatabase, source: FamilyCut, same_edge: bool, origin: Option<&MemoryDatabase>,
 ) -> Result<(), Anomaly> {
     let timed = |db: &MemoryDatabase| db.history.get(&source.position).map(|entry| entry.state.time == source.time);
-    let kept_root = matches!(entry.origin, Origin::Kept(_)).then_some(db.birth.root);
     let own = timed(db);
     let retained = origin.map(|origin| timed(origin) == Some(true));
-    if !image_w32_step::copy_stands(same_edge, db.inherited_restores.is_none(), kept_root, source.position)
+    if !image_w32_step::copy_stands(same_edge, db.inherited_restores.is_none())
         || !image_w32_step::copy_timed(own, retained)
     { return Err(invalid()); }
     Ok(())

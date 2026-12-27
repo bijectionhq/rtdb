@@ -314,15 +314,6 @@ enum OrderedDecision {
     Deferred { until: Timestamp },
 }
 
-/// What a child takes from its parent. Only a child that takes the whole database can continue it.
-#[derive(Clone, Copy, Debug)]
-pub enum ForkShare {
-    /// The child continues the database: every row live at the cut.
-    Continue,
-    /// The child branches from the database: every row live at the cut.
-    Branch,
-}
-
 /// A historical fork reads the selected cut but starts its own log above
 /// the parent's *root*. The intervening versions are never child frames.
 /// The marker reported to observers need not be the latest inherited one.
@@ -373,8 +364,7 @@ pub struct MemoryDatabase {
     reservations: Shared<reservation::Book>,
     reservation_limits: Option<reservation::Limits>,
     restores: Shared<Vec<RestoreLink>>,
-    /// Unfiltered births carry the complete visible restore chain.
-    /// A filtered birth starts a new history without inherited intervals.
+    /// Forks carry the complete visible restore chain.
     inherited_restores: Option<Shared<Vec<RestoreLink>>>,
     erasures: Arc<Mutex<purge::Family>>,
     answers: Mutex<HeldAnswers>,
@@ -846,7 +836,7 @@ struct Table {
     rows: RowMap,
     // Candidate rows by unit digest, in the same key order as the durable member index.
     unit_keys: imbl::OrdSet<Vec<u8>>,
-    // The places of the rows. Fork filtering and snapshot restore rebuild this directory.
+    // The places of the rows. Snapshot restore rebuilds this directory.
     place_directory: imbl::OrdMap<Vec<u8>, Vec<u8>>,
     // Row key of every recorded event version so witness admission and purge stay O(log rows).
     version_keys: imbl::OrdMap<VersionId, (Vec<u8>, usize)>,
@@ -1567,14 +1557,14 @@ impl MemoryDatabase {
 
     /// A historical selection needs a control frame above the parent root
     /// before the child can order writes. A direct head copy already starts there.
-    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare) -> Result<Self> {
+    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32]) -> Result<Self> {
         self.require_detached_lifecycle()?;
-        if at < self.head { return self.fork_with_birth(id, at, token_key, share); }
+        if at < self.head { return self.fork_with_birth(id, at, token_key); }
         let basis = self.open_retained(BasisSelector::Exact(Version(at)))?;
         let at = basis.cut().position();
         let retained = basis.into_coverage();
         let mut family = self.erasures.lock().expect("memory erase ledger");
-        self.fork_locked(id, at, token_key, share, retained, &mut family, None)
+        self.fork_locked(id, at, token_key, retained, &mut family, None)
     }
 
     /// A sealed member passes on only what its seal covers, and only while its hold lasts.
@@ -1593,19 +1583,16 @@ impl MemoryDatabase {
         }
     }
 
-    fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare,
+    fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32],
         retained: &Arc<State>, family: &mut purge::Family, now: Option<Timestamp>,
     ) -> Result<Self> {
         self.admit_fork(at, family, now)?;
-        let mut state = self.inherited_state(family, retained, share)?;
+        let state = self.inherited_state(family, retained)?;
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
-        let inherits = memory_w29_step::inherits_restores(
-            matches!(share, ForkShare::Branch), false,
-        );
-        let reported = if inherits { self.reported_through(at, self.head) } else { None };
+        let reported = self.reported_through(at, self.head);
         let birth = BirthLine { cut: at, root: self.head, reported };
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), birth, state, Arc::clone(&self.erasures), member);
-        child.inherited_restores = inherits.then(|| Shared(Arc::new(self.inherited_through(self.head))));
+        child.inherited_restores = Some(Shared(Arc::new(self.inherited_through(self.head))));
         child.reservation_limits = self.reservation_limits;
         child.binding_proposal_window = self.binding_proposal_window;
         #[cfg(any(test, feature = "test-support"))]
@@ -1613,21 +1600,14 @@ impl MemoryDatabase {
             child.fault_hook = self.fault_hook.clone();
         }
         child.purge_inherited(&family.closed_units(DatabaseId(id)));
-        self.pass_on_receipts(&mut child, at, share, family);
+        child.receipts = self.receipts_through(at);
+        child.redact_receipts(family);
         self.retention.fork(at, &mut child.retention);
         Ok(child)
     }
 
-    /// A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
-    fn pass_on_receipts(&self, child: &mut Self, at: u64, share: ForkShare, family: &purge::Family) {
-        if engine_step::keeps_receipts(matches!(share, ForkShare::Branch), !matches!(share, ForkShare::Branch)) {
-            child.receipts = self.receipts_through(at);
-            child.redact_receipts(family);
-        }
-    }
-
     /// The state that a child is born with.
-    fn inherited_state(&self, family: &purge::Family, retained: &Arc<State>, share: ForkShare) -> Result<Arc<State>> {
+    fn inherited_state(&self, family: &purge::Family, retained: &Arc<State>) -> Result<Arc<State>> {
         let mut state = Arc::clone(retained);
         // No epoch the parent published is reused, at the inherited cut or any later one.
         Arc::make_mut(&mut state).table_versions = Arc::new(self.state.table_versions.advanced_all());
@@ -1664,16 +1644,8 @@ impl MemoryDatabase {
     }
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
-        self.restore_with_copy(cap, time, None).map(|(marker, _)| marker)
-    }
-
-    /// The copy is born at the pre-restore head. The last fallible step is
-    /// registering it after every restore check and before either head is published.
-    pub fn restore_with_copy(
-        &mut self, cap: u64, time: Timestamp, keep: Option<family::KeptCopy>,
-    ) -> Result<(TimedCut, Option<Self>)> {
         self.require_detached_lifecycle()?;
-        self.restore_member(cap, time, keep)
+        self.restore_member(cap, time)
     }
 
     /// Whether a restore to `selected` undoes anything, or the refusal of one that cannot be made.
@@ -1688,23 +1660,8 @@ impl MemoryDatabase {
         }
     }
 
-    /// A restore to the head changes nothing, and still keeps the copy that it was asked for.
-    fn stay_restored(&self, keep: Option<family::KeptCopy>) -> Result<(TimedCut, Option<Self>)> {
-        let mut family = self.erasures.lock().expect("memory erase ledger");
-        self.require_open(&family)?;
-        let copy = self.kept_copy(keep, &mut family)?;
-        Ok((self.cut(), copy))
-    }
-
     fn require_open(&self, family: &purge::Family) -> Result<()> {
         if family.open(DatabaseId(self.id)) { Ok(()) } else { Err(Anomaly::gone("The memory database is sealed")) }
-    }
-
-    /// The branch that keeps the head a restore leaves.
-    fn kept_copy(&self, keep: Option<family::KeptCopy>, family: &mut purge::Family) -> Result<Option<Self>> {
-        keep.map(|child| self.fork_with_birth_locked(
-            child.id, self.head, child.token_key, ForkShare::Branch, family, None,
-        )).transpose()
     }
 
     /// The retained state with what a restore never takes back.
@@ -1716,17 +1673,16 @@ impl MemoryDatabase {
         Ok(state)
     }
 
-    fn restore_member(
-        &mut self, cap: u64, time: Timestamp, keep: Option<family::KeptCopy>,
-    ) -> Result<(TimedCut, Option<Self>)> {
+    fn restore_member(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
         let basis = self.open_retained(BasisSelector::Exact(Version(cap)))?;
         let cap = basis.cut().position();
         let retained = basis.into_coverage().as_ref();
         let selected = family::transition::FamilyCut { database: self.id, position: cap, time: retained.time };
-        if !self.rewinds(selected)? { return self.stay_restored(keep); }
+        let rewind = self.rewinds(selected)?;
         let family = Arc::clone(&self.erasures);
-        let mut family = family.lock().expect("memory erase ledger");
+        let family = family.lock().expect("memory erase ledger");
         self.require_open(&family)?;
+        if !rewind { return Ok(self.cut()); }
         let reading = retained.time;
         let cap_time = reading.unwrap_or(Timestamp::MIN);
         let mut state = self.rewound_state(retained, &family)?;
@@ -1739,11 +1695,10 @@ impl MemoryDatabase {
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
-        let copy = self.kept_copy(keep, &mut family)?;
         self.restores.push(RestoreLink { cap: Version(cap), marker: Version(marker), cap_time: reading, marker_commit: Some(time) });
         self.undo_after(cap, cap_time);
         self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
-        Ok((self.cut(), copy))
+        Ok(self.cut())
     }
 
     /// Drops what the embedded host keeps beside its history of the cuts after `cap`.

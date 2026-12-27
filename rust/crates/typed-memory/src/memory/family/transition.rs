@@ -9,7 +9,7 @@ use rtdb_typed_engine::suspension::{Receipt, Standing};
 use super::register::{WriterRegister, WritePermit};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
-use super::{Birth, FamilySet, FamilyWriters, Registered, Standalone, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemoryDatabase, Origin, Turn, invalid};
+use super::{Birth, FamilySet, FamilyWriters, Registered, Standalone, Id, ForkChild, LocalClock, MemoryDatabase,  Turn, invalid};
 use super::super::{family_step::{self, RestoreTarget, Settlement}, purge::Family};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -46,7 +46,7 @@ impl FamilyCut {
 
 /// A whole snapshot and the feed to publish with it.
 pub struct ForkOrder {
-    pub child: KeptCopy,
+    pub child: ForkChild,
     pub feed_key: Option<[u8; 32]>,
 }
 
@@ -245,9 +245,8 @@ pub struct FamilyRestore {
     /// The exact head under the exclusive borrow immediately before restoring.
     /// Retain it with the decision, even if a suspension named an older cut.
     pub source: FamilyCut,
-    /// Absent for an unchanged parent even if a copy was requested.
+    /// Absent for an unchanged database.
     pub marker: Option<TimedCut>,
-    pub copy: Option<MemoryDatabase>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,7 +255,7 @@ pub(crate) struct Retirement {
     pub(crate) birth: Birth,
 }
 
-pub(super) type StoredRetirement = (Id, super::StoredOrigin<()>);
+pub(super) type StoredRetirement = (Id, super::StoredOrigin);
 
 impl Retirement {
     pub(super) fn store(self) -> StoredRetirement { (self.root, self.birth.stored()) }
@@ -294,7 +293,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         if !root.erasures.lock().expect("memory erase ledger").is_root(DatabaseId(root.id)) {
             return Err(invalid("A child cannot be registered as a new root"));
         }
-        self.begin()?.register(root, Origin::Root { feed_key })
+        self.begin()?.register(root, Birth::Root { feed_key })
     }
 
     fn drop_published(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
@@ -328,20 +327,19 @@ impl<A: FamilyWriters> FamilySet<A> {
     }
 
     fn publish_fork(
-        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, share: ForkShare, now: Option<Timestamp>,
+        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, now: Option<Timestamp>,
     ) -> Result<MemoryDatabase, Anomaly> {
         let ForkOrder { child, feed_key } = order;
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         self.check_child(child.id)?;
         self.check_turn()?;
-        let kind = ForkKind::of(share, &child.token_key)?;
         let source = FamilyCut { database: parent.id, position: at, time: parent.retained(at)?.time };
         let db = {
             let mut family = parent.erasures.lock().expect("memory erase ledger");
-            parent.fork_with_birth_locked(child.id, at, child.token_key, share, &mut family, now)?
+            parent.fork_with_birth_locked(child.id, at, child.token_key, &mut family, now)?
         };
-        self.begin()?.register(&db, Origin::Fork { source, kind, feed_key })?;
+        self.begin()?.register(&db, Birth::Fork { source, feed_key })?;
         Ok(db)
     }
 
@@ -359,27 +357,24 @@ impl<A: FamilyWriters> FamilySet<A> {
     }
 
     /// A head-only selection consumes no position, clock interval or intake epoch.
-    /// A retained copy uses the same turn as a rewind, and is born at the old head.
     fn restore_turn<W>(
-        &mut self, db: &mut MemoryDatabase, selected: FamilyCut, keep: Option<KeptCopy>,
+        &mut self, db: &mut MemoryDatabase, selected: FamilyCut,
         successor: impl FnOnce() -> Result<W, Anomaly>,
     ) -> Result<(FamilyRestore, Option<W>), Anomaly> {
         self.require_published(db.id)?;
         self.check_member(db)?;
         let source = db.family_cut();
         let time = Self::rewind_stamp(db.restore_target(selected), source)?;
-        if let Some(copy) = &keep { self.check_child(copy.id)?; }
-        let changed = transition_step::takes_turn(time.is_some(), keep.is_some());
+        let changed = time.is_some();
         if changed { self.check_turn()?; }
         let next = time.map(|_| successor()).transpose()?;
-        let (cut, copy) = db.restore_member(selected.position, transition_step::named_or(time, Timestamp::MIN), keep)?;
+        let cut = db.restore_member(selected.position, transition_step::named_or(time, Timestamp::MIN))?;
         if changed {
             // Membership, capacity and prior head were checked under the same exclusive borrow.
             let mut turn = self.begin()?;
             turn.observe(db.id, db.head, db.retention.floor)?;
-            if let Some(child) = &copy { turn.register(child, Origin::Kept(source))?; }
         }
-        Ok((FamilyRestore { source, marker: transition_step::restore_marker(time.is_some(), cut), copy }, next))
+        Ok((FamilyRestore { source, marker: transition_step::restore_marker(time.is_some(), cut) }, next))
     }
 }
 
@@ -392,16 +387,16 @@ impl FamilySet<Standalone> {
 
     /// Publishes a complete snapshot in one directory turn.
     pub fn fork(
-        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare,
+        &mut self, parent: &MemoryDatabase, at: u64, child: ForkChild,
     ) -> Result<MemoryDatabase, Anomaly> {
         let order = ForkOrder { child, feed_key: None };
-        self.publish_fork(parent, at, order, share, None)
+        self.publish_fork(parent, at, order, None)
     }
 
     pub fn fork_at_time(
-        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, share: ForkShare, now: Timestamp,
+        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, now: Timestamp,
     ) -> Result<MemoryDatabase, Anomaly> {
-        self.publish_fork(parent, at, order, share, Some(now))
+        self.publish_fork(parent, at, order, Some(now))
     }
 
     /// Retire the intake identity and release the ledger's history lease together.
@@ -410,9 +405,9 @@ impl FamilySet<Standalone> {
     }
 
     pub fn restore(
-        &mut self, db: &mut MemoryDatabase, selected: FamilyCut, keep: Option<KeptCopy>,
+        &mut self, db: &mut MemoryDatabase, selected: FamilyCut,
     ) -> Result<FamilyRestore, Anomaly> {
-        self.restore_turn(db, selected, keep, || Ok(())).map(|(restore, _)| restore)
+        self.restore_turn(db, selected, || Ok(())).map(|(restore, _)| restore)
     }
 }
 
@@ -543,11 +538,11 @@ impl FamilySet<Registered> {
     /// A suspended writer cannot create a new branch.
     pub fn fork_registered<S>(
         &mut self, parent: SealWriter<'_, Registered, &S>, at: u64,
-        order: ForkOrder, share: ForkShare, now: Timestamp,
+        order: ForkOrder, now: Timestamp,
     ) -> Result<MemoryDatabase, Anomaly> {
         parent.require_opening()?;
         if parent.suspended.is_some() { return Err(invalid("The fork parent is suspended")); }
-        self.publish_fork(parent.database, at, order, share, Some(now))
+        self.publish_fork(parent.database, at, order, Some(now))
     }
 
     /// Only a rewind replaces the writer. Compare the host's whole custody
@@ -555,13 +550,13 @@ impl FamilySet<Registered> {
     /// suspension, so the suspension cut need not be the current head.
     pub fn restore_registered<W: MemberWriter, S: Receipt, R: Receipt>(
         &mut self, writer: LifecycleWriter<'_, W, S, R>, covers: impl FnOnce(&S) -> bool,
-        selected: FamilyCut, keep: Option<KeptCopy>,
+        selected: FamilyCut,
     ) -> Result<FamilyRestore, Anomaly> {
         let LifecycleWriter { database, standing } = writer;
         let held = standing.held().ok_or_else(|| invalid("Restore requires a suspended writer"))?;
         if !covers(held) { return Err(invalid("Restore no longer holds the suspension custody examined")); }
         let current = standing.writer();
-        let (restored, successor) = self.restore_turn(database, selected, keep, || {
+        let (restored, successor) = self.restore_turn(database, selected, || {
             let next = standing.successor().map_err(|_| invalid("The writer epoch is exhausted"))?;
             if !step::succeeds(next.database() == current.database(), current.epoch(), next.epoch()) {
                 return Err(invalid("Invalid restore successor"));
@@ -587,7 +582,7 @@ impl FamilySet<Registered> {
         if !step::fence_stands(fence.map(|at| at.0), held.map(|at| at.0)) {
             return Err(invalid("The drop statement was not made over the suspension that stands"));
         }
-        let parent = self.parent_cut(database.id).map(|cut| uuid::Uuid::from_bytes(cut.database));
+        let parent = self.fork_source(database.id).map(|cut| uuid::Uuid::from_bytes(cut.database));
         statement.check_local_head(custody, parent, held).map_err(|reason| invalid(match reason {
             LocalRefusal::Custody => "Managed data requires its owner's statement before drop",
             LocalRefusal::Restore => "Local families have no hidden restore",
@@ -646,9 +641,6 @@ pub enum SealError<F = std::convert::Infallible> {
     /// Reveal a fork source only if it belongs to the requested parent.
     WrongParent(Option<FamilyCut>),
     ChildAdvanced,
-    NotReserved(Id),
-    WrongCut(Id),
-    WrongFilter(Id),
     Database(Anomaly),
 }
 
@@ -656,27 +648,11 @@ impl<F> From<Anomaly> for SealError<F> {
     fn from(error: Anomaly) -> Self { Self::Database(error) }
 }
 
-impl ForkKind {
-    fn of(share: ForkShare, token_key: &[u8; 32]) -> Result<Self, Anomaly> {
-        Ok(match share {
-            ForkShare::Continue => Self::Continue,
-            ForkShare::Branch => Self::WholeBranch,
-        })
-    }
-}
-
 impl<A: FamilyWriters> FamilySet<A> {
-    fn fork_kind(&self, id: Id) -> Option<ForkKind> {
-        match self.members.get(&id)?.origin {
-            Origin::Fork { kind, .. } => Some(kind),
-            Origin::Root { .. } | Origin::Kept(_) => None,
-        }
-    }
-
     pub fn fork_source(&self, child: Id) -> Option<FamilyCut> {
         match self.members.get(&child)?.origin {
-            Origin::Root { .. } | Origin::Kept(_) => None,
-            Origin::Fork { source, .. } => Some(source),
+            Birth::Root { .. } => None,
+            Birth::Fork { source, .. } => Some(source),
         }
     }
 
@@ -686,18 +662,18 @@ impl<A: FamilyWriters> FamilySet<A> {
         birth == Some(Birth::Root { feed_key })
     }
 
-    /// Expiry, discard and Drop forget the selection but preserve the exact birth.
+    /// Deletion preserves the exact birth.
     pub fn matches_retired_fork(&self, id: Id, source: FamilyCut, feed_key: Option<[u8; 32]>) -> bool {
         self.retired_birth(id) == Some(Birth::Fork { source, feed_key })
     }
 
     /// Check a retained host order without trusting it as evidence of birth.
     pub fn matches_fork(
-        &self, child: &MemoryDatabase, source: FamilyCut, share: ForkShare, feed_key: Option<[u8; 32]>,
+        &self, child: &MemoryDatabase, source: FamilyCut, feed_key: Option<[u8; 32]>,
     ) -> Result<bool, Anomaly> {
         self.check_member(child)?;
         let Some(actual) = self.fork_source(child.id) else { return Ok(false) };
-        Ok(actual.agrees(source) && self.fork_kind(child.id) == Some(ForkKind::of(share, &child.key)?)
+        Ok(actual.agrees(source)
             && self.feed_key(child.id) == feed_key)
     }
 
@@ -736,17 +712,16 @@ impl<A: FamilyWriters> FamilySet<A> {
     fn judge_successor(
         &self, family: &Family, parent: &MemoryDatabase, expected: FamilyCut, child: Option<&MemoryDatabase>, suspended: bool,
     ) -> family_step::Seal {
-        let kind = child.and_then(|db| self.fork_kind(db.id));
         family_step::seal(
             expected.agrees(parent.family_cut()), child.is_some_and(|db| self.descends(family, parent, expected, db)),
-            child.is_some_and(|db| self.published(db.id)), matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),
+            child.is_some_and(|db| self.published(db.id)),
             suspended, child.is_some_and(|db| db.first_frame_position() == Some(db.head)),
         )
     }
 
     /// The directory owns the transition. Borrow both live members so that
-    /// a stale copy, an advanced child or a restore copy cannot stand in for
-    /// the attached birth. Only the shared ledger changes at the seal.
+    /// a stale copy or an advanced child cannot stand in for
+    /// the recorded birth. Only the shared ledger changes at the seal.
     /// Pass a lookup miss through to preserve the priority of a moved head.
     /// Hosts with a suspension register lend both writers through
     /// [`SealWriter::from_standing`] so a refusal carries the applicable fence.

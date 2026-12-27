@@ -99,14 +99,6 @@ pub(super) fn next_incarnation(held: u64) -> u64 {
     if held < u64::MAX { held + 1 } else { held }
 }
 
-/// Whether a child keeps the recorded answers of its parent. A filtered branch can lack the rows that an answer tells of.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(branches && filtered),
-))]
-pub(super) fn keeps_receipts(branches: bool, filtered: bool) -> bool {
-    !branches || !filtered
-}
-
 /// Whether a version of a row can carry a closed unit, so that each has to be asked. Without a closure, or without a row under
 /// any unit, none can.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

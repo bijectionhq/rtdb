@@ -243,7 +243,7 @@ fn an_open_fork_keeps_the_key_in_its_parent_and_loses_its_own() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![named(ERASED[0], UNIT), put(3, KEPT, b"unit/kept")]);
-    let mut fork = db.fork([2; 16], db.head, db.key, ForkShare::Branch).unwrap();
+    let mut fork = db.fork([2; 16], db.head, db.key).unwrap();
     let id = erase(&mut db, 4);
     assert!(db.has_pending_settlement());
     assert_eq!(db.erasures.lock().unwrap().pending_members(), BTreeSet::from([fork.id]));
@@ -266,7 +266,7 @@ fn an_open_fork_keeps_the_key_in_its_parent_and_loses_its_own() {
 #[test]
 fn a_fork_after_an_erase_holds_no_key_of_it() {
     let (db, _) = named_and_erased();
-    let fork = db.fork([2; 16], db.head, db.key, ForkShare::Branch).unwrap();
+    let fork = db.fork([2; 16], db.head, db.key).unwrap();
     assert!(names_the_row(&db) && !names_the_row(&fork));
 }
 
@@ -292,7 +292,7 @@ fn an_erase_that_reached_only_samples_is_purged_in_every_member() {
     for (time, ops) in (1..).zip([vec![definition(), series], vec![put(3, KEPT, b"unit/kept"), sample()]]) {
         assert!(matches!(apply(&mut db, time, ops), Evidence::Applied { .. }));
     }
-    let mut fork = db.fork([2; 16], db.head, db.key, ForkShare::Branch).unwrap();
+    let mut fork = db.fork([2; 16], db.head, db.key).unwrap();
     let id = erase(&mut db, 4);
     assert!(matches!(db.erase_status(&id).unwrap(), ErasureState::Pending { .. }));
     fork.purge(Timestamp(5)).unwrap();
@@ -307,7 +307,7 @@ fn an_erase_that_reached_only_samples_is_purged_in_every_member() {
 #[test]
 fn a_fork_holds_erased_content_until_its_purge() {
     let mut db = written();
-    let mut fork = db.fork([2; 16], db.head, db.key, ForkShare::Branch).unwrap();
+    let mut fork = db.fork([2; 16], db.head, db.key).unwrap();
     let id = erase(&mut db, 4);
     assert_eq!(db.purged_members(&id), [(DatabaseId(db.id), Some(Timestamp(4))), (DatabaseId(fork.id), None)]);
     assert!(found(&fork.export_full_snapshot_bytes().unwrap()).contains(&ERASED[1]), "the search is blind");
@@ -319,14 +319,14 @@ fn a_fork_holds_erased_content_until_its_purge() {
 
 #[test]
 fn family_reclaims_a_descendant_key_at_the_same_floor_after_cursor_release() {
-    use crate::memory::family::{Families, KeptCopy};
+    use crate::memory::family::{Families, ForkChild};
 
     let (parent, child) = ([1; 16], [2; 16]);
     let mut directory = Families::default();
     let mut db = MemoryDatabase::create(parent, [8; 32]);
     apply(&mut db, 1, vec![definition()]);
     directory.register_root(&db, None).unwrap();
-    let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: [7; 32] }, ForkShare::Branch).unwrap();
+    let mut branch = directory.fork(&db, 1, ForkChild { id: child, token_key: [7; 32] }).unwrap();
     apply(&mut branch, 3, vec![named(ERASED[0], UNIT)]);
     directory.begin().unwrap().observe(child, branch.head, branch.retained_floor().0).unwrap();
     let mut members = BTreeMap::from([(parent, db), (child, branch)]);
@@ -367,19 +367,19 @@ fn family_reclaims_a_descendant_key_at_the_same_floor_after_cursor_release() {
 
 #[test]
 fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
-    use crate::memory::{family::{Families, KeptCopy}, family::transition::ForkCut};
+    use crate::memory::{family::{Families, ForkChild}, family::transition::ForkCut};
 
     let (parent, child) = ([1; 16], [2; 16]);
     let mut directory = Families::default();
     let mut db = MemoryDatabase::create(parent, [8; 32]);
     apply(&mut db, 1, vec![definition()]);
     directory.register_root(&db, None).unwrap();
-    let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: [7; 32] }, ForkShare::Branch).unwrap();
+    let mut branch = directory.fork(&db, 1, ForkChild { id: child, token_key: [7; 32] }).unwrap();
     apply(&mut branch, 3, vec![named(ERASED[0], UNIT)]);
     directory.begin().unwrap().observe(child, branch.head, branch.retained_floor().0).unwrap();
     let next = [3; 16];
     let successor = directory.fork(
-        &branch, branch.head, KeptCopy { id: next, token_key: [6; 32] }, ForkShare::Continue,
+        &branch, branch.head, ForkChild { id: next, token_key: [6; 32] },
     ).unwrap();
     let hold = crate::memory::family::transition::TerminalRetention::new(
         Timestamp(3), std::time::Duration::from_micros(10), 10,
@@ -394,7 +394,7 @@ fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
     assert!(db.head > closing.basis.position());
     assert_eq!(db.terminal_cut(), Some(closing));
     assert_eq!(db.fork_cut(db.head, Timestamp(12)), ForkCut::PastSeal);
-    assert!(db.fork([4; 16], db.head, [6; 32], ForkShare::Branch).is_err());
+    assert!(db.fork([4; 16], db.head, [6; 32]).is_err());
     let bytes = directory.export_full_snapshot_bytes(members.values()).unwrap();
     let keys = BTreeMap::from([(parent, [8; 32]), (child, [7; 32]), (next, [6; 32])]);
     let (_, reopened) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();

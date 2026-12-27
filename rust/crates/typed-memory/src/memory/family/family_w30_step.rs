@@ -41,15 +41,6 @@ pub(super) fn has_parent(is_root: bool, own_parent: bool, position: u64, timed: 
     !is_root && !own_parent && cut_is_whole(position, timed)
 }
 
-/// Whether a restore under the fence of one cut displaced the head at another. An inherited purge can have advanced the head
-/// since, in position and in time together.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (same_database && (same_cut || (later_position && later_time))),
-))]
-pub(super) fn displaces(same_database: bool, same_cut: bool, later_position: bool, later_time: bool) -> bool {
-    same_database && (same_cut || (later_position && later_time))
-}
-
 /// Whether a walk lists a child under an ancestor: its parent, or any other once the parent has retired.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (direct || (orphaned && descends))))]
 pub(super) fn listed(direct: bool, orphaned: bool, descends: bool) -> bool {

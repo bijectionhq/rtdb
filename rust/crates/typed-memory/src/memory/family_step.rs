@@ -337,60 +337,20 @@ fn a_seal_binds_the_database_position_and_optional_reading() {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is HeadMoved) <==> !same_head,
-    (out is WrongParent) <==> (same_head && !(direct_child && published && whole)),
-    (out is ChildSuspended) <==> (same_head && direct_child && published && whole && suspended),
-    (out is ChildAdvanced) <==> (same_head && direct_child && published && whole && !suspended && !at_birth),
-    (out is Admit) <==> (same_head && direct_child && published && whole && !suspended && at_birth),
+    (out is WrongParent) <==> (same_head && !(direct_child && published)),
+    (out is ChildSuspended) <==> (same_head && direct_child && published && suspended),
+    (out is ChildAdvanced) <==> (same_head && direct_child && published && !suspended && !at_birth),
+    (out is Admit) <==> (same_head && direct_child && published && !suspended && at_birth),
 ))]
 pub fn seal(
-    same_head: bool, direct_child: bool, published: bool, whole: bool,
+    same_head: bool, direct_child: bool, published: bool,
     suspended: bool, at_birth: bool,
 ) -> Seal {
     if !same_head { Seal::HeadMoved }
-    else if !direct_child || !published || !whole { Seal::WrongParent }
+    else if !direct_child || !published { Seal::WrongParent }
     else if suspended { Seal::ChildSuspended }
     else if !at_birth { Seal::ChildAdvanced }
     else { Seal::Admit }
-}
-
-/// A replacement at an explicit cut can name one child. A split at the closing cut needs two.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (children > 0 && children <= 16 && (explicit_source || children >= 2)
-        && closing > 0 && closing_timed && source > 0 && source_timed),
-))]
-// lean-link: restore_order = RTDB.System.OrderedRestore.splitShape
-pub(super) fn split_shape(
-    explicit_source: bool, children: usize, closing: u64, closing_timed: bool, source: u64, source_timed: bool,
-) -> bool {
-    let minimum = if explicit_source { 1 } else { 2 };
-    minimum <= children && children <= 16 && closing != 0 && closing_timed && source != 0 && source_timed
-}
-
-/// Only a position from this database can be compared numerically with its head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (inherited && (!own || source <= head)),
-))]
-// lean-link: restore_order = RTDB.System.OrderedRestore.splitLineage
-pub(super) fn split_lineage(inherited: bool, own: bool, source: u64, head: u64) -> bool {
-    inherited && !(own && source > head)
-}
-
-#[cfg(all(test, not(verus_keep_ghost)))]
-#[test]
-fn a_single_replacement_needs_an_explicit_stamped_source_in_the_lineage() {
-    assert!(!split_shape(false, 1, 8, true, 8, true));
-    assert!(split_shape(true, 1, 8, true, 5, true));
-    assert!(split_shape(false, 16, 8, true, 8, true));
-    assert!(!split_shape(true, 17, 8, true, 5, true));
-    assert!(!split_shape(true, 0, 8, true, 5, true));
-    assert!(!split_shape(true, 2, 8, false, 5, true));
-    assert!(!split_shape(true, 2, 8, true, 5, false));
-    assert!(!split_shape(true, 2, 8, true, 0, true));
-    assert!(!split_shape(true, 2, 0, true, 5, true));
-    assert!(!split_lineage(false, false, 5, 8));
-    assert!(!split_lineage(true, true, 9, 8));
-    assert!(split_lineage(true, true, 8, 8));
-    assert!(split_lineage(true, false, 9, 8));
 }
 
 #[derive(Clone, Copy)]
@@ -404,11 +364,6 @@ pub enum Settlement {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-// lean-link: restore_order = RTDB.System.OrderedRestore.splitChild
-pub open spec fn split_child_spec(reserved: bool, at_source: bool, same_filter: bool) -> bool {
-    reserved && at_source && same_filter
-}
-
 // lean-link: restore_order = RTDB.System.OrderedRestore.settlementTime
 pub open spec fn settlement_time_spec(required: i64, previous: i64, at: i64) -> bool {
     previous < i64::MAX && (if required > previous { at == required } else { (at as int) == (previous as int) + 1 })

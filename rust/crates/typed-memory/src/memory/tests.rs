@@ -70,8 +70,8 @@ fn retained_window_follows_the_surviving_prefix_and_never_uses_a_marker_as_a_clo
 }
 
 mod managed_writers {
-    use super::{ForkShare, MemoryDatabase, Timestamp, Version, apply, definition};
-    use super::family::{self, ManagedFamilies, KeptCopy, register::WriterRegister, transition::{
+    use super::{MemoryDatabase, Timestamp, Version, apply, definition};
+    use super::family::{self, ManagedFamilies, register::WriterRegister, transition::{
         DropOrder, LifecycleWriter, MemberWriter, SealError, SealWriter, TerminalRetention,
     }};
     use rtdb_history::disposal::{Coverage, Custody, Statement};
@@ -192,23 +192,22 @@ mod managed_writers {
         assert!(other.bind(&db).is_err());
         assert!(LifecycleWriter::from_standing(&mut db, &mut other, Epoch([2; 16], 4)).is_err());
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
-        assert!(families.restore_registered(writer, |_| true, genesis, None).is_err());
+        assert!(families.restore_registered(writer, |_| true, genesis).is_err());
         register.suspend(&families, &mut db, current, head, 42).unwrap();
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
-        assert!(families.restore_registered(writer, |held| *held == 41, genesis, None).is_err());
+        assert!(families.restore_registered(writer, |held| *held == 41, genesis).is_err());
         assert_eq!(db.family_cut(), head);
         assert_eq!(families.epoch(), epoch);
 
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
-        let copy = KeptCopy { id: [3; 16], token_key: [7; 32] };
-        let copied = families.restore_registered(writer, |held| *held == 42, head, Some(copy)).unwrap();
-        assert!(copied.copy.is_some() && copied.marker.is_none());
-        assert_eq!(families.epoch(), epoch + 1);
+        let unchanged = families.restore_registered(writer, |held| *held == 42, head).unwrap();
+        assert!(unchanged.marker.is_none());
+        assert_eq!(families.epoch(), epoch);
         assert_eq!(register.held(), Some(&42));
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, current).unwrap();
-        let rewound = families.restore_registered(writer, |held| *held == 42, genesis, None).unwrap();
+        let rewound = families.restore_registered(writer, |held| *held == 42, genesis).unwrap();
         assert!(rewound.marker.is_some());
-        assert_eq!(families.epoch(), epoch + 2);
+        assert_eq!(families.epoch(), epoch + 1);
         assert_eq!(register.writer(), Epoch(id, 2));
         assert!(register.held().is_none());
         assert!(LifecycleWriter::from_standing(&mut db, &mut register, current).is_err());
@@ -230,11 +229,9 @@ mod managed_writers {
         register.bind(&db).unwrap();
         register.suspend(&families, &mut db, last, head, Version(1)).unwrap();
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
-        assert!(families.restore_registered(writer, |_| true, genesis, Some(KeptCopy {
-            id: [3; 16], token_key: [7; 32],
-        })).is_err());
+        assert!(families.restore_registered(writer, |_| true, genesis).is_err());
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
-        assert!(families.restore_registered(writer, |_| true, head, None).unwrap().marker.is_none());
+        assert!(families.restore_registered(writer, |_| true, head).unwrap().marker.is_none());
         assert_eq!(db.family_cut(), head);
         assert_eq!(register.held(), Some(&Version(1)));
         assert!(families.fresh([3; 16]));
@@ -254,7 +251,7 @@ mod managed_writers {
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
         families.drop_registered(writer, order(family(1)), |at| *at).unwrap();
         assert_eq!(families.epoch(), epoch + 1);
-        assert!(families.retired_by_drop(id));
+        assert!(families.retired_birth(id).is_some());
         assert!(db.require_live().is_err());
     }
 
@@ -262,14 +259,14 @@ mod managed_writers {
 
 #[test]
 fn an_advanced_child_cannot_succeed_even_at_the_same_parent_head() {
-    use super::family::{Families, KeptCopy, transition::{SealError, TerminalRetention}};
+    use super::family::{Families, ForkChild, transition::{SealError, TerminalRetention}};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let mut families = Families::default();
     families.register_root(&db, None).unwrap();
     let cut = db.family_cut();
     let mut child = families.fork(&db, cut.position,
-        KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
+        ForkChild { id: [2; 16], token_key: [8; 32] }).unwrap();
     apply(&mut child, 3, vec![put(1, "body", b"unit/one")]);
     families.begin().unwrap().observe(child.id, child.head, child.retained_floor().0).unwrap();
     assert!(matches!(families.seal_successor(db.standalone_writer(), cut, child.standalone_writer(), TerminalRetention::NONE),
@@ -279,14 +276,14 @@ fn an_advanced_child_cannot_succeed_even_at_the_same_parent_head() {
 
 #[test]
 fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held() {
-    use super::family::{Families, KeptCopy, transition::TerminalRetention};
+    use super::family::{Families, ForkChild, transition::TerminalRetention};
     let scope = ScopeFilter::Unrestricted;
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "body", b"unit/one")]);
     let mut families = Families::default();
     families.register_root(&db, None).unwrap();
     let cut = db.family_cut();
-    let copy = families.fork(&db, cut.position, KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
+    let copy = families.fork(&db, cut.position, ForkChild { id: [2; 16], token_key: [8; 32] }).unwrap();
     let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: ChangeProjection::Full };
     let changes = |db: &MemoryDatabase| db.changes(ChangeCursor::Commit(Version(0)), None, ChangeLimits::default(), &selection, &scope);
     assert!(changes(&db).is_ok());
@@ -513,8 +510,8 @@ fn retained_custody_follows_ancestor_masks_without_importing_sibling_decisions()
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![put(1, "body", b"unit/subject")]);
     let at = parent.cut().basis.position();
-    let mut child = parent.fork([2; 16], at, [8; 32], ForkShare::Branch).unwrap();
-    let sibling = parent.fork([3; 16], at, [7; 32], ForkShare::Branch).unwrap();
+    let mut child = parent.fork([2; 16], at, [8; 32]).unwrap();
+    let sibling = parent.fork([3; 16], at, [7; 32]).unwrap();
     let close = |db: &mut MemoryDatabase, time: u8, cover| {
         let request = Submit {
             fence_lineage: None, blinding: None,
@@ -607,7 +604,7 @@ fn embedded_binding_enforces_the_inherited_proposal_horizon_and_witnessed_lower_
     apply(&mut parent, 1, vec![definition(), Mutation::DefineGoverned {
         def: binding::definition(), visibility: ScopeTagColumn { column: "_place".into() },
     }]);
-    let mut db = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut db = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
     let place = b"point".to_vec();
     let subject = [7; 32];
     let cell = db.binding_cell(&place, &subject);
@@ -647,7 +644,7 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
     let governed = |def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_place".into() } };
     apply(&mut parent, 1, vec![definition(), governed(binding::definition()), governed(binding::attachment_definition())]);
     let birth = parent.cut().basis.position();
-    let mut child = parent.fork([2; 16], birth, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = parent.fork([2; 16], birth, [8; 32]).unwrap();
     child.witness_time(Timestamp(0));
     let descendant = DatabaseId(child.id);
     let subject = [7; 32];
@@ -871,7 +868,7 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
     assert_eq!(database.submit(&submit([1; 16], perpetual_key.clone(), 2), principal, &scope, Timestamp(110)).unwrap(), perpetual_res);
 
     // H4: A fork at the older cut before the key was ever used still refuses the expired bounded key.
-    let mut child = database.fork([9; 16], before_use.basis.position(), [4; 32], ForkShare::Branch).unwrap();
+    let mut child = database.fork([9; 16], before_use.basis.position(), [4; 32]).unwrap();
     assert_eq!(child.submit(&submit([9; 16], bounded_key.clone(), 9), principal, &scope, Timestamp(110)), Err(Refusal::KeyExpired));
 
     // H5: Restoring to before the key was used after expiry & reclamation still refuses the expired bounded key
@@ -1329,7 +1326,7 @@ fn an_erase_before_the_basis_is_no_evidence_against_a_later_guard() {
 fn a_direct_child_requires_a_retained_history_at_the_exact_parent_cut() {
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
-    let child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+    let child = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
     let root = DatabaseId(parent.id);
     let leaf = DatabaseId(child.id);
     {
@@ -1354,7 +1351,7 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
     apply(&mut child, 3, vec![census_put(b"p3", 3, b"unit/child")]);
     let since = child.head;
     let local = child.table_versions().erasure;
@@ -1400,7 +1397,7 @@ fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![put(1, "fox", b"unit/ada"), put(2, "fox", b"unit/other"), census_put(b"p2", 3, b"unit/other")]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
     let birth = child.head;
     apply(&mut child, 3, vec![census_put(b"p3", 4, b"unit/child")]);
     let since = child.head;
@@ -1466,7 +1463,7 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
         let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut parent, 1, vec![bounded()]);
         if inherited { apply(&mut parent, 2, vec![seat(1, b"unit/ada")]); }
-        let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+        let mut child = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
         if !inherited { apply(&mut child, 3, vec![seat(1, b"unit/ada")]); }
         assert!(!take(&mut child, 4, 2), "the bound is full");
         apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
@@ -1477,7 +1474,7 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     // A write over the erased row itself settles the erase first, so the row it ends is refunded and the bound holds one.
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![bounded()]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
     apply(&mut child, 3, vec![seat(1, b"unit/ada")]);
     apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
     assert!(take(&mut child, 7, 1));
@@ -2307,7 +2304,7 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = db.fork([2; 16], db.head, [8; 32]).unwrap();
     let last = GenerationUnit { protection: [5; 32], generation: u64::MAX };
     apply(&mut db, 2, vec![Mutation::Erase(EraseUnits { units: [last.to_unit()].into(), permit: [1; 32], requested_at: None })]);
     let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(3), guards: vec![],
@@ -3231,7 +3228,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };
     let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"clear".to_vec()]), write: BTreeSet::new() });
-    let fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], ForkShare::Branch).unwrap();
+    let fork = root.fork([2; 16], root.cut().basis.position(), [8; 32]).unwrap();
     let at = Some(fork.cut().basis.position());
     let tick = std::time::Instant::now();
     let clock = || tick;
@@ -3749,7 +3746,7 @@ fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
         doc(3, "fox valley", [0.6, 0.8], 2.0, b"unit/kept"),
     ]);
     let pre_erase_cap = db.cut().basis.position();
-    let fork_before = db.fork([2; 16], pre_erase_cap, [8; 32], ForkShare::Branch).unwrap();
+    let fork_before = db.fork([2; 16], pre_erase_cap, [8; 32]).unwrap();
 
     // Additional write undone later by restore, followed by erasing unit/erased.
     apply(&mut db, 3, vec![doc(4, "other", [0.0, 1.0], 5.0, b"unit/kept")]);
@@ -3786,7 +3783,7 @@ fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
 
     // Erase unit/erased: row 1 vanishes from text, vector, and spatial top-2 and row 3 refills slot 2.
     apply(&mut db, 4, vec![erase_unit(b"unit/erased")]);
-    let fork_after = db.fork([3; 16], db.cut().basis.position(), [7; 32], ForkShare::Branch).unwrap();
+    let fork_after = db.fork([3; 16], db.cut().basis.position(), [7; 32]).unwrap();
 
     // Restore primary back to pre_erase_cap (before the erase): closed unit must stay erased.
     db.restore(pre_erase_cap, Timestamp(5)).unwrap();
@@ -6791,7 +6788,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
         row.valid_to = Some(Instant::At(to));
         apply(&mut db, time, vec![Mutation::Put { table: written, row }]);
     }
-    let mut fork = db.fork([2; 16], 4, [8; 32], ForkShare::Branch).unwrap();
+    let mut fork = db.fork([2; 16], 4, [8; 32]).unwrap();
     let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let check = |db: &MemoryDatabase, after: u64| {
         let Changes::Page { groups, .. } = db.changes(
@@ -6833,7 +6830,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     apply(&mut root, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
     apply(&mut root, 2, vec![put(1, "older", b"unit/keep")]);
     apply(&mut root, 3, vec![put(1, "last", b"unit/erase")]);
-    let mut db = root.fork([2; 16], 3, [8; 32], ForkShare::Branch).unwrap();
+    let mut db = root.fork([2; 16], 3, [8; 32]).unwrap();
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
 
     let coordinate = db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[1]));
@@ -7467,7 +7464,7 @@ fn embedded_fork_and_restore_refuse_an_unregistered_cut() {
     apply(&mut db, 1, vec![definition()]);
     let head = db.cut();
     let missing = head.basis.position() + 1;
-    let refused = db.fork([2; 16], missing, [8; 32], ForkShare::Branch);
+    let refused = db.fork([2; 16], missing, [8; 32]);
     assert!(matches!(refused, Err(error) if error.has_detail(public::BASIS_AHEAD)));
     assert!(db.restore(missing, Timestamp(2)).unwrap_err().has_detail(public::BASIS_AHEAD));
     assert_eq!(db.cut(), head);
@@ -7491,10 +7488,10 @@ fn embedded_basis_fork_and_restore_agree_on_surviving_restore_endpoints() {
     assert_eq!(db.open_retained(BasisSelector::Head).unwrap().cut(), marker.basis);
     let kind = Kind::Conflict(ConflictKind::CutUndone);
     assert_eq!(open(&db, undone).unwrap_err().kind, kind);
-    assert!(matches!(db.fork([2; 16], undone.0, [8; 32], ForkShare::Branch), Err(error) if error.kind == kind));
+    assert!(matches!(db.fork([2; 16], undone.0, [8; 32]), Err(error) if error.kind == kind));
     assert_eq!(db.restore(undone.0, Timestamp(4)).unwrap_err().kind, kind);
     assert_eq!(db.cut(), marker);
-    let child = db.fork([2; 16], cap.0, [8; 32], ForkShare::Branch).unwrap();
+    let child = db.fork([2; 16], cap.0, [8; 32]).unwrap();
     assert_eq!(child.birth_position(), cap.0);
     assert_eq!(child.cut().basis.position(), marker.basis.position() + 1);
     assert_eq!(open(&child, undone).unwrap_err().kind, kind);
@@ -7526,7 +7523,7 @@ fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
     let after = db.cut();
     apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
     let birth = db.cut();
-    let child = db.fork([2; 16], birth.basis.position(), [8; 32], ForkShare::Branch).unwrap();
+    let child = db.fork([2; 16], birth.basis.position(), [8; 32]).unwrap();
     db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4), class: rtdb_history::history_pin::PinClass::Read },
         b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
     let head = db.cut();
@@ -7545,10 +7542,10 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
     apply(&mut root, 1, vec![definition()]);
     apply(&mut root, 2, vec![put(1, "fox", b"unit/subject")]);
     let at = root.cut().basis.position();
-    let mut parent = root.fork([2; 16], at, [8; 32], ForkShare::Branch).unwrap();
-    let mut promoted = parent.fork([3; 16], at, [7; 32], ForkShare::Branch).unwrap();
-    let mut sibling = root.fork([4; 16], at, [6; 32], ForkShare::Branch).unwrap();
-    let mut descendant = promoted.fork([5; 16], at, [5; 32], ForkShare::Branch).unwrap();
+    let mut parent = root.fork([2; 16], at, [8; 32]).unwrap();
+    let mut promoted = parent.fork([3; 16], at, [7; 32]).unwrap();
+    let mut sibling = root.fork([4; 16], at, [6; 32]).unwrap();
+    let mut descendant = promoted.fork([5; 16], at, [5; 32]).unwrap();
     parent.seal().unwrap();
 
     let erase = Mutation::Erase(EraseUnits {
@@ -7586,7 +7583,7 @@ fn memory_linked_purge_publishes_one_ordered_invalidation() {
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut root, 1, vec![definition()]);
     apply(&mut root, 2, vec![put(1, "fox", b"unit/subject")]);
-    let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], ForkShare::Branch).unwrap();
+    let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32]).unwrap();
     let birth = fork.cut().basis.position();
     apply(&mut fork, 3, vec![put(2, "owl", b"unit/other")]);
     let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
@@ -7627,7 +7624,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     let start = root.cut().basis.position();
     apply(&mut root, 2, vec![put(1, "secret fox", b"unit/subject")]);
     let original = root.cut().basis.position();
-    let mut fork = root.fork([2; 16], original, [8; 32], ForkShare::Branch).unwrap();
+    let mut fork = root.fork([2; 16], original, [8; 32]).unwrap();
     apply(&mut root, 3, vec![put(1, "new fox", b"unit/other")]);
     let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32],
@@ -8243,7 +8240,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let mut families = family::Families::default();
     families.register_root(&db, None).unwrap();
     let cut = db.family_cut();
-    let child = families.fork(&db, cut.position, family::KeptCopy { id: [2; 16], token_key: [8; 32] }, ForkShare::Continue).unwrap();
+    let child = families.fork(&db, cut.position, family::ForkChild { id: [2; 16], token_key: [8; 32] }).unwrap();
     let hold = family::transition::TerminalRetention::new(Timestamp(8), std::time::Duration::from_micros(3), 3).unwrap();
     families.seal_successor(db.standalone_writer(), cut, child.standalone_writer(), hold).unwrap();
     assert!(db.witness_changes(&raw, &scope, Timestamp(10)).is_err());
@@ -8704,7 +8701,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     apply(&mut root, 1, vec![Mutation::DefineWithCoverage {
         def, visibility: None, uncovered_fields: ["body".into(), "amount".into()].into(),
     }]);
-    let mut member = root.fork([2; 16], root.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut member = root.fork([2; 16], root.head, [8; 32]).unwrap();
     let row = |id, group, amount, deadline, unit: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, group, unit) else { unreachable!() };
         row.expires = Some(Instant::At(deadline));
@@ -8744,14 +8741,14 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
         guards: vec![guard], ops: Vec::new(), within: None,
     };
     assert!(matches!(member.submit(&request, [4; 32], &scope.for_decision(), Timestamp(12)), Ok(Evidence::Validated { .. })));
-    let early_fork = member.fork([3; 16], older, [7; 32], ForkShare::Branch).unwrap();
+    let early_fork = member.fork([3; 16], older, [7; 32]).unwrap();
     assert_eq!(totals(&early_fork, None), zero);
 
     member.purge(Timestamp(14)).unwrap();
     assert_eq!(totals(&member, None), expected);
     assert_eq!(totals(&member, Some(captured)), expected);
     assert!(member.state.events().filter(|event| event.row().is_some()).all(|event| !event.erased(&[KeyId::of(b"unit/unit")].into())));
-    let descendant = member.fork([4; 16], member.head, [6; 32], ForkShare::Branch).unwrap();
+    let descendant = member.fork([4; 16], member.head, [6; 32]).unwrap();
     assert_eq!(totals(&descendant, None), expected);
     member.purge(Timestamp(15)).unwrap();
     assert_eq!(totals(&member, None), expected);
@@ -8769,7 +8766,7 @@ fn an_inherited_mask_does_not_repeat_a_group_already_transferred_by_a_sweep() {
         overflow: Default::default(), bound: None,
     } }];
     apply(&mut root, 1, vec![Mutation::DefineWithCoverage { def, visibility: None, uncovered_fields: ["body".into()].into() }]);
-    let mut member = root.fork([2; 16], root.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut member = root.fork([2; 16], root.head, [8; 32]).unwrap();
     let Mutation::Put { table, mut row } = put(1, "x", b"unit/subject") else { unreachable!() };
     row.expires = Some(Instant::At(6));
     apply(&mut member, 2, vec![Mutation::Put { table, row }]);
@@ -9538,7 +9535,7 @@ mod table_versions {
         apply(&mut db, 1, vec![define("rules")]);
         apply(&mut db, 2, vec![put_in("rules", 1, "a")]);
         apply(&mut db, 3, vec![put_in("rules", 1, "b"), define("late")]);
-        let child = db.fork([2; 16], 1, [8; 32], ForkShare::Branch).unwrap();
+        let child = db.fork([2; 16], 1, [8; 32]).unwrap();
         assert_eq!(observe(&child, None, &["rules", "late", "unwritten"]).tables, [4, 2, 0], "above the parent's head, not its birth cut");
         assert_eq!(observe(&child, None, &["rules"]).erasure, None, "an ancestor's erase masks it without a commit");
         let erasure = VersionExpectation::new(None, Some(1), Vec::new()).unwrap();
@@ -9571,7 +9568,7 @@ mod table_versions {
         let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut parent, 1, vec![define("mine"), define("theirs")]);
         apply(&mut parent, 2, vec![put_in("theirs", 1, "inherited")]);
-        let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+        let mut child = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
         apply(&mut child, 3, vec![put_in("mine", 1, "own")]);
         let before = observe(&child, None, &["mine", "theirs"]).tables;
 
@@ -9929,7 +9926,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     ));
 
     // Fork before erasing so we test both local erase and inherited erase settled via child.purge().
-    let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = db.fork([2; 16], db.head, [8; 32]).unwrap();
     let child_since = child.cut().basis.position();
 
     // Erasing the watched row's unit conflicts with the Unchanged guard AND redacts the earlier guarded receipt.
@@ -10428,11 +10425,11 @@ mod costed_join_plan_stats {
         let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::PublicOnly).unwrap().choice;
         assert_eq!(plan_historical.plan, vec![1, 0]);
         assert_eq!(plan_historical.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-        use crate::memory::family::{Families, KeptCopy, transition::TerminalRetention};
+        use crate::memory::family::{Families, ForkChild, transition::TerminalRetention};
         let mut families = Families::default();
         families.register_root(&db, None).unwrap();
         let closing = db.family_cut();
-        let child = families.fork(&db, closing.position, KeptCopy { id: [13; 16], token_key: [14; 32] }, ForkShare::Continue).unwrap();
+        let child = families.fork(&db, closing.position, ForkChild { id: [13; 16], token_key: [14; 32] }).unwrap();
         families.seal_successor(db.standalone_writer(), closing, child.standalone_writer(), TerminalRetention::NONE).unwrap();
         assert!(db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::PublicOnly).is_err());
     }
@@ -10960,7 +10957,7 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
     });
     apply(&mut parent, 2, vec![sample(1, b"unit/kept"), sample(2, b"unit/closed")]);
     let cap = parent.cut().basis.position();
-    let mut child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = parent.fork([2; 16], cap, [8; 32]).unwrap();
     assert_eq!(child.state.instant_series[&key].len(), 2);
     apply(&mut parent, 3, vec![erase_unit(b"unit/closed")]);
     child.purge(Timestamp(4)).unwrap();
@@ -11006,7 +11003,7 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
         accepted_micros: None, expires_micros: None, expires_after_micros: None,
     }));
     apply(&mut parent, 2, vec![put(7, b"unit/first"), put(6, b"unit/first")]);
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32]).unwrap();
     let born = ChangeCursor::Commit(Version(child.head));
     for database in [&mut parent, &mut child] {
         apply(database, 3, vec![put(7, b"unit/gone"), put(8, b"unit/gone"), edit(6, Op::Point(10)), edit(9, Op::Point(10)),
@@ -11359,7 +11356,7 @@ fn aligned_page_borrows_the_selected_answer() {
             assert_eq!(*origin, AdapterOrigin::Committed { database: None, position: u64::from_le_bytes(*view.epoch) });
         }
         let delayed = page.frame().row(0).unwrap();
-        let mut fork = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch).unwrap();
+        let mut fork = db.fork([2; 16], db.head, [8; 32]).unwrap();
         apply(&mut fork, 3, vec![put(1, "fork replacement", b"unit/aaa")]);
         drop(fork);
         apply(&mut db, 3, vec![put(1, "replacement", b"unit/aaa")]);
@@ -11577,7 +11574,7 @@ fn materialized_snapshot_authenticates_the_complete_frame_before_decode() {
         damaged[offset] ^= 1;
         assert!(MemoryDatabase::from_snapshot_bytes([9; 32], &damaged).is_err());
     }
-    let child = db.fork([2; 16], 0, [8; 32], ForkShare::Branch).unwrap();
+    let child = db.fork([2; 16], 0, [8; 32]).unwrap();
     assert!(child.export_snapshot_bytes().is_err());
     assert!(db.export_snapshot_bytes().is_err());
 }
@@ -11677,7 +11674,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     assert!(!mem.answers.lock().unwrap().is_empty());
 
     // Create a logical branch before forking snapshots.
-    let pre_branch = mem.fork([2; 16], 3, [8; 32], ForkShare::Branch).unwrap();
+    let pre_branch = mem.fork([2; 16], 3, [8; 32]).unwrap();
 
     // Capture full pre-fork ground truth across ALL unpinned cuts (1..=4).
     let expected_notes: Vec<_> = (1..=4).map(|cut| read_table(&mem, &table(), Some(cut), ValidSelect::All)).collect();
@@ -11717,7 +11714,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
             erase_unit(b"unit/bitemp"),
         ]) else { panic!("fork erase") };
         // 3. Logical branch off the fork, write on branch, then drop branch and compact floor.
-        let mut branch = fork.fork([3; 16], fork.cut().basis.position(), [7; 32], ForkShare::Branch).unwrap();
+        let mut branch = fork.fork([3; 16], fork.cut().basis.position(), [7; 32]).unwrap();
         apply(&mut branch, 7, vec![put(9, "fox branch only", b"unit/branch")]);
         assert!(hits(&branch, None).iter().any(|(id, _)| id == &[9]));
         assert!(!hits(fork, None).iter().any(|(id, _)| id == &[9]));
@@ -12113,7 +12110,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     assert_eq!(db.state.tables[&ledger].rows.get(&key10).unwrap().len(), 5);
 
     // Also attach a forked logical branch to prove full snapshot works with linked family lineage just like fork_snapshot().
-    let _logical_child = db.fork([2; 16], 4, [8; 32], ForkShare::Branch).unwrap();
+    let _logical_child = db.fork([2; 16], 4, [8; 32]).unwrap();
 
     let full_bytes = db.export_full_snapshot_bytes().unwrap();
     assert!(!full_bytes.windows(10).any(|w| w == b"fox secret"));
@@ -12342,10 +12339,10 @@ fn full_snapshot_rejects_materialized_frames_wrong_key_and_tampering() {
 
     // Forked child with a distinct token key refuses standalone full export, while a child sharing
     // the lineage token key roundtrips cleanly including an awaiting ancestral erase.
-    let distinct_child = db.fork([2; 16], 1, [8; 32], ForkShare::Branch).unwrap();
+    let distinct_child = db.fork([2; 16], 1, [8; 32]).unwrap();
     assert!(distinct_child.export_full_snapshot_bytes().is_err());
 
-    let shared_child = db.fork([3; 16], 1, [9; 32], ForkShare::Branch).unwrap();
+    let shared_child = db.fork([3; 16], 1, [9; 32]).unwrap();
     apply(&mut db, 2, vec![erase_unit(b"unit/one")]);
     let child_bytes = shared_child.export_full_snapshot_bytes().unwrap();
     let mut child_forked = shared_child.fork_snapshot();
@@ -12411,7 +12408,7 @@ fn a_zero_vector_stands_only_where_no_index_searches_by_its_direction() {
 
 #[test]
 fn family_bytes_reopen_pending_erase_once_and_detach_every_opening() {
-    use family::{Families, KeptCopy};
+    use family::{Families, ForkChild};
 
     let (parent, child) = ([1; 16], [2; 16]);
     let keys = BTreeMap::from([(parent, [9; 32]), (child, [8; 32])]);
@@ -12420,7 +12417,7 @@ fn family_bytes_reopen_pending_erase_once_and_detach_every_opening() {
     apply(&mut root, 1, vec![definition()]);
     apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
     directory.register_root(&root, None).unwrap();
-    let fork = directory.fork(&root, root.head, KeptCopy { id: child, token_key: keys[&child] }, ForkShare::Branch).unwrap();
+    let fork = directory.fork(&root, root.head, ForkChild { id: child, token_key: keys[&child] }).unwrap();
     let before = directory.export_full_snapshot_bytes([&root, &fork]).unwrap();
     assert!(directory.export_full_snapshot_bytes([&root]).is_err());
     assert!(directory.export_full_snapshot_bytes([&root, &fork, &root]).is_err());
@@ -12460,15 +12457,15 @@ fn family_bytes_reopen_pending_erase_once_and_detach_every_opening() {
 
 #[test]
 fn family_bytes_keep_row_identity_after_both_ancestors_retire() {
-    use family::{Families, KeptCopy};
+    use family::{Families, ForkChild};
 
     let (root_id, parent, child) = ([3; 16], [4; 16], [5; 16]);
     let mut directory = Families::default();
     let mut root = MemoryDatabase::create(root_id, [1; 32]);
     apply(&mut root, 1, vec![definition(), put(1, "fox", b"subject")]);
     directory.register_root(&root, None).unwrap();
-    let mut middle = directory.fork(&root, root.head, KeptCopy { id: parent, token_key: [2; 32] }, ForkShare::Branch).unwrap();
-    let leaf = directory.fork(&middle, middle.head, KeptCopy { id: child, token_key: [3; 32] }, ForkShare::Branch).unwrap();
+    let mut middle = directory.fork(&root, root.head, ForkChild { id: parent, token_key: [2; 32] }).unwrap();
+    let leaf = directory.fork(&middle, middle.head, ForkChild { id: child, token_key: [3; 32] }).unwrap();
     directory.drop_member(&mut middle).unwrap();
     directory.drop_member(&mut root).unwrap();
     let bytes = directory.export_full_snapshot_bytes([&leaf]).unwrap();
@@ -12483,7 +12480,7 @@ fn family_bytes_keep_row_identity_after_both_ancestors_retire() {
 
 #[test]
 fn family_retries_redrive_only_the_unsettled_members_of_a_committed_erase() {
-    use super::family::{Families, KeptCopy};
+    use super::family::{Families, ForkChild};
 
     let (parent, first, second) = ([1; 16], [2; 16], [3; 16]);
     let mut db = MemoryDatabase::create(parent, [9; 32]);
@@ -12491,9 +12488,9 @@ fn family_retries_redrive_only_the_unsettled_members_of_a_committed_erase() {
     apply(&mut db, 2, vec![put(1, "kept", b"unit/ada")]);
     let mut directory = Families::default();
     directory.register_root(&db, None).unwrap();
-    let fork = |id, key| KeptCopy { id, token_key: [key; 32] };
-    let absent = directory.fork(&db, 2, fork(first, 8), ForkShare::Branch).unwrap();
-    let child = directory.fork(&db, 2, fork(second, 7), ForkShare::Branch).unwrap();
+    let fork = |id, key| ForkChild { id, token_key: [key; 32] };
+    let absent = directory.fork(&db, 2, fork(first, 8)).unwrap();
+    let child = directory.fork(&db, 2, fork(second, 7)).unwrap();
     let mut engines = BTreeMap::from([(parent, db), (second, child)]);
     let mut turn = directory.begin().unwrap();
     let issuer = engines.get_mut(&parent).unwrap();
@@ -12599,7 +12596,7 @@ fn a_family_receipt_interrupted_after_keeper_retirement_uses_the_recovery_barrie
 fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Result<()> {
     use std::{fs, io};
     use crate::durable::LocalFamily;
-    use family::KeptCopy;
+    use family::ForkChild;
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let (parent, child) = ([1; 16], [2; 16]);
@@ -12609,9 +12606,9 @@ fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Re
         apply(&mut root, 1, vec![definition()]);
         apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
         state.families.register_root(&root, None).map_err(io::Error::other)?;
-        let branch = state.families.fork(&root, root.head, KeptCopy {
+        let branch = state.families.fork(&root, root.head, ForkChild {
             id: child, token_key: [9; 32],
-        }, ForkShare::Branch).map_err(io::Error::other)?;
+        }).map_err(io::Error::other)?;
         assert_eq!(hits(&branch, None).len(), 1);
         apply(&mut root, 4, vec![erase_unit(b"subject")]);
         state.families.begin().map_err(io::Error::other)?.observe(parent, root.head, root.retention.floor)
@@ -12694,7 +12691,7 @@ fn collected_restore_reading_survives_reopen_and_a_branch_birth() {
             MemoryDatabase::from_snapshot_bytes(db.key, &bytes).unwrap()
         };
         assert_eq!(reopened.restore_history().next_back(), Some(link));
-        let child = reopened.fork([2; 16], 3, [5; 32], ForkShare::Branch).unwrap();
+        let child = reopened.fork([2; 16], 3, [5; 32]).unwrap();
         assert_eq!(child.inherited_restore(), Some(link));
         assert!(child.restore_history().next().is_none());
     }
@@ -12702,7 +12699,7 @@ fn collected_restore_reading_survives_reopen_and_a_branch_birth() {
 
 #[test]
 fn copying_and_reopening_rebind_fork_holds_without_rewinding_a_child_clock() {
-    use super::family::{Families, KeptCopy};
+    use super::family::{Families, ForkChild};
 
     let (parent, child) = ([1; 16], [2; 16]);
     let keys = BTreeMap::from([(parent, [8; 32]), (child, [9; 32])]);
@@ -12710,7 +12707,7 @@ fn copying_and_reopening_rebind_fork_holds_without_rewinding_a_child_clock() {
     apply(&mut db, 1, vec![definition()]);
     let mut directory = Families::default();
     directory.register_root(&db, None).unwrap();
-    let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: keys[&child] }, ForkShare::Branch).unwrap();
+    let mut branch = directory.fork(&db, 1, ForkChild { id: child, token_key: keys[&child] }).unwrap();
     apply(&mut db, 3, vec![put(1, "after", b"unit/ada")]);
     directory.begin().unwrap().observe(parent, db.head, db.retained_floor().0).unwrap();
     db.witness_time(Timestamp(100));
@@ -12816,7 +12813,7 @@ fn stamps_bind_the_live_retained_line_even_when_a_hold_keeps_undone_frames() {
 #[test]
 fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint() -> std::io::Result<()> {
     use crate::durable::LocalFamily;
-    use family::KeptCopy;
+    use family::ForkChild;
     use std::{fs, io};
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
@@ -12828,9 +12825,9 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
         for at in 2..=12 { apply(&mut root, at, vec![put(at, "row", b"subject")]); }
         root.restore(3, Timestamp(13)).map_err(io::Error::other)?;
         state.families.register_root(&root, None).map_err(io::Error::other)?;
-        let branch = state.families.fork(&root, 3, KeptCopy {
+        let branch = state.families.fork(&root, 3, ForkChild {
             id: child, token_key: [9; 32],
-        }, ForkShare::Branch).map_err(io::Error::other)?;
+        }).map_err(io::Error::other)?;
         state.members.insert(parent, root);
         state.members.insert(child, branch);
         Ok(())
@@ -12839,7 +12836,7 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
         // A later restore on the parent cannot enter the child's birth prefix.
         let root = state.members.get_mut(&parent).unwrap();
         let selected = family::transition::FamilyCut { database: parent, position: 2, time: root.retained(2).map_err(io::Error::other)?.time };
-        state.families.restore(root, selected, None).map(|_| ()).map_err(io::Error::other)
+        state.families.restore(root, selected).map(|_| ()).map_err(io::Error::other)
     })?;
     for checkpoint in [false, true] {
         if checkpoint { store.checkpoint()?; }

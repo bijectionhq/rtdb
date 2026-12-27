@@ -132,7 +132,7 @@ fn family_journal_shares_retained_rows_and_removes_erased_content_from_base_and_
 
 #[test]
 fn a_fork_retires_its_journal_payloads_and_keys_while_the_issuer_still_holds_keys() -> io::Result<()> {
-    use crate::memory::{ForkShare, family::KeptCopy};
+    use crate::memory::family::ForkChild;
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let directory = || rtdb_local_log::Directory::new(&path);
@@ -144,7 +144,7 @@ fn a_fork_retires_its_journal_payloads_and_keys_while_the_issuer_still_holds_key
     let mut families = Families::default();
     families.register_root(&root, None).unwrap();
     let mut branch = families.fork(
-        &root, root.head, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Branch,
+        &root, root.head, ForkChild { id: child, token_key: [8; 32] },
     ).unwrap();
     let Mutation::Put { table, mut row } = put(2, "childsecret", unit.as_bytes()) else { unreachable!() };
     row.id = child_key.as_bytes().to_vec();

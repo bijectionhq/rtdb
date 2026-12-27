@@ -3,7 +3,7 @@ use std::{collections::BTreeMap};
 use rtdb_local_log::Directory as EmbeddedDirectory;
 use rtdb_conformance::{run, vectors};
 use rtdb_typed_memory::durable::LocalDatabase;
-use rtdb_typed_memory::memory::{ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
+use rtdb_typed_memory::memory::{IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes}, errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
     interest::{IndexedSelection, Selection}, model::TableName, query::{Answer, Query}, reservation::Order,
@@ -393,7 +393,7 @@ impl Runner for Memory {
 
     async fn fork(&mut self, at: u64) -> Result<()> {
         if self.directory.is_some() { return Err("standalone fork".into()); }
-        self.fork = Some(self.parent.fork([2; 16], at, [8; 32], ForkShare::Branch)?);
+        self.fork = Some(self.parent.fork([2; 16], at, [8; 32])?);
         Ok(())
     }
 }

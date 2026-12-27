@@ -44,10 +44,6 @@ pub(super) fn after_control(same_member: bool, before: u64, after: u64) -> Contr
     else { Control::Observe }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (rewind || keep)))]
-// lean-link: family_member = RTDB.Read.FamilyIntake.takesTurn
-pub(super) fn takes_turn(rewind: bool, keep: bool) -> bool { rewind || keep }
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if rewind { Some(cut) } else { None })))]
 pub(super) fn restore_marker<T>(rewind: bool, cut: T) -> Option<T> {
     if rewind { Some(cut) } else { None }
@@ -82,12 +78,9 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_of_the_current_head_uses_a_turn_without_issuing_a_marker() {
-        assert!(takes_turn(false, true));
+    fn only_a_rewind_issues_a_marker() {
         assert_eq!(restore_marker(false, 7), None);
-        assert!(takes_turn(true, false));
         assert_eq!(restore_marker(true, 7), Some(7));
-        assert!(!takes_turn(false, false));
         assert_eq!(after_control(false, 2, 3), Control::Reject);
         assert_eq!(after_control(true, 2, 3), Control::Observe);
         assert_eq!(after_control(true, 2, 2), Control::Trim);

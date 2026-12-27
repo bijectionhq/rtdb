@@ -29,12 +29,6 @@ pub(super) fn inherited_position(cut: u64, floor: u64, head: u64) -> Option<u64>
     if floor == cut && floor <= head { Some(floor) } else { None }
 }
 
-/// A child of a filter lacks rows that the parent's restores tell of, so it reports none of them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(branches && filtered)))]
-pub(super) fn inherits_restores(branches: bool, filtered: bool) -> bool {
-    !branches || !filtered
-}
-
 /// Only a reader at the start of the log, before any commit, holds no row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (after == 0 && !mid_commit)))]
 pub(super) fn starts_empty(after: u64, mid_commit: bool) -> bool {

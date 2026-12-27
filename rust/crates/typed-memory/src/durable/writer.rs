@@ -1026,7 +1026,6 @@ mod tests {
 
     #[test]
     fn only_a_detached_session_snapshot_can_acquire_linked_children() -> io::Result<()> {
-        use crate::memory::ForkShare;
 
         struct Sink;
         impl Medium for Sink {
@@ -1052,10 +1051,10 @@ mod tests {
         directory.register_root(session.database(), None).map_err(io::Error::other)?;
         for lower in [17, 18] {
             let view = session.database();
-            assert!(view.fork([2; 16], 0, [8; 32], ForkShare::Continue).is_err());
-            assert!(view.fork_with_birth([2; 16], 0, [8; 32], ForkShare::Continue).is_err());
+            assert!(view.fork([2; 16], 0, [8; 32]).is_err());
+            assert!(view.fork_with_birth([2; 16], 0, [8; 32]).is_err());
             let snapshot = view.fork_snapshot();
-            assert!(snapshot.fork([2; 16], 0, [8; 32], ForkShare::Continue).is_ok());
+            assert!(snapshot.fork([2; 16], 0, [8; 32]).is_ok());
             session.witness(WitnessedLower::from_persisted_widened(Timestamp(lower)))?;
             session.flush()?;
             directory.trim_member(session.database()).map_err(io::Error::other)?;

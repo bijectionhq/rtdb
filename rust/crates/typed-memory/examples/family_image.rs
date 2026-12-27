@@ -1,7 +1,7 @@
 //! Run with cargo run -p rtdb-typed-memory --example family_image.
 //! The caller keeps live token keys outside the plaintext image.
 use std::collections::BTreeMap;
-use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, family::{Families, KeptCopy}};
+use rtdb_typed_memory::memory::{MemoryDatabase, family::{Families, ForkChild}};
 use rtdb_value::error::Anomaly;
 
 fn main() -> Result<(), Anomaly> {
@@ -10,7 +10,7 @@ fn main() -> Result<(), Anomaly> {
     let mut directory = Families::default();
     let root = MemoryDatabase::create(parent, keys[&parent]);
     directory.register_root(&root, None)?;
-    let copy = directory.fork(&root, 0, KeptCopy { id: branch, token_key: keys[&branch] }, ForkShare::Branch)?;
+    let copy = directory.fork(&root, 0, ForkChild { id: branch, token_key: keys[&branch] })?;
     let image = directory.export_full_snapshot_bytes([&root, &copy])?;
     let (restored, members) = Families::from_full_snapshot_bytes(&keys, &image)?;
     assert_eq!(restored.root(branch), Some(parent));

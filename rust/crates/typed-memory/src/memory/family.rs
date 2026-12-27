@@ -7,7 +7,7 @@ use bincode::Options;
 use rtdb_value::{codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind}, order_time::OrderTime, timestamp::Timestamp};
 
 use std::sync::{Arc, Mutex, Weak};
-use super::{ForkShare, LocalClock, MemoryDatabase, retention_step};
+use super::{LocalClock, MemoryDatabase, retention_step};
 use transition::{FamilyCut, Retirement, StoredRetirement};
 use super::family_step::{self, HeadEdit, TerminalHold};
 
@@ -22,17 +22,8 @@ pub mod transaction;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
-/// Only a continuation rebinds outstanding duties. A full branch is a
-/// data copy, even when its rows are indistinguishable from a continuation.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ForkKind {
-    Continue,
-    WholeBranch,
-}
-
-type StoredFork = bool;
-type StoredOrigin<Fork> = (Option<[u8; 32]>, Option<(Id, u64, Option<Timestamp>, Option<Fork>)>);
-type StoredMember = (Id, Id, u64, Vec<Id>, Heads, StoredOrigin<StoredFork>);
+type StoredOrigin = (Option<[u8; 32]>, Option<(Id, u64, Option<Timestamp>)>);
+type StoredMember = (Id, Id, u64, Vec<Id>, Heads, StoredOrigin);
 type Snapshot = (u64, Vec<(Id, StoredRetirement)>, Vec<StoredMember>, WriterMode);
 
 /// A live WAL owns one independent root. Even shared views cannot attach
@@ -213,11 +204,10 @@ pub struct FamilySet<A: FamilyWriters> {
 }
 
 /// The immutable facts a host can still cite on replay after retirement.
-/// A retired member carries no token key, selection or pending reservation.
+/// A retired member carries no token key, or pending publication.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Birth {
     Root { feed_key: Option<[u8; 32]> },
-    Kept(FamilyCut),
     Fork { source: FamilyCut, feed_key: Option<[u8; 32]> },
 }
 
@@ -225,64 +215,32 @@ impl Birth {
     fn parent_cut(self) -> Option<FamilyCut> {
         match self {
             Self::Root { .. } => None,
-            Self::Kept(source) | Self::Fork { source, .. } => Some(source),
+            Self::Fork { source, .. } => Some(source),
         }
     }
 
-    fn stored(self) -> StoredOrigin<()> {
+    fn stored(self) -> StoredOrigin {
         match self {
             Self::Root { feed_key } => (feed_key, None),
-            Self::Kept(source) => (None, Some((source.database, source.position, source.time, None))),
-            Self::Fork { source, feed_key } => (feed_key, Some((source.database, source.position, source.time, Some(())))),
+            Self::Fork { source, feed_key } => (feed_key, Some((source.database, source.position, source.time))),
         }
     }
 
-    fn reopen(id: Id, root: Id, (feed_key, parent): StoredOrigin<()>) -> Option<Self> {
-        let Some((database, position, time, fork)) = parent else {
+    fn reopen(id: Id, root: Id, (feed_key, parent): StoredOrigin) -> Option<Self> {
+        let Some((database, position, time)) = parent else {
             return (root == id).then_some(Self::Root { feed_key });
         };
         if !family_w30_step::has_parent(root == id, database == id, position, time.is_some()) { return None; }
         let source = FamilyCut { database, position, time };
-        match fork {
-            Some(()) => Some(Self::Fork { source, feed_key }),
-            None => feed_key.is_none().then_some(Self::Kept(source)),
-        }
+        Some(Self::Fork { source, feed_key })
     }
-}
-
-/// A direct member (root or retained restore copy) has no fork order.
-#[derive(Clone, Copy)]
-enum Origin {
-    Root { feed_key: Option<[u8; 32]> },
-    Kept(FamilyCut),
-    Fork { source: FamilyCut, kind: ForkKind, feed_key: Option<[u8; 32]> },
-}
-
-impl Origin {
-    fn birth(self) -> Birth {
-        match self {
-            Self::Root { feed_key } => Birth::Root { feed_key },
-            Self::Kept(source) => Birth::Kept(source),
-            Self::Fork { source, feed_key, .. } => Birth::Fork { source, feed_key },
-        }
-    }
-
-    fn parent_cut(self) -> Option<FamilyCut> { self.birth().parent_cut() }
 
     fn feed_key(self) -> Option<[u8; 32]> {
         match self {
             Self::Root { feed_key } | Self::Fork { feed_key, .. } => feed_key,
-            Self::Kept(_) => None,
         }
     }
 
-    fn stored(self) -> StoredOrigin<StoredFork> {
-        let fork = match self {
-            Self::Root { .. } | Self::Kept(_) => None,
-            Self::Fork { kind, .. } => Some(kind == ForkKind::Continue),
-        };
-        (self.feed_key(), self.parent_cut().map(|source| (source.database, source.position, source.time, fork)))
-    }
 }
 
 /// The directory owns one exclusive live membership. A weak backlink
@@ -317,7 +275,7 @@ impl Authority {
 }
 
 struct Member {
-    origin: Origin,
+    origin: Birth,
     authority: Authority,
     root: Id,
     born: u64,
@@ -373,18 +331,16 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// Retiring the last live member cannot free its identity for reuse.
     pub(crate) fn retirements(&self) -> &BTreeMap<Id, Retirement> { &self.retired }
 
-    pub(crate) fn live_birth(&self, id: Id) -> Option<Birth> { Some(self.members.get(&id)?.origin.birth()) }
+    pub(crate) fn live_birth(&self, id: Id) -> Option<Birth> { Some(self.members.get(&id)?.origin) }
 
     pub fn retired_birth(&self, id: Id) -> Option<Birth> { Some(self.retired.get(&id)?.birth) }
 
-    /// An inherited purge can advance the suspended member. Only the exact
-    /// head displaced by this decision can have given birth to the copy.
-    pub fn matches_restore_source(&self, fence: FamilyCut, source: FamilyCut, copy: Option<Id>) -> bool {
-        family_w30_step::displaces(
-            source.database == fence.database, source == fence, source.position > fence.position, source.time > fence.time,
-        ) && copy.is_none_or(|id| {
-                self.live_birth(id).or_else(|| self.retired_birth(id)) == Some(Birth::Kept(source))
-            })
+    pub fn feed_key(&self, id: Id) -> Option<[u8; 32]> { self.members.get(&id)?.origin.feed_key() }
+
+    pub fn published(&self, id: Id) -> bool { self.members.contains_key(&id) }
+
+    pub fn fresh(&self, id: Id) -> bool {
+        family_step::fresh_member(self.members.contains_key(&id), self.retired.contains_key(&id))
     }
 
     pub fn len(&self) -> usize { self.members.len() }
@@ -404,8 +360,8 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// Once the direct parent retires, list the child under each ancestor
     /// so a walk of the living family cannot miss the orphaned branch.
     pub fn listed_under(&self, child: Id, parent: Id) -> bool {
-        self.parent_cut(child).is_some_and(|source| family_w30_step::listed(
-            source.database == parent, self.retired_member(source.database), self.descends_from(child, parent),
+        self.fork_source(child).is_some_and(|source| family_w30_step::listed(
+            source.database == parent, self.retired.contains_key(&source.database), self.descends_from(child, parent),
         ))
     }
 
@@ -452,7 +408,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     pub(super) fn retire(&mut self, id: Id) -> bool {
         let std::collections::btree_map::Entry::Occupied(slot) = self.members.entry(id) else { return false };
         let member = slot.remove();
-        self.retired.insert(id, Retirement { root: member.root, birth: member.origin.birth() });
+        self.retired.insert(id, Retirement { root: member.root, birth: member.origin });
         self.leave_roster(&member);
         true
     }
@@ -574,24 +530,13 @@ impl<A: FamilyWriters> FamilySet<A> {
         if !family_step::birth_slot(born, self.epoch, alone) || !self.fresh(id) { return None; }
         let ancestors = reopen_ancestors(id, root, &ancestry)?;
         let first = reopen_heads(born, self.epoch, &heads)?;
-        let origin = self.reopen_origin(id, root, &ancestors, first, origin)?;
+        let origin = Birth::reopen(id, root, origin)?;
+        if let Some(source) = origin.parent_cut() {
+            if !ancestors.contains(&source.database) || first <= source.position { return None; }
+        }
         self.roots.entry(root).or_default().insert(born, id);
         self.members.insert(id, Member { origin, authority: Authority::Unbound, root, born, ancestors, heads });
         Some(())
-    }
-
-    /// `first` is the first head that the member still lists.
-    fn reopen_origin(
-        &mut self, id: Id, root: Id, ancestors: &BTreeSet<Id>, first: u64, (feed_key, parent): StoredOrigin<StoredFork>,
-    ) -> Option<Origin> {
-        let Some((database, position, time, fork)) = parent else {
-            return (id == root).then_some(Origin::Root { feed_key });
-        };
-        if !ancestors.contains(&database) || !family_w30_step::cut_is_whole(position, time.is_some()) || first <= position { return None; }
-        let source = FamilyCut { database, position, time };
-        let Some(fork) = fork else { return feed_key.is_none().then_some(Origin::Kept(source)); };
-        let kind = if fork { ForkKind::Continue } else { ForkKind::WholeBranch };
-        Some(Origin::Fork { source, kind, feed_key })
     }
 
     /// Whether every parent and ancestor that the directory names is one that it can account for.
@@ -639,17 +584,17 @@ impl<A: FamilyWriters> Turn<'_, A> {
     #[cfg(test)]
     fn birth(&mut self, id: Id, parent: Option<Id>, head: u64) -> Result<(), Anomaly> {
         let origin = match parent {
-            None => Origin::Root { feed_key: None },
-            Some(database) => Origin::Kept(FamilyCut { database, position: 0, time: None }),
+            None => Birth::Root { feed_key: None },
+            Some(database) => Birth::Fork { source: FamilyCut { database, position: 0, time: None }, feed_key: None },
         };
         self.insert(id, head, origin, Authority::Unbound)
     }
 
-    fn register(&mut self, db: &MemoryDatabase, origin: Origin) -> Result<(), Anomaly> {
+    fn register(&mut self, db: &MemoryDatabase, origin: Birth) -> Result<(), Anomaly> {
         self.insert(db.id, db.head, origin, Authority::bind(db, A::MODE)?)
     }
 
-    fn insert(&mut self, id: Id, head: u64, origin: Origin, authority: Authority) -> Result<(), Anomaly> {
+    fn insert(&mut self, id: Id, head: u64, origin: Birth, authority: Authority) -> Result<(), Anomaly> {
         let born = self.epoch;
         let (root, ancestors) = match origin.parent_cut() {
             None => (id, BTreeSet::new()),
@@ -721,7 +666,7 @@ fn retirement(last: Timestamp, clock: LocalClock, hold: Option<Timestamp>) -> Re
     Ok(DropTiming { ordered_at: Timestamp(tick).max(admitted_at), unreadable_by })
 }
 
-pub struct KeptCopy {
+pub struct ForkChild {
     pub id: [u8; 16],
     pub token_key: [u8; 32],
 }
@@ -746,14 +691,14 @@ impl MemoryDatabase {
 
     /// A named child starts with one native control frame. Its birth never installs
     /// a user global, a retry receipt, or an external time witness.
-    pub fn fork_with_birth(&self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare) -> Result<Self, Anomaly> {
+    pub fn fork_with_birth(&self, id: Id, at: u64, token_key: [u8; 32]) -> Result<Self, Anomaly> {
         self.require_detached_lifecycle()?;
         let mut family = self.erasures.lock().expect("memory erase ledger");
-        self.fork_with_birth_locked(id, at, token_key, share, &mut family, None)
+        self.fork_with_birth_locked(id, at, token_key, &mut family, None)
     }
 
     pub(super) fn fork_with_birth_locked(
-        &self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare, family: &mut super::purge::Family,
+        &self, id: Id, at: u64, token_key: [u8; 32], family: &mut super::purge::Family,
         now: Option<Timestamp>,
     ) -> Result<Self, Anomaly> {
         let basis = self.open_retained(rtdb_history::basis::BasisSelector::Exact(rtdb_value::coord::Version(at)))?;
@@ -763,7 +708,7 @@ impl MemoryDatabase {
             .map(Timestamp).ok_or_else(|| invalid("Child birth time exhausted"))?;
         let position = rtdb_history::basis::line_start(1, Some(self.head))
             .ok_or_else(|| invalid("Child birth position exhausted"))?;
-        let mut child = self.fork_locked(id, at, token_key, share, retained, family, now)?;
+        let mut child = self.fork_locked(id, at, token_key, retained, family, now)?;
         let mut state = child.state.as_ref().clone();
         state.time = Some(stamp);
         child.publish(position, state, super::Effects::default(), &super::ancestry::Step::Control);
@@ -876,12 +821,10 @@ mod tests {
         directory.register_root(&db, None).unwrap();
         directory.epoch = u64::MAX;
         let before = db.export_full_snapshot_bytes().unwrap();
-        let outcome = directory.restore(&mut db, original, None).unwrap();
-        assert!(outcome.marker.is_none() && outcome.copy.is_none());
+        let outcome = directory.restore(&mut db, original).unwrap();
+        assert!(outcome.marker.is_none());
         assert!(db.restore(0, Timestamp::MIN).is_err());
         assert!(db.drop_database().is_err());
-        assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
-        assert!(directory.restore(&mut db, original, Some(KeptCopy { id: [2; 16], token_key: [2; 32] })).is_err());
         assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
     }
 
@@ -903,7 +846,7 @@ mod tests {
             assert!(directory.trim_member(other).is_err());
             assert!(directory.fork_members([&*other]).is_err());
             assert!(directory.export_full_snapshot_bytes([&*other]).is_err());
-            assert!(directory.restore(other, db.family_cut(), None).is_err());
+            assert!(directory.restore(other, db.family_cut()).is_err());
             assert!(directory.drop_member(other).is_err());
         }
         let mut swapped = db.fork_snapshot();
@@ -932,7 +875,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_copy_preserves_the_prior_head_across_rewind_and_reopen() {
+    fn an_explicit_fork_preserves_the_prior_head_across_rewind_and_reopen() {
         let (root, child) = ([1; 16], [2; 16]);
         let mut db = MemoryDatabase::create(root, [7; 32]);
         let mut directory = Families::default();
@@ -940,57 +883,17 @@ mod tests {
         let genesis = db.family_cut();
         directory.control(&mut db, |db| db.publish_control(1, Timestamp(23))).unwrap();
         let prior = db.family_cut();
-        let decision = directory.restore(&mut db, genesis, Some(KeptCopy { id: child, token_key: [8; 32] })).unwrap();
+        let copy = directory.fork(&db, prior.position, ForkChild { id: child, token_key: [8; 32] }).unwrap();
+        let decision = directory.restore(&mut db, genesis).unwrap();
         assert_eq!(decision.source, prior);
         assert_eq!(decision.source.rewind_time(), db.restore_history().last().unwrap().marker_commit);
-        let mut copy = decision.copy.unwrap();
         let bytes = directory.export_full_snapshot_bytes([&db, &copy]).unwrap();
         let keys = BTreeMap::from([(root, [7; 32]), (child, [8; 32])]);
-        let (mut opened, members) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
-        assert_eq!(opened.parent_cut(root), None);
-        assert_eq!(opened.parent_cut(child), Some(prior));
-        assert!(opened.matches_restore_source(genesis, decision.source, Some(child)));
-        assert!(opened.matches_restore_source(prior, decision.source, Some(child)));
-        assert!(!opened.matches_restore_source(genesis, genesis, Some(child)));
-        assert!(!opened.matches_restore_source(genesis, FamilyCut { time: Some(Timestamp(22)), ..prior }, Some(child)));
-        assert!(!opened.matches_restore_source(FamilyCut { database: child, ..genesis }, prior, None));
-        assert_eq!(opened.fork_source(child), None);
-        assert!(opened.listed_under(child, root));
-        assert!(!opened.matches_fork(&members[&child], prior, ForkShare::Branch, None).unwrap());
-        for wrong in [FamilyCut { database: child, ..prior }, FamilyCut { time: Some(Timestamp(24)), ..prior }] {
-            opened.members.get_mut(&child).unwrap().origin = Origin::Kept(wrong);
-            assert!(opened.export_full_snapshot_bytes(members.values()).is_err());
-        }
-        directory.drop_member(&mut copy).unwrap();
-        let retired = Families::reopen(&directory.snapshot().unwrap()).unwrap();
-        assert!(retired.matches_restore_source(genesis, prior, Some(child)));
-        assert!(!retired.matches_restore_source(genesis, genesis, Some(child)));
-        assert!(!retired.listed_under(child, root));
-    }
-
-    #[test]
-    fn a_kept_head_copy_is_not_an_attached_successor() {
-        let root = [1; 16];
-        let mut db = MemoryDatabase::create(root, [9; 32]);
-        let original = db.family_cut();
-        let mut directory = Families::default();
-        directory.register_root(&db, None).unwrap();
-        let copy = || Some(KeptCopy { id: [2; 16], token_key: [8; 32] });
-        assert!(db.restore_with_copy(1, Timestamp(1), copy()).is_err());
-        assert_eq!(db.family_cut(), original);
-        let outcome = directory.restore(&mut db, original, copy()).unwrap();
-        let child = outcome.copy.unwrap();
-        assert!(outcome.marker.is_none());
-        assert_eq!(db.family_cut(), original);
-        assert_eq!(directory.epoch(), 2);
-        assert_eq!(child.cut().basis.position(), 1);
-        assert!(child.receipts.is_empty());
-        assert!(child.named_global_history.is_empty());
-        assert!(directory.restore(&mut db, original, copy()).is_err());
-        assert_eq!(directory.epoch(), 2);
-        assert!(matches!(directory.seal_successor(db.standalone_writer(), original, child.standalone_writer(), transition::TerminalRetention::NONE),
-            Err(transition::SealError::WrongParent(None))));
-        assert!(!db.is_terminal());
+        let (opened, members) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
+        assert_eq!(opened.fork_source(root), None);
+        assert_eq!(opened.fork_source(child), Some(prior));
+        assert_eq!(opened.len(), 2);
+        assert_eq!(members[&child].family_cut(), copy.family_cut());
     }
 
     #[test]
@@ -1000,19 +903,19 @@ mod tests {
         let mut db = MemoryDatabase::create(root, [7; 32]);
         let mut directory = Families::default();
         directory.register_root(&db, None).unwrap();
-        let next = directory.fork(&db, 0, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Continue).unwrap();
+        let next = directory.fork(&db, 0, ForkChild { id: child, token_key: [8; 32] }).unwrap();
         assert!(directory.fork_members([&db]).is_err());
         let (mut detached, mut copies) = directory.fork_members([&db, &next]).unwrap();
         let copy = &copies[&root];
         let closing = copy.family_cut();
         assert!(directory.seal_successor(copy.standalone_writer(), closing, copies[&child].standalone_writer(), transition::TerminalRetention::NONE).is_err());
         assert_eq!(detached.seal_successor(copy.standalone_writer(), closing, copies[&child].standalone_writer(), transition::TerminalRetention::NONE).unwrap(), db.cut());
-        assert!(detached.restore(copies.get_mut(&root).unwrap(), closing, None).is_err());
-        assert!(directory.restore(&mut db, closing, None).is_ok());
+        assert!(detached.restore(copies.get_mut(&root).unwrap(), closing).is_err());
+        assert!(directory.restore(&mut db, closing).is_ok());
     }
 
     #[test]
-    fn simultaneous_restore_and_birth_survive_capture_and_parent_retirement() {
+    fn simultaneous_control_and_birth_survive_capture_and_parent_retirement() {
         let (root, child, grandchild) = ([1; 16], [2; 16], [3; 16]);
         let mut directory = Families::default();
         directory.begin().unwrap().birth(root, None, 2).unwrap();
