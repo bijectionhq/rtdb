@@ -1,15 +1,15 @@
 //! What a keyring's slot says to its callers.
 
-use crate::{key_state::KeyState, ring_step::{bind, copies, look}, swap_answer::HomeRefusal};
+use crate::{key_state::KeyState, ring_step::{bind, copies, created}, swap_answer::HomeRefusal};
 use vstd::prelude::*;
 
 verus! {
 
-/// The fence is live bytes, and never told as a destroyed keyring.
-fn a_fence_is_no_tombstone()
+/// A keyring that stands is never told as a destroyed one, whoever wrote it.
+fn a_standing_keyring_is_not_punctured(won: bool)
 {
-    let found = look(KeyState::Live, true);
-    assert(found is Fenced);
+    let found = created(KeyState::Live, won);
+    assert(!(found is Punctured));
 }
 
 /// No refusal but the key home's own answer says that there is no keyring.

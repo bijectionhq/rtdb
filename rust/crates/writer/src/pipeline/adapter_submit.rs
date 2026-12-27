@@ -224,7 +224,7 @@ impl WriteView<'_> {
         let failed = |error| Err(rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)));
         match seat.writer.committed_seal_holding(at).await {
             Ok(seal) => return sealed(seal),
-            Err(Refusal::NotFound | Refusal::Needed { .. } | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => {}
+            Err(Refusal::NotFound | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => {}
             Err(error) => return failed(error),
         }
         match seat.log.seal_holding_on(holding, at, holding_end).await {

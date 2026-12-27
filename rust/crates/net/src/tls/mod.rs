@@ -9,7 +9,7 @@ use rustls::{ClientConfig, ServerConfig, server::Acceptor};
 use rustls_pki_types::ServerName;
 use tokio_rustls::{LazyConfigAcceptor, TlsAcceptor, TlsConnector};
 
-use logkeeper_net::WireStream;
+use bijection_effects::WireStream;
 use crate::{NetStream, TlsFacts, errors::{TLS_ACCEPT_FAILED, TLS_DIAL_FAILED}, timeout};
 
 pub enum Acceptance {

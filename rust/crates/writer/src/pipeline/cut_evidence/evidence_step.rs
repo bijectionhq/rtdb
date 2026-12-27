@@ -70,16 +70,15 @@ pub fn evidence_uses_memory(is_parked: bool) -> bool {
 /// Whether a writer refusal to re-sign a batch is a definitive answer (rather than an unreadable error).
 #[cfg_attr(verus_keep_ghost, verus_spec(final_answer =>
     ensures
-        final_answer == (not_found || needed || uncommitted || fenced || not_writer),
+        final_answer == (not_found || uncommitted || fenced || not_writer),
 ))]
 pub fn signs_no_more_refusal(
     not_found: bool,
-    needed: bool,
     uncommitted: bool,
     fenced: bool,
     not_writer: bool,
 ) -> bool {
-    not_found || needed || uncommitted || fenced || not_writer
+    not_found || uncommitted || fenced || not_writer
 }
 
 /// Whether fold metadata indicates this database was born from another database (fork edge or loss successor).

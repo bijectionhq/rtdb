@@ -1,4 +1,4 @@
-//! The bytes of a keyring behind its layout: four runs of entries, each behind its count.
+//! The bytes of a keyring behind its layout and its swap floor: four runs of entries, each behind its count.
 //!
 //! An entry is a head and a tail of fixed widths, with a text behind its length between them where its run has one. Every
 //! number is big-endian, so the order of the bytes of a head is the order of its numbers. The punctures, the successors and
@@ -100,7 +100,7 @@ pub(super) open spec fn run_written(shape: Shape, entries: Seq<Parts>) -> Seq<u8
     bytes32(entries.len() as u32) + entries_written(shape, entries)
 }
 
-/// The stored form of a keyring behind its layout.
+/// The stored form of a keyring behind its layout and its swap floor.
 pub(super) open spec fn written(stored: Stored) -> Seq<u8> {
     run_written(NODES, all_parts(stored.nodes@)) + run_written(PUNCTURES, all_parts(stored.punctures@))
         + run_written(SUCCESSORS, all_parts(stored.successors@)) + run_written(NAMES, all_parts(stored.names@))

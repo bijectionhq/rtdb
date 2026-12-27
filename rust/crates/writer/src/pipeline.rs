@@ -971,7 +971,7 @@ impl WriterCore {
     /// see the position, or the position is not installed. A read-only seat of a process that writes nothing asks a pool
     /// node for it here on each refresh; what it reads at one refresh is one read's, so only a replica watches the lapse.
     async fn install_committed(&mut self, state: Committed, observed: rtdb_log::segment_log::Observed) -> Result<()> {
-        let state = state.with_frame_facts(self.db_log.facts());
+        let state = state.with_log_shape(&self.db_log);
         let head = state.head;
         observed.serve(head).await?;
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());

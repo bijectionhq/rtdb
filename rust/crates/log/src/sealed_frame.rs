@@ -40,7 +40,7 @@ impl FrameProof {
         Ok(bytes)
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
+    pub fn decode(bytes: &[u8], replication: Replication) -> Result<Self> {
         let mut reader = Reader::new(bytes);
         let index = reader.u64_be().map_err(|_| malformed())?;
         let count = reader.u8().map_err(|_| malformed())?;
@@ -50,7 +50,7 @@ impl FrameProof {
         Ok(Self {
             opening: FrameOpening::decode(reader.left())?,
             path: PlainCommitmentPath { index, siblings },
-            replication: Replication::Standard,
+            replication,
         })
     }
 
@@ -269,8 +269,9 @@ pub struct SealedBirth {
 impl SealedBirth {
     pub fn authenticates_fork_birth(
         proof: &[u8], database: [u8; 16], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,
+        replication: Replication,
     ) -> Result<bool> {
-        let birth = Self::decode(proof)?;
+        let birth = Self::decode_with_replication(proof, replication)?;
         Ok(birth.forked(facts)?.is_some_and(|fork| fork.child().0 == database
             && match fork.point() {
                 Some(point) => point.cut.basis.version() == version && point.time_micros() == time_micros,
@@ -617,7 +618,7 @@ pub(crate) mod tests {
             let sealed = batch.clone().take(Lsn(at)).unwrap();
             assert_eq!(sealed.position().unwrap(), Lsn(at));
             assert_eq!(sealed.home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap(), super::Version(at + 20));
-            assert_eq!(super::FrameProof::decode(&sealed.frame.encode().unwrap()).unwrap(), sealed.frame);
+            assert_eq!(super::FrameProof::decode(&sealed.frame.encode().unwrap(), logkeeper_contract::Replication::Standard).unwrap(), sealed.frame);
             assert_eq!(sealed.digest(), opening.header.digest());
             sealed.verify().unwrap();
         }

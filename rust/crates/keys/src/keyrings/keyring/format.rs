@@ -17,7 +17,7 @@ use super::{
 };
 
 /// The keyring format this build writes and the highest it reads.
-pub const KEYRING_FORMAT: u32 = 3;
+pub const KEYRING_FORMAT: u32 = 4;
 
 /// What replaces `leaf`'s page for the databases in `scope`: entry `page` of the patch object `patch`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -33,6 +33,8 @@ pub struct Successor {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keyring {
+    /// Every swap generation up to this one is closed: no erase at or below it changes the keyring. It only rises.
+    pub(super) closed_through: u64,
     pub(super) cover: Cover,
     pub(super) punctures: BTreeSet<Subtree>,
     pub(super) successors: BTreeMap<Leaf, BTreeSet<Successor>>,
@@ -92,6 +94,7 @@ fn subtree_head(at: Subtree) -> [u8; 9] {
 
 fn encode(keyring: &Keyring) -> Result<Vec<u8>> {
     let mut out = step::leaf_layout(OBJECT_BITS, PAGE_BITS).to_vec();
+    out.extend(keyring.closed_through.to_be_bytes());
     let nodes: Vec<_> = keyring.cover.nodes.iter().map(|node| (subtree_head(node.at), node)).collect();
     put_run(&mut out, NODES, nodes.len(), nodes.iter()
         .map(|(head, node)| Entry { head, text: &[], tail: node.seed.as_bytes() }))?;
@@ -163,6 +166,7 @@ fn decode(bytes: &[u8]) -> Result<Keyring> {
             "a keyring leaf layout this build does not read".into(),
         ));
     }
+    let closed_through = input.u64_be().map_err(cut)?;
     let stored = stored::read(input.left()).map_err(|unsound| corrupt(match unsound {
         Unsound::Truncated => "a keyring body is truncated",
         Unsound::Trailing => "trailing bytes after a keyring",
@@ -188,6 +192,7 @@ fn decode(bytes: &[u8]) -> Result<Keyring> {
     let cover = Cover::from_nodes(nodes);
     exclude_punctures(&cover, &punctures)?;
     Ok(Keyring {
+        closed_through,
         cover,
         punctures,
         successors,
@@ -214,6 +219,7 @@ mod tests {
     fn keyring() -> Keyring {
         let leaf = |page| Leaf { object: 1, page };
         Keyring {
+            closed_through: 15,
             cover: Cover::from_nodes(Vec::new()),
             punctures: [2, 1].map(|page| Subtree::page(leaf(page)).unwrap()).into(),
             // The order of the texts is not that of their lengths, which stand before them.
@@ -265,9 +271,9 @@ mod tests {
             let refused = decode(&other).unwrap_err();
             assert!(matches!(&refused, Error::Corrupt(why) if why.contains("out of order")), "{refused:?}");
         }
-        // The two punctures stand behind the layout and the counts of the nodes and of them.
+        // The two punctures stand behind the layout, the swap floor and the counts of the nodes and of them.
         let mut turned = bytes.clone();
-        let (first, second) = turned[10..28].split_at_mut(9);
+        let (first, second) = turned[18..36].split_at_mut(9);
         first.swap_with_slice(second);
         assert!(decode(&turned).is_err());
     }

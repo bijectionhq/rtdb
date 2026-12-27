@@ -1,4 +1,4 @@
-import Logkeeper.Fold
+import RTDB.Log.ReplayOrder
 import RTDB.Reclaim.Native
 import RTDB.Reclaim.ReaderDuty
 import RTDB.System.Multi.ReaderCensus
@@ -8,7 +8,7 @@ set_option autoImplicit false
 
 namespace RTDB.System.Multi.ReaderRelease
 
-open _root_.Logkeeper.Fold.Fold
+open RTDB.Log.ReplayOrder (afterTrim)
 
 /-- The guarded subtraction in replay_order::after_trim is reached only for
 a positive floor. An anchor at any other position requires a fresh open. -/

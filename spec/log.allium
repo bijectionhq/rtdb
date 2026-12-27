@@ -1691,7 +1691,11 @@ invariant DeclaredLossCoversSuffix {
 -- A scheduled turn, cursor advance or listing cannot acknowledge retirement or pay a lease.
 -- An advancing trim or successful read does not prove retirement.
 -- `Punctured` (a retired `K_S`) proves `HistoryRelease::Dropped`, `Lapsed` (a live or absent `K_S`) reports `HistoryLossEvidence::Lapsed`, and a pending retirement arrives as retryable `Unreachable`.
--- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::carry_hot_annex`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::Uncommitted` only while the reserved position exceeds the end of an active segment.
+-- A seal over a Hot head that reserves a row-deadline append fences the segment first, decides the reservation at that end, and names the settled annex in its envelope.
+-- The seal goes over exactly the version whose annex was read, so a later annex write refuses it and the settlement runs again.
+-- An in-place roll does the same where the head reserves an append, and otherwise leaves the annex to Logkeeper, which carries it unread.
+-- A quarantine recovery ends the segment at the held batch and keeps the annex, and the reservation of the recovered segment is settled on the successor.
+-- Row-deadline settlement (`decided_row_deadline_roots`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::Uncommitted` only while the reserved position exceeds the end of an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.
 -- `probe_parked_retirement` returns best-effort `opened: Some(segment)` when a regionally tombstoned parked segment's genesis is still readable on keepers so callers can inspect older unretired predecessors without blocking recovery when genesis is gone.
 

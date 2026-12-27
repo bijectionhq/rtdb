@@ -5,7 +5,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "fork birth evidence authenticates a logical version": "pub fn authenticates_fork_birth\\(\\s*proof: &\\[u8\\], database: \\[u8; 16\\], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,\\s*\\) -> Result<bool>[\\s\\S]*?birth\\.forked\\(facts\\)\\?[\\s\\S]*?point\\.cut\\.basis\\.version\\(\\) == version"
+        "fork birth evidence authenticates a logical version": "pub fn authenticates_fork_birth\\(\\s*proof: &\\[u8\\], database: \\[u8; 16\\], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,\\s*replication: Replication,\\s*\\) -> Result<bool>[\\s\\S]*?birth\\.forked\\(facts\\)\\?[\\s\\S]*?point\\.cut\\.basis\\.version\\(\\) == version"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "restore forwards its typed cut into birth evidence": "RestoreCutProof::ForkBirth\\(proof\\) => SealedBirth::authenticates_fork_birth\\(proof, database, version, time_micros, facts\\)\\?"
+        "restore forwards its typed cut into birth evidence": "RestoreCutProof::ForkBirth\\(proof\\) => SealedBirth::authenticates_fork_birth\\(proof, database, version, time_micros, facts, replication\\)\\?"
       }
     },
     {

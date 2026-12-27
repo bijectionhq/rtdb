@@ -4131,7 +4131,7 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
 /// `kept`, the exact seal and the frame of a terminal cut: the frame is the one at `at`, and opens under the seal.
 fn kept_seal(kept: Option<rtdb_cell_records::standing::KeptSeal>, at: u64) -> logkeeper_contract::BatchSeal {
     let kept = kept.expect("a kept seal and its frame");
-    let frame = kept.opened().unwrap();
+    let frame = kept.opened(rtdb_log::physical::Replication::Standard).unwrap();
     assert_eq!(frame.position().unwrap(), Lsn(at), "the frame at the cut");
     frame.verify().unwrap();
     exact_seal(Some(kept.seal), at)

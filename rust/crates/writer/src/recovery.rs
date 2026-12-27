@@ -662,7 +662,7 @@ impl Withdrawn {
             Err(anomaly) => return Err(ResealRefused { anomaly, withdrawn: Some(self) }),
         };
         let Withdrawn { log, writer } = self;
-        let writer = match writer.reseal(published.map(PublishedCheckpoint::into_checkpoint)).await {
+        let writer = match log.reseal(writer, published.map(PublishedCheckpoint::into_checkpoint)).await {
             Ok(writer) => writer,
             Err(failed) => {
                 // No fence sent by this call says nothing about a rival's successful seal.

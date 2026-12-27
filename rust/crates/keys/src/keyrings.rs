@@ -46,7 +46,7 @@ pub use lineage_secrets::{HomeMedium, LineageSecrets, PublicationKeyHome, Replic
 pub(crate) use lineage_secrets::held_state;
 pub use page::PageKey;
 use edit_step::SuccessorStep;
-use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};
+use keyring::{KeyringName, Keyrings, Mutation, Settled, SwapClosure, UpdateOutcome};
 use ordinal_step::Stored;
 use ring_step::{Bind, Copies};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
@@ -315,20 +315,20 @@ impl UnitKeyrings {
 
     /// Fence registered swaps without waiting on the very lease slot a paused sender may hold.
     /// Only a completed follow yields evidence. None leaves the same closure owed on restart.
-    pub async fn close_swaps(
-        &self, ring: KeyringId, through: std::num::NonZeroU64,
-    ) -> Result<Option<keyhome::Closure<'_>>> {
-        Self::closure_result(ring, self.keyrings.close_swaps(ring.lineage, &keyring_name(ring.keyring), through).await)
+    pub async fn close_swaps(&self, ring: KeyringId, through: std::num::NonZeroU64) -> Result<Option<ClosedSwaps>> {
+        let result = self.keyrings.close_swaps(ring.lineage, &keyring_name(ring.keyring), through).await;
+        Ok(Self::closure_result(ring, result)?.map(|closure| ClosedSwaps { ring, through, closure }))
     }
 
-    /// After closing the entire cohort, confirm this exact ring's current primary revision.
-    pub async fn confirm_swaps(
-        &self, ring: KeyringId, through: std::num::NonZeroU64, closure: &keyhome::Closure<'_>,
-    ) -> Result<bool> {
+    /// After closing the entire cohort, confirm that both regions hold the closure in the current revision of its keyring.
+    /// A keyring that was gone when it closed stays gone.
+    pub async fn confirm_swaps(&self, closed: &ClosedSwaps) -> Result<bool> {
+        let &ClosedSwaps { ring, through, closure } = closed;
+        if closure == SwapClosure::Gone { return Ok(true); }
         if rtdb_effects::buggify!("keys::delay_swap_confirmation") {
             rtdb_effects::yield_now().await;
         }
-        let result = self.keyrings.confirm_swaps(ring.lineage, &keyring_name(ring.keyring), through, closure).await;
+        let result = self.keyrings.confirm_swaps(ring.lineage, &keyring_name(ring.keyring), through).await;
         Ok(Self::closure_result(ring, result)?.is_some())
     }
 
@@ -757,10 +757,7 @@ impl UnitKeyrings {
 
     /// Destroys `ring` whatever it opens, for a test. In production only [`CondemnedRing`] does.
     #[cfg(any(test, feature = "test-support"))]
-    pub async fn retire(&self, ring: KeyringId) -> Result<()> { self.finish_retirement(ring).await }
-
-    /// Writes the tombstone of `ring`, whose seeds a [`CondemnedRing`] already replaced by the fence.
-    async fn finish_retirement(&self, ring: KeyringId) -> Result<()> {
+    pub async fn retire(&self, ring: KeyringId) -> Result<()> {
         let slot = self.leases.slot(ring);
         let _guard = slot.lock().await;
         slot.clear();
@@ -770,6 +767,15 @@ impl UnitKeyrings {
     }
 
 
+}
+
+/// The evidence that both regions hold the closure of the swaps of one keyring through one generation. Only
+/// [`UnitKeyrings::close_swaps`] makes it, so a confirmation asks for exactly what was closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClosedSwaps {
+    ring: KeyringId,
+    through: std::num::NonZeroU64,
+    closure: SwapClosure,
 }
 
 /// A serving-region erase and the result of its attempt to follow in the recovery region.
@@ -1653,7 +1659,7 @@ mod tests {
         clock.advance(Duration::from_secs(16 * 60));
         let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock);
         let closure = restarted.close_swaps(seal.ring(), generation).await.unwrap().unwrap();
-        assert!(matches!(closure.state(), keyhome::Closed::Live { closed_through: 15, .. }));
+        assert_eq!(closure.closure, SwapClosure::Floor(15));
         bucket.resume.notify_one();
         assert!(matches!(pending.await.unwrap(), Err(Error::SwapGenerationClosed { closed_through: 15, .. })));
         assert!(matches!(keys.erase(seal.ring(), generation, &edits).await, Err(Error::SwapGenerationClosed { closed_through: 15, .. })));
@@ -2254,8 +2260,8 @@ mod tests {
         recovery.refusing.store(false, Ordering::SeqCst);
         let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), Arc::clone(keys.clock()));
         let closure = restarted.close_swaps(seal.ring(), generation).await.unwrap().unwrap();
-        assert!(matches!(closure.state(), keyhome::Closed::Live { closed_through: 15, .. }));
-        assert!(restarted.confirm_swaps(seal.ring(), generation, &closure).await.unwrap());
+        assert_eq!(closure.closure, SwapClosure::Floor(15));
+        assert!(restarted.confirm_swaps(&closure).await.unwrap());
         assert_eq!(closed, held(&recovery.inner, seal.ring()).await);
         let current = keys.fresh(&object, seal).await.unwrap();
         assert!(current.is_punctured(Leaf { object: 0, page: 0 }));
@@ -2273,7 +2279,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn closure_confirms_only_its_ring_and_follows_a_later_maintenance_edit() {
+    async fn a_later_maintenance_edit_keeps_the_swap_floor_and_confirmation_follows_it() {
         let (keys, serving, recovery, _) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keys), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/settle/1").unwrap();
@@ -2282,20 +2288,46 @@ mod tests {
         let ring = seal.ring();
         let generation = std::num::NonZeroU64::new(15).unwrap();
         let closed = keys.close_swaps(ring, generation).await.unwrap().unwrap();
-        let other = KeyringId { lineage: LineageId([9; 16]), ..ring };
-        assert!(keys.confirm_swaps(other, generation, &closed).await.is_err());
-        assert!(keys.confirm_swaps(ring, std::num::NonZeroU64::new(16).unwrap(), &closed).await.is_err());
         recovery.refusing.store(true, Ordering::SeqCst);
         assert!(keys.puncture_object(&object, seal).await.is_err());
         assert_ne!(held(&serving, ring).await, held(&recovery.inner, ring).await);
-        assert!(matches!(keys.confirm_swaps(ring, generation, &closed).await, Err(Error::KeyHomeUnsettled { .. })));
+        assert_eq!(keys.swap_closed_through(ring).await.unwrap(), 15);
+        assert!(matches!(keys.confirm_swaps(&closed).await, Err(Error::KeyHomeUnsettled { .. })));
         recovery.refusing.store(false, Ordering::SeqCst);
-        assert!(keys.confirm_swaps(ring, generation, &closed).await.unwrap());
+        assert!(keys.confirm_swaps(&closed).await.unwrap());
         assert_eq!(held(&serving, ring).await, held(&recovery.inner, ring).await);
         keys.retire(ring).await.unwrap();
         let retired = keys.close_swaps(ring, generation).await.unwrap().unwrap();
-        assert_eq!(retired.state(), keyhome::Closed::Retired);
-        assert!(keys.confirm_swaps(ring, generation, &retired).await.unwrap());
+        assert_eq!(retired.closure, SwapClosure::Gone);
+        assert!(keys.confirm_swaps(&retired).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_keyring_retired_before_it_stood_takes_no_late_create_even_without_its_family_key() {
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let claims = RingClaims::read(false, Observed::now());
+        for family_gone in [false, true] {
+            let ring = KeyringId { lineage: LineageId([7; 16]), keyring: [u8::from(family_gone); 16] };
+            keys.lineages().create(ring.lineage).await.unwrap();
+            let late = Keyring::new(keys.entropy().as_ref()).unwrap();
+            if family_gone { keys.lineages().delete(ring.lineage).await.unwrap(); }
+            let absent = keys.inventory(ring).await.unwrap().unwrap();
+            assert!(absent.names().is_none());
+            given_up(absent, claims).retire().await.unwrap();
+            assert_eq!(keys.settle(ring).await.unwrap(), KeyringRegions::Retired);
+            assert!(matches!(keys.keyrings.create(ring.lineage, &keyring_name(ring.keyring), late).await, Err(keyhome::Error::Punctured)));
+        }
+    }
+
+    #[tokio::test]
+    async fn swaps_of_a_destroyed_family_are_closed() {
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let ring = KeyringId { lineage: LineageId([7; 16]), keyring: [1; 16] };
+        keys.ensure_keyring(ring).await.unwrap();
+        keys.lineages().delete(ring.lineage).await.unwrap();
+        let closed = keys.close_swaps(ring, std::num::NonZeroU64::new(15).unwrap()).await.unwrap().unwrap();
+        assert_eq!(closed.closure, SwapClosure::Gone);
+        assert_eq!(keys.swap_closed_through(ring).await.unwrap(), 0);
     }
 
     #[tokio::test]

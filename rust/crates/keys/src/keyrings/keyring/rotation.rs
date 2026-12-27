@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn a_failed_replacement_keeps_only_the_valid_prefix() {
         let mut ring = Keyring {
-            cover: Cover::from_nodes(Vec::new()), punctures: BTreeSet::new(),
+            closed_through: 0, cover: Cover::from_nodes(Vec::new()), punctures: BTreeSet::new(),
             successors: Default::default(), names: Default::default(),
         };
         let leaf = Leaf { object: 1, page: 2 };

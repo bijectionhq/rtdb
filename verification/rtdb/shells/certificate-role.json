@@ -15,8 +15,8 @@
         "rust/crates/identity/src/subject.rs"
       ],
       "require": {
-        "a certificate's role is the one that its names state": "let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, names_step::stated_access\\(read\\.access\\)\\)\\s*\\.ok_or_else\\(",
-        "an issued certificate states the access of its role": "if let Some\\(access\\) = pool_role::access\\(subject\\.role\\) \\{\\s*names\\.push\\(format!\\(\\\"\\{PREFIX\\}role:\\{\\}\\\", access\\.uri_value\\(\\)\\)\\);"
+        "a certificate's role is the one that its names state": "let role = pool_role::stated\\(scope\\.pool\\.kind\\(\\), named, access\\.map\\(Access::from\\)\\)\\s*\\.ok_or_else\\(",
+        "an issued certificate states the access of its role": "pool_role::access\\(subject\\.role\\)\\.map\\(\\|access\\| San::Role\\(access\\.into\\(\\)\\)\\),"
       }
     },
     {

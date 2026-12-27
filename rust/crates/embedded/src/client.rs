@@ -164,12 +164,10 @@ impl Client {
         Ok(Stopwatch { from: self.clock()?.now, started, monotonic: self.monotonic.clone() })
     }
 
-    pub(crate) fn confirm_clock(&self, about: Timestamp) -> bool {
+    pub(crate) fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
         let at = WallTime::from_micros(about.0);
-        self.run(move |log| async move { log.confirm_clock(at).await })
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or(false)
+        self.run(move |log| async move { log.confirm_clock(at).await })?
+            .map_err(|error| io::Error::other(format!("the log could not confirm the clock: {error:?}")))
     }
 
     /// Closes the keeper's files, so that the next opening need not ask for them.

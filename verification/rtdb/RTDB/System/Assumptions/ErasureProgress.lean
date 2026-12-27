@@ -88,19 +88,19 @@ theorem archive_completes_with_rotating_claims
   rw [Nat.add_sub_cancel, step (i + delay), same delay short, ite_eq_left success]
   exact Archive.useful_decreases _ pending
 
-open Logkeeper.KeyHome RTDB.Reclaim.Residual
+open Logkeeper.KeyHome RTDB.Reclaim.Residual RTDB.Reclaim.SwapFloor
 
 /-- The review's confirmed digest denotes the exact current registrations
-under X-1. Confirmed uses the actual scoped KeyHome receipts of this visit.
+under X-1. Confirmed uses the actual scoped closures of this visit.
 A stale resolver must pass both the current fold and the regional walk. -/
-theorem archive_refuses_stale_work {runs : Address → Run} {home barrier observed : Nat}
+theorem archive_refuses_stale_work {floor : List UInt8 → Nat} {runs : Address → Run} {home barrier observed : Nat}
     {targets : Nat → List Target} {current : Archive.Cohort} {work : Archive.Review}
     (unpaid : work.observed.members ≠ current.members ∨ work.observed.digest ≠ current.digest ∨
       work.observed.deadline ≠ current.deadline ∨ work.lower < current.deadline ∨
       (∃ db ∈ current.members, db ∉ work.frames ∨ db ∉ work.images) ∨
       ∃ t ∈ targets current.digest, ¬ Advances ((runs ⟨home, t.ring⟩).h barrier).primary
         ((runs ⟨home, t.ring⟩).h observed).secondary) :
-    ¬ (Archive.Ready current work ∧ Confirmed runs home (targets work.observed.digest) barrier observed) := by
+    ¬ (Archive.Ready current work ∧ Confirmed floor runs home (targets work.observed.digest) barrier observed) := by
   rintro ⟨⟨same, _, past, covered⟩, regional⟩
   rcases unpaid with members | digest | deadline | early | ⟨db, member, missing⟩ | ⟨t, member, lag⟩
   · exact members (congrArg Archive.Cohort.members same)
@@ -144,7 +144,9 @@ end RTDB.System.Assumptions
 namespace RTDB.Reclaim.Residual
 
 open RTDB.System
-open Logkeeper.KeyHome
+open Logkeeper.KeyHome SwapFloor
+
+variable {floor : List UInt8 → Nat}
 
 /-- The first exact member disposal among eligible committed entries.
 The end alone loses the position at which the evidence was recorded. -/
@@ -156,35 +158,34 @@ def disposalPositions (own : Nat) (eligible : List Nat) (disposed : Nat → Nat 
     (members : List Nat) : List Nat :=
   own :: members.filterMap fun db => (disposalSource eligible disposed db).map Prod.fst
 
-/-- One returned close, keyed by the original ring, with the result of its
+/-- One returned close, keyed by the original ring, with the times of its
 subsequent confirmation. A missing close has no entry in the receipt vector. -/
 structure RingVisit where
   first : Nat
   closed : Nat
-  refresh : Option (Nat × Nat)
+  confirmed : Option (Nat × Nat)
 
 def walkPaid (targets : List Target) (visit : Nat → Option RingVisit) : Bool :=
   let rings := (targets.map Target.ring).eraseDups
   let receipts := rings.filter fun ring => (visit ring).isSome
   decide (receipts.length = rings.length) &&
-    receipts.all fun ring => ((visit ring).bind RingVisit.refresh).isSome
+    receipts.all fun ring => ((visit ring).bind RingVisit.confirmed).isSome
 
 /-- Only observations actually returned by the two regional operations carry
 physical evidence. Enumeration and the full barrier are separate from that premise. -/
-def ObservedWalk (runs : Address → Run) (home : Nat) (targets : List Target)
+def ObservedWalk (floor : List UInt8 → Nat) (runs : Address → Run) (home : Nat) (targets : List Target)
     (barrier observed : Nat) (visit : Nat → Option RingVisit) : Prop :=
   ∀ ring v, visit ring = some v →
-    0 < floorFor ring targets ∧
-    CloseResult (floorFor ring targets) ((runs ⟨home, ring⟩).h v.first).primary ∧
-    Followed (runs ⟨home, ring⟩) v.first v.closed ∧
-    v.closed ≤ barrier ∧ ∀ read done, v.refresh = some (read, done) →
-      barrier ≤ read ∧ Refresh (runs ⟨home, ring⟩) v.first read done ∧ done ≤ observed
+    Closure floor (runs ⟨home, ring⟩) (floorFor ring targets) v.first v.closed ∧
+    v.closed ≤ barrier ∧ ∀ read done, v.confirmed = some (read, done) →
+      barrier ≤ read ∧ Confirmation floor (runs ⟨home, ring⟩) (floorFor ring targets) v.first read done ∧
+        done ≤ observed
 
 theorem walk_confirms_registered {runs : Address → Run} {home barrier observed : Nat}
     {targets : List Target} {visit : Nat → Option RingVisit}
-    (walk : ObservedWalk runs home targets barrier observed visit)
+    (walk : ObservedWalk floor runs home targets barrier observed visit)
     (paid : walkPaid targets visit = true) :
-    Confirmed runs home targets barrier observed := by
+    Confirmed floor runs home targets barrier observed := by
   intro t member
   have named : t.ring ∈ (targets.map Target.ring).eraseDups :=
     List.mem_eraseDups.mpr (List.mem_map.mpr ⟨t, member, rfl⟩)
@@ -196,12 +197,12 @@ theorem walk_confirms_registered {runs : Address → Run} {home barrier observed
   cases h : visit t.ring with
   | none => simp [h] at present
   | some v =>
-    obtain ⟨positive, result, followed, before, order⟩ := walk t.ring v h
-    cases checked : v.refresh with
+    obtain ⟨receipt, before, order⟩ := walk t.ring v h
+    cases checked : v.confirmed with
     | none => simp [h, checked] at refresh
     | some times =>
       obtain ⟨read, done⟩ := times
-      exact ⟨v.first, v.closed, read, done, ⟨positive, result, followed⟩, before, order read done checked⟩
+      exact ⟨v.first, v.closed, read, done, receipt, before, order read done checked⟩
 
 /-- A recorded RecoveryInStep for the current digest must come from the corresponding
 close and confirm walk. This is a producer premise, not a bucket observation at read time. -/
@@ -209,15 +210,16 @@ theorem disposal_source_followed {eligible : List Nat} {disposed : Nat → Nat �
     {member pos last own : Nat} {members : List Nat} {inStep : Nat → Bool}
     {runs : Address → Run} {home : Nat} {targets : Nat → List Target}
     {barrier observed : Nat → Nat} {t : Target}
+    (edited : ∀ ring, Edited floor (runs ⟨home, ring⟩))
     (used : disposalSource eligible disposed member = some (pos, last))
     (named : member ∈ members)
     (paid : (disposalPositions own eligible disposed members).all inStep = true)
     (producer : ∀ p, inStep p = true → ∃ visit,
-      ObservedWalk runs home (targets p) (barrier p) (observed p) visit ∧
+      ObservedWalk floor runs home (targets p) (barrier p) (observed p) visit ∧
       walkPaid (targets p) visit = true)
     (registered : t ∈ targets pos) :
     disposed pos member = some last ∧
-      ClosedThrough ((runs ⟨home, t.ring⟩).h (observed pos)).secondary (floorFor t.ring (targets pos)) := by
+      ClosedThrough floor ((runs ⟨home, t.ring⟩).h (observed pos)).secondary (floorFor t.ring (targets pos)) := by
   have included : pos ∈ disposalPositions own eligible disposed members := by
     unfold disposalPositions
     apply List.mem_cons_of_mem
@@ -237,7 +239,7 @@ theorem disposal_source_followed {eligible : List Nat} {disposed : Nat → Nat �
     subst ending
     obtain ⟨_, walk, complete⟩ := producer pos (List.all_eq_true.mp paid pos included)
     have confirmed := walk_confirms_registered walk complete
-    exact ⟨h, (regions_stay_closed confirmed registered (Nat.le_refl _)).2⟩
+    exact ⟨h, (regions_stay_closed edited confirmed registered (Nat.le_refl _)).2⟩
 
 /-- A member end alone cannot reconstruct the positions consumed by disposal_source_followed. -/
 theorem equal_member_ends_need_distinct_sources :
@@ -259,20 +261,21 @@ theorem image_release_safe {runs : Address → Run} {home : Nat} {registered cur
     {params : Params} {env : Environment}
     (shared : Assumptions params env)
     (reader : env.Process) (lease : Units.Duration)
-    (confirmed : Confirmed runs home registered barrier observed)
+    (edited : ∀ ring, Edited floor (runs ⟨home, ring⟩))
+    (confirmed : Confirmed floor runs home registered barrier observed)
     (sample : observed ≤ upper) (witness : lower ≤ now)
     (release : ImageRelease registered current previous upper (Assumptions.keyLeaseWait lease rate) lower)
     (before : requested ≤ observed) (covers : params.rateErrorPpm ≤ rate) (valid : rate ≤ 5000)
     (requestRead : env.clockRead reader requested) (useRead : env.clockRead reader now)
     (requestSample : env.monotonicReading reader requested = startNanos / 1000)
     (useSample : env.monotonicReading reader now = useNanos / 1000) :
-    (∀ t ∈ current, ∀ base, ¬ CanLand t.generation base ((runs ⟨home, t.ring⟩).h now).primary) ∧
+    (∀ t ∈ current, ∀ base, ¬ CanLand floor t.generation base ((runs ⟨home, t.ring⟩).h now).primary) ∧
     ¬ RTDB.Serve.Lease.valid startNanos useNanos (lease.microseconds * 1000) := by
   obtain ⟨rfl, past⟩ := release
   have reached := Nat.le_trans (Nat.le_max_right _ _) past
   constructor
   · intro t member base
-    have both := regions_stay_closed confirmed member (show observed ≤ now by omega)
+    have both := regions_stay_closed edited confirmed member (show observed ≤ now by omega)
     exact both.1.excludes (registered_covered member) base
   · exact Assumptions.regional_reader_expired shared reader lease before sample reached
       witness covers valid requestRead useRead requestSample useSample

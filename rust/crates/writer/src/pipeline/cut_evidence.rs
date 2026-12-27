@@ -1254,11 +1254,11 @@ struct ShownPort<'r, 'a> {
     end: BatchSeal,
 }
 
-/// Whether the writer's refusal to sign a batch again is its answer. After any other refusal it was not asked.
+/// Whether the writer's refusal to sign a batch again is its answer. After any other refusal it was not asked. A batch of an
+/// earlier segment is `NotFound`: the writer keeps no key for it.
 fn signs_no_more(refusal: &Refusal) -> bool {
     evidence_step::signs_no_more_refusal(
         matches!(refusal, Refusal::NotFound),
-        matches!(refusal, Refusal::Needed { .. }),
         matches!(refusal, Refusal::Uncommitted { .. }),
         matches!(refusal, Refusal::Fenced),
         matches!(refusal, Refusal::NotWriter),

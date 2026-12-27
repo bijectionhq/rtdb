@@ -1,4 +1,4 @@
-import Logkeeper.Keeper.DoubleBuffer
+import Logkeeper.Boundary
 import RTDB.System.Multi.FreshJournal
 import RTDB.System.Multi.FreshRegister
 
@@ -8,7 +8,7 @@ namespace RTDB.System.Multi.FreshDelivery
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition
-open _root_.Logkeeper.Keeper.DoubleBuffer (Queue Flight Install Barriers learned)
+open _root_.Logkeeper.Boundary.Wal
 open RecoveredImage
 open ThirdTenure (Keeper)
 open _root_.Logkeeper.ControlPackets (report)

@@ -136,15 +136,14 @@ theorem link_edited (current : LeafState) (over : List RTDB.Erase.PageSuccessors
 
 def baseStepOf : RTDB.Erase.PageSuccessors.BaseDecision → BaseStep
   | .send => .Send
-  | .retiring => .Retiring
   | .closed => .Closed
   | .exhausted => .Exhausted
   | .unsettled => .Unsettled
 
-theorem link_base_decision (retiring closed spent inDoubt : Bool) :
-    base_decision retiring closed spent inDoubt =
-      baseStepOf (RTDB.Erase.PageSuccessors.baseDecision retiring closed spent inDoubt) := by
-  cases retiring <;> cases closed <;> cases spent <;> cases inDoubt <;> rfl
+theorem link_base_decision (closed spent inDoubt : Bool) :
+    base_decision closed spent inDoubt =
+      baseStepOf (RTDB.Erase.PageSuccessors.baseDecision closed spent inDoubt) := by
+  cases closed <;> cases spent <;> cases inDoubt <;> rfl
 
 theorem link_swap_closed_spec (generation : Option Nat) (floor : Nat) :
     swap_closed_spec generation floor ↔ RTDB.Erase.PageSuccessors.swapClosed generation floor := by

@@ -3,6 +3,7 @@ import RTDB.Reclaim.CheckpointReplayClosure
 import RTDB.Reclaim.CheckpointSourceHandoff
 import RTDB.Reclaim.ReplicaTrimAdmission
 import RTDB.Reclaim.Safety
+import RTDB.Reclaim.SwapFloor
 
 namespace RTDB.Reclaim
 
@@ -854,7 +855,7 @@ theorem interrupted_reopen {run : Run} {p s retry done answer a b : Nat}
     (previous upper duration : Nat) :
     reopen run answer (some (a, b)) previous upper duration =
       if (run.h b).damaged then .pending else .untilTime (max previous (upper + duration)) := by
-  have terminalAt := (run.interrupted_close seen later).1
+  have terminalAt := run.interrupted_retirement seen later
   have primary := (follow.erased terminalAt (Nat.le_trans restart first)).1
   have secondary := (follow.erased terminalAt (Nat.le_trans restart second)).2
   cases damage : (run.h b).damaged <;>
@@ -1747,30 +1748,35 @@ theorem expired_claim_registered {target : Target} {targets : List Target}
   apply registered_covered
   exact inventory (by omega)
 
+open SwapFloor
+
+variable {floor : List UInt8 → Nat}
+
 /-- The sealed target names a domain-qualified ring path. The current open
 home belongs to the pass, never to the durable digest. Restart reissues
-all closes. First collect every followed receipt, then confirm each path
-using that same receipt. A terminal receipt admits a logical observation
+all closes. First collect every followed closure, then confirm each path.
+A closure of a keyring that was gone admits a logical observation
 at the barrier without touching either bucket. -/
-def Confirmed (runs : Address → Run) (home : Nat) (targets : List Target)
+def Confirmed (floor : List UInt8 → Nat) (runs : Address → Run) (home : Nat) (targets : List Target)
     (barrier observed : Nat) : Prop :=
   ∀ t ∈ targets, ∃ first closed read done,
-    Receipt runs ⟨home, t.ring⟩ (floorFor t.ring targets) first closed ∧
+    Closure floor (runs ⟨home, t.ring⟩) (floorFor t.ring targets) first closed ∧
     closed ≤ barrier ∧ barrier ≤ read ∧
-    Refresh (runs ⟨home, t.ring⟩) first read done ∧ done ≤ observed
+    Confirmation floor (runs ⟨home, t.ring⟩) (floorFor t.ring targets) first read done ∧ done ≤ observed
 
 /-- Every retry must use the recorded generation. Includes attempts paused
 before acquiring a base and every conditional delivery of an old base. -/
 theorem send_before_confirmation {runs : Address → Run} {home : Nat} {targets : List Target}
     {barrier observed landed : Nat} {t : Target} {base : Slot}
-    (confirmed : Confirmed runs home targets barrier observed) (member : t ∈ targets)
-    (sent : CanLand t.generation base ((runs ⟨home, t.ring⟩).h landed).primary) :
+    (edited : ∀ ring, Edited floor (runs ⟨home, ring⟩))
+    (confirmed : Confirmed floor runs home targets barrier observed) (member : t ∈ targets)
+    (sent : CanLand floor t.generation base ((runs ⟨home, t.ring⟩).h landed).primary) :
     landed < barrier := by
   obtain ⟨_, _, _, _, receipt, before, _, _, _⟩ := confirmed t member
   apply Nat.lt_of_not_ge
   intro late
-  exact (runs ⟨home, t.ring⟩).excludes receipt.result.closed (registered_covered member)
-    (Nat.le_trans receipt.followed.ordered (Nat.le_trans before late)) base sent
+  exact (edited t.ring).excludes receipt.closed (registered_covered member)
+    (Nat.le_trans (followed_ordered receipt.followed) (Nat.le_trans before late)) base sent
 
 /-- Project both phases into the one registration. Multiplicity is immaterial
 to floorFor. A successor-only ring is present even with no retirement.
@@ -1781,15 +1787,16 @@ def swapTargets (pass attempt deadline aboveClosed : Nat) (publish retire : List
 theorem ordered_send_before_confirmation {runs : Address → Run} {home : Nat}
     {pass attempt deadline aboveClosed ring barrier observed landed : Nat}
     {publish retire : List Nat} {base : Slot} {attempts : List (List Target)}
+    (edited : ∀ ring, Edited floor (runs ⟨home, ring⟩))
     (selected : ring ∈ publish ∨ ring ∈ retire)
     (listed : swapTargets pass attempt deadline aboveClosed publish retire ∈ attempts)
-    (confirmed : Confirmed runs home attempts.flatten barrier observed)
-    (sent : CanLand (max deadline aboveClosed) base ((runs ⟨home, ring⟩).h landed).primary) :
+    (confirmed : Confirmed floor runs home attempts.flatten barrier observed)
+    (sent : CanLand floor (max deadline aboveClosed) base ((runs ⟨home, ring⟩).h landed).primary) :
     landed < barrier := by
   have member : (⟨pass, attempt, ring, max deadline aboveClosed⟩ : Target) ∈ attempts.flatten := by
     refine List.mem_flatten.mpr ⟨_, listed, ?_⟩
     exact List.mem_map.mpr ⟨ring, List.mem_append.mpr selected, rfl⟩
-  exact send_before_confirmation confirmed member sent
+  exact send_before_confirmation edited confirmed member sent
 
 example : 8 + 5 < max 12 30 ∧ ¬ 8 + 5 < (12 : Nat) := by decide
 
@@ -1798,52 +1805,61 @@ create-only archive. Collection inventories after reading that archive.
 The historical receipt may have been computed before registration. -/
 theorem archived_send_before_confirmation {runs : Address → Run} {home : Nat} {targets : List Target}
     {registered checked archived listed barrier observed landed : Nat} {t : Target} {base : Slot}
+    (edited : ∀ ring, Edited floor (runs ⟨home, ring⟩))
     (published : registered ≤ checked) (absent : checked < archived)
     (resumed : archived ≤ listed) (inventory : registered ≤ listed → t ∈ targets)
-    (confirmed : Confirmed runs home targets barrier observed)
-    (sent : CanLand t.generation base ((runs ⟨home, t.ring⟩).h landed).primary) :
+    (confirmed : Confirmed floor runs home targets barrier observed)
+    (sent : CanLand floor t.generation base ((runs ⟨home, t.ring⟩).h landed).primary) :
     landed < barrier := by
-  exact send_before_confirmation confirmed (inventory (by omega)) sent
+  exact send_before_confirmation edited confirmed (inventory (by omega)) sent
 
 /-- An unchanged floor alone would not give coverage of
 the actual revision sampled after all closures. Each path has its own read. -/
+theorem confirmed_revision_followed {runs : Address → Run} {home : Nat} {targets : List Target}
+    {barrier observed now : Nat} {t : Target}
+    (confirmed : Confirmed floor runs home targets barrier observed) (member : t ∈ targets)
+    (later : observed ≤ now) :
+    ∃ read, barrier ≤ read ∧ read ≤ observed ∧
+      Advances ((runs ⟨home, t.ring⟩).h read).primary ((runs ⟨home, t.ring⟩).h now).secondary := by
+  obtain ⟨first, closed, read, done, receipt, before, after, confirmation, completed⟩ := confirmed t member
+  exact ⟨read, after, Nat.le_trans confirmation.ordered completed,
+    receipt.current (Nat.le_trans before after) confirmation (Nat.le_trans completed later)⟩
+
+theorem regions_stay_closed {runs : Address → Run} {home : Nat} {targets : List Target}
+    {barrier observed now : Nat} {t : Target}
+    (edited : ∀ ring, Edited floor (runs ⟨home, ring⟩))
+    (confirmed : Confirmed floor runs home targets barrier observed) (member : t ∈ targets)
+    (later : observed ≤ now) :
+    ClosedThrough floor ((runs ⟨home, t.ring⟩).h now).primary (floorFor t.ring targets) ∧
+    ClosedThrough floor ((runs ⟨home, t.ring⟩).h now).secondary (floorFor t.ring targets) := by
+  obtain ⟨first, closed, read, done, receipt, before, after, confirmation, completed⟩ := confirmed t member
+  have order := confirmation.ordered
+  exact receipt.holds (edited t.ring) (by omega)
+
 theorem current_revision_covered {runs : Address → Run} {home : Nat} {targets : List Target}
     {barrier observed now : Nat} {t : Target}
-    (confirmed : Confirmed runs home targets barrier observed) (member : t ∈ targets)
+    (edited : ∀ ring, Edited floor (runs ⟨home, ring⟩))
+    (confirmed : Confirmed floor runs home targets barrier observed) (member : t ∈ targets)
     (later : observed ≤ now) :
     ∃ read, barrier ≤ read ∧ read ≤ observed ∧
       Advances ((runs ⟨home, t.ring⟩).h read).primary ((runs ⟨home, t.ring⟩).h now).secondary ∧
-      ClosedThrough ((runs ⟨home, t.ring⟩).h now).primary (floorFor t.ring targets) ∧
-      ClosedThrough ((runs ⟨home, t.ring⟩).h now).secondary (floorFor t.ring targets) := by
-  obtain ⟨first, closed, read, done, receipt, before, after, refresh, completed⟩ := confirmed t member
-  have order : read ≤ done := by
-    cases refresh with
-    | terminal _ endRead | unchanged _ endRead => exact endRead
-    | advanced _ follow => exact follow.ordered
-  exact ⟨read, after, Nat.le_trans order completed,
-    receipt.confirmed rfl (Nat.le_trans before after) refresh (Nat.le_trans completed later)⟩
+      ClosedThrough floor ((runs ⟨home, t.ring⟩).h now).primary (floorFor t.ring targets) ∧
+      ClosedThrough floor ((runs ⟨home, t.ring⟩).h now).secondary (floorFor t.ring targets) := by
+  obtain ⟨read, after, before, follows⟩ := confirmed_revision_followed confirmed member later
+  exact ⟨read, after, before, follows, regions_stay_closed edited confirmed member later⟩
 
 /-- A durable reader deadline from a prior visit may still apply, but
 a secondary behind the primary at this barrier rules out fresh confirmation.
-In particular KeyHome.confirmation_control supplies such slots at floor 15. -/
+In particular SwapFloor.confirmation_control supplies such slots at floor 15. -/
 theorem lag_at_barrier_refuses {runs : Address → Run} {home : Nat} {targets : List Target}
     {barrier observed : Nat} {t : Target} (member : t ∈ targets)
     (lag : ¬ Advances ((runs ⟨home, t.ring⟩).h barrier).primary
       ((runs ⟨home, t.ring⟩).h observed).secondary) :
-    ¬ Confirmed runs home targets barrier observed := by
+    ¬ Confirmed floor runs home targets barrier observed := by
   intro accepted
-  obtain ⟨read, after, _, follows, _⟩ :=
-    current_revision_covered accepted member (Nat.le_refl observed)
+  obtain ⟨read, after, _, follows⟩ :=
+    confirmed_revision_followed accepted member (Nat.le_refl observed)
   exact lag (((runs ⟨home, t.ring⟩).primary_advances after).trans follows)
-
-theorem regions_stay_closed {runs : Address → Run} {home : Nat} {targets : List Target}
-    {barrier observed now : Nat} {t : Target}
-    (confirmed : Confirmed runs home targets barrier observed) (member : t ∈ targets)
-    (later : observed ≤ now) :
-    ClosedThrough ((runs ⟨home, t.ring⟩).h now).primary (floorFor t.ring targets) ∧
-    ClosedThrough ((runs ⟨home, t.ring⟩).h now).secondary (floorFor t.ring targets) := by
-  obtain ⟨_, _, _, _, closed⟩ := current_revision_covered confirmed member later
-  exact closed
 
 /-- Model a successful digest comparison by equality of the canonical
 preimages (X-1). The maximum includes every deadline for this digest. -/
@@ -1868,10 +1884,10 @@ theorem rebuild_reopens :
 /-- At time 16 after expiry 15, equality of both live copies still
 permits a delayed put. Neither copy has closed that generation. -/
 theorem expiry_and_agreement_insufficient :
-    let primary := Slot.live ⟨0, by decide⟩ ⟨0, [1], [7]⟩
+    let primary := Slot.live ⟨0, by decide⟩ ⟨[1], [0, 7]⟩
     let secondary := primary
-    (15 : Nat) ≤ 16 ∧ secondary = primary ∧ CanLand 15 primary primary := by
+    (15 : Nat) ≤ 16 ∧ secondary = primary ∧ CanLand firstByte 15 primary primary := by
   intro primary secondary
-  exact ⟨by decide, rfl, guarded_delivery (payload := [8]) (by change 0 < 15; decide) rfl⟩
+  exact ⟨by decide, rfl, rfl, ⟨0, by decide⟩, ⟨[1], [0, 7]⟩, rfl, by decide⟩
 
 end RTDB.Reclaim.Residual

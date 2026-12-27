@@ -1477,13 +1477,13 @@ class ReclamationShellTests(ShellCase):
             ("for pair in floors.chunks(2) {", "for pair in floors.chunks(2).take(1) {"),
             ("prioritize_review(&mut floors, turn);", ""),
             ("bijection_effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
-            ("Ok(Some(closure)) => receipts.push((ring, generation, closure)),", "Ok(Some(_)) => (),"),
+            ("Ok(Some(closure)) => receipts.push(closure),", "Ok(Some(_)) => (),"),
             ("if !closing_step::closure_barrier(floors.len(), receipts.len(), failure)? { return Ok(false); }", ""),
             ("closing_step::closure_barrier(floors.len(), receipts.len(), failure)?", "closing_step::closure_barrier(floors.len(), floors.len(), failure)?"),
             ("closing_step::closure_barrier(floors.len(), receipts.len(), failure)?", "closing_step::closure_barrier(floors.len(), receipts.len(), None)?"),
             ("Ok(None) => {}", "Ok(None) => return Ok(false),"),
-            ("for (ring, generation, closure) in receipts {", "for (ring, generation, closure) in receipts.into_iter().take(1) {"),
-            ("store.keys().confirm_swaps(ring, generation, &closure).await", "Ok(true)"),
+            ("for closure in receipts {", "for closure in receipts.into_iter().take(1) {"),
+            ("store.keys().confirm_swaps(&closure).await", "Ok(true)"),
             ("confirmed = closing_step::with(confirmed, current);", "confirmed = current;"),
             ("confirmed = closing_step::with(confirmed, current);", "confirmed = closing_step::with(current, confirmed);"),
         ):
@@ -1495,7 +1495,7 @@ class ReclamationShellTests(ShellCase):
                                           "            Err(error) => Err(keyring_error(ring, error)),"), (("Err(error) if swap_answer::leaves_closure_owed(home_refusal(&error)) => Ok(None),\n"
                                                                                                             "            Err(_) => Ok(None),"),))
         self.check_rejected_replacements("page-successors", "closing and confirmation bind the same keyring path and generation",
-                                         "confirm_closure(&path(lineage, name), through.get(), closure)", ("confirm_closure(&other, 1, closure)",))
+                                         "commit(&path(lineage, name), Change::Keep).await?.held {\n            Held::Retired => return Ok(SwapClosure::Gone),", ("commit(&other, Change::Keep).await?.held {\n            Held::Retired => return Ok(SwapClosure::Gone),",))
         for original, replacements in (
             ("!evidence.settle_keyrings(self.storage.units(), turn).await?", ("false",)),
             ("after_key_lease(self.time.witness_scope().await?)", ("after(now, L_KEY)",)),
@@ -1537,10 +1537,10 @@ class ReclamationShellTests(ShellCase):
     def test_a_lost_compare_cannot_restore_an_old_erase_generation(self):
         law = "each new base checks the fixed generation and submits only a guarded swap"
         for original, replacement in (
-            ("commit_step::swap_closed(generation, stored.closed_through())", "false"),
-            ("Mutation::Swap(generation) => Change::ReplaceThrough", "Mutation::Swap(generation) => Change::Replace"),
-            ("generation: generation.get(),", "generation: stored.closed_through() + 1,"),
-            ("commit_step::wait_before_retry(attempt, RETRIES)", "true"),
+            ("commit_step::swap_closed(generation, closed_through)", "false"),
+            ("doubt.check_base(current.closed_through, mutation, attempt)?", "doubt.check_base(0, mutation, attempt)?"),
+            ("Some(sealed) => (Change::Replace { base: stored, payload: sealed }, sealed),", "Some(sealed) => (Change::Create(sealed), sealed),"),
+            ("if commit_step::wait_before_retry(attempt, RETRIES) {\n                self.back_off(attempt)", "if true {\n                self.back_off(attempt)"),
             ("Unanswered::Unsettled => return Err(Error::Unsettled(doubt.reason.clone())),", "Unanswered::Unsettled => {},"),
         ):
             self.check_rejected_replacements("page-successors", law, original, (replacement,))

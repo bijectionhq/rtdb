@@ -247,15 +247,18 @@ Purge covers the index head and retained sections, including learned router gene
 
 Capture a complete retained image at one held frame boundary.
 Retain writes after that boundary until the successor genesis refers to the exact image and covered version.
-A standalone checkpoint has five steps, and a later one never starts before the earlier one is durable.
+A standalone checkpoint has six steps, and a later one never starts before the earlier one is durable.
 
-1. Acquire the image lock, check the selected writer, write the image under a fresh key and then the root that holds this key. Capture the old file names.
+1. Acquire the image lock, check the selected writer, and write the image and then the root that names its digest. The log's directory seals each of them under a fresh key that it keeps. Capture the old file names.
 2. Reseal the log onto a segment whose genesis names the root. The head register selects it.
-3. Retire the keys of every segment that the image covers.
-4. Drop these segments at the keeper.
-5. Wait for the signed `Dropped`, then remove only the captured roots and images, in that order, before releasing the image lock.
+3. Drop the keys of every other image and root from the log's directory, in one durable step.
+4. Retire the keys of every segment that the image covers.
+5. Drop these segments at the keeper.
+6. Wait for the signed `Dropped`, then remove only the captured roots and images, in that order, before releasing the image lock.
 
 The key goes before the bytes, so a crash between the two leaves bytes that nothing opens.
+RTDB derives no key: the host's wrapping key opens the log's directory, and that directory holds the key of each image and root.
+An opening also drops the keys of an image that was sealed and never stored.
 An erase that the checkpoint settles gets its date from a stopwatch started after the last step, so the date never precedes the removal.
 If that time cannot be read, the removal stands and the erase stays pending until a later checkpoint dates it.
 The next opening finds what an interrupted checkpoint left and completes the steps before it answers.
@@ -281,6 +284,7 @@ An administrator confirms the clock, or the host does with a time that an author
 A requested erase never waits for the clock.
 The replica compares local time to the authority's signed issue time at synchronization.
 The wrapping key stays outside the directory.
+An opaque journal reports its clock, confirms it and replaces its wrapping key through the [journal port](../../rust/crates/effects/src/journal.rs). The simulated journal has neither a clock nor a key and refuses all three as unsupported.
 The configuration and the open log clear their copies of the key and of the plain checkpoint image when they are dropped.
 
 ## Ledger ownership

@@ -11,6 +11,7 @@ use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::records::{DatabaseBinding, DatabaseEnd, Db, NamedRecord, Pool, ScopeRef};
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 use rtdb_domain::tenant::TenantSelector;
+use rtdb_log::physical::Replication;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -80,10 +81,11 @@ struct Passed {
 pub(super) struct LifecycleReads {
     pub(super) desk: DeskReads,
     pub(super) pool: Pool,
+    replication: Replication,
 }
 
 impl LifecycleReads {
-    pub(super) fn new(desk: DeskReads, pool: Pool) -> Self { Self { desk, pool } }
+    pub(super) fn new(desk: DeskReads, pool: Pool, replication: Replication) -> Self { Self { desk, pool, replication } }
 
     /// The answer about a database that no name serves, by the rule of the cell ([`gone_answer`]). `tells` says whether
     /// the caller may learn from the birth record that it stands. To anybody else it is absent.
@@ -153,7 +155,7 @@ impl LifecycleReads {
 
     /// Puts into `page` what `view` says of the parent itself.
     fn tell_parent(&self, scope: ScopeRef, view: &ForksView, page: &mut proto::ForksPage) -> Reply<()> {
-        let more = render_growth(scope, view, &self.pool, self.desk.cell()).map_err(|error| refusal(&error))??;
+        let more = render_growth(scope, view, &self.pool, self.desk.cell(), self.replication).map_err(|error| refusal(&error))??;
         if fork_page_step::takes_more(page.more.is_some(), matches!(more, proto::forks_page::More::Open(_))) { page.more = Some(more); }
         if let Standing::Ended(TerminalDecision::Lost { successor, .. }) = &view.head.standing {
             page.successor = wire(Db(*successor));
@@ -186,7 +188,7 @@ impl LifecycleReads {
             None => Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await),
             Some(view) => match &view.standing {
                 Standing::Ended(decision) => Err(self.decided_end(scope.database_id, decision).await),
-                Standing::Live { .. } => render_standing_read(scope, view.writer_epoch, &view.standing, &self.pool, self.desk.cell())
+                Standing::Live { .. } => render_standing_read(scope, view.writer_epoch, &view.standing, &self.pool, self.desk.cell(), self.replication)
                     .unwrap_or_else(|error| Err(refusal(&error))),
             },
         }

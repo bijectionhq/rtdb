@@ -1052,8 +1052,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "    not_found || needed || uncommitted || fenced || not_writer\n}",
-          "replace": "    not_found || needed || uncommitted || fenced\n}"
+          "find": "    not_found || uncommitted || fenced || not_writer\n}",
+          "replace": "    not_found || uncommitted || fenced\n}"
         }
       ],
       "expect": [

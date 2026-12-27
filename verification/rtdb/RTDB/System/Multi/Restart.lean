@@ -1,3 +1,4 @@
+import RTDB.Log.ReplayOrder
 import RTDB.Writer.Sequencer
 import RTDB.Writer.Outcome
 import RTDB.System.Multi.RecoveredImage
@@ -75,7 +76,7 @@ theorem open_positions {K Wk R D X : Type} [DecidableEq K] {H : _root_.Logkeeper
 /-- A lower page head still admits the next covered record. A duplicate,
 a gap and a position above that page's own evidence are all rejected. -/
 theorem page_restart_controls :
-    let accepts := _root_.Logkeeper.Fold.Fold.admitsPagePosition 4
+    let accepts := RTDB.Log.ReplayOrder.admitsPagePosition 4
     accepts 15 13 11 11 = true ∧ accepts 12 13 12 12 = true ∧
     accepts 12 13 13 13 = false ∧ accepts 15 13 12 11 = false ∧
     accepts 15 13 12 13 = false := by decide

@@ -458,6 +458,6 @@ impl EmbeddedDatabase {
     /// an administrator, or a time that the host checked in what an authority signed. It is never the host's own clock.
     pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
         let _delivery = self.guard_cut()?;
-        Ok(self.owner.client.confirm_clock(about))
+        self.owner.client.confirm_clock(about)
     }
 }

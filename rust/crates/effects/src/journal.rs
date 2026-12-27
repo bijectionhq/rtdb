@@ -4,6 +4,8 @@
 //! A standalone database keeps typed decisions through `rtdb_history::decision_log` instead.
 use std::io;
 
+use rtdb_value::timestamp::Timestamp;
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[path = "journal_step.rs"]
 mod journal_step;
@@ -46,6 +48,44 @@ pub trait Journal: Send + Sync {
     /// Query the recovered generation without resubmitting the operation.
     fn settle(&self, expected: Expectation) -> io::Result<Settlement>;
     fn replay(&self, apply: &mut Replay<'_>) -> io::Result<()>;
+    /// The time that this journal goes by. It never goes back, also not across
+    /// openings. A medium without a clock answers `Unsupported`.
+    fn clock(&self) -> io::Result<Timestamp>;
+    /// What the host's clock reads, if that is too far ahead of [`Self::clock`]
+    /// to be taken for elapsed time.
+    fn withheld_clock(&self) -> io::Result<Option<Timestamp>>;
+    /// Go by the host's clock again if it is near `about`, and return whether
+    /// the journal does. `about` never comes from the host's own clock. After
+    /// an error nothing was confirmed.
+    fn confirm_clock(&self, about: Timestamp) -> io::Result<bool>;
+    /// Replace the key that opens this journal. The caller stores `key` first,
+    /// and drops the old one only after success.
+    fn rekey(&mut self, key: [u8; 32]) -> Result<(), RekeyError>;
+}
+
+/// Which key opens a journal whose rekey did not succeed.
+#[derive(Debug)]
+pub enum RekeyError {
+    /// The old key.
+    Refused(io::Error),
+    /// Open with the new key, which finishes the rekey. If that key is refused,
+    /// the rekey never began and the old one opens the journal.
+    Unknown(io::Error),
+}
+
+impl std::fmt::Display for RekeyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(error) => write!(f, "journal refused the new key: {error}"),
+            Self::Unknown(error) => write!(f, "reopen with the new key to finish the rekey: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for RekeyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self { Self::Refused(error) | Self::Unknown(error) => error })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

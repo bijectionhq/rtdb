@@ -60,13 +60,11 @@
     "proof::subject_step::pool_tag_is_ingress": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::client_hostname_mode": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::role_uri_kind": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::access_uri_kind": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::placement_is_domain": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::placement_is_zone": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::subject_domain_admitted": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::same_home_admitted": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::decoded_core_uris_present": "rust/crates/identity/src/subject_step.rs",
-    "proof::subject_step::canonical_node_uuid_valid": "rust/crates/identity/src/subject_step.rs",
     "proof::relation_step::topology_cost_can_replay": "rust/crates/geometry/src/topology/relation_step.rs",
     "proof::relation_step::topology_cost_release_bytes": "rust/crates/geometry/src/topology/relation_step.rs",
     "proof::relation_step::geometry_kind_dim": "rust/crates/geometry/src/topology/relation_step.rs",
@@ -781,23 +779,6 @@
         }
       ]
     },
-    "w12_subject_step_access_uri_kind_swaps_writer_reader": {
-      "defect": "access_uri_kind maps Writer to Reader.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/subject_step.rs",
-          "find": "    if is_writer {\n        AccessUriKind::Writer\n    } else {\n        AccessUriKind::Reader\n    }",
-          "replace": "    if is_writer {\n        AccessUriKind::Reader\n    } else {\n        AccessUriKind::Writer\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/subject_step.rs",
-          "function": "access_uri_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w12_subject_step_placement_is_domain_inverts": {
       "defect": "placement_is_domain inverts StorageDomain check.",
       "mutate": [
@@ -879,23 +860,6 @@
         {
           "file": "rust/crates/identity/src/subject_step.rs",
           "function": "decoded_core_uris_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_subject_step_canonical_node_uuid_valid_ignores_canonical": {
-      "defect": "canonical_node_uuid_valid accepts non-canonical UUID text.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/subject_step.rs",
-          "find": "    parsed_ok && canonical_matches && nonzero_ok\n",
-          "replace": "    parsed_ok && nonzero_ok\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/subject_step.rs",
-          "function": "canonical_node_uuid_valid",
           "category": "postcondition not satisfied"
         }
       ]

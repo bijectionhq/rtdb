@@ -1200,8 +1200,8 @@ impl Seat {
         self.observed(seal.map_err(WriteError::Definite)).map_err(definite)
     }
 
-    /// The capability's fresh seal of the batch holding `at`, in its segment or a predecessor it sealed itself
-    /// (`Writer::committed_seal_holding`).
+    /// The capability's fresh seal of the batch holding `at` in its own segment (`Writer::committed_seal_holding`). `NotFound`
+    /// in an earlier one, whose seals the keepers and the archive answer.
     pub async fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> {
         let held = self.held.read().await;
         let seal = held.as_ref().ok_or(Refusal::Fenced)?.committed_seal_holding(at);
@@ -1275,7 +1275,7 @@ impl Seat {
     }
 
     /// Rolls the capability off `from` onto a fresh segment and `K_S` in place, once every call in flight on it has
-    /// returned: `Writer::reseal`, the head CAS of every roll, with the fresh `K_S` written before it. The seat, its
+    /// returned: [`DatabaseLog::reseal`], the head CAS of every roll, with the fresh `K_S` written before it. The seat, its
     /// epoch and its tail stay, with `from` joining the tail. Answers the end of `from` the roll's fence recovered.
     /// A seat that already writes past `from` rolls nothing and answers the end its earlier roll recovered.
     ///
@@ -1333,7 +1333,11 @@ impl Seat {
         self.store_votes(&stand).await;
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
         let mut guard = RollGuard(Some((&stand, &claims)));
-        let result = match writer.reseal(checkpoint).await {
+        let resealed = match origin {
+            Some((log, _)) => log.reseal(writer, checkpoint).await,
+            None => writer.reseal(checkpoint).await,
+        };
+        let result = match resealed {
             Ok(fresh) => match origin {
                 Some((log, epoch)) => self.install_settled(log, *epoch, &mut held, &stand, fresh, &claims).await,
                 None => self.install_rolled(&mut held, &stand, fresh, Vec::new(), None).await.map_err(RecoveryError::Write),
@@ -1407,8 +1411,7 @@ impl Seat {
         self.store_votes(&stand).await;
         let mut backoff = crate::retry::Backoff::new();
         while let Some(writer) = held.take() {
-            let resealed = writer.reseal(None).await;
-            match resealed {
+            match log.reseal(writer, None).await {
                 Ok(fresh) => {
                     let end = self.install_settled(log, epoch, held, stand, fresh, claims).await?;
                     return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
@@ -2582,12 +2585,6 @@ mod tests {
             &'a self, key: &'a str, envelope: &'a logkeeper_contract::SealEnvelope,
         ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
             logkeeper::HeadRegister::get_for_seal(self.judge.as_ref(), key, envelope)
-        }
-
-        fn carry_hot_annex<'a>(
-            &'a self, current: &'a logkeeper_contract::HeadRecord, through: logkeeper_contract::Lsn, input: Option<&'a bytes::Bytes>,
-        ) -> logkeeper_contract::BoxFuture<'a, Result<bytes::Bytes, logkeeper::RegisterError>> {
-            logkeeper::HeadRegister::carry_hot_annex(self.judge.as_ref(), current, through, input)
         }
 
         fn put_for_seal<'a>(

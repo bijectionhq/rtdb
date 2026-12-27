@@ -1,7 +1,7 @@
 //! Laws over the steps of a sort, a nested column, a set of anchors, a counter address and a key cell.
 
 use crate::{address::Tenure, counter_identity::{Problem, read_identity, write_identity}, fence::{FenceActor, actors_are_ordered}};
-use crate::{address::{self, Address}, flat_keys_step, logical::ScalarType, order_step, sort_step, trust_step};
+use crate::{address::{self, Address}, flat_keys_step, logical::ScalarType, order_step, sort_step};
 use crate::counter_admission::{Terms, counter_add, counter_key, settlement, wait_allowed};
 use std::cmp::Ordering;
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_division_less_than_divisor}, prelude::*, std_specs::cmp::OrdSpec};
@@ -94,24 +94,6 @@ proof fn a_pick_names_one_place(place: int, items: int)
 {
     lemma_fundamental_div_mod(place, items);
     lemma_mod_division_less_than_divisor(place, items);
-}
-
-proof fn a_shared_key_is_shared_back(left: Seq<&[u8]>, right: Seq<&[u8]>)
-    requires trust_step::shares(left, right),
-    ensures trust_step::shares(right, left),
-{
-    let i = choose|i: int| 0 <= i < left.len() && #[trigger] trust_step::holds(right, left[i]@);
-    let j = choose|j: int| 0 <= j < right.len() && #[trigger] right[j]@ == left[i]@;
-    assert(left[i]@ == right[j]@);
-    assert(trust_step::holds(left, right[j]@));
-}
-
-/// Two sets of anchors share a key whichever of them is asked.
-proof fn sharing_a_key_is_mutual(left: Seq<&[u8]>, right: Seq<&[u8]>)
-    ensures trust_step::shares(left, right) == trust_step::shares(right, left),
-{
-    if trust_step::shares(left, right) { a_shared_key_is_shared_back(left, right); }
-    if trust_step::shares(right, left) { a_shared_key_is_shared_back(right, left); }
 }
 
 /// Adds meet in one counter only within one tenure and for one actor.

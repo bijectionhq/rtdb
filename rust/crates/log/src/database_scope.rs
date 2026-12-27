@@ -5,8 +5,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbId, DbRef, Digest32, DomainId, EndCause, Ending, FeedKey,
-    FenceCertificate, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal,
-    RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteError, WriteResult, fork_chain,
+    FenceCertificate, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal, ResealFailed,
+    RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteError, WriteResult, Writer, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::{Version, WriterEpoch};
@@ -15,7 +15,7 @@ use rtdb_value::counter::next_u64;
 use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::{RootsStep, RowDeadlineRoots}, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}, staged::Staged};
+use crate::{CellLimits, deadline::{RootsStep, RowDeadlineRoots}, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RegisterInput, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}, staged::Staged};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
@@ -1255,10 +1255,22 @@ impl DatabaseLog {
 
     /// A fence is scoped to the database. A move can leave its segment in a different pool of the same domain.
     pub async fn fence(&self, segment: &SegmentRef) -> WriteResult<FenceCertificate> {
+        self.admit_fence(segment)?;
+        self.view.maintenance.fence(segment).await
+    }
+
+    /// [`Self::fence`] with the signatures of a quorum that itself holds the end. A certificate that is stored as the only
+    /// evidence of a park needs them, because it must still stand once every keeper is gone.
+    pub async fn fence_requiring_holders(&self, segment: &SegmentRef) -> WriteResult<FenceCertificate> {
+        self.admit_fence(segment)?;
+        self.view.maintenance.fence_requiring_holders(segment, self.verifier.now()).await
+    }
+
+    fn admit_fence(&self, segment: &SegmentRef) -> ReadResult<()> {
         match database_scope_w31_step::fence_request(segment.db().same_database(&self.db), segment.consistent()) {
-            FenceRequest::Elsewhere => Err(Refusal::NotInScope.into()),
-            FenceRequest::Corrupt => Err(Refusal::Corrupted.into()),
-            FenceRequest::Ask => self.view.maintenance.fence(segment).await,
+            FenceRequest::Elsewhere => Err(Refusal::NotInScope),
+            FenceRequest::Corrupt => Err(Refusal::Corrupted),
+            FenceRequest::Ask => Ok(()),
         }
     }
 
@@ -1995,10 +2007,9 @@ impl DatabaseLog {
         registers.expose_restore(turn, retry, expected, evidence, rewind).await
     }
 
-    async fn restore_end(
-        &self, segment: &SegmentRef, refused: fn(WriteError) -> Anomaly,
-    ) -> Result<(Lsn, Digest32, FenceCertificate)> {
-        let certificate = self.fence(segment).await.map_err(refused)?;
+    /// The end of a restore's segment, with the certificate that its receipt keeps as the evidence of the later park.
+    async fn restore_end(&self, segment: &SegmentRef) -> Result<(Lsn, Digest32, FenceCertificate)> {
+        let certificate = self.fence_requiring_holders(segment).await.map_err(restore_fence_refused)?;
         let (end, chain) = fenced_end(self.verifier.as_ref(), segment, certificate.clone())?;
         Ok((end, chain, certificate))
     }
@@ -2019,7 +2030,9 @@ impl DatabaseLog {
         let seen = match &working {
             Head::Hot { .. } => {
                 let segment = working.segment().ok_or_else(corrupt)?;
-                let (end, ..) = self.restore_end(&segment, erase_fence_refused).await?;
+                // Only the end is learned here. No receipt keeps the certificate.
+                let certificate = self.fence(&segment).await.map_err(erase_fence_refused)?;
+                let (end, _) = fenced_end(self.verifier.as_ref(), &segment, certificate)?;
                 RestoreObservation::Fenced { first: segment.genesis.base.0, end: end.0 }
             }
             Head::Cold(image) => RestoreObservation::Parked(image.cut.through.0),
@@ -2064,7 +2077,7 @@ impl DatabaseLog {
         if let (end_step::Standing::AskFence, Some(segment)) = (stands, open) {
             let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
             let owner = Some(private.restore_owner().map_err(crate::log_anomaly)?);
-            let (end, chain, certificate) = private.restore_end(&segment, restore_fence_refused).await?;
+            let (end, chain, certificate) = private.restore_end(&segment).await?;
             let fence = RestoreFence { owner, segment: &segment, end, chain, certificate };
             if fence.settled()? == RestoreEnd::Empty {
                 fence.cancel_empty().await.map_err(crate::log_anomaly)?;
@@ -2139,7 +2152,7 @@ impl DatabaseLog {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         let owner = self.scoped_heads().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
-        let (end, chain, certificate) = self.restore_end(segment, restore_fence_refused).await?;
+        let (end, chain, certificate) = self.restore_end(segment).await?;
         Ok(RestoreFence { owner, segment, end, chain, certificate })
     }
 
@@ -2447,14 +2460,8 @@ impl DatabaseLog {
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.move_seal_control(&self.db, observed, id).await?;
         let next = Next::Move { to: self.db.pool.clone() };
-        let envelope = self.seal_envelope(observed.head.version, next).with_move_control(control);
-        let sealed = self.heads().replace(Route::Move, envelope).await;
-        if matches!(&sealed, Err(WriteError::Definite(Refusal::InvalidBasis))) {
-            // Logkeeper evaluates destination scope before version when the Move has already won.
-            let current = registers.read(&self.db, None).await?;
-            check_seal_predecessor(&current.head, observed.head.version)?;
-        }
-        sealed
+        let envelope = self.seal_envelope(observed.head.version, next).with_register_input(RegisterInput::Move(control).encode());
+        self.heads().replace(Route::Move, envelope).await
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
@@ -2470,26 +2477,100 @@ impl DatabaseLog {
 
     /// Seats a successor at the handed-off Hot revision. An annex edit invalidates the selection.
     pub async fn seal_hot_at(&self, expected: HeadVersion) -> WriteResult<Sealed> {
-        self.heads().replace(Route::HandOff, self.hot_envelope_at(expected).await?).await
+        let (head, envelope) = self.hot_envelope_at(expected).await?;
+        let settled = self.settle_at_fence(&head, envelope.next(), None).await?;
+        self.heads().replace(Route::HandOff, with_settled(envelope, settled)).await
     }
 
     /// Never reprepare a quarantine decision over an intervening annex write.
+    ///
+    /// The seal ends the segment at `held`, where a plain fence may end it elsewhere, and Logkeeper takes no annex with it. So
+    /// a reservation stays on the head, and the caller settles it with [`Self::settle_inherited_reservation`].
     pub async fn recover_hot_at(&self, expected: HeadVersion, held: BatchSeal) -> WriteResult<Sealed> {
-        self.heads().replace(Route::Recover(held), self.hot_envelope_at(expected).await?).await
+        self.heads().replace(Route::Recover(held), self.hot_envelope_at(expected).await?.1).await
     }
 
-    async fn hot_envelope_at(&self, expected: HeadVersion) -> WriteResult<SealEnvelope> {
+    /// Settles the reservation that a recovered head keeps from the segment before it. One at or above the base of the open
+    /// segment is that segment's own, and the seal that leaves the segment settles it.
+    pub async fn settle_inherited_reservation(&self, head: Versioned<Head>) -> WriteResult<Versioned<Head>> {
+        let Head::Hot { genesis, .. } = &head.value else { return Ok(head) };
+        if self.inherited_reservation(genesis.base, &self.read_annex(&head).await?) {
+            return self.settle_row_deadline_append(head).await;
+        }
+        Ok(head)
+    }
+
+    fn inherited_reservation(&self, base: Lsn, annex: &HeadAnnex) -> bool {
+        annex.row_deadline_append.is_some_and(|append| !crate::deadline::reserved_within(append, base))
+    }
+
+    async fn hot_envelope_at(&self, expected: HeadVersion) -> WriteResult<(Versioned<Head>, SealEnvelope)> {
         let observed = self.observe_head().await?;
         check_seal_predecessor(&observed.head, expected)?;
         if !end_step::takes(end_step::Write::HandOff, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
         self.require_open_seal(&observed.head).await?;
         self.check_cell_writer().await?;
-        Ok(self.seal_envelope(expected, Next::Hot { checkpoint: None, last_allowed: None }))
+        let envelope = self.seal_envelope(expected, Next::Hot { checkpoint: None, last_allowed: None });
+        Ok((observed.into_head(), envelope))
     }
 
     pub(crate) async fn seal_roll(&self, version: HeadVersion, from: SegmentId) -> WriteResult<Sealed> {
-        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        self.seal_roll_with(version, from, None).await
+    }
+
+    async fn seal_roll_with(&self, version: HeadVersion, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Sealed> {
+        let next = Next::Hot { checkpoint, last_allowed: None };
         self.seal_over_annex_changes(version, next, Route::Roll(from), None).await
+    }
+
+    /// Rolls `writer` off its segment ([`Writer::reseal`]). Logkeeper takes the head's annex through that roll unread, so
+    /// where the head reserves a row-deadline append this seals the roll itself, with the reservation settled at the fenced
+    /// end. Once that began, a refusal does not give the writer back.
+    pub async fn reseal(
+        &self, writer: Box<dyn Writer>, checkpoint: Option<Checkpoint>,
+    ) -> std::result::Result<Box<dyn Writer>, ResealFailed> {
+        let version = match self.reserved_at(writer.segment().id).await {
+            Ok(Some(version)) => version,
+            Ok(None) => return writer.reseal(checkpoint).await,
+            Err(refusal) => return Err(ResealFailed { error: refusal.into(), writer: Some(writer) }),
+        };
+        // The writer keeps its keys until the seal is over. With them the fences are its holder's and wait for no silence.
+        let error = match self.seal_roll_with(version, writer.segment().id, checkpoint).await {
+            Ok(Sealed::Hot { writer, .. }) => return Ok(writer),
+            Ok(Sealed::Settled(_)) => Refusal::Corrupted.into(),
+            Err(error) => error,
+        };
+        Err(ResealFailed { error, writer: None })
+    }
+
+    /// The version of the head where it names `segment` and reserves a row-deadline append.
+    async fn reserved_at(&self, segment: SegmentId) -> ReadResult<Option<HeadVersion>> {
+        if self.scoped_heads().is_none() { return Ok(None); }
+        let head = self.head().await?;
+        if head.value.segment().is_none_or(|open| open.id != segment) { return Ok(None); }
+        let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        Ok(annex.has_pending_row_deadline_append().then_some(head.version))
+    }
+
+    /// The annex that a new segment over the Hot `head` takes, where `head` reserves a row-deadline append. The reservation is
+    /// decided at the fenced end of the segment. The seal fences again and finds the same end, and it goes over exactly the
+    /// version of `head`, so an annex written since then refuses it. `rolls` is the segment that a roll leaves.
+    async fn settle_at_fence(
+        &self, head: &Versioned<Head>, next: &Next, rolls: Option<SegmentId>,
+    ) -> WriteResult<Option<Bytes>> {
+        if self.scoped_heads().is_none() || !matches!(next, Next::Hot { .. }) { return Ok(None); }
+        let Some(segment) = head.value.segment() else { return Ok(None) };
+        let mut annex = self.read_annex(head).await?;
+        if annex.row_deadline_append.is_none() { return Ok(None); }
+        if rolls.is_some_and(|from| from != segment.id) { return Err(Refusal::InvalidBasis.into()); }
+        let replication = self.verifier.now().replication();
+        let (end, _, quorum) = self.fence(&segment).await?.check(&segment, self.verifier.now())?;
+        if !quorum { return Err(Refusal::InvalidFence.into()); }
+        annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
+            self.segments().as_ref(), &self.db, &head.value, Some(end), &annex, replication,
+        ).await?;
+        annex.row_deadline_append = None;
+        Ok(Some(self.prepare_seal_annex(annex, None).await?))
     }
 
     async fn prepare_seal_over_annex(
@@ -2508,10 +2589,12 @@ impl DatabaseLog {
         if end_step::needs_its_control(self.scoped_heads().is_some(), head_acts::after(&next)) {
             return Err(Refusal::InvalidBasis.into());
         }
+        let rolls = match &route { Route::Roll(from) => Some(*from), _ => None };
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {
             let envelope = self.prepare_seal_over_annex(&observed, version, &next, decided).await?;
-            match self.heads().replace(route.clone(), envelope).await {
+            let settled = self.settle_at_fence(&observed.head, &next, rolls).await?;
+            match self.heads().replace(route.clone(), with_settled(envelope, settled)).await {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
@@ -2553,9 +2636,9 @@ impl DatabaseLog {
             annex.row_deadline_append = None;
         } else if let Ending::Lost { durable, .. } = ending {
             // An ended head takes no settlement, so a reservation left here would keep every later review waiting.
-            annex.row_deadlines = crate::deadline::roots_at_durable_point(
+            annex.row_deadlines = self.lost_roots(
                 &observed.head.value, &annex, durable.as_ref().map(|checkpoint| checkpoint.through),
-            )?;
+            ).await?;
             annex.row_deadline_append = None;
         }
         // The head shows the order from the same write that ends it.
@@ -2564,6 +2647,17 @@ impl DatabaseLog {
             .await.map_err(crate::scoped_head::read_error)?;
         let prepared = self.prepare_seal_annex(annex, Some(control)).await?;
         Ok(self.seal_envelope(version, next).with_annex(prepared))
+    }
+
+    /// The deadline roots that a declared loss of the open segment leaves, without a read of that segment. A reservation that
+    /// the recovery of a held batch left below it belongs to its predecessor, which is not lost.
+    pub(crate) async fn lost_roots(&self, head: &Head, annex: &HeadAnnex, durable: Option<Lsn>) -> ReadResult<RowDeadlineRoots> {
+        if let Head::Hot { genesis, .. } = head && self.inherited_reservation(genesis.base, annex) {
+            return crate::deadline::decided_row_deadline_roots(
+                self.segments().as_ref(), &self.db, head, Some(genesis.predecessor_end()), annex, self.verifier.now().replication(),
+            ).await;
+        }
+        crate::deadline::roots_at_durable_point(head, annex, durable)
     }
 
     async fn prepare_seal_annex(&self, mut annex: HeadAnnex, control: Option<ControlDigest>) -> ReadResult<Bytes> {
@@ -3508,6 +3602,13 @@ pub enum QuorumFenced {
     Certified { segment: SegmentId, end: Lsn, chain: Digest32 },
     /// Not proven either way. Never "the writer is live" and never a fence: the caller asks again later.
     Unknown,
+}
+
+fn with_settled(envelope: SealEnvelope, annex: Option<Bytes>) -> SealEnvelope {
+    match annex {
+        Some(annex) => envelope.with_annex(annex),
+        None => envelope,
+    }
 }
 
 /// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper

@@ -201,10 +201,10 @@ impl KeptSeal {
         Ok(Self { seal, frame: cut.frame.encode()? })
     }
 
-    pub fn opened(&self) -> Result<rtdb_log::sealed_frame::SealedFrame> {
+    pub fn opened(&self, replication: rtdb_log::physical::Replication) -> Result<rtdb_log::sealed_frame::SealedFrame> {
         Ok(rtdb_log::sealed_frame::SealedFrame {
             witness: rtdb_log::writer_seal::WriterSeal::decode(&self.seal).ok_or_else(rtdb_log::seal_pack::malformed)?,
-            frame: rtdb_log::sealed_frame::FrameProof::decode(&self.frame)?,
+            frame: rtdb_log::sealed_frame::FrameProof::decode(&self.frame, replication)?,
             commit: Default::default(),
         })
     }

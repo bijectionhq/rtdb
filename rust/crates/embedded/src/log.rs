@@ -12,7 +12,7 @@ use bijection_effects::Entropy;
 use bytes::Bytes;
 use logkeeper::NodePorts;
 use logkeeper_contract::{
-    AppendExpectation, AppendSettlement, Birth, Checkpoint, DbId, DbRef, Head, HeadReads as _, HeadVersion, Heads as _, Lsn,
+    AppendExpectation, AppendSettlement, Birth, Checkpoint, DbId, DbRef, Head, HeadReads as _, HeadVersion, Heads as _, Key32, Lsn,
     MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Refusal as LogRefusal,
     SealEnvelope, SegmentReads as _, SegmentRef, WriteError, Writer, root_digest,
 };
@@ -26,7 +26,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     client::{Client, Opening},
-    images::{Basis, Images, Root, Roots, derived},
+    images::{Basis, Images, Root, Roots},
     record::{self, Frame, OVERHEAD},
     site::{Session, Site},
 };
@@ -142,7 +142,7 @@ pub(crate) fn create(
 ) -> io::Result<Opened> {
     let roots = Arc::new(Roots::default());
     let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Create)?;
-    let images = Images::new(site.files.clone(), key, id, client.log.incarnation(), effects.entropy.clone());
+    let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy.clone());
     let bytes = images.write_birth(tip, image)?.bytes;
     // The first segment starts at Empty and names no root. The head keeps this annex through every seal.
     let digest = root_digest(&bytes);
@@ -164,7 +164,7 @@ pub(crate) fn open(
 ) -> io::Result<Prepared> {
     let roots = Arc::new(Roots::default());
     let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Existing)?;
-    let images = Images::new(site.files.clone(), key, id, client.log.incarnation(), effects.entropy.clone());
+    let images = Images::new(site.files.clone(), client.clone(), id, effects.entropy.clone());
     let db = db_ref(&client.log, id);
     let found = client.run(move |log| async move { survey(&log, &db).await })??;
     Prepared::new(client, images, roots, id, effects.entropy, site, found)
@@ -174,7 +174,7 @@ fn connect(
     site: &Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, roots: Arc<Roots>,
     opening: Opening,
 ) -> io::Result<Client> {
-    Client::open(&site.medium, derived(b"rtdb/embedded/log-key/v1\0", key, &id), installation, roots, effects, opening)
+    Client::open(&site.medium, Key32::new(*key), installation, roots, effects, opening)
 }
 
 fn db_ref(log: &LocalLog, id: [u8; 16]) -> DbRef { log.db_ref(DbId(u128::from_be_bytes(id))) }
@@ -389,6 +389,8 @@ impl EmbeddedLog {
     /// Ends an erasure, or a checkpoint that never became the root, that was interrupted.
     fn resume_retirement(&self, root: Basis, site: &Site) -> io::Result<()> {
         let retirement = self.images.retirement(&self.root, &site.image_turn)?;
+        // Also where no file is left: an image can have a key without having been stored.
+        retirement.drop_keys()?;
         if !retirement.pending() { return Ok(()); }
         if let Basis::Checkpoint(checkpoint) = root { self.retire(*checkpoint)?; }
         retirement.finish()
@@ -629,6 +631,8 @@ impl DecisionLog for EmbeddedLog {
         self.image = Zeroizing::new(image.to_vec());
         self.spans.clear();
         self.appended = 0;
+        // The retirement ends with another directory key, so it comes after the last change of the image keys.
+        retirement.drop_keys()?;
         self.retire(checkpoint)?;
         retirement.finish()?;
         self.tenure = Some(tenure);
@@ -776,6 +780,24 @@ mod tests {
         for _ in 0..2 { assert_eq!(reopen(&path)?.root().1, b"birth"); }
         reopen(&path)?.checkpoint(b"held")?;
         for _ in 0..2 { assert_eq!(reopen(&path)?.root().1, b"held"); }
+        Ok(())
+    }
+
+    #[test]
+    fn a_checkpoint_and_an_opening_leave_no_key_of_another_image() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let mut log = new_log(&path)?;
+        let birth = std::fs::read(path.join("images/birth.image"))?;
+        log.checkpoint(b"held")?;
+        assert!(!log.images.holds_key(&birth)?);
+        let abandoned = log.images.write(&log.root, log.tip(), b"abandoned")?;
+        assert!(log.images.holds_key(&abandoned.bytes)?);
+        for name in log.images.unkept(&log.root)? { std::fs::remove_file(path.join("images").join(name))?; }
+        drop(log);
+        let log = reopen(&path)?;
+        assert_eq!(log.root().1, b"held");
+        assert!(!log.images.holds_key(&abandoned.bytes)?);
         Ok(())
     }
 

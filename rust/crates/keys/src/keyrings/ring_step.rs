@@ -1,8 +1,7 @@
 //! What a keyring's slot in the key home says, and which ordinal may take a name.
 //!
-//! A keyring is destroyed when both regions hold its tombstone. Before that its seeds are replaced by a fence, which opens
-//! nothing and which no writer replaces. A fence is no tombstone: the recovery region may still hold the seeds. A key home
-//! that gave no answer says neither that a keyring is destroyed nor that there is none.
+//! A keyring is destroyed when both regions hold its tombstone. A key home that gave no answer says neither that a keyring
+//! is destroyed nor that there is none.
 //! `verification/verus/ring_step` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -12,32 +11,6 @@ use vstd::prelude::*;
 
 use super::swap_answer::HomeRefusal;
 use crate::key_state::KeyState;
-
-/// What stands under the name of a keyring.
-#[derive(Clone, Copy)]
-pub(super) enum Look {
-    Absent,
-    /// Its bytes are those of a keyring.
-    Open,
-    /// The fence stands, and the tombstone is still to be written.
-    Fenced,
-    Destroyed,
-}
-
-/// `state` is what both regions agree on, and `fence` whether the bytes of a live slot are the fence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Destroyed <==> state is Destroyed,
-        out is Absent <==> state is Absent,
-        out is Fenced <==> state is Live && fence,
-))]
-pub(super) fn look(state: KeyState, fence: bool) -> Look {
-    match state {
-        KeyState::Absent => Look::Absent,
-        KeyState::Destroyed => Look::Destroyed,
-        KeyState::Live => if fence { Look::Fenced } else { Look::Open },
-    }
-}
 
 /// What a caller that offered a new keyring uses.
 #[derive(Clone, Copy)]
@@ -50,18 +23,18 @@ pub(super) enum Created {
     Missing,
 }
 
-/// `won` says that the offer was the write that made the slot what it is.
+/// `found` is what both regions agree on, and `won` says that the offer was the write that made the slot what it is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Offered <==> found is Open && won,
-        out is Stored <==> found is Open && !won,
-        out is Punctured <==> found is Fenced || found is Destroyed,
+        out is Offered <==> found is Live && won,
+        out is Stored <==> found is Live && !won,
+        out is Punctured <==> found is Destroyed,
 ))]
-pub(super) fn created(found: Look, won: bool) -> Created {
+pub(super) fn created(found: KeyState, won: bool) -> Created {
     match found {
-        Look::Open => if won { Created::Offered } else { Created::Stored },
-        Look::Fenced | Look::Destroyed => Created::Punctured,
-        Look::Absent => Created::Missing,
+        KeyState::Live => if won { Created::Offered } else { Created::Stored },
+        KeyState::Destroyed => Created::Punctured,
+        KeyState::Absent => Created::Missing,
     }
 }
 

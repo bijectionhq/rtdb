@@ -2,9 +2,12 @@
 //! A standalone database keeps typed decisions instead, see [`crate::Directory`] and `log`.
 use std::{fs::File, io};
 
+use bijection_effects::WallTime;
+use logkeeper_contract::Key32;
 use logkeeper_local::{Journal as LocalLog, PublicationError, simulation};
 pub use logkeeper_local::simulation::{Disk, File as SimFile};
-use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Held, Position, Settlement, Write};
+use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Held, Position, RekeyError, Settlement, Write};
+use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
 
 use rtdb_effects::journal::{Journal, JournalDirectory, Kind, Replay};
@@ -49,7 +52,7 @@ impl JournalDirectory for Directory {
         let creation = site::Claim::journal(self.path(), kind)?;
         let registration = registered(kind);
         let installation = installation(registration, id);
-        let mut log = LocalLog::create(creation.keeper(), installation, id, key)?;
+        let mut log = LocalLog::create(creation.directory(), installation, id, key)?;
         log.checkpoint(0, image).map_err(io::Error::other)?;
         let lock = creation.publish()?;
         let cache = journal_step::excludes_caches(registration).then_some(lock);
@@ -58,9 +61,9 @@ impl JournalDirectory for Directory {
 
     fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
         let registration = registered(kind);
-        let (keeper, cache) = site::open_journal(self.path(), kind, journal_step::excludes_caches(registration))?;
+        let (journal, cache) = site::open_journal(self.path(), kind, journal_step::excludes_caches(registration))?;
         let installation = installation(registration, id);
-        let log = LocalLog::open(keeper, installation, id, key)?;
+        let log = LocalLog::open(journal, installation, id, key)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
 }
@@ -97,6 +100,8 @@ impl JournalDirectory for Simulated {
         Ok(Box::new(BoundJournal { log, installation, _cache: None }))
     }
 }
+
+fn unclocked() -> io::Error { io::Error::new(io::ErrorKind::Unsupported, "the simulated journal keeps no clock") }
 
 fn operation(expected: Expectation, ordinal: u64) -> [u8; 32] {
     Sha256::new().chain_update(b"rtdb/local/decision/v3")
@@ -170,6 +175,39 @@ impl Journal for BoundJournal {
         })
     }
 
+    fn clock(&self) -> io::Result<Timestamp> {
+        match &self.log {
+            Backend::Local(log) => Ok(Timestamp(log.clock().as_micros())),
+            Backend::Simulation(_) => Err(unclocked()),
+        }
+    }
+
+    fn withheld_clock(&self) -> io::Result<Option<Timestamp>> {
+        match &self.log {
+            Backend::Local(log) => Ok(log.withheld_clock().map(|at| Timestamp(at.as_micros()))),
+            Backend::Simulation(_) => Err(unclocked()),
+        }
+    }
+
+    fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
+        match &self.log {
+            Backend::Local(log) => log.confirm_clock(WallTime::from_micros(about.0)),
+            Backend::Simulation(_) => Err(unclocked()),
+        }
+    }
+
+    fn rekey(&mut self, key: [u8; 32]) -> Result<(), RekeyError> {
+        match &mut self.log {
+            Backend::Local(log) => log.rekey(Key32::new(key)).map_err(|error| match error {
+                PublicationError::Refused(error) => RekeyError::Refused(error),
+                PublicationError::Unknown(error) => RekeyError::Unknown(error),
+            }),
+            Backend::Simulation(_) => {
+                Err(RekeyError::Refused(io::Error::new(io::ErrorKind::Unsupported, "the simulated journal has no key")))
+            }
+        }
+    }
+
     fn replay(&self, apply: &mut Replay<'_>) -> io::Result<()> {
         let mut previous = self.root().0;
         journal!(&self.log, replay(|ordinal, bytes: &[u8]| {
@@ -189,11 +227,11 @@ impl Directory {
     /// installation exclusively and supplies an already protected body.
     /// No held object, register or acknowledged ordinal is edited.
     pub fn tear_staged_write(&self, protected: &[u8], offset: u64) -> io::Result<u64> {
-        logkeeper_local::test_support::tear_staged_write(&self.path().join(site::KEEPER), protected, offset)
+        logkeeper_local::test_support::tear_staged_write(&self.path().join(site::JOURNAL), protected, offset)
     }
 
     pub fn staged_write_exists(&self) -> io::Result<bool> {
-        logkeeper_local::test_support::staged_write_exists(&self.path().join(site::KEEPER))
+        logkeeper_local::test_support::staged_write_exists(&self.path().join(site::JOURNAL))
     }
 }
 
@@ -203,7 +241,8 @@ mod tests {
 
     use super::{Disk, JournalDirectory, LocalLog, SimFile, Simulated, installation, registered};
     use crate::{Directory, site};
-    use rtdb_effects::journal::{CommitError, Held, Kind, Position, Settlement, Write};
+    use rtdb_effects::journal::{CommitError, Held, Kind, Position, RekeyError, Settlement, Write};
+    use rtdb_value::timestamp::Timestamp;
 
     #[derive(Default)]
     struct Files {
@@ -260,14 +299,14 @@ mod tests {
         let interruptions: [fn(&Path, Kind); 5] = [
             |path, _| fs::create_dir(path).unwrap(),
             |path, kind| drop(site::Claim::journal(path, kind).unwrap()),
-            |path, kind| fs::create_dir(site::Claim::journal(path, kind).unwrap().keeper()).unwrap(),
+            |path, kind| fs::create_dir(site::Claim::journal(path, kind).unwrap().directory()).unwrap(),
             |path, kind| {
                 let claim = site::Claim::journal(path, kind).unwrap();
-                drop(LocalLog::create(claim.keeper(), installation(registered(kind), ID), ID, KEY).unwrap());
+                drop(LocalLog::create(claim.directory(), installation(registered(kind), ID), ID, KEY).unwrap());
             },
             |path, kind| {
                 let claim = site::Claim::journal(path, kind).unwrap();
-                let mut log = LocalLog::create(claim.keeper(), installation(registered(kind), ID), ID, KEY).unwrap();
+                let mut log = LocalLog::create(claim.directory(), installation(registered(kind), ID), ID, KEY).unwrap();
                 log.checkpoint(0, b"interrupted").unwrap();
             },
         ];
@@ -297,10 +336,10 @@ mod tests {
             let parent = tempfile::tempdir().unwrap();
             let path = parent.path().join("journal");
             let first = site::Claim::journal(&path, kind).unwrap();
-            fs::create_dir(first.keeper()).unwrap();
+            fs::create_dir(first.directory()).unwrap();
             assert_eq!(create(&path, kind, b"second").err().unwrap().kind(), io::ErrorKind::WouldBlock);
             assert_eq!(site::create(&path).err().unwrap().kind(), io::ErrorKind::ResourceBusy);
-            assert!(first.keeper().is_dir());
+            assert!(first.directory().is_dir());
             drop(first);
             assert_eq!(site::create(&path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(create(&path, kind, b"second").unwrap().root(), (0, b"second".as_slice()));
@@ -334,15 +373,15 @@ mod tests {
     }
 
     #[test]
-    fn a_published_journal_cannot_restart_without_its_keeper() -> io::Result<()> {
+    fn a_published_journal_cannot_restart_without_its_directory() -> io::Result<()> {
         let parent = tempfile::tempdir()?;
         let path = parent.path().join("journal");
         drop(create(&path, Kind::Attachment, b"birth")?);
-        fs::remove_dir_all(path.join(site::KEEPER))?;
+        fs::remove_dir_all(path.join(site::JOURNAL))?;
         assert!(Directory::new(&path).present()?);
         assert_eq!(open(&path, Kind::Attachment).err().unwrap().kind(), io::ErrorKind::NotFound);
         assert_eq!(create(&path, Kind::Attachment, b"again").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
-        assert!(!path.join(site::KEEPER).try_exists()?);
+        assert!(!path.join(site::JOURNAL).try_exists()?);
         Ok(())
     }
 
@@ -356,8 +395,8 @@ mod tests {
             let parent = tempfile::tempdir()?;
             let path = parent.path().join("journal");
             let claim = site::Claim::journal(&path, kind)?;
-            fs::create_dir(claim.keeper())?;
-            let previous = claim.keeper().join("survivor");
+            fs::create_dir(claim.directory())?;
+            let previous = claim.directory().join("survivor");
             fs::write(&previous, b"first")?;
             drop(claim);
             assert_eq!(create(&path, other, b"foreign").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
@@ -368,6 +407,47 @@ mod tests {
             assert_eq!(site::open(&path).err().unwrap().kind(), io::ErrorKind::InvalidData);
             assert_eq!(open(&path, kind)?.root(), (0, b"second".as_slice()));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_rekeyed_journal_opens_under_the_new_key_alone() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("journal");
+        let mut journal = create(&path, Kind::Attachment, b"birth")?;
+        journal.append(b"first")?;
+        let next = [3; 32];
+        journal.rekey(next).map_err(io::Error::other)?;
+        journal.append(b"second")?;
+        drop(journal);
+        assert!(open(&path, Kind::Attachment).is_err());
+        let journal = JournalDirectory::open(Directory::new(&path), Kind::Attachment, ID, next)?;
+        let mut held = Vec::new();
+        journal.replay(&mut |_, bytes| { held.push(bytes.to_vec()); Ok(()) })?;
+        assert_eq!((journal.root(), held), ((0, b"birth".as_slice()), vec![b"first".to_vec(), b"second".to_vec()]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_journal_confirms_only_a_time_near_the_clock_of_its_host() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let journal = create(&parent.path().join("journal"), Kind::Attachment, b"birth")?;
+        let now = journal.clock()?;
+        assert_eq!(journal.withheld_clock()?, None);
+        assert!(journal.confirm_clock(now)?);
+        assert!(!journal.confirm_clock(Timestamp(now.0 + 3_600_000_000))?);
+        assert!(journal.clock()? >= now);
+        Ok(())
+    }
+
+    #[test]
+    fn a_simulated_journal_states_that_it_has_neither_clock_nor_key() -> io::Result<()> {
+        let mut journal = Simulated(Box::new(Medium::default())).create(Kind::Installation, [1; 16], [2; 32], b"birth")?;
+        let unsupported = io::ErrorKind::Unsupported;
+        assert_eq!(journal.clock().unwrap_err().kind(), unsupported);
+        assert_eq!(journal.withheld_clock().unwrap_err().kind(), unsupported);
+        assert_eq!(journal.confirm_clock(Timestamp(0)).unwrap_err().kind(), unsupported);
+        assert!(matches!(journal.rekey([3; 32]), Err(RekeyError::Refused(error)) if error.kind() == unsupported));
         Ok(())
     }
 

@@ -239,6 +239,7 @@ import RTDB.Writer.KeptRun
 import RTDB.Writer.KeyedWake
 import RTDB.Erase
 import RTDB.Log.Port
+import RTDB.Log.ReplayOrder
 import RTDB.Log.Logkeeper
 import RTDB.Log.RecordedPrefix
 import RTDB.Log.WrittenPrefix

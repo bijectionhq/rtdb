@@ -65897,7 +65897,6 @@
         "rtdb_identity::names_step::after": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::all_readable": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::all_understood": "rust/crates/identity/src/names_step.rs",
-        "rtdb_identity::names_step::asked_zone": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::at_slash": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::begins_in_any_case": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::both_or_neither": "rust/crates/identity/src/names_step.rs",
@@ -65905,15 +65904,13 @@
         "rtdb_identity::names_step::is_client_domain": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::is_letter_or_digit": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::lowercase": "rust/crates/identity/src/names_step.rs",
-        "rtdb_identity::names_step::place": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::placement": "rust/crates/identity/src/names_step.rs",
+        "rtdb_identity::names_step::process_role": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::read_client": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::read_operator": "rust/crates/identity/src/names_step.rs",
-        "rtdb_identity::names_step::read_process": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::reading_role": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::same": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::names_step::split": "rust/crates/identity/src/names_step.rs",
-        "rtdb_identity::names_step::stated_access": "rust/crates/identity/src/names_step.rs",
         "rtdb_identity::network_caps::cell::cell_step::fence_micros": "rust/crates/identity/src/network_caps/cell_step.rs",
         "rtdb_identity::network_caps::gossip::gossip_step::offering": "rust/crates/identity/src/network_caps/gossip_step.rs",
         "rtdb_identity::network_caps::gossip::gossip_step::refusal_text": "rust/crates/identity/src/network_caps/gossip_step.rs",
@@ -65982,8 +65979,6 @@
         "rtdb_identity::renewal_step::stage": "rust/crates/identity/src/renewal_step.rs",
         "rtdb_identity::renewal_step::third_long": "rust/crates/identity/src/renewal_step.rs",
         "rtdb_identity::renewal_step::wake_at": "rust/crates/identity/src/renewal_step.rs",
-        "rtdb_identity::subject_step::access_uri_kind": "rust/crates/identity/src/subject_step.rs",
-        "rtdb_identity::subject_step::canonical_node_uuid_valid": "rust/crates/identity/src/subject_step.rs",
         "rtdb_identity::subject_step::client_hostname_mode": "rust/crates/identity/src/subject_step.rs",
         "rtdb_identity::subject_step::decoded_core_uris_present": "rust/crates/identity/src/subject_step.rs",
         "rtdb_identity::subject_step::placement_is_domain": "rust/crates/identity/src/subject_step.rs",
@@ -65996,13 +65991,22 @@
         "rtdb_identity::subject_step::subject_domain_admitted": "rust/crates/identity/src/subject_step.rs",
         "rtdb_identity::trust::trust_step::checks_client": "rust/crates/identity/src/trust/trust_step.rs",
         "rtdb_identity::trust::trust_step::has_anchor": "rust/crates/identity/src/trust/trust_step.rs",
-        "rtdb_identity::trust::trust_step::holds_key": "rust/crates/identity/src/trust/trust_step.rs",
         "rtdb_identity::trust::trust_step::last_place": "rust/crates/identity/src/trust/trust_step.rs",
-        "rtdb_identity::trust::trust_step::same_key": "rust/crates/identity/src/trust/trust_step.rs",
-        "rtdb_identity::trust::trust_step::shares_key": "rust/crates/identity/src/trust/trust_step.rs",
         "rtdb_identity::trust::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs"
       },
       "controls": {
+        "a_second_role_is_lost": {
+          "function": "rtdb_identity::names_step::process_role",
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "    if uris.len() > 1 {\n        return Err(Unread::Repeated);\n    }\n",
+          "replace": ""
+        },
+        "a_process_names_an_operator": {
+          "function": "rtdb_identity::names_step::process_role",
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "Some((Kind::Role, value)) => Ok(Some(value)),",
+          "replace": "Some((Kind::Role | Kind::Operator, value)) => Ok(Some(value)),"
+        },
         "a_cell_is_granted_as_a_pool": {
           "function": "rtdb_identity::names_step::client_pool",
           "file": "rust/crates/identity/src/names_step.rs",
@@ -66039,12 +66043,6 @@
           "find": "if of_cell && grants {",
           "replace": "if of_cell {"
         },
-        "a_domain_is_read_as_a_zone": {
-          "function": "rtdb_identity::names_step::place",
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "Kind::Domain => next.domain = Some(value),",
-          "replace": "Kind::Domain => next.zone = Some(value),"
-        },
         "a_domain_of_one_label": {
           "function": "rtdb_identity::names_step::is_client_domain",
           "file": "rust/crates/identity/src/names_step.rs",
@@ -66066,8 +66064,8 @@
         "a_follower_may_state_the_writers_access": {
           "function": "rtdb_identity::pool_role::stated",
           "file": "rust/crates/identity/src/pool_role.rs",
-          "find": "(PoolKind::Data, Some(PoolRole::Follower), StatedAccess::Known(Access::Reader)) =>",
-          "replace": "(PoolKind::Data, Some(PoolRole::Follower), StatedAccess::Known(_)) =>"
+          "find": "(PoolKind::Data, Some(PoolRole::Follower), Some(Access::Reader)) =>",
+          "replace": "(PoolKind::Data, Some(PoolRole::Follower), Some(_)) =>"
         },
         "a_keeper_with_a_domain": {
           "function": "rtdb_identity::names_step::placement",
@@ -66141,12 +66139,6 @@
           "find": "if at <= i64::MAX as i128 { at as i64 } else { i64::MAX }",
           "replace": "if at <= i64::MAX as i128 { at as i64 } else { now }"
         },
-        "a_second_value_replaces_the_first": {
-          "function": "rtdb_identity::names_step::place",
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "    if before.is_some() {\n        return None;\n    }\n",
-          "replace": ""
-        },
         "a_short_text_begins_with_our_name": {
           "function": "rtdb_identity::names_step::begins_in_any_case",
           "file": "rust/crates/identity/src/names_step.rs",
@@ -66207,16 +66199,10 @@
           "find": "    (97 <= byte && byte <= 122) || (48 <= byte && byte <= 57)\n}",
           "replace": "    (95 <= byte && byte <= 122) || (48 <= byte && byte <= 57)\n}"
         },
-        "an_unknown_access_is_absent": {
-          "function": "rtdb_identity::names_step::stated_access",
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "                StatedAccess::Unknown\n",
-          "replace": "                StatedAccess::Absent\n"
-        },
         "an_unstated_access_is_the_writers": {
           "function": "rtdb_identity::pool_role::stated",
           "file": "rust/crates/identity/src/pool_role.rs",
-          "find": "(PoolKind::Data, None, StatedAccess::Known(Access::Writer)) =>",
+          "find": "(PoolKind::Data, None, Some(Access::Writer)) =>",
           "replace": "(PoolKind::Data, None, _) =>"
         },
         "another_key_is_the_chosen_peer": {
@@ -66290,20 +66276,6 @@
           "file": "rust/crates/identity/src/names_step.rs",
           "find": "            proof! { assert(names@[at as int] is Unreadable); }\n            return false;",
           "replace": "            proof! { assert(names@[at as int] is Unreadable); }\n            return true;"
-        },
-        "w12_subject_step_access_uri_kind_swaps_writer_reader": {
-          "function": "rtdb_identity::subject_step::access_uri_kind",
-          "file": "rust/crates/identity/src/subject_step.rs",
-          "find": "    if is_writer {\n        AccessUriKind::Writer\n    } else {\n        AccessUriKind::Reader\n    }",
-          "replace": "    if is_writer {\n        AccessUriKind::Reader\n    } else {\n        AccessUriKind::Writer\n    }",
-          "defect": "access_uri_kind maps Writer to Reader."
-        },
-        "w12_subject_step_canonical_node_uuid_valid_ignores_canonical": {
-          "function": "rtdb_identity::subject_step::canonical_node_uuid_valid",
-          "file": "rust/crates/identity/src/subject_step.rs",
-          "find": "    parsed_ok && canonical_matches && nonzero_ok\n",
-          "replace": "    parsed_ok && nonzero_ok\n",
-          "defect": "canonical_node_uuid_valid accepts non-canonical UUID text."
         },
         "w12_subject_step_client_hostname_mode_gives_ingress_none": {
           "function": "rtdb_identity::subject_step::client_hostname_mode",
@@ -66629,29 +66601,11 @@
           "find": "    anchors > 0\n",
           "replace": "    true\n"
         },
-        "w21_c07_trust_holds_key": {
-          "function": "rtdb_identity::trust::trust_step::holds_key",
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "find": "assert(keys@[at as int]@ == key@); }\n            return true;",
-          "replace": "assert(keys@[at as int]@ == key@); }\n            return false;"
-        },
         "w21_c07_trust_last_place": {
           "function": "rtdb_identity::trust::trust_step::last_place",
           "file": "rust/crates/identity/src/trust/trust_step.rs",
           "find": "else { Some(count - 1) }",
           "replace": "else { Some(count) }"
-        },
-        "w21_c07_trust_same_key": {
-          "function": "rtdb_identity::trust::trust_step::same_key",
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "find": "if left.len() != right.len() {\n        return false;",
-          "replace": "if left.len() != right.len() {\n        return true;"
-        },
-        "w21_c07_trust_shares_key": {
-          "function": "rtdb_identity::trust::trust_step::shares_key",
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "find": "assert(holds(right@, left@[at as int]@)); }\n            return true;",
-          "replace": "assert(holds(right@, left@[at as int]@)); }\n            return false;"
         },
         "w21_c07_trust_starts_later": {
           "function": "rtdb_identity::trust::trust_step::starts_later",
@@ -75422,13 +75376,11 @@
         "rtdb_log::segment_log::charge::stored": "rust/crates/log/src/segment_log/charge.rs",
         "rtdb_log::segment_log::commitment::commitment_step::accepted_index": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::commitment::commitment_step::birth_read": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-        "rtdb_log::segment_log::commitment::commitment_step::family_width": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::commitment::commitment_step::has_tag": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::commitment::commitment_step::page_segment": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::commitment::commitment_step::predecessor_end": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::commitment::commitment_step::prefix_fits": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::commitment::commitment_step::prefix_matches": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-        "rtdb_log::segment_log::commitment::commitment_step::record_family": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::commitment::commitment_step::representation": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
         "rtdb_log::segment_log::cover::Cover::seals": "rust/crates/log/src/segment_log/cover.rs",
         "rtdb_log::segment_log::cover::advance_cover": "rust/crates/log/src/segment_log/cover.rs",
@@ -76416,12 +76368,6 @@
           "find": "    if fork { BirthRead::Fork } else if empty { BirthRead::Retained } else { BirthRead::Earlier }",
           "replace": "    if fork { BirthRead::Fork } else if !empty { BirthRead::Retained } else { BirthRead::Earlier }"
         },
-        "w13_c02_commitment_step_family_width": {
-          "function": "rtdb_log::segment_log::commitment::commitment_step::family_width",
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "find": "    width - 1",
-          "replace": "    width"
-        },
         "w13_c02_commitment_step_has_tag": {
           "function": "rtdb_log::segment_log::commitment::commitment_step::has_tag",
           "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
@@ -76451,12 +76397,6 @@
           "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
           "find": "        if bytes[i] != tag[i] { return false; }",
           "replace": "        if bytes[i] != tag[i] { return true; }"
-        },
-        "w13_c02_commitment_step_record_family": {
-          "function": "rtdb_log::segment_log::commitment::commitment_step::record_family",
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "find": "    has_tag(bytes, record, family_width(record.len()))",
-          "replace": "    !has_tag(bytes, record, family_width(record.len()))"
         },
         "w13_c02_commitment_step_representation": {
           "function": "rtdb_log::segment_log::commitment::commitment_step::representation",
@@ -141290,8 +141230,8 @@
         "w9_evidence_signs_no_more_drops_not_writer": {
           "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::signs_no_more_refusal",
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "    not_found || needed || uncommitted || fenced || not_writer\n}",
-          "replace": "    not_found || needed || uncommitted || fenced\n}"
+          "find": "    not_found || uncommitted || fenced || not_writer\n}",
+          "replace": "    not_found || uncommitted || fenced\n}"
         },
         "w9_evidence_uses_memory_allows_parked": {
           "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::evidence_uses_memory",

@@ -2437,7 +2437,7 @@ impl RecordedRestore {
         }
         let proof = scope.proof.as_ref().ok_or_else(invalid_restore)?;
         rtdb_tx::restore_proof::authenticates_restore(
-            proof, scope.database, Version(recorded.restore.position), scope.cut_time_micros, facts,
+            proof, scope.database, Version(recorded.restore.position), scope.cut_time_micros, facts, replication,
         ).map_err(restore_proof_error)?;
         Ok(recorded)
     }

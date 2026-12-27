@@ -1,6 +1,7 @@
 import Logkeeper.Fold
 import Logkeeper.FoldableLog
 import RTDB.Log.Port
+import RTDB.Log.ReplayOrder
 import RTDB.Recovery.Cover
 
 set_option autoImplicit false
@@ -39,7 +40,7 @@ namespace RTDB.Recovery.Tail
 
 open _root_.Logkeeper.Fold (Fold)
 open _root_.Logkeeper.Recovery (Resumable)
-open _root_.Logkeeper.Fold.Fold (admitsPagePosition afterPage PageProgress Delivery Reader Holds replay inOrder)
+open RTDB.Log.ReplayOrder (admitsPagePosition afterPage PageProgress Delivery Reader Holds replay inOrder)
 
 /-- One record as `records_from` releases it: its position and entry, with the
 retained floor and commit evidence of the page that supplied it. -/
@@ -115,8 +116,8 @@ theorem admits_iff {floor head target expected position : Nat} :
 /-- After an admitted record the page decision never stalls. -/
 theorem afterPage_admitted {expected target : Nat} (le : expected ≤ target) :
     afterPage expected expected target =
-      if expected = target then _root_.Logkeeper.Fold.Fold.PageProgress.complete
-      else _root_.Logkeeper.Fold.Fold.PageProgress.fetch (expected + 1) := by
+      if expected = target then PageProgress.complete
+      else PageProgress.fetch (expected + 1) := by
   unfold afterPage
   by_cases done : expected = target
   · simp [done]
@@ -550,7 +551,7 @@ theorem restored {M : Type} (F : Fold E M) (log : List E) (r : Reader M) (epoch 
   obtain ⟨_, below, _⟩ := scan_positions target reads (r.applied + 1) out scanned
   obtain ⟨fits, same⟩ := scan_inOrder log epoch target reads (r.applied + 1) out auth scanned
   obtain ⟨reached, held⟩ :=
-    _root_.Logkeeper.Fold.Fold.replay_complete F log r (target + 1 - (r.applied + 1)) epoch holds fresh (by omega)
+    RTDB.Log.ReplayOrder.replay_complete F log r (target + 1 - (r.applied + 1)) epoch holds fresh (by omega)
   have reach : (replay F r (out.map (deliver epoch))).applied = target := by
     rw [same, reached]
     omega

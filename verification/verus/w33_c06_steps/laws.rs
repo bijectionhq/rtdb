@@ -5,42 +5,40 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Two roots with the same plain text name the same log, tip, image and key.
+/// Two roots with the same plain text name the same log, tip and image.
 proof fn a_root_has_one_reading(
-    incarnation: Seq<u8>, sequence: Seq<u8>, version: Seq<u8>, ordinal: Seq<u8>, digest: Seq<u8>, key: Seq<u8>,
-    incarnation2: Seq<u8>, sequence2: Seq<u8>, version2: Seq<u8>, ordinal2: Seq<u8>, digest2: Seq<u8>, key2: Seq<u8>,
+    incarnation: Seq<u8>, sequence: Seq<u8>, version: Seq<u8>, ordinal: Seq<u8>, digest: Seq<u8>,
+    incarnation2: Seq<u8>, sequence2: Seq<u8>, version2: Seq<u8>, ordinal2: Seq<u8>, digest2: Seq<u8>,
 )
     requires
-        incarnation.len() == 16, sequence.len() == 8, version.len() == 8, ordinal.len() == 4, digest.len() == 32, key.len() == 32,
+        incarnation.len() == 16, sequence.len() == 8, version.len() == 8, ordinal.len() == 4, digest.len() == 32,
         incarnation2.len() == 16, sequence2.len() == 8, version2.len() == 8, ordinal2.len() == 4, digest2.len() == 32,
-        key2.len() == 32,
-        images_step::manifest(incarnation, sequence, version, ordinal, digest, key)
-            == images_step::manifest(incarnation2, sequence2, version2, ordinal2, digest2, key2),
+        images_step::manifest(incarnation, sequence, version, ordinal, digest)
+            == images_step::manifest(incarnation2, sequence2, version2, ordinal2, digest2),
     ensures
-        incarnation == incarnation2, sequence == sequence2, version == version2, ordinal == ordinal2, digest == digest2, key == key2,
+        incarnation == incarnation2, sequence == sequence2, version == version2, ordinal == ordinal2, digest == digest2,
 {
-    let one = images_step::manifest(incarnation, sequence, version, ordinal, digest, key);
-    let other = images_step::manifest(incarnation2, sequence2, version2, ordinal2, digest2, key2);
+    let one = images_step::manifest(incarnation, sequence, version, ordinal, digest);
+    let other = images_step::manifest(incarnation2, sequence2, version2, ordinal2, digest2);
     assert(incarnation =~= one.subrange(0, 16) && incarnation2 =~= other.subrange(0, 16));
     assert(sequence =~= one.subrange(16, 24) && sequence2 =~= other.subrange(16, 24));
     assert(version =~= one.subrange(24, 32) && version2 =~= other.subrange(24, 32));
     assert(ordinal =~= one.subrange(32, 36) && ordinal2 =~= other.subrange(32, 36));
     assert(digest =~= one.subrange(36, 68) && digest2 =~= other.subrange(36, 68));
-    assert(key =~= one.subrange(68, 100) && key2 =~= other.subrange(68, 100));
 }
 
 /// A root that is written for a log is one that its reader takes.
 proof fn a_written_root_is_read(
-    incarnation: Seq<u8>, sequence: Seq<u8>, version: Seq<u8>, ordinal: Seq<u8>, digest: Seq<u8>, key: Seq<u8>,
+    incarnation: Seq<u8>, sequence: Seq<u8>, version: Seq<u8>, ordinal: Seq<u8>, digest: Seq<u8>,
 )
     requires
-        incarnation.len() == 16, sequence.len() == 8, version.len() == 8, ordinal.len() == 4, digest.len() == 32, key.len() == 32,
+        incarnation.len() == 16, sequence.len() == 8, version.len() == 8, ordinal.len() == 4, digest.len() == 32,
         images_step::marked(incarnation),
     ensures
-        images_step::manifest(incarnation, sequence, version, ordinal, digest, key).len() == 100,
-        images_step::marked(images_step::manifest(incarnation, sequence, version, ordinal, digest, key).subrange(0, 16)),
+        images_step::manifest(incarnation, sequence, version, ordinal, digest).len() == 68,
+        images_step::marked(images_step::manifest(incarnation, sequence, version, ordinal, digest).subrange(0, 16)),
 {
-    let whole = images_step::manifest(incarnation, sequence, version, ordinal, digest, key);
+    let whole = images_step::manifest(incarnation, sequence, version, ordinal, digest);
     assert(incarnation =~= whole.subrange(0, 16));
 }
 

@@ -20,8 +20,6 @@ use vstd::prelude::*;
 pub(super) enum BaseStep {
     /// Apply the change to the base and send it.
     Send,
-    /// Nothing was written, and the keyring is being retired.
-    Retiring,
     /// Nothing was written, and the base closed the generation of this swap.
     Closed,
     /// Nothing was written in any of the attempts.
@@ -33,10 +31,9 @@ pub(super) enum BaseStep {
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: keyring_edit = RTDB.Erase.PageSuccessors.baseDecision
-pub(super) open spec fn base_decision(retiring: bool, closed: bool, spent: bool, in_doubt: bool) -> BaseStep {
-    if !retiring && !closed && !spent { BaseStep::Send }
+pub(super) open spec fn base_decision(closed: bool, spent: bool, in_doubt: bool) -> BaseStep {
+    if !closed && !spent { BaseStep::Send }
     else if in_doubt { BaseStep::Unsettled }
-    else if retiring { BaseStep::Retiring }
     else if closed { BaseStep::Closed }
     else { BaseStep::Exhausted }
 }
@@ -69,24 +66,21 @@ pub(super) fn wait_before_retry(attempt: u32, limit: u32) -> bool {
     attempt < limit && attempt + 1 < limit
 }
 
-/// The step on a base. `retiring` says that it is the retirement fence, `closed` that it closed the generation of this swap,
+/// The step on a base. `closed` says that it closed the generation of this swap,
 /// `spent` that no attempt is left, and `in_doubt` that an earlier send had no answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == base_decision(retiring, closed, spent, in_doubt),
-        out is Send <==> !retiring && !closed && !spent,
-        out is Unsettled <==> in_doubt && (retiring || closed || spent),
-        out is Closed ==> closed,
-        out is Retiring <==> retiring && !in_doubt,
+        out == base_decision(closed, spent, in_doubt),
+        out is Send <==> !closed && !spent,
+        out is Unsettled <==> in_doubt && (closed || spent),
+        out is Closed <==> closed && !in_doubt,
         out is Exhausted ==> spent,
 ))]
-pub(super) fn base_step(retiring: bool, closed: bool, spent: bool, in_doubt: bool) -> BaseStep {
-    if !retiring && !closed && !spent {
+pub(super) fn base_step(closed: bool, spent: bool, in_doubt: bool) -> BaseStep {
+    if !closed && !spent {
         BaseStep::Send
     } else if in_doubt {
         BaseStep::Unsettled
-    } else if retiring {
-        BaseStep::Retiring
     } else if closed {
         BaseStep::Closed
     } else {

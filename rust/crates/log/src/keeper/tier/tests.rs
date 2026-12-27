@@ -638,7 +638,7 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     }
     assert_eq!(log.head().await, Err(Refusal::Busy));
     let mut wrong = input.to_vec();
-    wrong[0] ^= 1;
+    wrong[1] ^= 1;
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     let implicit = SealEnvelope::new(&log.db, cold.version, wake.clone());
     assert!(matches!(private.heads().seal(implicit).await, Err(WriteError::Definite(Refusal::InvalidBasis))));

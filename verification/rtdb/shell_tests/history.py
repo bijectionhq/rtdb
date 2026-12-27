@@ -2945,7 +2945,7 @@ class HistoryShellTests(ShellCase):
             ("sealed sends pair each record with the supplied position",
              "sealed_step::push(&mut self.0, at, record.0)", "sealed_step::push(&mut self.0, Lsn(0), record.0)"),
             ("the selected slice alone supplies each ordered claim",
-             "SealedGroup(&self.0[range])", "SealedGroup(&self.0[..])"),
+             "SealedGroup(&self.0[range], self.1)", "SealedGroup(&self.0[..], self.1)"),
             ("the selected slice alone supplies each ordered claim",
              "claim_rows(self.0, Record::clone)", "claim_rows(&self.0[1..], Record::clone)"),
             ("the opened decision is the one the verified header signs",

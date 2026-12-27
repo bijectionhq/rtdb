@@ -192,8 +192,9 @@ Legacy AZ-name rosters cannot be opened as hosted segments or validated from arc
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
 Logkeeper's sole seal entry takes a digest-bound `SealEnvelope` whose CAS selects the transition and exact annex at one predecessor version.
 RTDB reaches that entry only through `HeadActs::replace`, whose `Route` names why the head is replaced, refuses a transition of another route before anything is sent, and alone adds the held batch or the roll source.
-The writer's own roll goes through Logkeeper's `Writer::reseal`.
-The digest binds the optional source segment for a same-writer roll, the optional private Restore register input and the selected Move control independently.
+The writer's own roll goes through `DatabaseLog::reseal`, which uses Logkeeper's `Writer::reseal` unless the head reserves a row-deadline append.
+The digest binds the optional source segment for a same-writer roll and one optional register input.
+The first byte of the register input says whether it is a private Restore turn or the control that a Move consumes, and a Move control fits only a `Next::Move`.
 The seal's predecessor read, conditional write and lost-CAS readback carry the same envelope.
 Restore segment operations have a database-bound read view on the same keeper and writer state, and their writer reseals carry both inputs.
 Resume reopens the preparation under the exact envelope's digest.
@@ -608,9 +609,13 @@ An otherwise valid direct successor cannot reserve a move by copying a prepared 
 A birth carries the exact Cold image, feed key and bounded annex in one create-only request at version one.
 Only inherited deadline roots and an optional immutable Standing reference are admitted.
 The collection section is empty at floor zero.
-An inherited Hot-to-Hot annex resolves a pending deadline reservation against the fenced predecessor through `HeadRegister::carry_hot_annex`.
-Logkeeper constructs the record after this resolution and uses that record for the conditional write, readback and receipt.
-The register can reject the bytes and cannot substitute another annex.
+RTDB settles a pending deadline reservation before the seal that leaves its segment, and Logkeeper asks no register for an annex.
+`DatabaseLog` fences the segment, decides the reservation at that end and names the settled annex in the envelope, over exactly the head version it read.
+The seal fences again and finds the same end.
+An annex written in between moves the head, so the seal is refused and the settlement runs again.
+A quarantine recovery ends the segment at the held batch instead, where a plain fence may end it elsewhere.
+It keeps the annex, and `DatabaseLog::settle_inherited_reservation` settles the reservation on the installed successor.
+The register can reject the bytes of an annex and cannot substitute another one.
 
 A quorum acknowledgement establishes append durability independently of the optional evidence cache.
 Before fencing, RTDB spends at most 250 ms trying to save the last open votes and keeps at most 16 segment entries.

@@ -56,11 +56,11 @@
       ]
     },
     "w33_c06_images_manifest_bytes": {
-      "defect": "Leaves the key of the image out of its root.",
+      "defect": "Leaves the digest of the image out of its root.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/images/images_step.rs",
-          "find": "    plain.extend_from_slice(key);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(plain@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@, key@)); }\n    plain\n",
+          "find": "    plain.extend_from_slice(digest.as_slice());\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(plain@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@)); }\n    plain\n",
           "replace": "    plain\n"
         }
       ],

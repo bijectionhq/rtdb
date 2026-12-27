@@ -992,7 +992,7 @@ impl SeatLifecycle<'_> {
         let work = work(Reached {
             clean: clean_cold, opened: opened.0, through: through.0, preloaded: ledgers_preloaded, founder,
         });
-        let state = state.with_frame_facts(self.database.db_log.facts());
+        let state = state.with_log_shape(&self.database.db_log);
         self.database.install_committed(state, observed).await?;
         if ledgers_preloaded { self.database.erasure().report_ledger_growth(0); }
         // Until a record of its own lands, a birth rests on its basis alone. Whoever wrote that record passed this check.

@@ -309,7 +309,7 @@ theorem hidden_basis_selected :
       .image 25 true ⟨⟨25, 25, 0, (), ()⟩, 25, 27, []⟩ (some ⟨⟨24, 24, 0, (), ()⟩, 24, 27, []⟩) := rfl
 
 open _root_.Logkeeper.Fold (Fold)
-open _root_.Logkeeper.Fold.Fold (Reader Holds replay inOrder)
+open RTDB.Log.ReplayOrder (Reader Holds replay inOrder)
 
 /-- The decoder supplies the published object. Its position comes from
 the delivered frame, including a frame beyond the requested target. -/

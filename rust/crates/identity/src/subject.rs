@@ -2,16 +2,17 @@
 
 use std::{fmt, ops::Deref, time::SystemTime};
 
+use logkeeper_contract::{CellId, DomainId, Zone};
+use logkeeper_net::{CallerError, PoolSan, RoleSan, SAN_PREFIX, San, Sans};
 use rtdb_crypto::KeyDigest;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
 use uuid::Uuid;
 
 use crate::{
-    certificate::text,
     names_step::{self, Admits, Placement, Unread},
     pool_role::{self, Access, PoolKind, PoolRole},
-    subject_step::{self, AccessUriKind, HostnameMode, PlacementTag, PoolTag, RoleUriKind},
+    subject_step::{self, HostnameMode, PlacementTag, PoolTag, RoleUriKind},
 };
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
@@ -210,12 +211,20 @@ fn same_home(peer: (&PoolAddress, Option<&DomainName>), own: (&PoolAddress, Opti
     subject_step::same_home_admitted(peer.0.same_pool(own.0), domains_agree)
 }
 
-impl Access {
-    /// The value of the Logkeeper role URI that states this access.
-    fn uri_value(self) -> &'static str {
-        match subject_step::access_uri_kind(matches!(self, Self::Writer)) {
-            AccessUriKind::Writer => "writer",
-            AccessUriKind::Reader => "reader",
+impl From<Access> for RoleSan {
+    fn from(access: Access) -> Self {
+        match access {
+            Access::Writer => Self::Writer,
+            Access::Reader => Self::Reader,
+        }
+    }
+}
+
+impl From<RoleSan> for Access {
+    fn from(role: RoleSan) -> Self {
+        match role {
+            RoleSan::Writer => Self::Writer,
+            RoleSan::Reader => Self::Reader,
         }
     }
 }
@@ -330,11 +339,33 @@ pub trait SubjectCodec: Send + Sync {
 /// [`SubjectCodec::decode`] refuses the same certificates.
 pub struct UrnSubjectCodec(());
 
-const PREFIX: &str = "urn:logkeeper:";
-// `names_step` reads what is written here. A new kind of URI is read by every node before an issuer writes it, and a kind that
-// a Control certificate ever carried stays readable for good (`names_step::Kind`).
+// `names_step` reads what is written here, and `logkeeper_net` what is of Logkeeper's namespace. A new kind of URI is read by
+// every node before an issuer writes it, and a kind that a Control certificate ever carried stays readable for good
+// (`names_step::Kind`).
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
+/// The names of `subject` in Logkeeper's namespace. Each name of RTDB's is one that Logkeeper takes. A name that it did not take
+/// would be missing, and [`SubjectCodec::decode`] refuses a certificate without it.
+fn logkeeper_names(subject: &NodeSubject) -> impl Iterator<Item = San> {
+    let pool = match &subject.scope.pool {
+        NodePool::Keeper => Some(PoolSan::Keepers),
+        pool @ (NodePool::Control | NodePool::Ingress | NodePool::Data(_)) => {
+            logkeeper_contract::PoolName::new(pool.as_str()).map(PoolSan::Data)
+        }
+    };
+    let placement = match &subject.placement {
+        Some(CertificatePlacement::StorageDomain(domain)) => DomainId::new(domain.as_str()).map(San::Domain),
+        Some(CertificatePlacement::KeeperZone(zone)) => Zone::new(zone.as_str()).map(San::Zone),
+        None => None,
+    };
+    [
+        Some(San::Node(logkeeper_contract::NodeId(subject.node.as_uuid().as_u128()))),
+        CellId::new(subject.scope.cell.as_str()).map(San::Cell),
+        pool.map(San::Pool),
+        pool_role::access(subject.role).map(|access| San::Role(access.into())),
+        placement,
+    ].into_iter().flatten()
+}
 
 impl UrnSubjectCodec {
     pub const fn logkeeper() -> Self {
@@ -344,83 +375,58 @@ impl UrnSubjectCodec {
 
 impl SubjectCodec for UrnSubjectCodec {
     fn encode(&self, subject: &NodeSubject) -> Vec<String> {
-        let mut names = vec![
-            format!("{PREFIX}node:{}", subject.node.as_uuid().hyphenated()),
-            format!("{PREFIX}cell:{}", subject.scope.cell),
-            format!("{PREFIX}pool:{}", subject.scope.pool),
-        ];
-        if let Some(role) = subject.role.uri_value() {
-            names.push(format!("{ROLE_PREFIX}{role}"));
-        }
-        if let Some(access) = pool_role::access(subject.role) {
-            names.push(format!("{PREFIX}role:{}", access.uri_value()));
-        }
-        match &subject.placement {
-            Some(CertificatePlacement::StorageDomain(domain)) => names.push(format!("{PREFIX}domain:{domain}")),
-            Some(CertificatePlacement::KeeperZone(zone)) => names.push(format!("{PREFIX}zone:{}", zone.as_str())),
-            None => {}
-        }
-        names
+        let role = subject.role.uri_value().map(|role| format!("{ROLE_PREFIX}{role}"));
+        logkeeper_names(subject).map(|name| name.to_string()).chain(role).collect()
     }
 
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-        let uris: Vec<&[u8]> = names.map(str::as_bytes).collect();
-        let read = names_step::read_process(&uris).map_err(|refused| invalid(match refused {
-            Unread::Repeated => "The certificate repeats a URI kind",
+        let uris: Vec<&str> = names.collect();
+        let stated = Sans::read(uris.iter().copied()).map_err(|refused| invalid(match refused {
+            CallerError::Duplicate(_) => "The certificate repeats a URI kind",
+            _ => "The certificate carries a Logkeeper URI that names nothing",
+        }))?;
+        let others: Vec<&[u8]> = uris.iter().filter(|uri| !uri.starts_with(SAN_PREFIX)).map(|uri| uri.as_bytes()).collect();
+        let named = names_step::process_role(&others).map_err(|refused| invalid(match refused {
+            Unread::Repeated => "The certificate carries more than one URI beside Logkeeper's",
             Unread::Unknown | Unread::NotGranted => "The certificate carries a URI that names nothing of a process",
         }))?;
-        if !subject_step::decoded_core_uris_present(read.node.is_some(), read.cell.is_some(), read.pool.is_some()) {
+        if !subject_step::decoded_core_uris_present(stated.node.is_some(), stated.cell.is_some(), stated.pool.is_some()) {
             return Err(invalid("The certificate lacks a node, cell or pool URI"));
         }
-        let (Some(node), Some(cell), Some(pool)) = (read.node, read.cell, read.pool) else {
+        let Sans { node: Some(node), cell: Some(cell), pool: Some(pool), domain, zone, role: access } = stated else {
             return Err(invalid("The certificate lacks a node, cell or pool URI"));
         };
-        let node = decode_node_id(node)?;
-        let cell = text(cell)?;
-        let scope = PoolAddress::new(cell, text(pool)?)?;
-        let named = read.role.map(|value| names_step::reading_role(value)
+        let node = NodeId::new(Uuid::from_u128(node.0)).map_err(|_| invalid("A node URI needs a nonzero UUID"))?;
+        let scope = PoolAddress::new(cell.as_str(), match &pool {
+            PoolSan::Keepers => KEEPERS_POOL,
+            PoolSan::Data(name) => name.as_str(),
+        })?;
+        let named = named.map(|value| names_step::reading_role(value)
             .ok_or_else(|| invalid("A role URI names a follower or an analytical reader"))).transpose()?;
-        let role = pool_role::stated(scope.pool.kind(), named, names_step::stated_access(read.access))
+        let role = pool_role::stated(scope.pool.kind(), named, access.map(Access::from))
             .ok_or_else(|| invalid("The certificate must state its Logkeeper access exactly as its pool role has it"))?;
-        let placement = names_step::placement(scope.pool.kind(), read.domain.is_some(), read.zone.is_some())
+        let placement = names_step::placement(scope.pool.kind(), domain.is_some(), zone.is_some())
             .ok_or_else(|| invalid("A keeper names its zone alone, a data pool's process its domain alone, and any other neither"))?;
         // An issuer reads the domain of a pool from its binding, so a subject can stand without one until then. A certificate
         // cannot: Logkeeper derives no caller from it, and two pools of one name would take each other.
         if scope.is_data() && matches!(placement, Placement::Nothing) {
             return Err(invalid("A data pool's certificate names the storage domain of its pool"));
         }
-        finish_decoded_subject(node, cell, scope, role, placement, read.domain, read.zone)
+        finish_decoded_subject(node, scope, role, placement, domain, zone)
     }
-}
-
-fn decode_node_id(raw: &[u8]) -> Result<NodeId> {
-    let node = text(raw)?;
-    let parsed = Uuid::parse_str(node).ok();
-    let canonical = parsed.is_some_and(|id| id.hyphenated().to_string() == node);
-    let id = parsed.and_then(|id| NodeId::new(id).ok());
-    if !subject_step::canonical_node_uuid_valid(parsed.is_some(), canonical, id.is_some()) {
-        return Err(invalid("A node URI needs a canonical nonzero UUID"));
-    }
-    id.ok_or_else(|| invalid("A node URI needs a canonical nonzero UUID"))
 }
 
 fn finish_decoded_subject(
-    node: NodeId,
-    cell: &str,
-    scope: PoolAddress,
-    role: PoolRole,
-    placement: Placement,
-    domain: Option<&[u8]>,
-    zone: Option<&[u8]>,
+    node: NodeId, scope: PoolAddress, role: PoolRole, placement: Placement, domain: Option<DomainId>, zone: Option<Zone>,
 ) -> Result<NodeSubject> {
     match placement {
         Placement::Zone => {
-            let zone = zone.map(text).transpose()?.and_then(AvailabilityZoneId::parse)
+            let zone = zone.and_then(|zone| AvailabilityZoneId::parse(&zone.to_string()))
                 .ok_or_else(|| invalid("A keeper certificate needs exactly one AWS Availability Zone ID"))?;
-            NodeSubject::keeper(node, cell, zone)
+            NodeSubject::keeper(node, scope.cell, zone)
         }
         Placement::Domain => {
-            let domain = domain.map(text).transpose()?.and_then(|domain| DomainName::try_from(domain.to_owned()).ok())
+            let domain = domain.and_then(|domain| DomainName::try_from(String::from(domain)).ok())
                 .ok_or_else(|| invalid("The certificate names an invalid storage domain"))?;
             NodeSubject::of_role(node, scope, role)?.with_domain(domain)
         }
@@ -648,6 +654,31 @@ mod tests {
         for pool in [CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL] {
             let uris = codec.encode(&subject(pool));
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:role:")), "{pool}");
+        }
+    }
+
+    #[test]
+    fn logkeeper_derives_a_caller_from_no_control_or_ingress_certificate() {
+        let codec = UrnSubjectCodec::logkeeper();
+        for pool in [CONTROL_POOL, INGRESS_POOL] {
+            let uris = codec.encode(&subject(pool));
+            let stated = Sans::read(uris.iter().map(String::as_str)).unwrap();
+            let name = logkeeper_contract::PoolName::new(pool).unwrap();
+            assert_eq!((stated.pool, stated.role), (Some(PoolSan::Data(name)), None));
+            assert_eq!((stated.domain, stated.zone), (None, None));
+        }
+    }
+
+    #[test]
+    fn the_longest_names_of_rtdb_are_names_of_logkeeper() {
+        let codec = UrnSubjectCodec::logkeeper();
+        for name in ["-".to_owned(), "a".repeat(63), "9".repeat(63)] {
+            let scope = PoolAddress::new(name.clone(), name.clone()).unwrap();
+            let member = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), scope)
+                .with_domain(DomainName::try_from(name).unwrap()).unwrap();
+            let uris = codec.encode(&member);
+            assert_eq!(uris.len(), 5);
+            assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), member);
         }
     }
 

@@ -238,7 +238,9 @@ RTDB does not choose it and keeps no table of it: the cell module takes it as `r
 
 Every key object the domain holds (publication keyrings, lineage keys and their KEKs, Logkeeper segment keys, token-key and due-signing generations) has a copy in the primary key bucket, in the serving region, and one in the replica key bucket, in the recovery region.
 Both copies are under the domain's own multi-Region KMS key, whose replica the module creates in the recovery region; it is RTDB's key, and the only key the module replicates.
-KeyHome live envelopes use RKH3 with a revision, an inclusive generation floor, a random write identity and the payload.
+KeyHome live envelopes use RKH4 with a revision, a random write identity and the payload.
+KeyHome does not read the payload.
+The inclusive generation floor of the swaps of an erase is a field of the keyring payload, whose format is RTDB's own.
 This changes every live KeyHome key, including segment and wrapping keys.
 Start with a fresh key domain.
 RKX1 retirement is terminal.

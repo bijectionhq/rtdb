@@ -1297,7 +1297,7 @@ class ProtocolsShellTests(ShellCase):
             ("a private writer can replace only an empty segment and park only its singleton",
              "if !installed { return Err(RegisterError::Busy); }", ""),
             ("the register CAS checks the Restore input and the roll source independently",
-             "let turn = envelope.map(RestoreTurn::from_seal).transpose()?.flatten();", "let turn = None;"),
+             "let input = envelope.map(RegisterInput::from_seal).transpose()?.flatten();", "let input = None;"),
             ("the register CAS checks the Restore input and the roll source independently",
              "let roll = envelope.and_then(SealEnvelope::roll);", "let roll = None;"),
             ("the register CAS checks the Restore input and the roll source independently",

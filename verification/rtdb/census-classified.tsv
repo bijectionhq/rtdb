@@ -10566,10 +10566,10 @@ rust/crates/embedded/src/database.rs	submit	shell	refuses a submission that repl
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
 rust/crates/embedded/src/database.rs	tip	shell	one call of the local database
 rust/crates/embedded/src/database.rs	unsettled	shell	one call of the local database
-rust/crates/embedded/src/images.rs	bound	shell	joins a domain and the id of the log
 rust/crates/embedded/src/images.rs	checkpoint	shell	gives the checkpoint of a basis, if it has one
-rust/crates/embedded/src/images.rs	derived	shell	hashes a domain, the key of the host and an id into a key
+rust/crates/embedded/src/images.rs	custody	shell	words a failure of the payload custody
 rust/crates/embedded/src/images.rs	digest	shell	gives the digest that a basis states of its root
+rust/crates/embedded/src/images.rs	erase	shell	has the directory of the log drop every payload key but the two of the kept root
 rust/crates/embedded/src/images.rs	fetch_root	shell	finds the held root that a reference names
 rust/crates/embedded/src/images.rs	fetched	shell	builds the fetched root from a root and its checkpoint
 rust/crates/embedded/src/images.rs	filed	shell	splits a file name and leaves its kind and its shape to proved rules
@@ -10579,18 +10579,24 @@ rust/crates/embedded/src/images.rs	hold	shell	puts one root in place of the othe
 rust/crates/embedded/src/images.rs	lock	shell	passes the call on to the files
 rust/crates/embedded/src/images.rs	name	shell	names the root that a checkpoint signs, or the birth
 rust/crates/embedded/src/images.rs	named	shell	writes the digest of a root in hexadecimal
-rust/crates/embedded/src/images.rs	new	shell	derives the key of the roots and holds the ports
+rust/crates/embedded/src/images.rs	new	shell	holds the client of the log and the ports
 rust/crates/embedded/src/images.rs	open_image	shell	reads an image, compares its digest with the one its root names, and opens it
 rust/crates/embedded/src/images.rs	open_root	shell	reads a root and compares its digest with the one that the log vouches for before it opens it
+rust/crates/embedded/src/images.rs	payload_id	shell	reads the id of a sealed payload
+rust/crates/embedded/src/images.rs	payload_name	shell	names a payload by its part, its role and the database
 rust/crates/embedded/src/images.rs	read	shell	joins the reads of a root and its image, and the parts of a root that a proved rule splits
 rust/crates/embedded/src/images.rs	retirement	shell	lists the files and leaves what goes, its kind and the order to proved rules
+rust/crates/embedded/src/images.rs	seal	shell	has the directory of the log seal one payload
 rust/crates/embedded/src/images.rs	stage	shell	adds one root under the lock
+rust/crates/embedded/src/images.rs	unseal	shell	has the directory of the log open one payload
 rust/crates/embedded/src/images.rs	write	shell	writes the next image under the incarnation of its predecessor
 rust/crates/embedded/src/images.rs	write_as	shell	seals an image and the root whose bytes a proved rule lays out, and puts the image first
 rust/crates/embedded/src/images.rs	write_birth	shell	draws an incarnation and refuses one that a proved rule says is empty
 rust/crates/embedded/src/journal.rs	answer_guard	shell	forwards to one of two logs
 rust/crates/embedded/src/journal.rs	checkpoint_standing	shell	compares the image of the root and leaves the standing to a proved rule
+rust/crates/embedded/src/journal.rs	clock	shell	reads the clock of the local log; the simulated one has none
 rust/crates/embedded/src/journal.rs	commit	shell	sends one write to the log and carries its answer
+rust/crates/embedded/src/journal.rs	confirm_clock	shell	hands the time to the local log; the simulated one has no clock
 rust/crates/embedded/src/journal.rs	create	shell	opens the store files; the lock and the size are proved rules
 rust/crates/embedded/src/journal.rs	decision_standing	shell	reads one receipt and leaves its standing to a proved rule
 rust/crates/embedded/src/journal.rs	end	shell	forwards to one of two logs
@@ -10601,11 +10607,14 @@ rust/crates/embedded/src/journal.rs	object_limit	shell	names the object limit of
 rust/crates/embedded/src/journal.rs	open	shell	opens the store files; the lock is a proved rule
 rust/crates/embedded/src/journal.rs	operation	shell	hashes the coordinates of one decision
 rust/crates/embedded/src/journal.rs	registered	shell	maps the kind of a journal to its registration
+rust/crates/embedded/src/journal.rs	rekey	shell	hands the new key to the local log and maps its failure
 rust/crates/embedded/src/journal.rs	replay	shell	forwards each decision that a proved rule finds next
 rust/crates/embedded/src/journal.rs	root	shell	forwards to one of two logs
 rust/crates/embedded/src/journal.rs	settle	shell	maps a proved standing to its settlement
 rust/crates/embedded/src/journal.rs	staged_write_exists	shell	forwards to a test port
 rust/crates/embedded/src/journal.rs	tear_staged_write	shell	forwards to a test port
+rust/crates/embedded/src/journal.rs	unclocked	shell	words the refusal of a journal without a clock
+rust/crates/embedded/src/journal.rs	withheld_clock	shell	reads the withheld time of the local log
 rust/crates/embedded/src/lib.rs	create	shell	makes a site and hands it to the log
 rust/crates/embedded/src/lib.rs	new	shell	keeps a path
 rust/crates/embedded/src/lib.rs	open	shell	opens a site and hands it to the log
@@ -10620,7 +10629,7 @@ rust/crates/embedded/src/log.rs	begin	shell	compares the first position of a new
 rust/crates/embedded/src/log.rs	checkpoint	shell	orders the writes of a checkpoint under the lock of the images
 rust/crates/embedded/src/log.rs	compaction_due	shell	gives the counts since the root to log_w33_step::compacts
 rust/crates/embedded/src/log.rs	compose_all	shell	composes each waiting decision at its place and keeps the opening of the last submit
-rust/crates/embedded/src/log.rs	connect	shell	derives the key of the log and opens its client
+rust/crates/embedded/src/log.rs	connect	shell	opens the client of the log under the key of the host
 rust/crates/embedded/src/log.rs	create	shell	writes the first image, bears the log with the digest of its root in the annex, and compares the tip that the opening finds
 rust/crates/embedded/src/log.rs	db_ref	shell	names the database by the number that its identity spells
 rust/crates/embedded/src/log.rs	deliver	shell	reads the pages of a segment; log_w33_step::delivery decides for each record
@@ -10639,7 +10648,7 @@ rust/crates/embedded/src/log.rs	refusal	shell	takes the refusal out of a write, 
 rust/crates/embedded/src/log.rs	replay	shell	fences the previous writer and streams the fixed suffix under its exclusive guard
 rust/crates/embedded/src/log.rs	replay_spans	shell	passes each contiguous segment to deliver and carries the checked decision tip
 rust/crates/embedded/src/log.rs	require_current	shell	compares the segment of the head with the one of the writer
-rust/crates/embedded/src/log.rs	resume_retirement	shell	finishes a retirement that has files left
+rust/crates/embedded/src/log.rs	resume_retirement	shell	drops the keys of every other image and finishes a retirement that has files left
 rust/crates/embedded/src/log.rs	retire	shell	has the keeper confirm a checkpoint and erase what it covers
 rust/crates/embedded/src/log.rs	roll	shell	reseals the segment and begins the next one
 rust/crates/embedded/src/log.rs	root_below	shell	maps the signed predecessor to a root after log_w33_step::covers_end checks its coverage
@@ -20246,7 +20255,7 @@ rust/crates/identity/src/issuance.rs	common_name	shell	the name of the process o
 rust/crates/identity/src/issuance.rs	forbidden	shell	wraps a message in the issuance refusal
 rust/crates/identity/src/issuance.rs	issue	shell	is_whole and both_or_neither decide; parses, attests and signs in the order that the keeper zone rule pins
 rust/crates/identity/src/issuance.rs	keeper	shell	NodeSubject::keeper checks the names
-rust/crates/identity/src/issuance.rs	requested_zone	shell	asked_zone decides; picks the URIs out of the names
+rust/crates/identity/src/issuance.rs	requested_zone	shell	logkeeper_net::Sans::read decides; picks the URIs out of the names
 rust/crates/identity/src/issuance.rs	task	shell	placement and is_task decide
 rust/crates/identity/src/issuance.rs	uris	shell	the URIs of the process or of the operator
 rust/crates/identity/src/issuer_records/accounts.rs	account_key	shell	passes the cell and account identifier to the register family
@@ -20372,7 +20381,6 @@ rust/crates/identity/src/subject.rs	analytical_reader	shell	Certificate subject 
 rust/crates/identity/src/subject.rs	as_str	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	control	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	decode	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/subject.rs	decode_node_id	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	deref	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	domain	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	encode	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
@@ -20388,6 +20396,7 @@ rust/crates/identity/src/subject.rs	is_ingress	shell	Certificate subject URN cod
 rust/crates/identity/src/subject.rs	keeper	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	kind	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	logkeeper	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity/src/subject.rs	logkeeper_names	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	member	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	new	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	of_pool	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
@@ -20403,7 +20412,6 @@ rust/crates/identity/src/subject.rs	try_from	shell	Certificate subject URN codec
 rust/crates/identity/src/subject.rs	uri_value	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	with_domain	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	zone	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
-rust/crates/identity/src/trust.rs	anchor_keys	shell	projects the public key of each anchor
 rust/crates/identity/src/trust.rs	certified	shell	parse_leaf decides; open callees: parse_leaf (identity/src/certificate.rs)
 rust/crates/identity/src/trust.rs	certifies	shell	validate decides; says whether it passed
 rust/crates/identity/src/trust.rs	client_verifier	shell	hands the admission to the client verifier
@@ -20413,7 +20421,6 @@ rust/crates/identity/src/trust.rs	named	shell	certified decides; open callees: l
 rust/crates/identity/src/trust.rs	new	shell	has_anchor decides; builds the chain verifier and keeps the anchors
 rust/crates/identity/src/trust.rs	peer_admission	shell	the policy decides; maps its refusal and an unreadable leaf to TLS errors
 rust/crates/identity/src/trust.rs	server_verifier	shell	hands the admission to the server verifier
-rust/crates/identity/src/trust.rs	shares_a_key_with	shell	shares_key decides over the anchors of both
 rust/crates/identity/src/trust.rs	stated_issuer	shell	last_place picks the certificate; prints its issuer
 rust/crates/identity/src/trust.rs	validate	shell	checks_client picks the verifier and is_valid_until ends the chain
 rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
@@ -21286,7 +21293,6 @@ rust/crates/keys/src/keyrings.rs	entropy	shell	thin keyring orchestration shell 
 rust/crates/keys/src/keyrings.rs	expired_keyring_read	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	finish_keyring_update	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	finish_register	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	finish_retirement	shell	clears the lease under its lock and passes the ring to Keyrings::retire; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), retire (keys/src/keyrings/keyring.rs)
 rust/crates/keys/src/keyrings.rs	fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	for_compartment	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	fresh	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -21369,13 +21375,11 @@ rust/crates/keys/src/keyrings/keyring.rs	inventory	shell	reads one keyring of th
 rust/crates/keys/src/keyrings/keyring.rs	is_punctured	shell	Forwards the leaf and its arguments to rotation::is_punctured
 rust/crates/keys/src/keyrings/keyring.rs	jitter	shell	draws two bytes; keyring_step::wait_bound and wait_millis decide the wait
 rust/crates/keys/src/keyrings/keyring.rs	keep	shell	words an error as unsettled while a send has no answer; MutationSends decides
-rust/crates/keys/src/keyrings/keyring.rs	look	shell	compares the payload with the fence; ring_step::look decides
 rust/crates/keys/src/keyrings/keyring.rs	name_object	shell	refuses by keyring_step::names_object and edit_step::name_step
 rust/crates/keys/src/keyrings/keyring.rs	names	shell	reads the names of an inventory
 rust/crates/keys/src/keyrings/keyring.rs	new	shell	draws a seed, or refuses a name by keyring_step::names_keyring
 rust/crates/keys/src/keyrings/keyring.rs	object_name	shell	one lookup of a name
 rust/crates/keys/src/keyrings/keyring.rs	open	shell	refuses the fence, fetches the lineage key and passes both to format::open
-rust/crates/keys/src/keyrings/keyring.rs	openable	shell	refuses the fence, and passes any other payload to format::sealed_payload
 rust/crates/keys/src/keyrings/keyring.rs	opens	shell	one lookup of a name in an inventory
 rust/crates/keys/src/keyrings/keyring.rs	ordinal_for	shell	edit_step::ordinal_among decides
 rust/crates/keys/src/keyrings/keyring.rs	page_key	shell	derives the key of a page from the leaf of the cover; open callees: leaf (keys/src/keyrings/ggm.rs)
@@ -23257,7 +23261,6 @@ rust/crates/log/src/scoped_head.rs	bound_node_logs	shell	Lends the two logs of t
 rust/crates/log/src/scoped_head.rs	cancel_fenced_empty_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	cancel_unstarted	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	carried_annex	shell	annex_step::sealed decides; thin structural adapter
-rust/crates/log/src/scoped_head.rs	carry_hot_annex	shell	opens the predecessor metadata, delegates to decided_row_deadline_roots at the certified cut and encodes the result
 rust/crates/log/src/scoped_head.rs	certified_page	shell	scoped_head_w30_step::page_rows and cut_walk::fenced_page decide; reads the page or its last record
 rust/crates/log/src/scoped_head.rs	check_birth_annex	shell	compares the annex with one that carries only birth fields, and opens its control
 rust/crates/log/src/scoped_head.rs	check_installed	shell	keeps_owner and is_installed decide
@@ -23293,7 +23296,6 @@ rust/crates/log/src/scoped_head.rs	fence_attempt	shell	Stamps identical bytes, a
 rust/crates/log/src/scoped_head.rs	fence_head	shell	Writes the same head again through write_head and maps its error.
 rust/crates/log/src/scoped_head.rs	fenced_page	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	fork_birth	shell	thin log engine shell
-rust/crates/log/src/scoped_head.rs	from_register_input	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	from_seal	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	get	shell	reads the head this seal selected, or the head slot
 rust/crates/log/src/scoped_head.rs	get_cursor	shell	refuses a private birth marker before returning the tagged cursor bytes
@@ -23848,7 +23850,6 @@ rust/crates/log/src/segment_log/commitment.rs	accepted_row	shell	pairs the selec
 rust/crates/log/src/segment_log/commitment.rs	acknowledged_frame	shell	maps keeper refusals into asks_again, drives the bounded retry and returns opening errors unchanged under seal-evidence
 rust/crates/log/src/segment_log/commitment.rs	anomaly	shell	maps a keeper refusal or returns the opening error
 rust/crates/log/src/segment_log/commitment.rs	birth_evidence	shell	reads the birth batch selected by birth_read or walks to the predecessor
-rust/crates/log/src/segment_log/commitment.rs	bound_segment	shell	checks the record family before decoding the bound segment
 rust/crates/log/src/segment_log/commitment.rs	classify_active_puncture	shell	authenticates the checkpoint or walks unique checked predecessors under seal-evidence. sealed_cut, hot_source, lies_above, told and closed_over decide the outcome
 rust/crates/log/src/segment_log/commitment.rs	classify_unpinned_frame_batch_refusal	shell	routes an active puncture to head refresh and all other refusals to segment classification
 rust/crates/log/src/segment_log/commitment.rs	committed_page	shell	reads a page and translates the frame_step verdict
@@ -24713,7 +24714,7 @@ rust/crates/net/src/lib.rs	as_memory	shell	gives the name of its variant
 rust/crates/net/src/lib.rs	as_tcp	shell	gives the address of its variant
 rust/crates/net/src/lib.rs	bind	shell	hands the call on
 rust/crates/net/src/lib.rs	bind_reuse_port	shell	refuses port sharing, or hands it to the network behind the pointer
-rust/crates/net/src/lib.rs	check_member_endpoint	shell	hands the endpoint to member_endpoint of Logkeeper, or to named_member_endpoint
+rust/crates/net/src/lib.rs	check_member_endpoint	shell	hands the endpoint to member_endpoint, or to named_member_endpoint
 rust/crates/net/src/lib.rs	check_peer_lifetime	shell	samples the certificate; live_peer decides
 rust/crates/net/src/lib.rs	connection_proof	shell	derives the stream proof from peer_leaf or reports an anonymous peer
 rust/crates/net/src/lib.rs	dial	shell	hands the call on
@@ -24721,13 +24722,13 @@ rust/crates/net/src/lib.rs	dial_name	shell	resolves and tries member addresses w
 rust/crates/net/src/lib.rs	ephemeral_memory	shell	gives the empty name
 rust/crates/net/src/lib.rs	fmt	shell	writes the address of each variant
 rust/crates/net/src/lib.rs	from_str	shell	slices the advertised name at memory_offset or hands the address to the socket parser
-rust/crates/net/src/lib.rs	member_address_refusal	shell	gives each error of logkeeper_proto::member_address its code
+rust/crates/net/src/lib.rs	member_address_refusal	shell	gives each error of member_address its code
 rust/crates/net/src/lib.rs	monotonic	shell	hands on the clock
 rust/crates/net/src/lib.rs	named_member_endpoint	shell	splits at the last colon and reports Unicode blanks or controls to names_endpoint for admission
 rust/crates/net/src/lib.rs	peer_expired_io	shell	gives the refusal
 rust/crates/net/src/lib.rs	poll_peer_expiry	shell	polls the expiry of the stream, if there is one; open callees: poll (this file)
 rust/crates/net/src/lib.rs	read_stated	shell	reads the bytes as they arrive; the steps of Stated decide
-rust/crates/net/src/lib.rs	require_member_address	shell	logkeeper_proto::member_address decides; its error gets a code
+rust/crates/net/src/lib.rs	require_member_address	shell	member_address decides; its error gets a code
 rust/crates/net/src/lib.rs	require_member_family	shell	hands a socket address to require_member_address
 rust/crates/net/src/lib.rs	resolve	shell	hands the call on
 rust/crates/net/src/lib.rs	resolve_members	shell	resolves a name and asks require_member_family for each address
@@ -24743,6 +24744,9 @@ rust/crates/net/src/listen.rs	now	shell	samples monotonic elapsed time and deleg
 rust/crates/net/src/listen.rs	refused_permits	shell	one atomic load
 rust/crates/net/src/listen.rs	silent	shell	loads the silent connection metric
 rust/crates/net/src/listen.rs	unread	shell	loads the unread connection metric
+rust/crates/net/src/member.rs	fmt	shell	writes the refusal of each variant
+rust/crates/net/src/member.rs	member_address	shell	matches the address family and the mapped form of the standard library
+rust/crates/net/src/member.rs	member_endpoint	shell	parses the literal and combines the unicast, port and zone tests of the standard library
 rust/crates/net/src/memory.rs	accept	shell	receives the queued duplex stream and wraps it with its peer address
 rust/crates/net/src/memory.rs	bind	shell	asks ephemeral for address allocation and registers the channel under the switchboard lock, refusing duplicate keys
 rust/crates/net/src/memory.rs	dial	shell	checks may_dial before the timeout fault hook and delivers a duplex_window pair through the registered channel

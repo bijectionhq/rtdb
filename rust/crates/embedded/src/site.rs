@@ -10,7 +10,7 @@
 //! | `log/` | Logkeeper's local log |
 //! | `images/` | the checkpoint images and their roots, all sealed |
 //!
-//! An opaque journal uses `keeper/` in place of `images/` and `log/`. It keeps `cache.lock` instead of the standalone
+//! An opaque journal uses `journal/` in place of `images/` and `log/`. It keeps `cache.lock` instead of the standalone
 //! session and image locks if the journal excludes competing caches.
 //!
 //! The session lock keeps two processes from one database, and says so at once. Who may write is decided by the head register
@@ -33,7 +33,7 @@ const LOG: &str = "log";
 pub(crate) const IMAGES: &str = "images";
 const STAGED: &str = ".tmp";
 const CACHE_LOCK: &str = "cache.lock";
-pub(crate) const KEEPER: &str = "keeper";
+pub(crate) const JOURNAL: &str = "journal";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Profile { Standalone, Family, Installation, Attachment }
@@ -61,7 +61,7 @@ impl Profile {
     fn parts(self) -> &'static [&'static str] {
         match self {
             Self::Standalone => &[LOG, IMAGES],
-            Self::Family | Self::Installation | Self::Attachment => &[KEEPER],
+            Self::Family | Self::Installation | Self::Attachment => &[JOURNAL],
         }
     }
 }
@@ -166,7 +166,7 @@ fn layout(path: &Path) -> io::Result<Layout> {
     };
     let mut found = Layout::Vacant;
     let mut standalone = false;
-    let mut keeper = false;
+    let mut journal = false;
     for entry in entries {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else { return Ok(Layout::Foreign) };
@@ -174,7 +174,7 @@ fn layout(path: &Path) -> io::Result<Layout> {
         if kind.is_dir() {
             match name.as_str() {
                 LOG | IMAGES => standalone = true,
-                KEEPER => keeper = true,
+                JOURNAL => journal = true,
                 _ => return Ok(Layout::Foreign),
             }
         } else {
@@ -191,8 +191,8 @@ fn layout(path: &Path) -> io::Result<Layout> {
         }
     }
     let conflicts = match found {
-        Layout::Vacant => standalone || keeper,
-        Layout::Creating(Profile::Standalone) | Layout::Ready(Profile::Standalone) => keeper,
+        Layout::Vacant => standalone || journal,
+        Layout::Creating(Profile::Standalone) | Layout::Ready(Profile::Standalone) => journal,
         Layout::Creating(_) | Layout::Ready(_) => standalone,
         Layout::Foreign => true,
     };
@@ -297,7 +297,7 @@ impl Claim {
         Ok(claim)
     }
 
-    pub(crate) fn keeper(&self) -> PathBuf { self.path.join(KEEPER) }
+    pub(crate) fn directory(&self) -> PathBuf { self.path.join(JOURNAL) }
 
     pub(crate) fn publish(self) -> io::Result<File> {
         self.finish()?;
@@ -313,11 +313,11 @@ pub(crate) fn open_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Resu
     let locked = if exclusive { cache.try_lock() } else { cache.try_lock_shared() };
     locked.map_err(io::Error::from)?;
     require_ready(&path, kind.into())?;
-    let keeper = path.join(KEEPER);
-    if !keeper.is_dir() { return Err(io::ErrorKind::NotFound.into()); }
+    let journal = path.join(JOURNAL);
+    if !journal.is_dir() { return Err(io::ErrorKind::NotFound.into()); }
     // A previous rename may have been visible when its directory sync failed.
     sync_directory(&path, SyncPolicy::Full)?;
-    Ok((keeper, exclusive.then_some(cache)))
+    Ok((journal, exclusive.then_some(cache)))
 }
 
 /// Makes an empty site under an existing parent, or empties one whose creation was interrupted.

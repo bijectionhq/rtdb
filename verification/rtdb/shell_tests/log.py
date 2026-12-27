@@ -553,7 +553,7 @@ class LogShellTests(ShellCase):
     def test_control_writer_laws(self):
         for law, original, replacement in (
             ("An Unknown reseals the capability before a retry (R87 SL′)",
-             "let resealed = writer.reseal(None).await;", "let resealed = writer.append(from, Vec::new()).await;"),
+             "match log.reseal(writer, None).await {", "match writer.append(from, Vec::new()).await {"),
         ):
             self.check_rejected_replacements("control-writer", law, original, (replacement,))
 
@@ -1230,8 +1230,8 @@ class LogShellTests(ShellCase):
              "database: [u8; 16], version: Version, time_micros: Option<i64>",
              "database: [u8; 16], version: u64, time_micros: Option<i64>"),
             ("restore forwards its typed cut into birth evidence",
-             "SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts)",
-             "SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros, facts)"),
+             "SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts, replication)",
+             "SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros, facts, replication)"),
             ("receipt and restore project a version through the writer's stream map",
              "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
              "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
@@ -1909,10 +1909,10 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("seat-roll", binding, original, (mutant,))
 
     def test_roll_cannot_install_without_calling_reseal(self):
-        reseal = "match writer.reseal(checkpoint).await {"
+        reseal = "Some((log, _)) => log.reseal(writer, checkpoint).await,"
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
-            reseal, ("match Ok(writer) {",),
+            reseal, ("Some(_) => Ok(writer),",),
         )
 
     def test_roll_cannot_swap_the_capability_under_a_read_lock(self):
@@ -1948,8 +1948,8 @@ class LogShellTests(ShellCase):
         shell = "seat-roll"
         law = "only a definite expiry gets a single resend at the same position"
         self.check_rejected_replacements(
-            shell, law, ".any(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_some());",
-            (".any(|_| false);",),
+            shell, law, "if !resends(expired, records.sealed_for().is_bound()) {",
+            ("if !resends(expired, false) {",),
         )
         self.check_rejected_replacements(
             shell, law, "let expired = matches!(outcome, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));",
@@ -1957,7 +1957,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the seat rejects sealed frames bound to another segment before sending",
-            "if !turn::frame_fits(Some(segment.0), sent_segment.id.0) {", ("if false {",),
+            "SealedFor::Mixed => false,\n        };\n        if !fits {", ("SealedFor::Mixed => true,\n        };\n        if !fits {", "SealedFor::Mixed => false,\n        };\n        if false {"),
         )
         self.check_rejected_replacements(
             shell, law, "Ok(pending) => pending.outcome.await,", ("Ok(pending) => return pending.outcome.await,",), occurrences=2,
@@ -2093,10 +2093,10 @@ class LogShellTests(ShellCase):
             ("None, None).await?.or_older().0 {",),
         )
         for law, original, mutants in (
-            ("a roll sends the checkpoint that its caller gave", "        let result = match writer.reseal(checkpoint).await {",
+            ("a roll sends the checkpoint that its caller gave", "        let resealed = match origin {",
              ("        let checkpoint = writer.checkpoint(stand.segment.base, root, floor).ok();\n"
-              "        let result = match writer.reseal(checkpoint).await {",
-              "        let result = match writer.reseal(None).await {")),
+              "        let resealed = match origin {",
+              "        let checkpoint = None;\n        let resealed = match origin {")),
             ("a recovered end is what a checked fence certificate gives",
              "let (end, chain) = fenced_end(verifier, segment, certificate)?;", ("let (end, chain) = certificate.claimed();",)),
             ("a fence gives a compared end only where the image admits it",
@@ -2192,15 +2192,15 @@ class LogShellTests(ShellCase):
              ("        let next = Next::End(Ending::Lost { evidence, durable: Some(checkpoint), successor: None });",)),
             ("only the declared loss asks for the End of a loss", "        let next = parked.root.park(parked.end)?;",
              ("        let next = decide::lost(&evidence, continued);",)),
-            ("a writer hands over no checkpoint but a published one", "writer.reseal(published.map(PublishedCheckpoint::into_checkpoint)).await",
-             ("writer.reseal(Some(checkpoint)).await",)),
+            ("a writer hands over no checkpoint but a published one", "log.reseal(writer, published.map(PublishedCheckpoint::into_checkpoint)).await",
+             ("log.reseal(writer, Some(checkpoint)).await",)),
             ("a roll hands over no checkpoint but a published one",
              "seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await", ("seat.writer.roll(from, Some(checkpoint)).await",)),
             ("a roll hands over no checkpoint but a published one",
              "seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await",
              ("seat.writer.roll_onward(segment.id, certified).await",)),
-            ("the seat makes no checkpoint for a reseal", "            let resealed = writer.reseal(None).await;",
-             ("            let resealed = writer.reseal(Some(own)).await;",)),
+            ("the seat makes no checkpoint for a reseal", "            match log.reseal(writer, None).await {",
+             ("            match log.reseal(writer, Some(own)).await {",)),
             ("three places make a compared end", "    pub fn end(&self) -> Lsn { self.end }",
              ("    pub fn trusted(&self) -> ComparedEnd { ComparedEnd { through: self.end, chain: self.chain } }",)),
             ("only a test names an end that was not compared",

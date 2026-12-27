@@ -20,13 +20,15 @@ use rtdb_blob::{Dated, ReadSince};
 use rtdb_reclaim::{NameEvidence, RingClaims, RingEnded, RingKept};
 use rtdb_value::ordered_hex::hex_bytes;
 
+use crate::key_state::KeyState;
+
 use super::{
     KeyringCommit, LineageId, LineageSecrets,
     edit_step::{self, NameStep},
     ggm::{Cover, Leaf, Subtree},
     held_state,
     page::PageKey,
-    ring_step::{self, Bind, Compared, Created, Landed, Look},
+    ring_step::{self, Bind, Compared, Created, Landed},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -46,15 +48,6 @@ use commit_step::{BaseStep, Unanswered};
 pub use format::{Keyring, Successor};
 
 pub(super) const RETRIES: u32 = 8;
-
-/// A terminal key-home payload disjoint from every sealed keyring format.
-/// The home only supports unconditional tombstones. Replace the exact inspected
-/// revision with this seed-free fence first, then finish the tombstone on retry.
-const RETIRING: &[u8] = b"RTDB/keyring/retiring/v1";
-
-fn look(held: &Held<'_>) -> Look {
-    ring_step::look(held_state(held), matches!(held, Held::Live(stored) if stored.payload() == RETIRING))
-}
 
 enum Inventory<'a> {
     Absent,
@@ -139,8 +132,9 @@ impl<'a> RingInventory<'a> {
 }
 
 impl CondemnedRing<'_> {
-    /// Destroys the keyring. A registration of a new name since the inventory changed the revision, also from another node, and
-    /// is refused as a conflict. One of a name that stood there changed nothing, so [`RingInventory::condemn`] asked for it.
+    /// Destroys the keyring: the tombstone lands over exactly the copy that the inventory read. A registration of a new name
+    /// since then changed the copy, also from another node, and is refused as a conflict. One of a name that stood there
+    /// changed nothing, so [`RingInventory::condemn`] asked for it. A retry after an error reads a new inventory.
     pub async fn retire(self) -> rtdb_blob::error::Result<()> {
         let RingInventory { owner, ring, inventory, .. } = self.condemned;
         let slot = owner.leases.slot(ring);
@@ -148,15 +142,26 @@ impl CondemnedRing<'_> {
         slot.clear();
         let name = super::keyring_name(ring.keyring);
         let home = owner.lineages.home();
-        let change = match &inventory {
-            Inventory::Absent => Change::Create(RETIRING),
-            Inventory::Live { base, .. } => Change::Replace { base, payload: RETIRING },
-        };
         let failed = |error| super::keyring_error(ring, error);
-        match look(&home.commit(&path(ring.lineage, &name), change).await.map_err(failed)?.held) {
-            Look::Destroyed => Ok(()),
-            Look::Fenced => owner.keyrings.retire(ring.lineage, &name).await.map_err(failed),
-            Look::Open | Look::Absent => Err(failed(Error::Conflict)),
+        let path = path(ring.lineage, &name);
+        let base = match inventory {
+            Inventory::Live { base, .. } => base,
+            Inventory::Absent => {
+                let Some(empty) = owner.keyrings.sealed_without_seeds(ring.lineage, &name).await.map_err(failed)? else {
+                    // Without the family key nothing opens what a late create stores, so no copy needs to be compared.
+                    return owner.keyrings.retire(ring.lineage, &name).await.map_err(failed);
+                };
+                let settled = home.commit(&path, Change::Create(&empty)).await.map_err(failed)?;
+                match (settled.won, settled.held) {
+                    (true, Held::Live(base)) => base,
+                    (_, Held::Retired) => return Ok(()),
+                    (false, Held::Live(_)) | (_, Held::Absent) => return Err(failed(Error::Conflict)),
+                }
+            }
+        };
+        match home.commit(&path, Change::RetireIf { base: &base }).await.map_err(failed)?.held {
+            Held::Retired => Ok(()),
+            Held::Live(_) | Held::Absent => Err(failed(Error::Conflict)),
         }
     }
 }
@@ -170,16 +175,7 @@ impl super::UnitKeyrings {
         let path = path(ring.lineage, &name);
         let current = Dated::read(self.lineages.home().commit(&path, Change::Keep)).await.map_err(failed)?;
         let since = current.since();
-        let held = current.into_value().held;
-        match look(&held) {
-            Look::Destroyed => return Ok(None),
-            Look::Fenced => {
-                self.finish_retirement(ring).await?;
-                return Ok(None);
-            }
-            Look::Open | Look::Absent => {}
-        }
-        let inventory = match held {
+        let inventory = match current.into_value().held {
             Held::Retired => return Ok(None),
             Held::Absent => Inventory::Absent,
             Held::Live(base) => {
@@ -205,16 +201,15 @@ struct Doubt {
 
 impl Doubt {
     /// A competing primary write can close the generation even on the last allowed comparison.
-    fn check_base(&self, stored: &keyhome::StoredKey<'_>, mutation: Mutation, attempt: u32) -> Result<Option<UpdateOutcome>> {
+    fn check_base(&self, closed_through: u64, mutation: Mutation, attempt: u32) -> Result<Option<UpdateOutcome>> {
         let generation = match mutation {
             Mutation::Maintenance => None,
             Mutation::Swap(generation) => Some(generation.get()),
         };
-        let closed = commit_step::swap_closed(generation, stored.closed_through());
-        match commit_step::base_step(stored.payload() == RETIRING, closed, attempt == RETRIES, self.sends.in_doubt()) {
+        let closed = commit_step::swap_closed(generation, closed_through);
+        match commit_step::base_step(closed, attempt == RETRIES, self.sends.in_doubt()) {
             BaseStep::Send => Ok(None),
-            BaseStep::Retiring => Err(Error::Punctured),
-            BaseStep::Closed => Ok(Some(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() })),
+            BaseStep::Closed => Ok(Some(UpdateOutcome::SwapClosed { closed_through })),
             BaseStep::Exhausted => Err(Error::Conflict),
             BaseStep::Unsettled => Err(Error::Unsettled(self.reason.clone())),
         }
@@ -238,6 +233,15 @@ pub(super) enum UpdateOutcome {
     /// Definite pre-commit refusal (`!sends.in_doubt()`): the keyring's closed swap floor
     /// already covers the attempted swap generation.
     SwapClosed { closed_through: u64 },
+}
+
+/// How the key home holds a closure of swap generations, once both regions hold it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SwapClosure {
+    /// The keyring records this floor, at or above the generation asked for.
+    Floor(u64),
+    /// The keyring or its family key is gone from both regions, so no swap applies.
+    Gone,
 }
 
 type Update<'a> = ControlFlow<KeyringCommit, keyhome::StoredKey<'a>>;
@@ -284,6 +288,7 @@ impl Keyring {
     /// A keyring with a fresh root seed.
     pub fn new(entropy: &dyn Entropy) -> Result<Self> {
         Ok(Self {
+            closed_through: 0,
             cover: Cover::new(Key32::draw(entropy)?),
             punctures: BTreeSet::new(),
             successors: BTreeMap::new(),
@@ -294,6 +299,12 @@ impl Keyring {
     /// `leaf`'s page key, or [`Error::Punctured`].
     pub fn page_key(&self, leaf: Leaf) -> Result<PageKey> {
         Ok(PageKey::derive(&self.cover.leaf(leaf)?, leaf))
+    }
+
+    /// This keyring with its swap floor raised to `through`, or `None` where the floor already covers it.
+    fn closing(&self, through: u64) -> Option<Self> {
+        if commit_step::swap_closed(Some(through), self.closed_through) { return None; }
+        Some(Self { closed_through: through, ..self.clone() })
     }
 
     pub fn is_punctured(&self, leaf: Leaf) -> bool {
@@ -395,14 +406,6 @@ impl Keyring {
     }
 }
 
-/// The sealed bytes of a keyring that is not being retired.
-fn openable(payload: &[u8]) -> Result<&[u8]> {
-    if payload == RETIRING {
-        return Err(Error::Punctured);
-    }
-    format::sealed_payload(payload)
-}
-
 /// The keyrings of the key home, opened under their lineage keys.
 pub struct Keyrings {
     lineages: Arc<LineageSecrets>,
@@ -428,13 +431,29 @@ impl Keyrings {
         format::seal(&key, &path, keyring, self.lineages.home().runtime().entropy.as_ref())
     }
 
+    /// The sealed bytes of a keyring that opens nothing and takes no name, to stand where none was until its tombstone
+    /// replaces it. `None` where the family key is gone from both regions, so that no keyring of the family can be sealed.
+    async fn sealed_without_seeds(&self, lineage: LineageId, name: &KeyringName) -> Result<Option<Vec<u8>>> {
+        let mut empty = Keyring::new(self.lineages.home().runtime().entropy.as_ref())?;
+        empty.puncture_unnamed()?;
+        match self.seal(lineage, name, &empty).await {
+            Ok(sealed) => Ok(Some(sealed)),
+            Err(error) => if self.family_gone(lineage, &error).await? { Ok(None) } else { Err(error) },
+        }
+    }
+
+    /// Whether `error` says that the family key is destroyed, and both regions hold its tombstone.
+    async fn family_gone(&self, lineage: LineageId, error: &Error) -> Result<bool> {
+        Ok(matches!(error, Error::Punctured) && self.lineages.retired(lineage).await?)
+    }
+
     async fn open(
         &self,
         lineage: LineageId,
         name: &KeyringName,
         payload: &[u8],
     ) -> Result<Keyring> {
-        let sealed = openable(payload)?;
+        let sealed = format::sealed_payload(payload)?;
         let key = self.lineages.key(lineage).await?;
         format::open(&key, &path(lineage, name), sealed)
     }
@@ -442,7 +461,7 @@ impl Keyrings {
     /// [`Self::read`] for a reader that leases the keyring, with the end of the lease of the family key that opened it.
     pub(super) async fn read_to_lease(&self, lineage: LineageId, name: &KeyringName) -> Result<Option<(Keyring, Duration)>> {
         let Some(stored) = self.lineages.home().read(&path(lineage, name)).await? else { return Ok(None) };
-        let sealed = openable(stored.payload())?;
+        let sealed = format::sealed_payload(stored.payload())?;
         let (key, until) = self.lineages.opening_key(lineage).await?;
         Ok(Some((format::open(&key, &path(lineage, name), sealed)?, until)))
     }
@@ -456,7 +475,7 @@ impl Keyrings {
     ) -> Result<Keyring> {
         let sealed = self.seal(lineage, name, &keyring).await?;
         let settled = self.lineages.home().commit(&path(lineage, name), Change::Create(&sealed)).await?;
-        match (ring_step::created(look(&settled.held), settled.won), settled.held) {
+        match (ring_step::created(held_state(&settled.held), settled.won), settled.held) {
             (Created::Offered, _) => Ok(keyring),
             (Created::Stored, Held::Live(stored)) => self.open(lineage, name, stored.payload()).await,
             (Created::Punctured, _) => Err(Error::Punctured),
@@ -501,28 +520,32 @@ impl Keyrings {
         let mut doubt = Doubt::default();
         let mut attempt = 0;
         loop {
-            if let Some(done) = doubt.check_base(&stored, mutation, attempt)? { return Ok(done); }
-            let sealed = self.edited_payload(lineage, name, stored.payload(), &mut change).await.map_err(|error| doubt.keep(error))?;
+            let current = self.open(lineage, name, stored.payload()).await.map_err(|error| doubt.keep(error))?;
+            if let Some(done) = doubt.check_base(current.closed_through, mutation, attempt)? { return Ok(done); }
+            let sealed = self.edited_payload(lineage, name, &current, &mut change).await.map_err(|error| doubt.keep(error))?;
             stored = match self.send_update(&path, name, mutation, &stored, sealed.as_deref(), &mut doubt).await? {
                 ControlFlow::Break(commit) => return Ok(UpdateOutcome::Committed(commit)),
                 ControlFlow::Continue(latest) => latest,
             };
             if commit_step::wait_before_retry(attempt, RETRIES) {
-                let runtime = self.lineages.home().runtime();
-                let delay = jitter(attempt, runtime.entropy.as_ref()).map_err(|error| doubt.keep(error))?;
-                runtime.monotonic.sleep(delay).await;
+                self.back_off(attempt).await.map_err(|error| doubt.keep(error))?;
             }
             attempt += 1;
         }
     }
 
+    async fn back_off(&self, attempt: u32) -> Result<()> {
+        let runtime = self.lineages.home().runtime();
+        runtime.monotonic.sleep(jitter(attempt, runtime.entropy.as_ref())?).await;
+        Ok(())
+    }
+
     async fn edited_payload(
-        &self, lineage: LineageId, name: &KeyringName, payload: &[u8], change: &mut impl FnMut(&mut Keyring) -> Result<()>,
+        &self, lineage: LineageId, name: &KeyringName, current: &Keyring, change: &mut impl FnMut(&mut Keyring) -> Result<()>,
     ) -> Result<Option<Vec<u8>>> {
-        let current = self.open(lineage, name, payload).await?;
         let mut next = current.clone();
         change(&mut next)?;
-        if next == current { return Ok(None); }
+        if next == *current { return Ok(None); }
         Ok(Some(self.seal(lineage, name, &next).await?))
     }
 
@@ -531,15 +554,7 @@ impl Keyrings {
         sealed: Option<&[u8]>, doubt: &mut Doubt,
     ) -> Result<Update<'a>> {
         let (replacement, expected) = match sealed {
-            Some(sealed) => {
-                let replacement = match mutation {
-                    Mutation::Maintenance => Change::Replace { base: stored, payload: sealed },
-                    Mutation::Swap(generation) => Change::ReplaceThrough {
-                        base: stored, payload: sealed, generation: generation.get(),
-                    },
-                };
-                (replacement, sealed)
-            }
+            Some(sealed) => (Change::Replace { base: stored, payload: sealed }, sealed),
             None => (Change::Keep, stored.payload()),
         };
         let pending = doubt.sends.begin();
@@ -594,19 +609,65 @@ impl Keyrings {
     }
 
     pub(super) async fn closed_through(&self, lineage: LineageId, name: &KeyringName) -> Result<Option<u64>> {
-        Ok(self.lineages.home().read(&path(lineage, name)).await?.map(|stored| stored.closed_through()))
+        Ok(self.read(lineage, name).await?.map(|keyring| keyring.closed_through))
     }
 
-    pub(super) async fn close_swaps(
-        &self, lineage: LineageId, name: &KeyringName, through: NonZeroU64,
-    ) -> Result<keyhome::Closure<'_>> {
-        self.lineages.home().close_through(&path(lineage, name), through.get()).await
+    /// Raises the floor of the keyring to `through` where it is lower, and answers once both regions hold a floor that covers
+    /// it. A swap at or below the floor that read an earlier copy matches nothing from then on, however late it arrives.
+    /// An error leaves the closure owed, and repeating it finishes one that landed. A keyring that other writers keep
+    /// changing refuses [`Error::Busy`].
+    pub(super) async fn close_swaps(&self, lineage: LineageId, name: &KeyringName, through: NonZeroU64) -> Result<SwapClosure> {
+        let path = path(lineage, name);
+        let mut stored = match self.lineages.home().read(&path).await {
+            Ok(Some(stored)) => Some(stored),
+            Ok(None) => return Err(Error::NotFound(name.as_str().to_owned())),
+            // The tombstone may stand in one region only, so the commit below follows it.
+            Err(Error::Punctured) => None,
+            Err(error) => return Err(error),
+        };
+        for attempt in 0..RETRIES {
+            let raised = match &stored {
+                None => None,
+                Some(stored) => match self.open(lineage, name, stored.payload()).await {
+                    Ok(keyring) => match keyring.closing(through.get()) {
+                        Some(closed) => Some(self.seal(lineage, name, &closed).await?),
+                        None => None,
+                    },
+                    Err(error) => return if self.family_gone(lineage, &error).await? { Ok(SwapClosure::Gone) } else { Err(error) },
+                },
+            };
+            let change = match (&stored, &raised) {
+                (Some(base), Some(payload)) => Change::Replace { base, payload },
+                _ => Change::Keep,
+            };
+            let held = self.lineages.home().commit(&path, change).await?.held;
+            match held {
+                Held::Retired => return Ok(SwapClosure::Gone),
+                Held::Absent => return Err(Error::NotFound(name.as_str().to_owned())),
+                Held::Live(latest) => {
+                    let floor = self.open(lineage, name, latest.payload()).await?.closed_through;
+                    if commit_step::swap_closed(Some(through.get()), floor) { return Ok(SwapClosure::Floor(floor)); }
+                    stored = Some(latest);
+                }
+            }
+            if commit_step::wait_before_retry(attempt, RETRIES) { self.back_off(attempt).await?; }
+        }
+        Err(Error::Busy("other writers keep changing the keyring whose swaps are to be closed".into()))
     }
 
-    pub(super) async fn confirm_swaps(
-        &self, lineage: LineageId, name: &KeyringName, through: NonZeroU64, closure: &keyhome::Closure<'_>,
-    ) -> Result<keyhome::Closed> {
-        self.lineages.home().confirm_closure(&path(lineage, name), through.get(), closure).await
+    /// Brings the recovery region up to the serving region's copy, and answers the closure that both then hold. A copy whose
+    /// floor does not cover `through` lost the closure that [`Self::close_swaps`] answered, and is refused as corrupt.
+    pub(super) async fn confirm_swaps(&self, lineage: LineageId, name: &KeyringName, through: NonZeroU64) -> Result<SwapClosure> {
+        let floor = match self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held {
+            Held::Retired => return Ok(SwapClosure::Gone),
+            Held::Absent => return Err(Error::NotFound(name.as_str().to_owned())),
+            Held::Live(stored) => match self.open(lineage, name, stored.payload()).await {
+                Ok(keyring) => keyring.closed_through,
+                Err(error) => return if self.family_gone(lineage, &error).await? { Ok(SwapClosure::Gone) } else { Err(error) },
+            },
+        };
+        if commit_step::swap_closed(Some(through.get()), floor) { return Ok(SwapClosure::Floor(floor)); }
+        Err(Error::Corrupt(format!("a keyring closed through {through} holds the lower swap floor {floor}")))
     }
 
     /// Retires `name`'s keyring in both buckets, once every object it covers is gone: its seeds are overwritten, and
@@ -624,14 +685,10 @@ impl Keyrings {
     /// [`Error::Unavailable`], [`Error::Unsettled`], or [`Error::Busy`] under contention, and the keyring may still be behind in the
     /// secondary. A keyring the key home does not hold refuses [`Error::NotFound`].
     pub async fn settle(&self, lineage: LineageId, name: &KeyringName) -> Result<Settled> {
-        match look(&self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held) {
-            Look::Fenced => {
-                self.retire(lineage, name).await?;
-                Ok(Settled::Retired)
-            }
-            Look::Open => Ok(Settled::Live),
-            Look::Destroyed => Ok(Settled::Retired),
-            Look::Absent => Err(Error::NotFound(name.as_str().to_owned())),
+        match held_state(&self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held) {
+            KeyState::Live => Ok(Settled::Live),
+            KeyState::Destroyed => Ok(Settled::Retired),
+            KeyState::Absent => Err(Error::NotFound(name.as_str().to_owned())),
         }
     }
 }

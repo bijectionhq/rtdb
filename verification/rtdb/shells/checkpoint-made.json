@@ -37,7 +37,8 @@
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs"
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/database_scope.rs"
       ],
       "forbid": {
         "a seal to Hot carries no checkpoint of its caller": "\\bNext::Hot \\{\\s*checkpoint\\b(?!: None\\b)"
@@ -79,11 +80,24 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/seat.rs"
+        "rust/crates/log/src/seat.rs",
+        "rust/crates/log/src/database_scope.rs"
       ],
       "forbid": {
-        "a writer hands over no checkpoint but a published one": "\\.reseal\\((?!None\\)|store\\.as_ref\\(\\)\\)|published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\))",
+        "a writer hands over no checkpoint but a published one": "\\.reseal\\((?!(?:writer, )?None\\)|store\\.as_ref\\(\\)\\)|(?:writer, )?published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\))",
         "a roll hands over no checkpoint but a published one": "\\bwriter\\s*\\.\\s*roll(?:_onward)?\\((?!\\)|[^;\\n]*, None\\)|(?:from|segment\\.id), published\\.map\\(\\|published\\| published\\.into_checkpoint\\(\\)\\)\\))"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "a roll that the log seals itself carries the checkpoint its caller gave": "async fn seal_roll_with\\(&self, version: HeadVersion, from: SegmentId, checkpoint: Option<Checkpoint>\\) -> WriteResult<Sealed> \\{\\s+let next = Next::Hot \\{ checkpoint, last_allowed: None \\};\\s+self\\.seal_over_annex_changes\\(version, next, Route::Roll\\(from\\), None\\)\\.await\\s+\\}[\\s\\S]*?pub async fn reseal\\(\\s+&self, writer: Box<dyn Writer>, checkpoint: Option<Checkpoint>,\\s+\\)(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?self\\.seal_roll_with\\(version, writer\\.segment\\(\\)\\.id, checkpoint\\)\\.await \\{"
+      },
+      "forbid": {
+        "the log makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!checkpoint\\))",
+        "no other seal of the log to Hot carries a checkpoint": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bNext::Hot \\{\\s*checkpoint\\b(?!: None\\b)(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){2}"
       }
     },
     {
@@ -91,10 +105,10 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "a roll sends the checkpoint that its caller gave": "pub\\s+async\\s+fn\\s+roll\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{\\s+self\\.roll_onward\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+Lsn\\(end\\.end\\(\\)\\)\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+roll_onward\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<SettledEnd, RecoveryError>\\s+\\{\\s+self\\.roll_from\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+self\\.settled_end\\(from,\\s+end\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+roll_from\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?match\\s+writer\\.reseal\\(checkpoint\\)\\.await\\s+\\{"
+        "a roll sends the checkpoint that its caller gave": "pub\\s+async\\s+fn\\s+roll\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{\\s+self\\.roll_onward\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+Lsn\\(end\\.end\\(\\)\\)\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+roll_onward\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<SettledEnd, RecoveryError>\\s+\\{\\s+self\\.roll_from\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+self\\.settled_end\\(from,\\s+end\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+roll_from\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?let\\s+resealed\\s+=\\s+match\\s+origin\\s+\\{\\s+Some\\(\\(log,\\s+_\\)\\)\\s+=>\\s+log\\.reseal\\(writer,\\s+checkpoint\\)\\.await,\\s+None\\s+=>\\s+writer\\.reseal\\(checkpoint\\)\\.await,\\s+\\};\\s+let\\s+result\\s+=\\s+match\\s+resealed\\s+\\{"
       },
       "forbid": {
-        "the seat makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!checkpoint\\)|None\\))"
+        "the seat makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!(?:writer, )?(?:checkpoint|None)\\))"
       }
     },
     {
@@ -150,7 +164,7 @@
         "rust/crates/writer/src/recovery.rs"
       ],
       "require": {
-        "a withdrawn writer hands over the newest root published in its own segment": "pub\\s+async\\s+fn\\s+reseal\\(self,\\s+store:\\s+\\&UnitStore\\)\\s+\\->\\s+std::result::Result<Won,\\s+ResealRefused>\\s+\\{\\s+let\\s+published\\s+=\\s+match\\s+PublishedCheckpoint::newest_in\\(store,\\s+self\\.log\\.database\\(\\),\\s+self\\.writer\\.segment\\(\\)\\.id\\)\\.await\\s+\\{\\s+Ok\\(published\\)\\s+=>\\s+published,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?published\\b(?!\\s*=\\s*match))[\\s\\S])*?let\\s+Withdrawn\\s+\\{\\s+log,\\s+writer\\s+\\}\\s+=\\s+self;\\s+let\\s+writer\\s+=\\s+match\\s+writer\\.reseal\\(published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\)\\.await\\s+\\{"
+        "a withdrawn writer hands over the newest root published in its own segment": "pub\\s+async\\s+fn\\s+reseal\\(self,\\s+store:\\s+\\&UnitStore\\)\\s+\\->\\s+std::result::Result<Won,\\s+ResealRefused>\\s+\\{\\s+let\\s+published\\s+=\\s+match\\s+PublishedCheckpoint::newest_in\\(store,\\s+self\\.log\\.database\\(\\),\\s+self\\.writer\\.segment\\(\\)\\.id\\)\\.await\\s+\\{\\s+Ok\\(published\\)\\s+=>\\s+published,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?published\\b(?!\\s*=\\s*match))[\\s\\S])*?let\\s+Withdrawn\\s+\\{\\s+log,\\s+writer\\s+\\}\\s+=\\s+self;\\s+let\\s+writer\\s+=\\s+match\\s+log\\.reseal\\(writer,\\s+published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\)\\.await\\s+\\{"
       }
     },
     {

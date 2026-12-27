@@ -2960,20 +2960,16 @@ async fn certify_root(
 ) -> Result<CertifiedRoot> {
     let (through, last_masking) = (root.through, root.last_masking);
     let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
+    let refused = |error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error));
     let checkpoint = match certificate(tip.and_then(boundary_end).map(|end| end.0), through.0) {
-        Certificate::Sealed => match boundary_checkpoint(seat, through, digest, last_masking)? {
-            Some(checkpoint) => checkpoint,
-            // The sealed segment lies below the seat's tail when the claim opened from a root at the boundary: its
-            // writer's capability reaches it through its genesis links, and certifies its end by the same fence.
-            None => match seat.writer.checkpoint(through, digest, last_masking).await
-                .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))? {
-                checkpoint @ logkeeper_contract::Checkpoint { evidence: logkeeper_contract::CheckpointEvidence::Sealed { .. }, .. } => checkpoint,
-                _ => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root's checkpoint is not its sealed segment's fence")),
-            },
-        },
+        Certificate::Sealed => boundary_checkpoint(seat, through, digest, last_masking).await?,
         Certificate::Elsewhere => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
-        Certificate::Open => seat.writer.checkpoint(through, digest, last_masking).await
-            .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
+        Certificate::Open => match (seat.writer.checkpoint(through, digest, last_masking).await, tip) {
+            (Ok(checkpoint), _) => checkpoint,
+            (Err(logkeeper_contract::Refusal::NotFound), Some(CutTip::Own(seal))) =>
+                overtaken_checkpoint(&cut_segment(seat, through)?, seat.log.verifier.as_ref(), seal, through, digest, last_masking)?,
+            (Err(error), _) => return Err(refused(error)),
+        },
     };
     let own = match tip {
         Some(CutTip::Own(seal)) => Some(SealedTip { same_position: seal.last == checkpoint.through, same_chain: seal.chain == checkpoint.chain }),
@@ -2987,9 +2983,11 @@ async fn certify_root(
 /// The checkpoint of a boundary root at `end`: the sealed segment the seat's segment continues there, named by its
 /// header from the seat's tail and certified by the quorum fence the continuing segment's genesis carries, over
 /// Logkeeper's chain at `end` (Logkeeper `Checkpoint::boundary`, the one builder a writerless boundary root also
-/// uses). It never rests on the predecessor writer's seal, whose commit can lie below `end`. `None` when the sealed
-/// segment is not in the seat's tail.
-fn boundary_checkpoint(seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn) -> Result<Option<logkeeper_contract::Checkpoint>> {
+/// uses). It never rests on the predecessor writer's seal, whose commit can lie below `end`. A claim that opened from a root
+/// at the boundary has no tail there, so the log is asked for the sealed segment, and the fence decides over the answer.
+async fn boundary_checkpoint(
+    seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn,
+) -> Result<logkeeper_contract::Checkpoint> {
     let stand = seat.stand();
     let first = next(end)?;
     let missing = || Anomaly::from_code(crate::errors::FLUSH, "A boundary root names no sealed segment of the seat that ends there");
@@ -2999,10 +2997,33 @@ fn boundary_checkpoint(seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: 
             if continuing.genesis.base == first && *sealed == end => *id,
         _ => return Err(missing()),
     };
-    let Some(sealed) = stand.tail.iter().find(|segment| segment.id == id) else { return Ok(None) };
-    logkeeper_contract::Checkpoint::boundary(&continuing.genesis, sealed, root, last_masking, seat.log.verifier.as_ref())
-        .map(Some)
+    let sealed = match stand.tail.iter().find(|segment| segment.id == id) {
+        Some(sealed) => sealed.clone(),
+        None => seat.log.segments().predecessor(continuing).await.map_err(rtdb_log::log_error)?.ok_or_else(missing)?,
+    };
+    logkeeper_contract::Checkpoint::boundary(&continuing.genesis, &sealed, root, last_masking, seat.log.verifier.as_ref())
         .map_err(|refused| Anomaly::from_code(crate::errors::FLUSH, format!("A boundary root's sealed evidence does not certify its boundary: {refused}")))
+}
+
+/// The segment of the seat, open or sealed, that holds `through`.
+fn cut_segment(seat: &rtdb_log::segment_log::SeatedLog, through: Lsn) -> Result<logkeeper_contract::SegmentRef> {
+    let stand = seat.stand();
+    stand.segment_holding(through).map(|(segment, _)| segment.clone())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "No segment of the seat holds the cut of this root"))
+}
+
+/// The checkpoint of an own cut that a roll or a takeover overtook. A writer signs nothing below the base of its segment,
+/// so this rests on `seal`, which the cut's record has held since the writer of that segment signed it.
+pub(super) fn overtaken_checkpoint(
+    segment: &logkeeper_contract::SegmentRef, verifier: &dyn logkeeper_contract::EvidenceVerifier,
+    seal: logkeeper_contract::BatchSeal, through: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn,
+) -> Result<logkeeper_contract::Checkpoint> {
+    let checkpoint = logkeeper_contract::Checkpoint::committed_from(
+        segment.genesis.header(), through, seal.chain, root, last_masking, seal,
+    );
+    checkpoint.verify_evidence(verifier)
+        .map_err(|refused| Anomaly::from_code(crate::errors::FLUSH, format!("The seal of an overtaken cut does not certify its root: {refused}")))?;
+    Ok(checkpoint)
 }
 
 /// The restorable floor in force on `log`'s head, which a root published now records as its `writer_history_floor`:

@@ -423,9 +423,9 @@ impl EraseEvidence {
         for pair in floors.chunks(2) {
             let closes = pair.iter().map(|&(ring, generation)| store.keys().close_swaps(ring, generation));
             let results = bijection_effects::join_all(closes).await;
-            for (&(ring, generation), result) in pair.iter().zip(results) {
+            for result in results {
                 match result {
-                    Ok(Some(closure)) => receipts.push((ring, generation, closure)),
+                    Ok(Some(closure)) => receipts.push(closure),
                     Ok(None) => {}
                     Err(error) => { failure.get_or_insert(error); }
                 }
@@ -433,8 +433,8 @@ impl EraseEvidence {
         }
         if !closing_step::closure_barrier(floors.len(), receipts.len(), failure)? { return Ok(false); }
         let mut confirmed = Ok(true);
-        for (ring, generation, closure) in receipts {
-            let current = store.keys().confirm_swaps(ring, generation, &closure).await;
+        for closure in receipts {
+            let current = store.keys().confirm_swaps(&closure).await;
             confirmed = closing_step::with(confirmed, current);
         }
         Ok(confirmed?)

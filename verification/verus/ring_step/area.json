@@ -1,5 +1,5 @@
 {
-  "summary": "What a keyring's slot in the key home says. Only the tombstone in both regions is told as a destroyed keyring, a fence is not, and a refusal without an answer says neither that a keyring is gone nor that there is none. A change landed only when the slot holds its bytes, and a punctured ordinal takes no name.",
+  "summary": "What a keyring's slot in the key home says. Only the tombstone in both regions is told as a destroyed keyring, and a refusal without an answer says neither that a keyring is gone nor that there is none. A change landed only when the slot holds its bytes, and a punctured ordinal takes no name.",
   "flags": [
     "--edition",
     "2024",
@@ -12,34 +12,16 @@
     "rust/crates/keys/src/keyrings.rs"
   ],
   "required_functions": {
-    "proof::ring_step::look": "rust/crates/keys/src/keyrings/ring_step.rs",
     "proof::ring_step::created": "rust/crates/keys/src/keyrings/ring_step.rs",
     "proof::ring_step::landed": "rust/crates/keys/src/keyrings/ring_step.rs",
     "proof::ring_step::copies": "rust/crates/keys/src/keyrings/ring_step.rs",
     "proof::ring_step::bind": "rust/crates/keys/src/keyrings/ring_step.rs",
     "proof::ring_step::withdrawn": "rust/crates/keys/src/keyrings/ring_step.rs",
-    "proof::laws::a_fence_is_no_tombstone": "verification/verus/ring_step/laws.rs",
+    "proof::laws::a_standing_keyring_is_not_punctured": "verification/verus/ring_step/laws.rs",
     "proof::laws::an_unread_keyring_is_not_absent": "verification/verus/ring_step/laws.rs",
     "proof::laws::a_punctured_ordinal_takes_no_name": "verification/verus/ring_step/laws.rs"
   },
   "controls": {
-    "a_fence_counts_as_a_tombstone": {
-      "defect": "A keyring whose seeds may still be in the recovery region is told as destroyed.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
-          "find": "KeyState::Live => if fence { Look::Fenced }",
-          "replace": "KeyState::Live => if fence { Look::Destroyed }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/keyrings/ring_step.rs",
-          "function": "look",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_beaten_keyring_is_used": {
       "defect": "A writer seals under the keyring that it offered although another stands.",
       "mutate": [
@@ -125,23 +107,6 @@
         }
       ]
     },
-    "every_live_slot_is_a_fence": {
-      "defect": "The law is asked of a slot without the fence.",
-      "mutate": [
-        {
-          "file": "verification/verus/ring_step/laws.rs",
-          "find": "look(KeyState::Live, true)",
-          "replace": "look(KeyState::Live, false)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ring_step/laws.rs",
-          "function": "a_fence_is_no_tombstone",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "the_key_homes_own_answer_counts_as_unread": {
       "defect": "The law is asked of every refusal.",
       "mutate": [
@@ -172,6 +137,23 @@
         {
           "file": "verification/verus/ring_step/laws.rs",
           "function": "a_punctured_ordinal_takes_no_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_destroyed_slot_is_asked": {
+      "defect": "The law is asked of a slot that holds the tombstone.",
+      "mutate": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "find": "created(KeyState::Live, won)",
+          "replace": "created(KeyState::Destroyed, won)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ring_step/laws.rs",
+          "function": "a_standing_keyring_is_not_punctured",
           "category": "assertion failed"
         }
       ]

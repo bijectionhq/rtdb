@@ -49,10 +49,10 @@
     "theorem": "link_edited"
   },
   {
-    "name": "doubt_reports_retiring_as_definite",
+    "name": "doubt_reports_closed_as_definite",
     "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
-    "find": "    else if in_doubt { BaseStep::Unsettled }\n    else if retiring { BaseStep::Retiring }",
-    "replace": "    else if retiring { BaseStep::Retiring }\n    else if in_doubt { BaseStep::Unsettled }",
+    "find": "    else if in_doubt { BaseStep::Unsettled }\n    else if closed { BaseStep::Closed }",
+    "replace": "    else if closed { BaseStep::Closed }\n    else if in_doubt { BaseStep::Unsettled }",
     "theorem": "link_base_decision"
   },
   {

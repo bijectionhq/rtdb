@@ -1,6 +1,7 @@
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
+use logkeeper_net::Sans;
 use rcgen::{PublicKeyData, SanType};
 use rtdb_crypto::PublicKey;
 use rtdb_value::{error::{Anomaly, Result}};
@@ -106,12 +107,12 @@ impl<A: PlatformAttestation> Issuance<A> {
 }
 
 fn requested_zone(names: &[SanType]) -> Result<Option<AvailabilityZoneId>> {
-    let uris: Vec<&[u8]> = names.iter().filter_map(|name| match name {
-        SanType::URI(uri) => Some(uri.as_str().as_bytes()),
+    let uris = names.iter().filter_map(|name| match name {
+        SanType::URI(uri) => Some(uri.as_str()),
         _ => None,
-    }).collect();
-    let asked = names_step::asked_zone(&uris).map_err(|_| forbidden("The CSR repeats the keeper zone URI"))?;
-    asked.map(|zone| std::str::from_utf8(zone).ok().and_then(AvailabilityZoneId::parse)
+    });
+    let asked = Sans::read(uris).map_err(|_| forbidden("The CSR repeats or misspells a Logkeeper URI"))?;
+    asked.zone.map(|zone| AvailabilityZoneId::parse(&zone.to_string())
         .ok_or_else(|| forbidden("The keeper zone URI must name an AWS Availability Zone ID"))).transpose()
 }
 

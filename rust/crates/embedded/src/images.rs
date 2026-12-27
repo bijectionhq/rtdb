@@ -1,23 +1,24 @@
 //! The checkpoint images of one log.
 //!
-//! An image is sealed under a key of its own. The root is a small file with the tip that the image covers, the digest of the
-//! sealed image and that key, sealed under a key that the host's key gives. The checkpoint of the log signs the digest of the
-//! root file, and the head of the log carries the digest of the one that the log was created over. So an image is erased by
-//! removing its root, and what is left of it opens nothing.
+//! The log's directory seals an image and its root, each under a key of its own that only the directory has. The root is a
+//! small file with the tip that the image covers and the digest of the sealed image. The checkpoint of the log signs the digest
+//! of the root file, and the head of the log carries the digest of the one that the log was created over. An image is erased
+//! when the directory drops its keys, and what is left of it opens nothing.
 use std::{io, sync::Arc};
 
 use bijection_effects::Entropy;
 use bytes::Bytes;
 use logkeeper_contract::{
-    BoxFuture, Checkpoint, Digest32, FetchedRoot, Key32, RootBasis, RootFetch, RootLookup, RootReference, root_digest,
+    BoxFuture, Checkpoint, Digest32, FetchedRoot, RootBasis, RootFetch, RootLookup, RootReference, root_digest,
 };
+use logkeeper_local::{PayloadError, PayloadId, SealedPayload};
 use parking_lot::Mutex;
 use rtdb_history::decision_log::Tip;
 use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
-use crate::site::{Files, Session};
+use crate::{client::Client, site::{Files, Session}};
 use self::images_step::Filed;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -30,14 +31,12 @@ const BIRTH: &str = "birth";
 
 fn invalid(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
 
-fn sealing(error: keyhome::Error) -> io::Error { io::Error::other(error.to_string()) }
-
-/// A key of its own for each use of the host's key.
-pub(crate) fn derived(domain: &[u8], key: &[u8; 32], id: &[u8; 16]) -> Key32 {
-    let digest = Zeroizing::new(<[u8; 32]>::from(
-        Sha256::new().chain_update(domain).chain_update(key).chain_update(id).finalize(),
-    ));
-    Key32::new(*digest)
+fn custody(error: PayloadError) -> io::Error {
+    let kind = match &error {
+        PayloadError::Damaged | PayloadError::Erased => io::ErrorKind::InvalidData,
+        PayloadError::Full | PayloadError::Custody(_) => io::ErrorKind::Other,
+    };
+    io::Error::new(kind, error)
 }
 
 /// A root in the image directory: its name, and the bytes whose digest the log vouches for.
@@ -46,6 +45,8 @@ pub(crate) struct Root {
     pub(crate) incarnation: [u8; 16],
     name: String,
     pub(crate) bytes: Bytes,
+    /// Whose keys the directory keeps for as long as this root is the current one: its own, and its image's.
+    payloads: [PayloadId; 2],
 }
 
 fn named(root: &[u8]) -> String { hex_bytes(&root_digest(root)) }
@@ -89,22 +90,35 @@ fn filed(file: &str) -> io::Result<Filed> {
 
 pub(crate) struct Images {
     files: Arc<dyn Files>,
-    key: Key32,
+    client: Client,
     id: [u8; 16],
-    store: [u8; 16],
     entropy: Arc<dyn Entropy>,
 }
 
+fn payload_id(sealed: &[u8]) -> io::Result<PayloadId> {
+    PayloadId::of(sealed).ok_or_else(|| invalid("not a sealed payload"))
+}
+
 impl Images {
-    pub(crate) fn new(
-        files: Arc<dyn Files>, key: &[u8; 32], id: [u8; 16], store: [u8; 16], entropy: Arc<dyn Entropy>,
-    ) -> Self {
-        Self { files, key: derived(b"rtdb/embedded/root-key/v1\0", key, &id), id, store, entropy }
+    pub(crate) fn new(files: Arc<dyn Files>, client: Client, id: [u8; 16], entropy: Arc<dyn Entropy>) -> Self {
+        Self { files, client, id, entropy }
     }
 
-    // A sealed file names the store and whether it is of the birth, so it opens in no other place.
-    fn bound(&self, domain: &[u8], birth: bool) -> Vec<u8> {
-        [domain, &self.id, &self.store, &[u8::from(birth)]].concat()
+    // The directory binds what it seals to itself. This name adds the database, and whether it is of the birth.
+    fn payload_name(&self, part: Filed, birth: bool) -> String {
+        let part = match part { Filed::Root => "root", Filed::Image => "image" };
+        let role = if birth { "birth" } else { "checkpoint" };
+        format!("rtdb/embedded/{part}/{role}/{}", hex_bytes(&self.id))
+    }
+
+    fn seal(&self, part: Filed, birth: bool, plain: Zeroizing<Vec<u8>>) -> io::Result<SealedPayload> {
+        let name = self.payload_name(part, birth);
+        self.client.run(move |log| async move { log.seal_payload(&name, &plain).await })?.map_err(custody)
+    }
+
+    fn unseal(&self, part: Filed, birth: bool, sealed: Bytes) -> io::Result<Zeroizing<Vec<u8>>> {
+        let name = self.payload_name(part, birth);
+        self.client.run(move |log| async move { log.open_payload(&name, &sealed).await })?.map_err(custody)
     }
 
     /// Replacing the root must carry the birth even when it erases the
@@ -123,43 +137,40 @@ impl Images {
     }
 
     fn write_as(&self, name: Option<&str>, incarnation: [u8; 16], tip: Tip, image: &[u8]) -> io::Result<Root> {
-        let key = Key32::draw(self.entropy.as_ref()).map_err(|error| io::Error::other(format!("{error:?}")))?;
-        let context = self.bound(b"rtdb/embedded/image/v2\0", name.is_some());
-        let sealed = keyhome::seal(&key, &context, image, self.entropy.as_ref()).map_err(sealing)?;
+        let sealed = self.seal(Filed::Image, name.is_some(), Zeroizing::new(image.to_vec()))?;
         let plain = Zeroizing::new(images_step::manifest_bytes(
             &incarnation, &tip.sequence.to_be_bytes(), &tip.version.0.to_be_bytes(), &tip.ordinal.to_be_bytes(),
-            &Sha256::digest(&sealed).into(), key.as_bytes(),
+            &Sha256::digest(&sealed.bytes).into(),
         ));
-        let context = self.bound(b"rtdb/embedded/root/v3\0", name.is_some());
-        let bytes = Bytes::from(keyhome::seal(&self.key, &context, &plain, self.entropy.as_ref()).map_err(sealing)?);
+        let SealedPayload { id, bytes } = self.seal(Filed::Root, name.is_some(), plain)?;
         let name = name.map_or_else(|| named(&bytes), str::to_owned);
-        self.files.put(&format!("{name}{IMAGE}"), &sealed)?;
+        self.files.put(&format!("{name}{IMAGE}"), &sealed.bytes)?;
         self.files.put(&format!("{name}{ROOT}"), &bytes)?;
-        Ok(Root { incarnation, name, bytes })
+        Ok(Root { incarnation, name, bytes, payloads: [id, sealed.id] })
     }
 
     /// The root that `basis` vouches for, with its tip and its image.
     pub(crate) fn read(&self, basis: &Basis) -> io::Result<(Root, Tip, Zeroizing<Vec<u8>>)> {
         let name = basis.name();
         let (bytes, manifest) = self.open_root(&name, basis.digest())?;
-        let image = self.open_image(&name, &manifest)?;
-        Ok((Root { incarnation: manifest.incarnation, name, bytes }, manifest.tip, image))
+        let (id, image) = self.open_image(&name, &manifest)?;
+        let payloads = [payload_id(&bytes)?, id];
+        Ok((Root { incarnation: manifest.incarnation, name, bytes, payloads }, manifest.tip, image))
     }
 
     fn open_root(&self, name: &str, signed: &Digest32) -> io::Result<(Bytes, Manifest)> {
         let bytes = Bytes::from(self.files.get(&format!("{name}{ROOT}"))?);
         if root_digest(&bytes) != *signed { return Err(invalid("the log vouches for another root")); }
-        let context = self.bound(b"rtdb/embedded/root/v3\0", name == BIRTH);
-        let plain = Zeroizing::new(keyhome::open(&self.key, &context, &bytes).map_err(sealing)?);
+        let plain = self.unseal(Filed::Root, name == BIRTH, bytes.clone())?;
         let manifest = Manifest::read(&plain).ok_or_else(|| invalid("invalid image root"))?;
         Ok((bytes, manifest))
     }
 
-    fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<Zeroizing<Vec<u8>>> {
-        let sealed = self.files.get(&format!("{name}{IMAGE}"))?;
+    fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<(PayloadId, Zeroizing<Vec<u8>>)> {
+        let sealed = Bytes::from(self.files.get(&format!("{name}{IMAGE}"))?);
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != manifest.digest { return Err(invalid("the root names another image")); }
-        let context = self.bound(b"rtdb/embedded/image/v2\0", name == BIRTH);
-        keyhome::open(&manifest.key, &context, &sealed).map(Zeroizing::new).map_err(sealing)
+        let id = payload_id(&sealed)?;
+        Ok((id, self.unseal(Filed::Image, name == BIRTH, sealed)?))
     }
 
     pub(crate) fn lock(&self) -> io::Result<Session> { self.files.lock_images() }
@@ -180,12 +191,16 @@ impl Images {
             }
         }
         let names = images_step::roots_first(roots, images);
-        Ok(Retirement { files: self.files.clone(), names, _turn: turn.clone() })
+        Ok(Retirement {
+            files: self.files.clone(), client: self.client.clone(), kept: root.payloads, names, _turn: turn.clone(),
+        })
     }
 }
 
 pub(crate) struct Retirement {
     files: Arc<dyn Files>,
+    client: Client,
+    kept: [PayloadId; 2],
     names: Vec<String>,
     _turn: Session,
 }
@@ -193,6 +208,14 @@ pub(crate) struct Retirement {
 impl Retirement {
     pub(crate) fn pending(&self) -> bool { images_step::owes_removal(self.names.len()) }
 
+    /// Drops the keys of every image and root but the kept ones, in one durable step. The log has to name the kept root by then.
+    /// The turn excludes every other seal, so no key of an image that is still being written goes.
+    pub(crate) fn drop_keys(&self) -> io::Result<()> {
+        let kept = self.kept;
+        self.client.run(move |log| async move { log.retain_payloads(&kept).await })?.map_err(custody)
+    }
+
+    /// Removes the captured files, after [`Self::drop_keys`].
     pub(crate) fn finish(self) -> io::Result<()> {
         for name in self.names { self.files.remove(&name)?; }
         Ok(())
@@ -203,7 +226,6 @@ struct Manifest {
     incarnation: [u8; 16],
     tip: Tip,
     digest: [u8; 32],
-    key: Key32,
 }
 
 impl Manifest {
@@ -216,7 +238,6 @@ impl Manifest {
         };
         Some(Self {
             incarnation: *fields.incarnation.first_chunk::<16>()?, tip, digest: *fields.digest.first_chunk::<32>()?,
-            key: Key32::from_slice(fields.key)?,
         })
     }
 }
@@ -254,15 +275,56 @@ impl RootFetch for Roots {
 #[cfg(test)]
 mod tests {
     use logkeeper::NodePorts;
+    use logkeeper_contract::Key32;
 
     use super::*;
-    use crate::site::Shelf;
+    use crate::{client::Opening, site::{Medium, Shelf}};
+
+    const ID: [u8; 16] = [2; 16];
+
+    impl Images {
+        pub(crate) fn holds_key(&self, sealed: &[u8]) -> io::Result<bool> {
+            let sealed = sealed.to_vec();
+            match self.client.run(move |log| async move { log.open_payload("another name", &sealed).await })? {
+                Ok(_) | Err(PayloadError::Damaged) => Ok(true),
+                Err(PayloadError::Erased) => Ok(false),
+                Err(error) => Err(custody(error)),
+            }
+        }
+
+        pub(crate) fn unkept(&self, root: &Root) -> io::Result<Vec<String>> {
+            let kept = [format!("{}{ROOT}", root.name), format!("{}{IMAGE}", root.name)];
+            Ok(self.files.names()?.into_iter().filter(|name| !kept.contains(name)).collect())
+        }
+    }
+
+    /// A shelf of images beside a log directory that seals them.
+    struct Desk {
+        client: Client,
+        shelf: Arc<Shelf>,
+        _directory: tempfile::TempDir,
+    }
+
+    impl Desk {
+        fn new() -> Self {
+            let directory = tempfile::tempdir().unwrap();
+            let medium = Medium::Directory(directory.path().join("log"));
+            let client = Client::open(&medium, Key32::new([1; 32]), crate::own_installation(&ID).unwrap(), Arc::default(),
+                NodePorts::host(), Opening::Create).unwrap();
+            Self { client, shelf: Arc::default(), _directory: directory }
+        }
+
+        fn images(&self, id: [u8; 16]) -> Images {
+            Images::new(self.shelf.clone(), self.client.clone(), id, NodePorts::host().entropy)
+        }
+    }
 
     fn born(root: &Root) -> Basis { Basis::Birth(root_digest(&root.bytes)) }
 
     #[test]
     fn another_birth_root_of_the_same_store_is_refused() {
-        let images = Images::new(Arc::new(Shelf::default()), &[1; 32], [2; 16], [3; 16], NodePorts::host().entropy);
+        let desk = Desk::new();
+        let images = desk.images(ID);
         let tip = Tip::birth(Version(0));
         let birth = images.write_birth(tip, b"birth").unwrap();
         assert!(images.read(&born(&birth)).is_ok());
@@ -273,54 +335,66 @@ mod tests {
 
     #[test]
     fn an_image_opens_through_its_own_root_only() {
-        let shelf = Arc::new(Shelf::default());
-        let images = |key: u8, id: u8| Images::new(shelf.clone(), &[key; 32], [id; 16], [3; 16], NodePorts::host().entropy);
-        let ours = images(1, 1);
+        let (desk, elsewhere) = (Desk::new(), Desk::new());
+        let (ours, shelf) = (desk.images(ID), &desk.shelf);
         let tip = Tip { sequence: 9, version: Version(4), ordinal: 2 };
         let birth = ours.write_birth(tip, b"the image").unwrap();
         let (root, found, image) = ours.read(&born(&birth)).unwrap();
         assert_eq!((root.bytes == birth.bytes, found, image.as_slice()), (true, tip, b"the image".as_slice()));
-        assert!(images(2, 1).read(&born(&birth)).is_err());
-        assert!(images(1, 2).read(&born(&birth)).is_err());
+        assert_eq!((root.incarnation, root.payloads), (birth.incarnation, birth.payloads));
+        assert_eq!(desk.images([3; 16]).read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::InvalidData);
+        let foreign = Images::new(shelf.clone(), elsewhere.client.clone(), ID, NodePorts::host().entropy);
+        assert_eq!(foreign.read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::InvalidData);
+        assert_ne!(elsewhere.images(ID).write_birth(tip, b"the image").unwrap().incarnation, root.incarnation);
 
-        assert_eq!(root.incarnation, birth.incarnation);
-        let another = Images::new(Arc::new(Shelf::default()), &[1; 32], [1; 16], [4; 16], NodePorts::host().entropy);
-        assert_ne!(another.write_birth(tip, b"the image").unwrap().incarnation, root.incarnation);
         let next = ours.write(&root, tip, b"the next image").unwrap();
         assert_eq!(next.incarnation, birth.incarnation);
-        let plain = keyhome::open(&ours.key, &ours.bound(b"rtdb/embedded/root/v3\0", false), &next.bytes).unwrap();
-        assert_eq!(Manifest::read(&plain).unwrap().incarnation, birth.incarnation);
+        assert_eq!(ours.open_root(&next.name, &root_digest(&next.bytes)).unwrap().1.incarnation, birth.incarnation);
         for suffix in [ROOT, IMAGE] {
             let staged = shelf.get(&format!("{}{suffix}", next.name)).unwrap();
             shelf.put(&format!("{BIRTH}{suffix}"), &staged).unwrap();
         }
         assert!(ours.read(&born(&birth)).is_err());
         assert!(ours.read(&born(&next)).is_err());
-        let turn = ours.lock().unwrap();
-        let retirement = ours.retirement(&next, &turn).unwrap();
-        assert!(retirement.pending());
-        retirement.finish().unwrap();
-        assert!(!ours.retirement(&next, &turn).unwrap().pending());
-        assert_eq!(shelf.names().unwrap().len(), 2);
-        assert_eq!(ours.read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::NotFound);
         assert!(!shelf.holds(b"the image") && !shelf.holds(b"the next image"));
     }
 
     #[test]
+    fn an_erased_image_opens_nothing_before_its_files_go() {
+        let desk = Desk::new();
+        let (images, shelf) = (desk.images(ID), &desk.shelf);
+        let tip = Tip::birth(Version(0));
+        let turn = images.lock().unwrap();
+        let birth = images.write_birth(tip, b"birth").unwrap();
+        let next = images.write(&birth, tip, b"next").unwrap();
+        let retirement = images.retirement(&next, &turn).unwrap();
+        assert!(retirement.pending());
+        retirement.drop_keys().unwrap();
+        assert_eq!(shelf.names().unwrap().len(), 4);
+        assert_eq!(images.read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::InvalidData);
+        let (_, manifest) = images.open_root(&next.name, &root_digest(&next.bytes)).unwrap();
+        assert_eq!(images.open_image(&next.name, &manifest).unwrap().1.as_slice(), b"next");
+        retirement.finish().unwrap();
+        assert_eq!(shelf.names().unwrap().len(), 2);
+        assert!(!images.retirement(&next, &turn).unwrap().pending());
+        assert_eq!(images.read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
     fn retirement_never_discovers_a_later_image_or_deletes_foreign_files() {
-        let shelf = Arc::new(Shelf::default());
-        let images = Images::new(shelf.clone(), &[1; 32], [2; 16], [3; 16], NodePorts::host().entropy);
+        let desk = Desk::new();
+        let (images, shelf) = (desk.images(ID), &desk.shelf);
         let tip = Tip::birth(Version(0));
         let turn = images.lock().unwrap();
         let birth = images.write_birth(tip, b"birth").unwrap();
         let selected = images.write(&birth, tip, b"selected").unwrap();
         let retirement = images.retirement(&selected, &turn).unwrap();
+        retirement.drop_keys().unwrap();
         let later = images.write(&selected, tip, b"later").unwrap();
         shelf.put("foreign.root", b"unrelated").unwrap();
         retirement.finish().unwrap();
-        for suffix in [ROOT, IMAGE] {
-            assert!(shelf.get(&format!("{}{suffix}", later.name)).is_ok());
-        }
+        let (_, manifest) = images.open_root(&later.name, &root_digest(&later.bytes)).unwrap();
+        assert_eq!(images.open_image(&later.name, &manifest).unwrap().1.as_slice(), b"later");
         assert!(images.retirement(&later, &turn).is_err());
         assert_eq!(shelf.get("foreign.root").unwrap(), b"unrelated");
     }

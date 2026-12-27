@@ -2229,7 +2229,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A still-live attempt that lacks only the margin settles its partial swaps and may rebuild once with new uploads and a new intent.
 -- Rebuilds discard cached pages and held verdicts while retaining immutable clean evidence and the remaining audit budget.
 -- The strict margin decides admission only.
--- Every changed payload uses ReplaceThrough on the selected base, including retries after a lost compare or unreadable answer.
+-- Every changed payload replaces exactly the selected base, whose own floor was read first, including retries after a lost compare or unreadable answer.
 -- An old base loses its compare after closure and a new base refuses the old generation.
 -- Neither closure nor matching contents decide whether an ambiguous operation previously landed.
 -- An independent registered pass can use a generation above the floor.

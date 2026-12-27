@@ -1626,7 +1626,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
     let Some(rtdb_history::lineage::restore::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };
     assert_eq!(exact.seal.frame_digest, original.digest());
-    assert_eq!(rtdb_log::sealed_frame::FrameProof::decode(&exact.frame).unwrap(), original.frame);
+    assert_eq!(rtdb_log::sealed_frame::FrameProof::decode(&exact.frame, rtdb_log::physical::Replication::Standard).unwrap(), original.frame);
     let exact_witness = WriterSeal::decode(&exact.seal.sealed).expect("archived Exact seal");
     assert_same_batch_seal(&exact_witness, &original.witness);
 
@@ -7073,6 +7073,34 @@ async fn a_forced_roll_over_an_unpublished_own_cut_supersedes_it_with_its_bounda
     assert!(writer.state().cut.is_none(), "the boundary cut published");
     assert!(!log.holds_key(s1.id));
     assert_eq!(super::visible_docs(&writer).await, 1);
+}
+
+#[tokio::test]
+async fn an_own_cut_that_a_roll_overtook_is_certified_by_the_seal_it_kept_and_by_no_other_segment() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "under the cut")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let _upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let cut = writer.state().cut.clone().unwrap();
+    let rtdb_tx::replay::CutTip::Own(seal) = cut.tip else { panic!("a cut inside its writer's segment is its own") };
+    let left = segment(&handle).await;
+    log.lose_member(left.id);
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    let open = segment(&handle).await;
+    assert_ne!(open.id, left.id);
+
+    let through = Lsn(cut.through());
+    let certify = |segment: &SegmentRef, seal: BatchSeal| flush::overtaken_checkpoint(
+        segment, handle.verifier.as_ref(), seal, through, [7; 32], Lsn(0),
+    );
+    let checkpoint = certify(&left, seal).unwrap();
+    assert_eq!((checkpoint.through, checkpoint.chain, checkpoint.root), (through, seal.chain, [7; 32]));
+    assert_eq!(checkpoint.genesis().id(), left.id);
+    assert!(certify(&open, seal).is_err(), "the seal is of the segment that was left");
+    assert!(certify(&left, BatchSeal { chain: [8; 32], ..seal }).is_err(), "the writer signed another chain");
 }
 
 /// Negative control: a roll that waits for the cut answers `NotDue`, and the cut keeps the head from before the raise.

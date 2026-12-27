@@ -1,5 +1,5 @@
 {
-  "summary": "The compare-and-swap loop of a keyring. A send without an answer rules out every answer that says that nothing was written (base_step), nothing is sent over a retirement fence or a closed swap generation, and a change without bytes of its own is never confirmed by a read (unanswered).",
+  "summary": "The compare-and-swap loop of a keyring. A send without an answer rules out every answer that says that nothing was written (base_step), nothing is sent over a closed swap generation, and a change without bytes of its own is never confirmed by a read (unanswered).",
   "caller_sources": [
     "rust/crates/keys/src/keyrings/keyring.rs"
   ],
@@ -14,7 +14,7 @@
     "proof::laws::a_closed_swap_stops_and_final_attempt_does_not_wait": "verification/verus/keyring_commit/laws.rs",
     "proof::laws::an_unanswered_send_is_never_refused": "verification/verus/keyring_commit/laws.rs",
     "proof::laws::a_spent_loop_sends_nothing": "verification/verus/keyring_commit/laws.rs",
-    "proof::laws::a_fenced_base_takes_no_send": "verification/verus/keyring_commit/laws.rs",
+    "proof::laws::a_closed_base_takes_no_send": "verification/verus/keyring_commit/laws.rs",
     "proof::laws::an_unwritten_change_is_not_read_back": "verification/verus/keyring_commit/laws.rs"
   },
   "controls": {
@@ -23,8 +23,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
-          "find": "    } else if in_doubt {\n        BaseStep::Unsettled\n    } else if retiring {",
-          "replace": "    } else if in_doubt && !closed {\n        BaseStep::Unsettled\n    } else if retiring {"
+          "find": "    } else if in_doubt {\n        BaseStep::Unsettled\n    } else if closed {",
+          "replace": "    } else if in_doubt && !closed {\n        BaseStep::Unsettled\n    } else if closed {"
         }
       ],
       "expect": [
@@ -40,8 +40,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyring/commit_step.rs",
-          "find": "    if !retiring && !closed && !spent {\n        BaseStep::Send",
-          "replace": "    if !retiring && !spent {\n        BaseStep::Send"
+          "find": "    if !closed && !spent {\n        BaseStep::Send",
+          "replace": "    if !spent {\n        BaseStep::Send"
         }
       ],
       "expect": [

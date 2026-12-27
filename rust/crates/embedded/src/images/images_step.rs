@@ -22,7 +22,6 @@ pub(super) struct ManifestFields<'a> {
     pub(super) version: &'a [u8],
     pub(super) ordinal: &'a [u8],
     pub(super) digest: &'a [u8],
-    pub(super) key: &'a [u8],
 }
 
 #[cfg(verus_keep_ghost)]
@@ -34,9 +33,9 @@ pub open spec fn marked(bytes: Seq<u8>) -> bool {
 }
 
 pub open spec fn manifest(
-    incarnation: Seq<u8>, sequence: Seq<u8>, version: Seq<u8>, ordinal: Seq<u8>, digest: Seq<u8>, key: Seq<u8>,
+    incarnation: Seq<u8>, sequence: Seq<u8>, version: Seq<u8>, ordinal: Seq<u8>, digest: Seq<u8>,
 ) -> Seq<u8> {
-    incarnation + sequence + version + ordinal + digest + key
+    incarnation + sequence + version + ordinal + digest
 }
 
 /// `0` to `9`, `A` to `F` and `a` to `f`.
@@ -82,55 +81,52 @@ pub(super) fn names_log(incarnation: &[u8]) -> bool {
     false
 }
 
-/// The plain text of a root. It holds a key, so its 100 bytes are reserved at once and never move.
+/// The plain text of a root.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == manifest(incarnation@, sequence@, version@, ordinal@, digest@, key@),
+    ensures out@ == manifest(incarnation@, sequence@, version@, ordinal@, digest@),
 ))]
 pub(super) fn manifest_bytes(
-    incarnation: &[u8; 16], sequence: &[u8; 8], version: &[u8; 8], ordinal: &[u8; 4], digest: &[u8; 32], key: &[u8],
+    incarnation: &[u8; 16], sequence: &[u8; 8], version: &[u8; 8], ordinal: &[u8; 4], digest: &[u8; 32],
 ) -> Vec<u8> {
-    let mut plain: Vec<u8> = Vec::with_capacity(100);
+    let mut plain: Vec<u8> = Vec::with_capacity(68);
     plain.extend_from_slice(incarnation.as_slice());
     plain.extend_from_slice(sequence.as_slice());
     plain.extend_from_slice(version.as_slice());
     plain.extend_from_slice(ordinal.as_slice());
     plain.extend_from_slice(digest.as_slice());
-    plain.extend_from_slice(key);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(plain@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@, key@)); }
+    proof! { assert(plain@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@)); }
     plain
 }
 
 /// The parts of the plain text of a root. Nothing where it is not whole, or names no log.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> bytes@.len() == 100 && marked(bytes@.subrange(0, 16)),
+        out is Some <==> bytes@.len() == 68 && marked(bytes@.subrange(0, 16)),
         out matches Some(fields) ==> {
             &&& fields.incarnation@.len() == 16 && fields.sequence@.len() == 8 && fields.version@.len() == 8
-            &&& fields.ordinal@.len() == 4 && fields.digest@.len() == 32 && fields.key@.len() == 32
-            &&& bytes@ == manifest(fields.incarnation@, fields.sequence@, fields.version@, fields.ordinal@, fields.digest@, fields.key@)
+            &&& fields.ordinal@.len() == 4 && fields.digest@.len() == 32
+            &&& bytes@ == manifest(fields.incarnation@, fields.sequence@, fields.version@, fields.ordinal@, fields.digest@)
         },
 ))]
 pub(super) fn manifest_fields(bytes: &[u8]) -> Option<ManifestFields<'_>> {
-    if bytes.len() != 100 { return None; }
+    if bytes.len() != 68 { return None; }
     let (incarnation, after_incarnation) = bytes.split_at(16);
     #[cfg(verus_keep_ghost)]
     proof! { assert(incarnation@ =~= bytes@.subrange(0, 16)); }
     if !names_log(incarnation) { return None; }
     let (sequence, after_sequence) = after_incarnation.split_at(8);
     let (version, after_version) = after_sequence.split_at(8);
-    let (ordinal, after_ordinal) = after_version.split_at(4);
-    let (digest, key) = after_ordinal.split_at(32);
+    let (ordinal, digest) = after_version.split_at(4);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(after_ordinal@ =~= digest@ + key@);
-        assert(after_version@ =~= ordinal@ + after_ordinal@);
+        assert(after_version@ =~= ordinal@ + digest@);
         assert(after_sequence@ =~= version@ + after_version@);
         assert(after_incarnation@ =~= sequence@ + after_sequence@);
         assert(bytes@ =~= incarnation@ + after_incarnation@);
-        assert(bytes@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@, key@));
+        assert(bytes@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@));
     }
-    Some(ManifestFields { incarnation, sequence, version, ordinal, digest, key })
+    Some(ManifestFields { incarnation, sequence, version, ordinal, digest })
 }
 
 /// Whether a retirement takes a file: neither the root that is kept nor its image.

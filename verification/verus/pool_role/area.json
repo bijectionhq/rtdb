@@ -27,7 +27,7 @@
       "mutate": [
         {
           "file": "rust/crates/identity/src/pool_role.rs",
-          "find": "(PoolKind::Data, None, StatedAccess::Known(Access::Writer)) =>",
+          "find": "(PoolKind::Data, None, Some(Access::Writer)) =>",
           "replace": "(PoolKind::Data, None, _) =>"
         }
       ],
@@ -44,8 +44,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity/src/pool_role.rs",
-          "find": "(PoolKind::Data, Some(PoolRole::Follower), StatedAccess::Known(Access::Reader)) =>",
-          "replace": "(PoolKind::Data, Some(PoolRole::Follower), StatedAccess::Known(_)) =>"
+          "find": "(PoolKind::Data, Some(PoolRole::Follower), Some(Access::Reader)) =>",
+          "replace": "(PoolKind::Data, Some(PoolRole::Follower), Some(_)) =>"
         }
       ],
       "expect": [

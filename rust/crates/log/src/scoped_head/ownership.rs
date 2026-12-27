@@ -334,9 +334,7 @@ pub(super) struct MoveSeal {
     /// It names the pool of the head that it writes.
     pub names_destination: bool,
     pub keeps_annex: bool,
-    /// It brings no input of a private restore.
-    pub bare: bool,
-    /// It consumes the very Move that the fenced head selects.
+    /// Its register input names the very Move that the fenced head selects, so it brings no private restore.
     pub consumes: bool,
     /// The head that it writes is in another pool than the one it replaces.
     pub leaves_source: bool,
@@ -363,12 +361,12 @@ pub(super) enum Adoption {
 /// writes differs from the fenced one in nothing but its placement. `destination` says that this process serves that pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Lost <==> !(seal.names_destination && seal.keeps_annex && seal.bare && seal.consumes && seal.leaves_source),
-        out is Adopted <==> seal.names_destination && seal.keeps_annex && seal.bare && seal.consumes && seal.leaves_source
+        out is Lost <==> !(seal.names_destination && seal.keeps_annex && seal.consumes && seal.leaves_source),
+        out is Adopted <==> seal.names_destination && seal.keeps_annex && seal.consumes && seal.leaves_source
             && destination && unchanged.feed_key && unchanged.annex && unchanged.image,
 ))]
 pub(super) fn adopts(seal: MoveSeal, destination: bool, unchanged: Unchanged) -> Adoption {
-    if !seal.names_destination || !seal.keeps_annex || !seal.bare || !seal.consumes || !seal.leaves_source {
+    if !seal.names_destination || !seal.keeps_annex || !seal.consumes || !seal.leaves_source {
         return Adoption::Lost;
     }
     if destination && unchanged.feed_key && unchanged.annex && unchanged.image { Adoption::Adopted } else { Adoption::Malformed }

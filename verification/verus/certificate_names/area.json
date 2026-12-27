@@ -1,5 +1,5 @@
 {
-  "summary": "What the names of a certificate say: in a certificate of our own issuers a name that nobody understands and a URI that nobody knows refuse it, every other URI stands in what was read whole and once; a client's certificate can carry names of others, which give nothing, and none of RTDB's that nobody knows; names are compared from the first byte to the last, and a policy admits only the cell and the pool that it names.",
+  "summary": "What the names of a certificate say: in a certificate of our own issuers a name that nobody understands and a URI beside Logkeeper's that is not one role of RTDB refuse it; a client's certificate can carry names of others, which give nothing, and none of RTDB's that nobody knows; names are compared from the first byte to the last, and a policy admits only the cell and the pool that it names.",
   "caller_sources": [
     "rust/crates/identity/src/certificate.rs",
     "rust/crates/identity/src/subject.rs",
@@ -18,18 +18,14 @@
     "proof::names_step::after": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::split": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::all_understood": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::place": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::read_process": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::read_client": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::client_pool": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::at_slash": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::read_operator": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::reading_role": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::stated_access": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::placement": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::admits": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::both_or_neither": "rust/crates/identity/src/names_step.rs",
-    "proof::names_step::asked_zone": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::is_letter_or_digit": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::is_client_domain": "rust/crates/identity/src/names_step.rs",
     "proof::laws::a_role_is_read_or_refused": "verification/verus/certificate_names/laws.rs",
@@ -40,7 +36,8 @@
     "proof::names_step::lowercase": "rust/crates/identity/src/names_step.rs",
     "proof::names_step::all_readable": "rust/crates/identity/src/names_step.rs",
     "proof::laws::a_name_of_others_gives_a_client_nothing": "verification/verus/certificate_names/laws.rs",
-    "proof::laws::names_of_others_lock_no_client_out": "verification/verus/certificate_names/laws.rs"
+    "proof::laws::names_of_others_lock_no_client_out": "verification/verus/certificate_names/laws.rs",
+    "proof::names_step::process_role": "rust/crates/identity/src/names_step.rs"
   },
   "controls": {
     "another_order_is_the_same_name": {
@@ -113,74 +110,6 @@
           "file": "rust/crates/identity/src/names_step.rs",
           "function": "all_understood",
           "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "a_second_value_replaces_the_first": {
-      "defect": "A URI of a kind that was read already replaces the first.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "    if before.is_some() {\n        return None;\n    }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "function": "place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_domain_is_read_as_a_zone": {
-      "defect": "The storage domain stands where the zone belongs.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "Kind::Domain => next.domain = Some(value),",
-          "replace": "Kind::Domain => next.zone = Some(value),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "function": "place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_process_names_an_operator": {
-      "defect": "A process certificate that names an operator is told as one that repeats a URI.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "if matches!(kind, Kind::Operator | Kind::ClientCell | Kind::ClientPool) {",
-          "replace": "if matches!(kind, Kind::ClientCell | Kind::ClientPool) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "function": "read_process",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "the_first_uri_is_not_read": {
-      "defect": "The first URI of a process certificate is passed over.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "access: None, role: None };\n    let mut at = 0;",
-          "replace": "access: None, role: None };\n    let mut at = if uris.len() > 0 { 1 } else { 0 };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "function": "read_process",
-          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -286,23 +215,6 @@
         }
       ]
     },
-    "an_unknown_access_is_absent": {
-      "defect": "An access that nobody knows is told as none.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "                StatedAccess::Unknown\n",
-          "replace": "                StatedAccess::Absent\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "function": "stated_access",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_keeper_with_a_domain": {
       "defect": "A keeper that names a storage domain is taken, and the domain is lost.",
       "mutate": [
@@ -351,23 +263,6 @@
           "file": "rust/crates/identity/src/names_step.rs",
           "function": "both_or_neither",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_second_zone_replaces_the_first": {
-      "defect": "A request that asks for two zones gets the last one.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "find": "            if found.is_some() {\n                return Err(Unread::Repeated);\n            }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/names_step.rs",
-          "function": "asked_zone",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -503,6 +398,40 @@
         {
           "file": "rust/crates/identity/src/names_step.rs",
           "function": "begins_in_any_case",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_role_is_lost": {
+      "defect": "A process certificate with two URIs of RTDB is read by its first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "    if uris.len() > 1 {\n        return Err(Unread::Repeated);\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "process_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_process_names_an_operator": {
+      "defect": "A process certificate that names an operator is read as one that names a role.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "find": "Some((Kind::Role, value)) => Ok(Some(value)),",
+          "replace": "Some((Kind::Role | Kind::Operator, value)) => Ok(Some(value)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "process_role",
           "category": "postcondition not satisfied"
         }
       ]

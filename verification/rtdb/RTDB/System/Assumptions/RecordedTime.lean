@@ -95,7 +95,7 @@ theorem keeperSchedule_honest
 
 open Logkeeper.WitnessedTime in
 /-- **`KeeperTime` lapses soundly for every schedule.** Replaces the retained-floor mirror of `SafeLowerBound.maxFloor`:
-after any interleaving of verified rounds, retained floors (`meet ∘ forget`, `Overlap.rtdbAdvance_eq_meet`) and host
+after any interleaving of verified rounds, retained floors (`meet ∘ forget`, `refusingAdvance_eq_meet`) and host
 clock ticks, a deadline judged past (`logkeeper_law::judge_witness`, Verus area `witnessed_time`) has been reached at
 the decision instant. The only premise is X-7 per round (`aKeeperTime`); no host clock enters. -/
 theorem keeper_time_lapse_sound
@@ -123,11 +123,36 @@ theorem armed_wait_lapses_after_its_length
   have lapsed := judge_past_sound canon_laws (keeper_round_bounds shared laterVerified) fenced
   omega
 
+/-- The refusing rule that `keeperAdvance` replaced: the retained floor is merged into the fresh round's interval, and
+the round is refused when the merged floor passes its ceiling. -/
+def refusingAdvance (retained : Option Int) (lo hi : Int) : Option (Int × Int) :=
+  let merged := match retained with | some r => max r lo | none => lo
+  if hi < merged then none else some (merged, hi)
+
+open Logkeeper.WitnessedTime in
+/-- Where it answers, it is `meet (forget retained) fresh`. -/
+theorem refusingAdvance_eq_meet (retained : Option Int) (lo hi m h : Int)
+    (hok : refusingAdvance retained lo hi = some (m, h)) :
+    canon.meet (canon.forget ⟨retained, none⟩) ⟨some lo, some hi⟩ = ⟨some m, some h⟩ := by
+  rw [canon_meet_forget]
+  cases retained <;> simp only [refusingAdvance] at hok <;> split at hok <;> cases hok <;> rfl
+
+open Logkeeper.WitnessedTime in
+/-- Two honest, overlapping rounds: `A` spans `[0, 10]` and is witnessed `(9, 1)`; `B` spans `[1, 12]` and is witnessed
+`(2, 2)`. `A` finishes first and is retained; `B` is then refused, although the meet of the two is true of their hull.
+The refusal is a false clock-fault alarm (liveness), never needed for safety. -/
+theorem refusingAdvance_refuses_honest_overlap :
+    (⟨some 9, some 1⟩ : Witness).Bounds 0 10 ∧
+    (⟨some 2, some 2⟩ : Witness).Bounds 1 12 ∧
+    refusingAdvance (some 9) 2 2 = none ∧
+    (Witness.meet (Witness.forget ⟨some 9, some 1⟩) ⟨some 2, some 2⟩).Bounds 0 12 := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> decide
+
 open Logkeeper.WitnessedTime in
 /-- `rtdb_log::time::advance_retained`, total (linked by `RTDB.Link.keeper_advance`): the retained floor survives drift and meets the fresh round's directional
 interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
 (which the writer's witnessed grant, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
-refusing `Overlap.rtdbAdvance`. -/
+refusing rule, `refusingAdvance`. -/
 def keeperAdvance (retained : Option Int) (lo hi : Int) : Int × Int :=
   let merged := match retained with | some r => max r lo | none => lo
   (merged, max hi merged)
@@ -183,8 +208,8 @@ theorem retained_ceiling_cannot_arm_new_request :
 open Logkeeper.WitnessedTime in
 /-- Where the refusing rule answered, the total rule answers the same. -/
 theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
-    (hok : Overlap.rtdbAdvance retained lo hi = some (m, h)) : keeperAdvance retained lo hi = (m, h) := by
-  have agreed := Overlap.rtdbAdvance_eq_meet retained lo hi m h hok
+    (hok : refusingAdvance retained lo hi = some (m, h)) : keeperAdvance retained lo hi = (m, h) := by
+  have agreed := refusingAdvance_eq_meet retained lo hi m h hok
   rw [canon_meet_forget] at agreed
   have floor : (keeperAdvance retained lo hi).1 = m :=
     Option.some.inj (congrArg Witness.floor agreed)
@@ -233,14 +258,14 @@ theorem relay_width_consumes_the_entire_window :
     Relay.judge ⟨some 10, some 38⟩ 0 40 = .notYet := by decide
 
 open Logkeeper.WitnessedTime in
-/-- **The false clock-fault alarm is gone.** `Overlap.rtdbAdvance_refuses_honest_overlap`'s rounds: `A` spans `[0, 10]`
+/-- **The false clock-fault alarm is gone.** `refusingAdvance_refuses_honest_overlap`'s rounds: `A` spans `[0, 10]`
 witnessed `(9, 1)` and is retained; `B` spans `[1, 12]` witnessed `(2, 2)`. The refusing rule refused `B`; the total
 rule answers `(9, 9)`, true of the hull `[0, 12]` (`rust/crates/log/src/time.rs`
 `an_honest_overlapping_round_is_answered_on_the_retained_floor`). -/
 theorem keeperAdvance_answers_honest_overlap :
     keeperAdvance none 9 1 = (9, 9) ∧
     (keeperAdvance none 1 9).1 < 8 ∧
-    Overlap.rtdbAdvance (some 9) 2 2 = none ∧
+    refusingAdvance (some 9) 2 2 = none ∧
     keeperAdvance (some 9) 2 2 = (9, 9) ∧
     (⟨some 9, some 9⟩ : Witness).Bounds 0 12 := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> decide

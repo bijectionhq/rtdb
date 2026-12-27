@@ -55,7 +55,7 @@ theorem first_cover {position ahead : Nat} {groups : Nat → Group}
   have positive := (groups ahead).nonempty
   exact absent ⟨ahead, Nat.le_refl _, upper, by omega⟩
 
-open Logkeeper.Keeper.DoubleBuffer (Queue Barriers)
+open Logkeeper.Boundary.Wal
 
 /-- Inputs for the submitted packet. The decoded request is supplied on
 the *input* side. The output log binding follows from the verified packet.
@@ -96,9 +96,9 @@ structure Packet {W R X : Type} (state : Sys Nat W R X) (segment position : Nat)
   scheduled : ∀ a ∈ votes, ∃ q n fs,
     Receipt.Ordered expected.segment (encode expected.segment a) (index a.keeper) q ∧
     q.failed = false ∧ q.durable < index a.keeper + 1 ∧
-    DoubleBuffer.Service.Trace q n fs (queues a.keeper) ∧
-    (∀ b ∈ fs, DoubleBuffer.Service.Responsive q.origin b) ∧
-    DoubleBuffer.Service.turns q (index a.keeper + 1) ≤ n
+    Service.Trace q n fs (queues a.keeper) ∧
+    (∀ b ∈ fs, Service.Responsive q.origin b) ∧
+    Service.turns q (index a.keeper + 1) ≤ n
   delivered : Nat → Bool
   transport : ∀ a ∈ votes, delivered a.keeper = true
   physical : ∀ a ∈ votes, ∀ start cut g,

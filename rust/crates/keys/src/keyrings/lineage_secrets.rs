@@ -3,7 +3,7 @@
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
-use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, LeaseClock, RecoveryReplica, Result};
+use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, LeaseClock, PrimaryReader, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
 use rtdb_effects::plan::drive;
 use rtdb_domain::key_home::KeyHomeKind;
@@ -58,7 +58,7 @@ impl HomeMedium {
 ///   or refuses. Whatever destroys, collects, retires or skips on the strength of a key object reads it here.
 pub struct PublicationKeyHome {
     home: Arc<KeyHome>,
-    primary: RecoveryReplica,
+    primary: PrimaryReader,
     kind: Option<KeyHomeKind>,
 }
 
@@ -81,8 +81,7 @@ impl PublicationKeyHome {
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
         let kind = medium.kind(primary.name(), replica.name()).await?;
-        // The key home exports its one-bucket reader under the name of its first caller, a recovery region.
-        let deciding = RecoveryReplica::open(domain, Arc::clone(&primary))?;
+        let deciding = PrimaryReader::open(domain, Arc::clone(&primary))?;
         Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding, kind })
     }
 
@@ -230,7 +229,7 @@ impl LineageSecrets {
     }
 
     /// The primary bucket alone: it never answers from the secondary, and refuses while the primary is unreachable.
-    pub(super) fn primary(&self) -> &RecoveryReplica {
+    pub(super) fn primary(&self) -> &PrimaryReader {
         &self.home.primary
     }
 

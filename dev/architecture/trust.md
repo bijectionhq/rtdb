@@ -208,6 +208,8 @@ The CA's API-passthrough template uses the issuer's names, and the control, ingr
 RTDB reserves control and ingress and checks the pool kind both when it issues a certificate and when it assembles a Logkeeper client.
 Logkeeper reserves keepers and derives a data caller only from a named domain and an explicit reader or writer role.
 A control or ingress certificate states neither and gives no Logkeeper caller.
+Logkeeper's `San` and `Sans` write and read every `urn:logkeeper:` name, so `rtdb-identity` has no parser of its own for them.
+It reads the rest, which is one RTDB role or nothing, and maps the typed names onto its narrower ones.
 A keeper authenticates with the configured home-account EC2 instance role and submits a signed PKCS #10 CSR with one `urn:logkeeper:zone:<id>` URI read from IMDS `placement/availability-zone-id`.
 The issuer reads the caller's EC2 instance ID from the authenticated role session and checks the requested ID against `DescribeInstances` in the issuer's region through a pinned AWS transport grant.
 The issuer derives the keeper node UUID from the account, region and instance, and stamps the node, cell, `keepers` pool and one matching zone URI itself.
@@ -230,10 +232,9 @@ The certificate's URI SANs name the cell and each authorized pool.
 The selected pool still admits each protected RPC's capability chain against the TLS client key.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
 Two sets of anchors decide two questions.
-`deployment.trust` decides who may connect, and `deployment.cloud.retiredTrust` is meant to add former CAs for retained evidence alone.
-A process refuses to start while that list names a CA, so a former CA stays in `deployment.trust`.
-Logkeeper's client takes one verifier for what it keeps and for the reply that it just asked for (`Appended::verify` judges the writer binding and the votes with it), and both kinds of keeper statement are signed as `SignKind::Position`.
-So a listed CA would also certify a reply of this moment that states an old time.
+`deployment.trust` decides who may connect and judges every reply of this moment, and `deployment.cloud.retiredTrust` adds former CAs, each with the time it was retired, for retained evidence alone.
+A former CA belongs in `retiredTrust` on every process of the cell and never stays in `deployment.trust`.
+The verifier keeps the two questions apart: `now()` judges a fresh keeper reply under the live CAs only, and its `kept_*` methods judge retained evidence under both sets.
 `EvidenceVerifier` in `rtdb-deploy` holds both and is the only reader of the second set, which never enters an identity, a TLS configuration or an operator check.
 It accepts a signature under a retired CA only if its stated time is no later than the retirement, so a live signature under a retired CA is refused.
 Logkeeper's `CaEvidenceVerifier` judges both sets and refuses at the start a retirement in the future or before the CA's own `notBefore`, a CA named twice and one whose key is still live.

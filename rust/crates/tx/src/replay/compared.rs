@@ -30,8 +30,8 @@ impl Committed {
     pub fn served(&self) -> Served {
         let Self {
             transactions, head,
-            // The settings of the process, its buffers and its readers.
-            frame_facts: _, head_extension: _, readable_schemas: _, wal_schemas: _, wal_emitted: _, erase_reader: _, buffers: _,
+            // The settings of the log and the process, its buffers and its readers.
+            frame_facts: _, replication: _, head_extension: _, readable_schemas: _, wal_schemas: _, wal_emitted: _, erase_reader: _, buffers: _,
             // How far and from which image this state read its log. A replay from another root answers otherwise.
             floor: _, log_floor: _, recorded_cut: _, forked: _, pending_fork: _, records: _, entry_sections: _, charges: _,
             stream_fixed: _, root: _, imported_digest: _, root_history: _, root_publishes: _, opened_before_publish: _,

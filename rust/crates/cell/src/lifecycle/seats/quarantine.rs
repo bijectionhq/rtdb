@@ -62,7 +62,9 @@ impl Seats {
         if !continues_held(&installed.value, &segment.genesis, &held, self.own.verifier.as_ref()) {
             return Err(outside_bound(db, through));
         }
-        Ok(installed.version.0)
+        // The recovery takes the annex over unread, so a deadline reservation of the quarantined segment can still stand.
+        let settled = self.log(db).settle_inherited_reservation(installed).await.map_err(write_error)?;
+        Ok(settled.version.0)
     }
 
     async fn roll_quarantined(&self, db: Db, head: &Versioned<Head>, held: BatchSeal) -> Result<Versioned<Head>> {

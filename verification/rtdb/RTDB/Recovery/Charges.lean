@@ -656,7 +656,7 @@ theorem recovered {E : Type} (charge : Nat → E → Nat) (log : List E)
     (auth : Tail.Authentic log reads) (scanned : Tail.scan target expected reads = .ok out)
     (limit : Nat) (prior : List Nat) (qs : List Request) :
     run limit prior (.replay (out.map fun p => charge p.1 p.2) true :: qs) =
-      run limit prior (.replay ((_root_.Logkeeper.Fold.Fold.inOrder log epoch expected
+      run limit prior (.replay ((RTDB.Log.ReplayOrder.inOrder log epoch expected
         (target + 1 - expected)).map fun d => charge d.position d.entry) true :: qs) := by
   rw [← (Tail.scan_inOrder log epoch target reads expected out auth scanned).2, List.map_map]
   rfl

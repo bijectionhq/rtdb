@@ -1627,8 +1627,8 @@ theorem stale_or_unarmed (id pool d v ceiling hot first fresh : Nat)
 
 example : asksWriter .cold true [7] (fun _ => some .absent) = false ∧
     asksWriter .hot true [7] (fun _ => none) = false ∧
-    asksWriter .endMoved true [7] (fun _ => some (.present ⟨0, [], []⟩)) = false ∧
-    asksWriter .cold true [4, 7] (fun id => if id = 7 then some (.present ⟨0, [], []⟩) else none) = true := by
+    asksWriter .endMoved true [7] (fun _ => some (.present ⟨[], []⟩)) = false ∧
+    asksWriter .cold true [4, 7] (fun id => if id = 7 then some (.present ⟨[], []⟩) else none) = true := by
   decide
 
 /-- Observation at the end of the ready-loop interval, independent of

@@ -201,6 +201,7 @@ enum CensusTransition {
 pub struct Committed {
     pub transactions: TransactState,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    replication: rtdb_log::physical::Replication,
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
     wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
@@ -910,8 +911,10 @@ impl Committed {
         self.transactions.head().meta.witnessed_lo().map(rtdb_value::lapse::WitnessedLower::from_persisted_widened)
     }
 
-    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
-        self.frame_facts = facts;
+    /// The state as one of `db_log`: what its frames assert, and the replication its seals are verified under.
+    pub fn with_log_shape(mut self, db_log: &SegmentLog) -> Self {
+        self.frame_facts = db_log.facts();
+        self.replication = db_log.replication();
         self
     }
 
@@ -1177,7 +1180,8 @@ impl Committed {
         ));
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory)).with_adapter_receipt_retention(receipt_retention),
-            frame_facts: &rtdb_history::frame_facts::AlignedFacts, head_extension: catalogs.head_extension,
+            frame_facts: &rtdb_history::frame_facts::AlignedFacts, replication: rtdb_log::physical::Replication::Standard,
+            head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?, wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
             wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
             prepared_census: None, erase_reader: Arc::clone(&catalogs.erase_reader), buffers,
@@ -1348,7 +1352,7 @@ impl Committed {
         let Some(mut state) = previous else {
             return Self::open(db_log, catalogs, receipt_retention, end, None).await;
         };
-        state.frame_facts = db_log.facts();
+        state = state.with_log_shape(db_log);
         let (mut verify, mut from) = match replay_order::resume(state.head.0, end.0, !state.records.is_empty()) {
             replay_order::Resume::Regressed => return Err(ReplayError::Regressed(log_head_regressed(end, state.head))),
             replay_order::Resume::Current => return Ok(state),
@@ -1580,7 +1584,7 @@ impl Committed {
             stream.check_aligned(state.head, state.version_at(state.head).map_err(|error| ReplayError::failed(error, None))?)
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
-        state.frame_facts = db_log.facts();
+        state = state.with_log_shape(db_log);
         state.pending_fork = pending_fork;
         if replay_w31_step::inherits_base(state.root.is_some(), forked.is_some()) {
             // The child's first cut writes its pages as a delta over the inherited catalog.
@@ -2364,7 +2368,7 @@ impl Committed {
                             {
                                 return Err(invalid("A restore frame disagrees with its scope or cut"));
                             }
-                            crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts)
+                            crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts, self.replication)
                                 .map_err(|error| {
                                     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error }
                                     else { invalid("A restore frame disagrees with its scope or cut") }

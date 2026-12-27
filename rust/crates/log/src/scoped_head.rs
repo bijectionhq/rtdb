@@ -82,7 +82,7 @@ use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
 
-use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots};
+use crate::deadline::RowDeadlineRoots;
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex, control};
 use crate::segment_log::commitment::verify_opening;
 
@@ -98,25 +98,73 @@ pub struct RestoreTurn {
     input: Bytes,
 }
 
-impl RestoreTurn {
-    pub(crate) fn register_input(&self) -> Bytes {
-        self.input.clone()
+/// What the one register input of a seal says. Logkeeper binds the bytes into the envelope and never reads them: the first
+/// byte names the kind, and only [`Self::encode`] and [`Self::decode`] know the layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RegisterInput {
+    /// The turn of a private restore, under which every read and seal of its handle runs.
+    Restore(RestoreTurn),
+    /// The digest of the Move control that a parked head selects and that this seal consumes.
+    Move(Digest32),
+}
+
+impl RegisterInput {
+    const RESTORE: u8 = 1;
+    const MOVE: u8 = 2;
+
+    pub(crate) fn encode(&self) -> Bytes {
+        let (kind, body) = match self {
+            Self::Restore(turn) => (Self::RESTORE, turn.input.as_ref()),
+            Self::Move(control) => (Self::MOVE, control.as_slice()),
+        };
+        let mut bytes = Vec::with_capacity(1 + body.len());
+        bytes.push(kind);
+        bytes.extend_from_slice(body);
+        bytes.into()
     }
 
-    fn from_register_input(db: &DbRef, input: &Bytes) -> Result<Self, RegisterError> {
-        if !scoped_head_w32_step::turn_length(input.len(), restore::TURN, restore::ENDING) { return Err(malformed()); }
-        Ok(Self { db: db.clone(), input: input.clone() })
-    }
-
-    fn from_seal(envelope: &SealEnvelope) -> Result<Option<Self>, RegisterError> {
-        let turn = envelope.register_input().map(|input| Self::from_register_input(envelope.db(), input)).transpose()?;
-        // A turn that ends the database does nothing else, and its base is parked, so no keeper held a batch of it.
-        if turn.as_ref().is_some_and(Self::ends)
-            && (envelope.recovery().is_some() || !matches!(envelope.next(), Next::End(Ending::Terminal { .. })))
-        {
-            return Err(RegisterError::Busy);
+    fn decode(db: &DbRef, input: &Bytes) -> Result<Self, RegisterError> {
+        let (kind, body) = input.split_first().ok_or_else(malformed)?;
+        match *kind {
+            Self::RESTORE if scoped_head_w32_step::turn_length(body.len(), restore::TURN, restore::ENDING) =>
+                Ok(Self::Restore(RestoreTurn { db: db.clone(), input: input.slice_ref(body) })),
+            Self::MOVE => Ok(Self::Move(body.try_into().map_err(|_| malformed())?)),
+            _ => Err(malformed()),
         }
-        Ok(turn)
+    }
+
+    /// The input of `envelope`, which must fit the transition that it asks for.
+    fn from_seal(envelope: &SealEnvelope) -> Result<Option<Self>, RegisterError> {
+        let input = envelope.register_input().map(|input| Self::decode(envelope.db(), input)).transpose()?;
+        match &input {
+            // A turn that ends the database does nothing else, and its base is parked, so no keeper held a batch of it.
+            Some(Self::Restore(turn)) if turn.ends()
+                && (envelope.recovery().is_some() || !matches!(envelope.next(), Next::End(Ending::Terminal { .. }))) =>
+                Err(RegisterError::Busy),
+            Some(Self::Move(_)) if !matches!(envelope.next(), Next::Move { .. }) => Err(malformed()),
+            _ => Ok(input),
+        }
+    }
+
+    fn turn(&self) -> Option<&RestoreTurn> {
+        match self {
+            Self::Restore(turn) => Some(turn),
+            Self::Move(_) => None,
+        }
+    }
+
+    fn consumes(&self, control: ControlDigest) -> bool { matches!(self, Self::Move(digest) if *digest == control.digest) }
+}
+
+impl RestoreTurn {
+    pub(crate) fn register_input(&self) -> Bytes { RegisterInput::Restore(self.clone()).encode() }
+
+    /// The restore turn of a seal. A seal that consumes a Move runs over the public head, so it has none.
+    fn from_seal(envelope: &SealEnvelope) -> Result<Option<Self>, RegisterError> {
+        Ok(match RegisterInput::from_seal(envelope)? {
+            Some(RegisterInput::Restore(turn)) => Some(turn),
+            Some(RegisterInput::Move(_)) | None => None,
+        })
     }
 
     /// Whether this turn ends the database at the parked base of a marked head, and so sees that base.
@@ -2067,13 +2115,16 @@ fn selected_move(head: &HeadRecord) -> Result<ControlDigest, RegisterError> {
 /// A Move adopts a parked head under the control that this head selects. Logkeeper closes a Hot head before its write, which
 /// fences the live writer for good, so the seal is judged when it reads the head. Logkeeper itself answers for a head at
 /// another version and for one that ended.
-fn admit_move(head: &HeadRecord, envelope: &SealEnvelope) -> Result<(), RegisterError> {
+fn admit_move(head: &HeadRecord, envelope: &SealEnvelope, input: Option<&RegisterInput>) -> Result<(), RegisterError> {
     if !matches!(envelope.next(), Next::Move { .. }) || head.version != envelope.expected() { return Ok(()); }
     match &head.head {
         Head::End { .. } => Ok(()),
         Head::Hot { .. } => Err(judge_refusal("A Move cannot adopt a head with a live writer")),
-        Head::Cold(_) if envelope.move_control() == Some(selected_move(head)?.digest) => Ok(()),
-        Head::Cold(_) => Err(judge_refusal("The Move seal does not name the selected Move")),
+        Head::Cold(_) => {
+            let selected = selected_move(head)?;
+            if input.is_some_and(|input| input.consumes(selected)) { return Ok(()); }
+            Err(judge_refusal("The Move seal does not name the selected Move"))
+        }
     }
 }
 
@@ -2162,8 +2213,8 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             if key != head_key(db) { return Err(malformed()); }
-            let turn = RestoreTurn::from_register_input(db, input)?;
-            self.read_head_slot(key, Some(&turn), None).await
+            let input = RegisterInput::decode(db, input)?;
+            self.read_head_slot(key, input.turn(), None).await
         })
     }
 
@@ -2172,30 +2223,13 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             if key != head_key(envelope.db()) { return Err(malformed()); }
-            let turn = RestoreTurn::from_seal(envelope)?;
-            self.read_head_slot(key, turn.as_ref(), Some(envelope)).await
+            let input = RegisterInput::from_seal(envelope)?;
+            self.read_head_slot(key, input.as_ref().and_then(RegisterInput::turn), Some((envelope, input.as_ref()))).await
         })
     }
 
     fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         self.put_head(key, bytes, condition, HeadWrite::Direct)
-    }
-
-    fn carry_hot_annex<'a>(
-        &'a self, current: &'a HeadRecord, through: Lsn, input: Option<&'a Bytes>,
-    ) -> BoxFuture<'a, Result<Bytes, RegisterError>> {
-        Box::pin(async move {
-            let mut annex = self.open_annex(&current.db, &current.annex).await?;
-            if annex.row_deadline_append.is_none() { return Ok(current.annex.clone()); }
-            let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
-            let view = input.map(|bytes| log.with_register_input(current.db.clone(), bytes.clone()))
-                .transpose().map_err(unreadable)?;
-            annex.row_deadlines = decided_row_deadline_roots(
-                view.as_ref().unwrap_or(log.as_ref()), &current.db, &current.head, Some(through), &annex, self.replication,
-            ).await.map_err(unreadable)?;
-            annex.row_deadline_append = None;
-            self.encode_annex(&current.db, &mut annex).await
-        })
     }
 
     fn put_for_seal<'a>(
@@ -2248,7 +2282,7 @@ impl ScopedHeadRegisters {
     }
 
     async fn read_head_slot(
-        &self, key: &str, turn: Option<&RestoreTurn>, seal: Option<&SealEnvelope>,
+        &self, key: &str, turn: Option<&RestoreTurn>, seal: Option<(&SealEnvelope, Option<&RegisterInput>)>,
     ) -> Result<Option<(Bytes, Tag)>, RegisterError> {
         let read = match seal {
             // The seal compares this tag and writes the annex slots, so its read finishes an interrupted birth.
@@ -2262,10 +2296,10 @@ impl ScopedHeadRegisters {
             return Ok(Some((bytes, tag)));
         }
         let (head, epoch, _, raw, _) = visible(&bytes, HeadView::Current(turn))?;
-        if let Some(envelope) = seal { admit_move(&head, envelope)?; }
+        if let Some((envelope, input)) = seal { admit_move(&head, envelope, input)?; }
         // After the comparison loses, Logkeeper must still read the
         // new version to settle the earlier seal without fencing again.
-        if let Some(envelope) = seal
+        if let Some((envelope, _)) = seal
             && restore::checks_seal(turn.map(RestoreTurn::ends), head.version.0, envelope.expected().0)
         {
             private_seal(&bytes, &head, epoch, envelope, None)?;
@@ -2303,7 +2337,8 @@ impl ScopedHeadRegisters {
                     Some(envelope)
                 }
             };
-            let turn = envelope.map(RestoreTurn::from_seal).transpose()?.flatten();
+            let input = envelope.map(RegisterInput::from_seal).transpose()?.flatten();
+            let turn = input.as_ref().and_then(RegisterInput::turn);
             let register_input = envelope.and_then(SealEnvelope::register_input);
             let roll = envelope.and_then(SealEnvelope::roll);
             let current = match &condition {
@@ -2314,7 +2349,7 @@ impl ScopedHeadRegisters {
             let held = current.as_ref();
             let prior = held.map(|object| object.bytes().as_ref());
             let before = prior.map(|bytes| {
-                let (head, epoch, cut, _, last_seal) = visible(bytes, HeadView::Current(turn.as_ref()))?;
+                let (head, epoch, cut, _, last_seal) = visible(bytes, HeadView::Current(turn))?;
                 if !head.db.same_database(&next.db) { return Err(malformed()); }
                 if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }
                 if envelope.is_some() && !annex_step::successor(
@@ -2331,7 +2366,7 @@ impl ScopedHeadRegisters {
             }).transpose()?;
             // An End over the parked base takes the restore with it, so the object is written as for any other End. Without
             // the mark there is no restore to take, and the ordinary End decides.
-            let ending = turn.as_ref().is_some_and(RestoreTurn::ends);
+            let ending = turn.is_some_and(RestoreTurn::ends);
             if ending && !prior.is_some_and(restore::marked) { return Err(RegisterError::Lost); }
             let private = if turn.is_some() && !ending {
                 let (head, epoch, ..) = before.as_ref().ok_or_else(malformed)?;
@@ -2363,8 +2398,7 @@ impl ScopedHeadRegisters {
                 let adopting = ownership::MoveSeal {
                     names_destination: matches!(seal.next(), Next::Move { to } if *to == next.db.pool),
                     keeps_annex: matches!(seal.annex(), SealAnnex::Keep),
-                    bare: seal.register_input().is_none(),
-                    consumes: seal.move_control() == Some(control.digest),
+                    consumes: input.as_ref().is_some_and(|input| input.consumes(control)),
                     leaves_source: head.db.pool != next.db.pool,
                 };
                 let destination = self.source.get()
@@ -2496,8 +2530,10 @@ impl ScopedHeadRegisters {
                 }
             }
             // The register can reject the exact proposal, never rewrite it.
-            // A pending append must have been resolved at the old segment's end.
+            // A pending append must have been resolved at the old segment's end. Logkeeper lets the recovery of a held batch
+            // set no annex, so only that seal keeps one, and its sender settles it on the head that it installed.
             if matches!(next.head, Head::Hot { .. })
+                && envelope.is_none_or(|seal| seal.recovery().is_none())
                 && HeadAnnex::decode(&next.annex).ok_or_else(malformed)?.has_pending_row_deadline_append()
             {
                 return Err(malformed());
@@ -3605,8 +3641,8 @@ mod tests {
         let judged = |sealed: WriteResult<Sealed>| matches!(sealed,
             Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::REFUSED_CONFLICT.name);
         assert!(judged(destination.heads().seal(envelope.clone()).await));
-        assert!(judged(destination.heads().seal(envelope.clone().with_move_control([0; 32])).await));
-        let envelope = envelope.with_move_control(control);
+        assert!(judged(destination.heads().seal(envelope.clone().with_register_input(RegisterInput::Move([0; 32]).encode())).await));
+        let envelope = envelope.with_register_input(RegisterInput::Move(control).encode());
         assert!(destination.heads().seal(envelope.clone().with_annex(fenced.head.annex.clone())).await.is_err());
         assert_eq!(source.observe_head().await.unwrap().head, fenced.head);
 
@@ -3635,7 +3671,7 @@ mod tests {
             for control in [None, Some([7; 32])] {
                 let next = Next::Move { to: logkeeper_testkit::test_pool("other") };
                 let mut envelope = SealEnvelope::new(&db, head.version, next);
-                if let Some(control) = control { envelope = envelope.with_move_control(control); }
+                if let Some(control) = control { envelope = envelope.with_register_input(RegisterInput::Move(control).encode()); }
                 assert_eq!(registers.get_for_seal(&head_key(&db), &envelope).await, Err(refused.clone()));
             }
             assert!(writer.reseal(None).await.is_ok(), "the writer still owns its segment");
@@ -4138,6 +4174,20 @@ mod tests {
         for (pool, head, annex) in [(false, true, true), (true, false, true), (true, true, false)] {
             assert!(!restore::selected_image(held, held, 7, 7, pool, head, annex));
         }
+    }
+
+    #[test]
+    fn a_register_input_names_its_kind_and_a_move_control_fits_only_a_move() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let turn = |length| RegisterInput::Restore(RestoreTurn { db: db.clone(), input: vec![7; length].into() });
+        for input in [turn(restore::TURN), turn(restore::ENDING), RegisterInput::Move([7; 32])] {
+            assert_eq!(RegisterInput::decode(&db, &input.encode()), Ok(input));
+        }
+        for bytes in [vec![], vec![0; 33], vec![RegisterInput::MOVE; 32], vec![RegisterInput::RESTORE; 33], vec![3; 33]] {
+            assert_eq!(RegisterInput::decode(&db, &bytes.into()), Err(malformed()));
+        }
+        let wake = SealEnvelope::new(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None });
+        assert_eq!(RegisterInput::from_seal(&wake.with_register_input(RegisterInput::Move([7; 32]).encode())), Err(malformed()));
     }
 
     #[tokio::test]

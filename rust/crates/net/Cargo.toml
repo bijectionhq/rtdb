@@ -12,17 +12,17 @@ verify = true
 
 [features]
 # The fault decorator `faulty::Faulty`, over the one deterministic pipe (`logkeeper_net::SimWire`).
-test-support = ["logkeeper-net/sim-wire"]
-verus = ["bijection-effects/verus", "logkeeper-net/verus", "logkeeper-proto/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+test-support = ["dep:logkeeper-net", "logkeeper-net/sim-wire"]
+verus = ["bijection-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
-bijection-effects.workspace = true
+# `wire` is the byte-stream seam (`WireStream`).
+bijection-effects = { workspace = true, features = ["wire"] }
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 base64.workspace = true
 async-trait.workspace = true
-# The byte-stream seam (`WireStream`); no TLS, h2 or S3 features.
-logkeeper-net.workspace = true
-logkeeper-proto.workspace = true
+# Only the deterministic pipe under `test-support`; no TLS, h2 or S3 features.
+logkeeper-net = { workspace = true, optional = true }
 parking_lot.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true

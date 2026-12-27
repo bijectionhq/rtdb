@@ -300,17 +300,17 @@
 -- So no key is created while the recovery region is out of reach, and a writer stops at its next record keyring, segment or flush.
 -- Each node asks the second bucket every 15 seconds and exports how long it has given no answer.
 -- A lost replacement supplies the current keyring as the next base and settles that revision first.
--- KeyHome preserves the inclusive swap floor on every ordinary replacement.
+-- The keyring payload holds the inclusive swap floor, and every edit of a keyring keeps or raises it.
+-- KeyHome reads no payload: it compares the exact revision that a replacement names, and RTDB decides about the floor.
 -- A keyring read that serves a reader may answer from the secondary while the primary is unreachable, and that copy may lack changes the primary holds.
 -- A decision that destroys, collects, retires or skips reads the primary bucket alone and is refused while it is unreachable.
 -- Only the primary declares a keyring absent, so an absence at the secondary during an outage is contention and never a missing key.
 -- An erase retry carries the original generation through the slot lock, every new base and every conditional put.
--- KeyHome.close_through preserves a live payload while advancing the floor or observes a covering revision or permanent tombstone.
--- Only a completed follow yields evidence for the open home and full keyring path.
--- A live receipt records the inclusive floor and the primary revision followed.
--- Confirmation checks the requested generation and reads the authoritative primary for a live receipt.
--- An unchanged revision, floor and tag reuse that follow.
--- An advance requires following the observed revision, including a new tombstone.
+-- Closing raises the floor in the payload by an exact replacement, or observes a floor that covers it, a permanent tombstone or a destroyed family key.
+-- Only a commit that both regions hold yields a receipt, for one keyring and one generation.
+-- Confirmation follows the primary revision to the secondary again and reads the floor of the copy that both then hold.
+-- A copy whose floor no longer covers a closed generation is corrupt.
+-- A receipt of a keyring that was gone stays true, because no keyring is created under that name again.
 -- A completed tombstone remains terminal without another read.
 -- A missing keyring supplies no closure.
 -- A lineage tombstone survives in both regions and prevents a delayed create from exposing its key there again.

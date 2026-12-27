@@ -2,8 +2,7 @@ import RTDB.Log.Port
 import RTDB.Log.Settle
 import RTDB.Writer.Safety
 import Logkeeper.Ideal.Durability
-import Logkeeper.Keeper.DoubleBuffer
-import Logkeeper.WalNamespace
+import Logkeeper.Boundary
 import Logkeeper.Composition
 import Logkeeper.QuorumDurability
 import Logkeeper.Ideal.Theorems
@@ -1630,7 +1629,7 @@ theorem commitments_bind {hash : _root_.Logkeeper.Plain.HashInput C D → D} {fi
       free _ _ _ rfl (by rw [plainLeaves_length, plainLeaves_length, size])
       (fun _ inner => Or.inl (Or.inr inner)) (fun _ inner => Or.inr (Or.inr inner)) root)
 
-open _root_.Logkeeper.Keeper.DoubleBuffer in
+open _root_.Logkeeper.Boundary.Wal in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. The selected report determines the detached cut on each lane.
 Candidates are authenticated lane observations for
@@ -1856,7 +1855,7 @@ theorem Timeline.packet_journal (line : Timeline H d0 key states)
     unfold View.head at cut
     omega
 
-open _root_.Logkeeper.Keeper.DoubleBuffer in
+open _root_.Logkeeper.Boundary.Wal in
 /-- Scheduled extending pushes, with actual keeper-to-writer delivery.
 X-3 binds each released body to its own authenticated accepted prefix.
 No sync timestamp, writer step or successful recovery is an input. -/
@@ -2416,30 +2415,30 @@ theorem Timeline.replacement_claim (line : Timeline H d0 key states)
 
 section Physical
 
-open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Ideal.WalRestart
+open _root_.Logkeeper.Boundary.Wal _root_.Logkeeper.Ideal.WalRestart
 
 /-- The selected active file comes from the manifest-relative interval.
 File sync and directory sync are the successful publication case. No independent
 name, scan result or promise of a successful open is needed.
 The singleton projection is used only after all predecessor checks. -/
 theorem interval_open {State : Type} (cut : Nat) (images : List Nat)
-    (files : List (WalNamespace.Segment State)) (f : WalNamespace.Segment State) (index : Nat) :
-    let scan := WalNamespace.openInterval cut images (files ++ [f])
+    (files : List (Segment State)) (f : Segment State) (index : Nat) :
+    let scan := openInterval cut images (files ++ [f])
     (scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true index) =
       scan.map (fun _ => Receipt.bodyAt f.codec f.disk index 24) := by
   dsimp only
-  cases h : WalNamespace.openInterval cut images (files ++ [f]) with
+  cases h : openInterval cut images (files ++ [f]) with
   | none => rfl
   | some notes =>
-    have tail (prior : List (WalNamespace.Segment State)) (start : Nat) {opened : List Nat}
-        (ok : WalNamespace.recover start (prior ++ [f]) = some opened) :
-        ∃ ns, WalNamespace.recover (start + prior.length) [f] = some ns := by
+    have tail (prior : List (Segment State)) (start : Nat) {opened : List Nat}
+        (ok : recover start (prior ++ [f]) = some opened) :
+        ∃ ns, recover (start + prior.length) [f] = some ns := by
       induction prior generalizing start opened with
       | nil => exact ⟨opened, ok⟩
       | cons g rest ih =>
-        rw [List.cons_append, WalNamespace.recover] at ok
+        rw [List.cons_append, recover] at ok
         split at ok
-        · cases scan : physical g.codec (WalNamespace.successorEnd (rest ++ [f])) g.machine g.disk with
+        · cases scan : physical g.codec (successorEnd (rest ++ [f])) g.machine g.disk with
           | none => simp [scan] at ok
           | some read =>
             have nonempty : (rest ++ [f]).isEmpty = false := by simp
@@ -2448,18 +2447,18 @@ theorem interval_open {State : Type} (cut : Nat) (images : List Nat)
             rw [List.length_cons, ← Nat.add_assoc, Nat.add_right_comm]
             exact ih (start + 1) found
         · contradiction
-    obtain ⟨_, finalScan⟩ := tail files (cut + 1) (WalNamespace.interval_scan h)
+    obtain ⟨_, finalScan⟩ := tail files (cut + 1) (interval_scan h)
     simp [Receipt.reopen_active, finalScan]
 
 /-- Even a successful manifest scan cannot expose a ticket if either
 publication barrier failed. The scan itself need not have succeeded. -/
 theorem interval_barrier_failed {State : Type} (cut : Nat) (images : List Nat)
-    (files : List (WalNamespace.Segment State)) (f : WalNamespace.Segment State) (index : Nat)
+    (files : List (Segment State)) (f : Segment State) (index : Nat)
     (syncOk directory : Bool) (lost : syncOk = false ∨ directory = false) :
-    let scan := WalNamespace.openInterval cut images (files ++ [f])
+    let scan := openInterval cut images (files ++ [f])
     (scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f syncOk directory index) = none := by
   dsimp only
-  cases WalNamespace.openInterval cut images (files ++ [f]) <;>
+  cases openInterval cut images (files ++ [f]) <;>
     simp [Receipt.barrier_failed _ f index syncOk directory lost]
 
 /-- Count actual publication intervals, including repeated entries if there were any.
@@ -2543,7 +2542,7 @@ theorem reused_slot_control (first second : List UInt8) :
   have two : Receipt.Ordered 7 second 1 b := .push a one.position.1 rfl rfl
   have both : Receipt.Ordered 7 first 0 b := .later one (.decide a 7 second rfl)
   let c := { b with frontier := some 2, flight := b.pending, pending := [] }
-  have detach : _root_.Logkeeper.Keeper.DoubleBuffer.Step b c := .detach b rfl rfl (Nat.zero_lt_succ 1)
+  have detach : Logkeeper.Boundary.Wal.Step b c := .detach b rfl rfl (Nat.zero_lt_succ 1)
   exact ⟨{ c with failed := true }, .later (.later both detach) (.syncFails c 2 rfl),
     .later (.later two detach) (.syncFails c 2 rfl), rfl, rfl, rfl, rfl⟩
 
@@ -2559,8 +2558,8 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
       (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
     (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
     {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj route guardAt).claimed claim)
-    {State : Type} {q : Queue} (f : WalNamespace.Segment State)
-    (cut : Nat) (images : List Nat) (files : List (WalNamespace.Segment State))
+    {State : Type} {q : Queue} (f : Segment State)
+    (cut : Nat) (images : List Nat) (files : List (Segment State))
     {priorTickets initialEnd n : Nat} {sentBody : List UInt8} {prior : List Nat}
     (ordered : Receipt.Ordered fact.seg sentBody (priorTickets + n) q)
     (earlier : Frames (_root_.Logkeeper.WalPrefix.readTicket f.codec f.old) 24 prior initialEnd)
@@ -2570,7 +2569,7 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     (accepted : List UInt8 → List (Nat × BatchSeal D))
     (sent : (fact.seg, batch) ∈ accepted sentBody) :
     let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
-    let scan := WalNamespace.openInterval cut images (files ++ [f])
+    let scan := openInterval cut images (files ++ [f])
     let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true (prior.length + n)
     (∃ opener, (line.prefixAt j).tenure.opener claim.epoch = some opener ∧
       ((∃ t, (states i).installed opener = some t) ∨
@@ -2598,7 +2597,7 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
               (fun verified => Settle.retainedRelease verified true epoch epoch end_
                 recovered.atPos recovered.lastPos (.decided .excluded) (some end_)) = false))) := by
   let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
-  let scan := WalNamespace.openInterval cut images (files ++ [f])
+  let scan := openInterval cut images (files ++ [f])
   let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true (prior.length + n)
   refine ⟨line.replacement_claim inj le ev route guardAt won, ?_⟩
   rcases ticket_transfer ordered with pending | published

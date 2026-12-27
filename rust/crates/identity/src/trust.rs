@@ -89,12 +89,6 @@ impl Trust {
         self.validate(&chain, at, usage).is_ok()
     }
 
-    /// Whether an anchor of `other` has the key of an anchor of this trust, under whatever name.
-    pub fn shares_a_key_with(&self, other: &Self) -> bool {
-        let (own, other) = (self.root_store(), other.root_store());
-        trust_step::shares_key(&anchor_keys(&own), &anchor_keys(&other))
-    }
-
     /// Authenticates the signer of an already committed record.
     /// The caller must establish the record's authority independently of the certificate.
     pub fn historical_client(&self, chain: &[CertificateDer<'_>]) -> Result<Certified> {
@@ -113,11 +107,6 @@ impl Trust {
     pub(crate) fn server_verifier(&self, admit: PeerPolicy) -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
         self.verifier.server_verifier(peer_admission(admit, Arc::clone(&self.codec)))
     }
-}
-
-/// The public keys of the anchors, as each states its own.
-fn anchor_keys(store: &rustls::RootCertStore) -> Vec<&[u8]> {
-    store.roots.iter().map(|anchor| anchor.subject_public_key_info.as_ref()).collect()
 }
 
 /// The name of the CA that a chain ends under, as its last certificate states it. Nothing is verified.

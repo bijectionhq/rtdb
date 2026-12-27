@@ -330,7 +330,6 @@ theorem collection_keeps_the_replacements_of_any_retained_object
 
 inductive BaseDecision where
   | send
-  | retiring
   | closed
   | exhausted
   | unsettled
@@ -338,10 +337,9 @@ inductive BaseDecision where
 
 /-- What the compare-and-swap loop does on a freshly read base. Once an earlier send had no answer,
 no later base is answered as a definite refusal. -/
-def baseDecision (retiring closed spent inDoubt : Bool) : BaseDecision :=
-  if !retiring && !closed && !spent then .send
+def baseDecision (closed spent inDoubt : Bool) : BaseDecision :=
+  if !closed && !spent then .send
   else if inDoubt then .unsettled
-  else if retiring then .retiring
   else if closed then .closed
   else .exhausted
 
@@ -359,17 +357,16 @@ def mayReadBack (writes swap : Bool) : Prop :=
 def waitBeforeRetry (attempt limit : Nat) : Prop :=
   attempt + 1 < limit
 
-theorem doubt_rules_out_definite_refusal (retiring closed spent : Bool) :
-    baseDecision retiring closed spent true ≠ .retiring ∧
-      baseDecision retiring closed spent true ≠ .closed ∧
-      baseDecision retiring closed spent true ≠ .exhausted := by
-  cases retiring <;> cases closed <;> cases spent <;> decide
+theorem doubt_rules_out_definite_refusal (closed spent : Bool) :
+    baseDecision closed spent true ≠ .closed ∧
+      baseDecision closed spent true ≠ .exhausted := by
+  cases closed <;> cases spent <;> decide
 
 theorem closed_swap_never_sends {generation floor : Nat} (closed : swapClosed (some generation) floor)
-    (retiring spent inDoubt : Bool) :
-    baseDecision retiring true spent inDoubt ≠ .send ∧ generation ≤ floor := by
+    (spent inDoubt : Bool) :
+    baseDecision true spent inDoubt ≠ .send ∧ generation ≤ floor := by
   refine ⟨?_, closed⟩
-  cases retiring <;> cases spent <;> cases inDoubt <;> decide
+  cases spent <;> cases inDoubt <;> decide
 
 theorem unwritten_maintenance_cannot_read_back : ¬ mayReadBack false false := by
   simp [mayReadBack]

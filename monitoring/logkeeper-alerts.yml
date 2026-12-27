@@ -1,3 +1,8 @@
+# Copied from the Logkeeper repository: deploy/prometheus/logkeeper-alerts.yml
+# at revision 9f4bdafff493ea5b9d51b86e54bb81632a915359.
+# Change the rules there, then copy the file and update this revision. Everything
+# below the next line is that file, byte for byte.
+# ---
 # Logkeeper keeper alerts use metrics exported at `metrics_listen`
 # (`/metrics`, port 9448 in the Terraform module).
 # Gauges:

@@ -1,10 +1,12 @@
 //! What the names of a certificate say, read byte by byte.
 //!
 //! The readers of X.509 hand over what a certificate carries as plain values: a URI, another name that they know, or one that
-//! they do not understand. These steps say what each URI is, refuse what nobody knows, compare names only as wholes, and say
+//! they do not understand. Logkeeper reads the URIs of its own namespace (`logkeeper_net::Sans`). These steps say what each
+//! other URI is, refuse what nobody knows, compare names only as wholes, and say
 //! which peer a policy admits. The Verus area `certificate_names` proves this file.
 
 #![allow(unexpected_cfgs)]
+#![allow(clippy::len_zero, reason = "Verus reads the comparison of a length.")]
 #![allow(clippy::indexing_slicing, reason = "Each place is compared with the length before it is read.")]
 
 use std::cmp::Ordering;
@@ -14,20 +16,8 @@ use vstd::prelude::*;
 
 use rtdb_value::lex;
 
-use crate::pool_role::{Access, PoolKind, PoolRole, StatedAccess};
+use crate::pool_role::{PoolKind, PoolRole};
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const NODE: &[u8; 19] = b"urn:logkeeper:node:";
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const CELL: &[u8; 19] = b"urn:logkeeper:cell:";
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const POOL: &[u8; 19] = b"urn:logkeeper:pool:";
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const DOMAIN: &[u8; 21] = b"urn:logkeeper:domain:";
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const ZONE: &[u8; 19] = b"urn:logkeeper:zone:";
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const ACCESS: &[u8; 19] = b"urn:logkeeper:role:";
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const ROLE: &[u8; 14] = b"urn:rtdb:role:";
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -44,10 +34,6 @@ pub const OURS: &[u8; 9] = b"urn:rtdb:";
 pub const FOLLOWER: &[u8; 8] = b"follower";
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const ANALYTICAL_READER: &[u8; 17] = b"analytical-reader";
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const WRITER: &[u8; 6] = b"writer";
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const READER: &[u8; 6] = b"reader";
 
 /// One alternative name of a certificate.
 #[derive(Clone, Copy)]
@@ -61,19 +47,13 @@ pub enum Name<'a> {
     Unreadable,
 }
 
-/// What a URI of a certificate names.
+/// What a URI of RTDB's own in a certificate names.
 ///
 /// Every node must read a new kind before an issuer writes it, because an older node refuses the whole certificate: that of a
 /// peer, its own at a renewal, and that under which a founder signed. A kind that a Control certificate ever carried stays here
 /// for good, because `Trust::historical_client` reads the old certificates again.
 #[derive(Clone, Copy)]
 pub enum Kind {
-    Node,
-    Cell,
-    Pool,
-    Domain,
-    Zone,
-    Access,
     Role,
     Operator,
     ClientCell,
@@ -88,18 +68,6 @@ pub enum Unread {
     Repeated,
     /// The client's certificate is for another cell, or for no cell or pool.
     NotGranted,
-}
-
-/// The values that the URIs of a process certificate name.
-#[derive(Clone, Copy)]
-pub struct ProcessNames<'a> {
-    pub node: Option<&'a [u8]>,
-    pub cell: Option<&'a [u8]>,
-    pub pool: Option<&'a [u8]>,
-    pub domain: Option<&'a [u8]>,
-    pub zone: Option<&'a [u8]>,
-    pub access: Option<&'a [u8]>,
-    pub role: Option<&'a [u8]>,
 }
 
 /// What places a process beside its pool.
@@ -127,12 +95,6 @@ pub open spec fn leads(text: Seq<u8>, lead: Seq<u8>) -> bool {
 
 pub open spec fn lead_of(kind: Kind) -> Seq<u8> {
     match kind {
-        Kind::Node => NODE@,
-        Kind::Cell => CELL@,
-        Kind::Pool => POOL@,
-        Kind::Domain => DOMAIN@,
-        Kind::Zone => ZONE@,
-        Kind::Access => ACCESS@,
         Kind::Role => ROLE@,
         Kind::Operator => OPERATOR@,
         Kind::ClientCell => CLIENT_CELL@,
@@ -142,47 +104,11 @@ pub open spec fn lead_of(kind: Kind) -> Seq<u8> {
 
 /// What a URI names, if anybody knows it.
 pub open spec fn kind_of(uri: Seq<u8>) -> Option<Kind> {
-    if leads(uri, NODE@) { Some(Kind::Node) }
-    else if leads(uri, CELL@) { Some(Kind::Cell) }
-    else if leads(uri, POOL@) { Some(Kind::Pool) }
-    else if leads(uri, DOMAIN@) { Some(Kind::Domain) }
-    else if leads(uri, ZONE@) { Some(Kind::Zone) }
-    else if leads(uri, ACCESS@) { Some(Kind::Access) }
-    else if leads(uri, ROLE@) { Some(Kind::Role) }
+    if leads(uri, ROLE@) { Some(Kind::Role) }
     else if leads(uri, OPERATOR@) { Some(Kind::Operator) }
     else if leads(uri, CLIENT_CELL@) { Some(Kind::ClientCell) }
     else if leads(uri, CLIENT_POOL@) { Some(Kind::ClientPool) }
     else { None }
-}
-
-pub open spec fn of_process(kind: Kind) -> bool {
-    !(kind is Operator) && !(kind is ClientCell) && !(kind is ClientPool)
-}
-
-/// A URI that a process certificate may carry.
-pub open spec fn names_process(uri: Seq<u8>) -> bool {
-    match kind_of(uri) { Some(kind) => of_process(kind), None => false }
-}
-
-pub open spec fn held<'a>(read: ProcessNames<'a>, kind: Kind) -> Option<&'a [u8]> {
-    match kind {
-        Kind::Node => read.node,
-        Kind::Cell => read.cell,
-        Kind::Pool => read.pool,
-        Kind::Domain => read.domain,
-        Kind::Zone => read.zone,
-        Kind::Access => read.access,
-        Kind::Role => read.role,
-        Kind::Operator | Kind::ClientCell | Kind::ClientPool => None,
-    }
-}
-
-/// What was read holds the whole of this URI: what it names, and its value to the last byte.
-pub open spec fn carried(read: ProcessNames, uri: Seq<u8>) -> bool {
-    match kind_of(uri) {
-        Some(kind) => match held(read, kind) { Some(value) => uri == lead_of(kind) + value@, None => false },
-        None => false,
-    }
 }
 
 pub open spec fn lower(byte: u8) -> u8 {
@@ -289,12 +215,6 @@ fn lowercase(byte: u8) -> u8 {
         out matches Some(read) ==> kind_of(uri@) == Some(read.0) && uri@ == lead_of(read.0) + read.1@,
 ))]
 pub fn split(uri: &[u8]) -> Option<(Kind, &[u8])> {
-    if let Some(value) = after(uri, NODE) { return Some((Kind::Node, value)); }
-    if let Some(value) = after(uri, CELL) { return Some((Kind::Cell, value)); }
-    if let Some(value) = after(uri, POOL) { return Some((Kind::Pool, value)); }
-    if let Some(value) = after(uri, DOMAIN) { return Some((Kind::Domain, value)); }
-    if let Some(value) = after(uri, ZONE) { return Some((Kind::Zone, value)); }
-    if let Some(value) = after(uri, ACCESS) { return Some((Kind::Access, value)); }
     if let Some(value) = after(uri, ROLE) { return Some((Kind::Role, value)); }
     if let Some(value) = after(uri, OPERATOR) { return Some((Kind::Operator, value)); }
     if let Some(value) = after(uri, CLIENT_CELL) { return Some((Kind::ClientCell, value)); }
@@ -348,97 +268,25 @@ pub fn all_readable(names: &[Name<'_>]) -> bool {
     true
 }
 
-/// What was read, with one more value. A kind that has a value already takes none, and neither does one of no process.
+/// The value of the role URI of a process certificate, of the URIs that are not Logkeeper's. It names one role or none, and
+/// any other URI refuses the certificate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> of_process(kind) && held(read, kind) is None,
-        out matches Some(next) ==> forall|other: Kind| #[trigger] held(next, other) == if other == kind { Some(value) } else { held(read, other) },
+        out matches Ok(None) ==> uris@.len() == 0,
+        out matches Ok(Some(value)) ==> uris@.len() == 1 && uris@[0]@ == ROLE@ + value@ && kind_of(uris@[0]@) == Some(Kind::Role),
+        out is Err ==> uris@.len() > 1 || (uris@.len() == 1 && kind_of(uris@[0]@) != Some(Kind::Role)),
 ))]
-fn place<'a>(read: ProcessNames<'a>, kind: Kind, value: &'a [u8]) -> Option<ProcessNames<'a>> {
-    let before = match kind {
-        Kind::Node => read.node,
-        Kind::Cell => read.cell,
-        Kind::Pool => read.pool,
-        Kind::Domain => read.domain,
-        Kind::Zone => read.zone,
-        Kind::Access => read.access,
-        Kind::Role => read.role,
-        Kind::Operator | Kind::ClientCell | Kind::ClientPool => return None,
-    };
-    if before.is_some() {
-        return None;
+pub fn process_role<'a>(uris: &[&'a [u8]]) -> Result<Option<&'a [u8]>, Unread> {
+    if uris.len() == 0 {
+        return Ok(None);
     }
-    let mut next = read;
-    match kind {
-        Kind::Node => next.node = Some(value),
-        Kind::Cell => next.cell = Some(value),
-        Kind::Pool => next.pool = Some(value),
-        Kind::Domain => next.domain = Some(value),
-        Kind::Zone => next.zone = Some(value),
-        Kind::Access => next.access = Some(value),
-        Kind::Role => next.role = Some(value),
-        Kind::Operator | Kind::ClientCell | Kind::ClientPool => {}
+    if uris.len() > 1 {
+        return Err(Unread::Repeated);
     }
-    Some(next)
-}
-
-/// Reads the URIs of a process certificate. Each of them stands in what is read, whole and once, or the certificate is
-/// refused; and nothing stands there that no URI says.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out matches Ok(read) ==> {
-            &&& forall|i: int| 0 <= i < uris@.len() ==> carried(read, (#[trigger] uris@[i])@)
-            &&& forall|i: int, j: int| 0 <= i < j < uris@.len() ==> kind_of((#[trigger] uris@[i])@) != kind_of((#[trigger] uris@[j])@)
-            &&& forall|kind: Kind| #[trigger] held(read, kind) is Some ==>
-                exists|i: int| 0 <= i < uris@.len() && kind_of((#[trigger] uris@[i])@) == Some(kind)
-        },
-        out is Err ==> {
-            ||| exists|i: int| 0 <= i < uris@.len() && !names_process((#[trigger] uris@[i])@)
-            ||| exists|i: int, j: int| 0 <= i < j < uris@.len() && kind_of((#[trigger] uris@[i])@) == kind_of((#[trigger] uris@[j])@)
-        },
-))]
-pub fn read_process<'a>(uris: &[&'a [u8]]) -> Result<ProcessNames<'a>, Unread> {
-    let mut read = ProcessNames { node: None, cell: None, pool: None, domain: None, zone: None, access: None, role: None };
-    let mut at = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= uris@.len(),
-            forall|i: int| 0 <= i < at ==> carried(read, (#[trigger] uris@[i])@),
-            forall|i: int, j: int| 0 <= i < j < at ==> kind_of((#[trigger] uris@[i])@) != kind_of((#[trigger] uris@[j])@),
-            forall|kind: Kind| #[trigger] held(read, kind) is Some ==>
-                exists|i: int| 0 <= i < at && kind_of((#[trigger] uris@[i])@) == Some(kind),
-        decreases uris@.len() - at,
-    ))]
-    while at < uris.len() {
-        let uri = uris[at];
-        let (kind, value) = match split(uri) {
-            Some(named) => named,
-            None => {
-                #[cfg(verus_keep_ghost)]
-                proof! { assert(!names_process(uris@[at as int]@)); }
-                return Err(Unread::Unknown);
-            }
-        };
-        if matches!(kind, Kind::Operator | Kind::ClientCell | Kind::ClientPool) {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(!names_process(uris@[at as int]@)); }
-            return Err(Unread::Unknown);
-        }
-        read = match place(read, kind, value) {
-            Some(next) => next,
-            None => {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(held(read, kind) is Some);
-                    let before = choose|i: int| 0 <= i < at && kind_of((#[trigger] uris@[i])@) == Some(kind);
-                    assert(kind_of(uris@[before]@) == kind_of(uris@[at as int]@));
-                }
-                return Err(Unread::Repeated);
-            }
-        };
-        at += 1;
+    match split(uris[0]) {
+        Some((Kind::Role, value)) => Ok(Some(value)),
+        _ => Err(Unread::Unknown),
     }
-    Ok(read)
 }
 
 /// Reads the URIs of a client's certificate for `cell`: they name that cell once and at least one pool. A URI of others is
@@ -594,31 +442,6 @@ pub fn reading_role(value: &[u8]) -> Option<PoolRole> {
     }
 }
 
-/// The Logkeeper access that a certificate states. A value that spells neither is told as one that nobody knows.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match value {
-        None => out is Absent,
-        Some(value) =>
-            if value@ == WRITER@ { out == StatedAccess::Known(Access::Writer) }
-            else if value@ == READER@ { out == StatedAccess::Known(Access::Reader) }
-            else { out is Unknown },
-    },
-))]
-pub fn stated_access(value: Option<&[u8]>) -> StatedAccess {
-    match value {
-        None => StatedAccess::Absent,
-        Some(value) => {
-            if same(value, WRITER) {
-                StatedAccess::Known(Access::Writer)
-            } else if same(value, READER) {
-                StatedAccess::Known(Access::Reader)
-            } else {
-                StatedAccess::Unknown
-            }
-        }
-    }
-}
-
 /// What places a process of a pool, given whether its certificate names a storage domain and a zone. A keeper names its zone
 /// and nothing else, a process of a data pool can name a domain, and one of another pool names neither.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -667,48 +490,6 @@ pub fn both_or_neither(left: Option<&[u8]>, right: Option<&[u8]>) -> bool {
         (None, None) => true,
         _ => false,
     }
-}
-
-/// The zone that a signing request asks for. Two of them are refused, even where they are the same. Any other URI of a request
-/// gives nothing: the platform chooses every name but this one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out matches Ok(None) ==> forall|i: int| 0 <= i < uris@.len() ==> !leads((#[trigger] uris@[i])@, ZONE@),
-        out matches Ok(Some(zone)) ==> exists|asked: int| {
-            &&& 0 <= asked < uris@.len() && (#[trigger] uris@[asked])@ == ZONE@ + zone@
-            &&& forall|i: int| 0 <= i < uris@.len() && i != asked ==> !leads((#[trigger] uris@[i])@, ZONE@)
-        },
-        out is Err ==> exists|i: int, j: int| 0 <= i < j < uris@.len()
-            && leads((#[trigger] uris@[i])@, ZONE@) && leads((#[trigger] uris@[j])@, ZONE@),
-))]
-pub fn asked_zone<'a>(uris: &[&'a [u8]]) -> Result<Option<&'a [u8]>, Unread> {
-    let mut found: Option<usize> = None;
-    let mut zone: Option<&'a [u8]> = None;
-    let mut at = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= uris@.len(),
-            match (found, zone) {
-                (Some(asked), Some(zone)) => {
-                    &&& asked < at && uris@[asked as int]@ == ZONE@ + zone@ && leads(uris@[asked as int]@, ZONE@)
-                    &&& forall|i: int| 0 <= i < at && i != asked ==> !leads((#[trigger] uris@[i])@, ZONE@)
-                },
-                (None, None) => forall|i: int| 0 <= i < at ==> !leads((#[trigger] uris@[i])@, ZONE@),
-                _ => false,
-            },
-        decreases uris@.len() - at,
-    ))]
-    while at < uris.len() {
-        if let Some(value) = after(uris[at], ZONE) {
-            if found.is_some() {
-                return Err(Unread::Repeated);
-            }
-            found = Some(at);
-            zone = Some(value);
-        }
-        at += 1;
-    }
-    Ok(zone)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == letter_or_digit(byte)))]

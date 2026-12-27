@@ -351,7 +351,7 @@ fn kept_cut(
     let Some(kept) = &evidence.sealed_batch else {
         return if evidence.cut_version == Version(0) { Ok(Lsn(0)) } else { Err(terminal_unsettled()) };
     };
-    let frame = kept.opened()?;
+    let frame = kept.opened(log.verifier.now().replication())?;
     let at = frame.position()?;
     if frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())? != evidence.cut_version {
         return Err(terminal_unsettled());

@@ -1,13 +1,13 @@
 import RTDB.Core.Fold
 import RTDB.Link.Generated
 import RTDB.Log.Port
+import RTDB.Log.ReplayOrder
 import RTDB.Read.Ack
 import RTDB.Recovery.Cover
 import RTDB.Recovery.Readiness
 import RTDB.Recovery.Tail
 import RTDB.System.Multi.PublicationStep
 import RTDB.System.Multi.NativeOpening
-import Logkeeper.Fold
 
 namespace RTDB.Link.fold
 
@@ -65,12 +65,12 @@ theorem link_readiness_code
   simp [readiness_code, RTDB.Recovery.Readiness.readiness, tagReadiness]
   split <;> (try split) <;> (try split) <;> (try split) <;> simp_all
 
-/-! The replay reader of `rtdb-log` `segment_log::replay_order` against the
-fold law's reader (`Logkeeper.Fold`). Inputs are `u64`, hence the bounds. -/
+/-! The replay reader of `rtdb-log` `segment_log::replay_order` against
+`RTDB.Log.ReplayOrder`. Inputs are `u64`, hence the bounds. -/
 
 theorem link_following (head : Nat) :
-    following head = Logkeeper.Fold.Fold.following head := by
-  unfold following Logkeeper.Fold.Fold.following
+    following head = RTDB.Log.ReplayOrder.following head := by
+  unfold following RTDB.Log.ReplayOrder.following
   have cast : ((head : Int) + 1) = ((head + 1 : Nat) : Int) := by omega
   rw [cast]
   split
@@ -125,13 +125,13 @@ theorem link_admits_checkpoint (predecessor through : Nat) :
 
 theorem link_admits_entry (next position currentEpoch entryEpoch : Nat) :
     admits_entry next position currentEpoch entryEpoch ↔
-      Logkeeper.Fold.Fold.admits next position currentEpoch entryEpoch = true := by
-  simp [admits_entry, Logkeeper.Fold.Fold.admits]
+      RTDB.Log.ReplayOrder.admits next position currentEpoch entryEpoch = true := by
+  simp [admits_entry, RTDB.Log.ReplayOrder.admits]
 
 theorem link_admits_page_position (floor pageHead target expected position : Nat) :
     admits_page_position floor pageHead target expected position ↔
-      Logkeeper.Fold.Fold.admitsPagePosition floor pageHead target expected position = true := by
-  simp [admits_page_position, Logkeeper.Fold.Fold.admitsPagePosition, and_assoc]
+      RTDB.Log.ReplayOrder.admitsPagePosition floor pageHead target expected position = true := by
+  simp [admits_page_position, RTDB.Log.ReplayOrder.admitsPagePosition, and_assoc]
 
 theorem link_page_limit (expected target capacity : Nat) (fits : capacity < 2 ^ 64) :
     page_limit expected target capacity = RTDB.Recovery.Tail.pageLimit expected target capacity := by
@@ -168,7 +168,7 @@ theorem link_deliver {E : Type} [Nonempty E]
     deliver floor head target expected position payload =
       RTDB.Recovery.Tail.deliverRecord floor head target expected position payload := by
   unfold deliver RTDB.Recovery.Tail.deliverRecord RTDB.Recovery.Tail.refusal
-  by_cases admitted : Logkeeper.Fold.Fold.admitsPagePosition floor head target expected position = true
+  by_cases admitted : RTDB.Log.ReplayOrder.admitsPagePosition floor head target expected position = true
   · rw [ite_eq_left admitted]
     obtain ⟨floor0, lo, hi, upper, same⟩ := RTDB.Recovery.Tail.admits_iff.mp admitted
     subst expected
@@ -190,8 +190,8 @@ theorem link_deliver {E : Type} [Nonempty E]
 
 theorem link_after_page (requestedFrom applied target : Nat) (bounded : target < 2 ^ 64) :
     after_page requestedFrom applied target =
-      Logkeeper.Fold.Fold.afterPage requestedFrom applied target := by
-  unfold after_page Logkeeper.Fold.Fold.afterPage
+      RTDB.Log.ReplayOrder.afterPage requestedFrom applied target := by
+  unfold after_page RTDB.Log.ReplayOrder.afterPage
   have cast : ((applied : Int) + 1) = ((applied + 1 : Nat) : Int) := by omega
   rw [cast]
   split
@@ -204,8 +204,8 @@ theorem link_after_page (requestedFrom applied target : Nat) (bounded : target <
 
 theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floor : Nat) :
     after_trim requestedFrom verify target floor =
-      Logkeeper.Fold.Fold.afterTrim requestedFrom verify target floor := by
-  unfold after_trim Logkeeper.Fold.Fold.afterTrim
+      RTDB.Log.ReplayOrder.afterTrim requestedFrom verify target floor := by
+  unfold after_trim RTDB.Log.ReplayOrder.afterTrim
   have same : ((floor : Int) = (requestedFrom : Int) + 1) ↔ floor = requestedFrom + 1 := by omega
   have checkpoint : ((floor : Int) - 1 ≤ (target : Int)) ↔ floor - 1 ≤ target := by omega
   simp only [same, checkpoint, and_assoc]

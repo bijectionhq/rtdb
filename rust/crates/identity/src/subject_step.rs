@@ -41,15 +41,6 @@ pub enum RoleUriKind {
     None,
 }
 
-/// Pure discriminator of `Access` variants for Logkeeper role URI formatting.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum AccessUriKind {
-    Writer,
-    Reader,
-}
-
 /// Pure discriminator of `CertificatePlacement` variants.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -130,20 +121,6 @@ pub fn role_uri_kind(is_follower: bool, is_analytical_reader: bool) -> RoleUriKi
     }
 }
 
-/// Selects the Logkeeper access URI kind (`Writer` or `Reader`).
-#[cfg_attr(verus_keep_ghost, verus_spec(kind =>
-    ensures
-        kind is Writer <==> is_writer,
-        kind is Reader <==> !is_writer,
-))]
-pub fn access_uri_kind(is_writer: bool) -> AccessUriKind {
-    if is_writer {
-        AccessUriKind::Writer
-    } else {
-        AccessUriKind::Reader
-    }
-}
-
 /// Whether a certificate placement names a storage domain.
 #[cfg_attr(verus_keep_ghost, verus_spec(has_dom =>
     ensures
@@ -187,17 +164,4 @@ pub fn same_home_admitted(same_pool: bool, domains_agree: bool) -> bool {
 ))]
 pub fn decoded_core_uris_present(has_node: bool, has_cell: bool, has_pool: bool) -> bool {
     has_node && has_cell && has_pool
-}
-
-/// Whether a decoded node URI holds a canonical hyphenated nonzero UUID.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (parsed_ok && canonical_matches && nonzero_ok),
-))]
-pub fn canonical_node_uuid_valid(
-    parsed_ok: bool,
-    canonical_matches: bool,
-    nonzero_ok: bool,
-) -> bool {
-    parsed_ok && canonical_matches && nonzero_ok
 }

@@ -5,10 +5,11 @@ from shell_tests.base import ShellCase
 
 class StorageShellTests(ShellCase):
     def test_keyring_codec_preserves_all_runs_and_their_checked_fields(self):
-        encode = "the stored runs preserve the cover, punctures, scoped patch pages and object names in order"
+        encode = "the stored keyring preserves the swap floor, cover, punctures, scoped patch pages and object names in order"
         decode = "only a canonical checked keyring can supply scoped pages"
         for law, original, mutant in (
             (encode, "tail: node.seed.as_bytes()", "tail: &[]"),
+            (encode, "out.extend(keyring.closed_through.to_be_bytes());", ""),
             (encode, "PUNCTURES, punctures.len()", "PUNCTURES, 0"),
             (encode, "scope: successor.scope", "scope: [0; 16]"),
             (encode, "segment: successor.segment", "segment: 0"),
@@ -292,7 +293,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', 'H.19 U1 a ticket raises the sent extent before its guard is released',
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);', ('',)),
             ('hold-lease-settle', 'H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer',
-             'let (end, ..) = self.restore_end(&segment, erase_fence_refused).await?;', ('let end = base.recorded();',)),
+             'let (end, _) = fenced_end(self.verifier.as_ref(), &segment, certificate)?;', ('let end = base.recorded();',)),
             ('hold-lease-before-fence', 'HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)',
              'let lease = FenceLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);', ('let lease: Option<FenceLease> = None;',)),
             ('hold-lease-before-fence', 'HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)',
@@ -850,9 +851,6 @@ class StorageShellTests(ShellCase):
 
     def test_a_keyring_counts_as_retired_changed_or_named_only_by_its_own_bytes(self):
         for shell, law, original, mutant in (
-            ("page-successors", "only the exact fence bytes count as a fence",
-             "matches!(held, Held::Live(stored) if stored.payload() == RETIRING))",
-             "matches!(held, Held::Live(stored) if stored.payload().starts_with(b\"RTDB\")))"),
             ("page-successors", "a change counts as landed only by its own bytes",
              "Compared::Live(latest.payload() == expected, latest)", "Compared::Live(true, latest)"),
             ("page-successors", "a change counts as landed only by its own bytes",
@@ -860,9 +858,9 @@ class StorageShellTests(ShellCase):
              "Landed::Other(_) => (Sent::Committed, Ok(ControlFlow::Break(KeyringCommit::InStep)))"),
             ("page-successors", "a change counts as landed only by its own bytes",
              "pending.finish(sent);", "pending.finish(Sent::Committed);"),
-            ("page-successors", "retirement fences an absent or exact live revision before the permanent tombstone",
-             "            Look::Open | Look::Absent => Err(failed(Error::Conflict)),",
-             "            Look::Open | Look::Absent => Ok(()),"),
+            ("page-successors", "retirement writes the permanent tombstone only over the exact revision that the inventory read or over its own empty copy",
+             "            Held::Live(_) | Held::Absent => Err(failed(Error::Conflict)),",
+             "            Held::Live(_) | Held::Absent => Ok(()),"),
             ("placed-erase-receipt", "the keyring update checks conflicting ownership and intact adoption on every base",
              "            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                Bind::Keep | Bind::Name => Ok(()),\n                Bind::Gone => Err(keyhome::Error::Punctured),",
              "            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                Bind::Keep | Bind::Name | Bind::Gone => Ok(()),"),

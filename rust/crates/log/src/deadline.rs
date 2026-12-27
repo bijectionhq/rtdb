@@ -329,7 +329,7 @@ impl DatabaseLog {
     pub async fn lost_deadline_slots(&self, observed: &Versioned<Head>, durable: Option<Lsn>) -> ReadResult<Option<Digest32>> {
         self.check_head(&observed.value)?;
         let annex = self.read_annex(observed).await?;
-        Ok(roots_at_durable_point(&observed.value, &annex, durable)?.slots)
+        Ok(self.lost_roots(&observed.value, &annex, durable).await?.slots)
     }
 
     pub async fn settle_row_deadline_append(&self, observed: Versioned<Head>) -> WriteResult<Versioned<Head>> {
@@ -381,6 +381,9 @@ impl DatabaseLog {
     }
 }
 
+/// Whether the reservation names a position that the segment beginning at `base` can hold.
+pub(crate) fn reserved_within(append: RowDeadlineAppend, base: Lsn) -> bool { append_step::within_segment(append.at.0, base.0) }
+
 pub(crate) async fn decided_row_deadline_roots(
     segments: &dyn SegmentReads, db: &logkeeper_contract::DbRef,
     head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,
@@ -428,9 +431,10 @@ pub(crate) async fn decided_row_deadline_roots(
 
 /// The roots a declared loss leaves, decided without the segment it gives up. An append above the durable point is lost.
 ///
-/// One at or below it was committed. A reservation names a position of the segment that was hot when it was made, every
-/// step to a later segment settles it in its own head write, and that segment's one writer sends nothing else at the
-/// position until it has cancelled the reservation. So the record the durable point covers there is the reserved group.
+/// One at or below it was committed. A reservation names a position of the segment that was hot when it was made, and that
+/// segment's one writer sends nothing else at the position until it has cancelled the reservation. So the record the
+/// durable point covers there is the reserved group. Every step to a later segment settles the reservation in its own head
+/// write, except the recovery of a held batch, whose inherited reservation `DatabaseLog::lost_roots` reads instead.
 pub(crate) fn roots_at_durable_point(head: &Head, annex: &HeadAnnex, durable: Option<Lsn>) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
     let hot_base = match head {

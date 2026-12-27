@@ -1,7 +1,7 @@
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_history::frame_facts::FrameFacts;
 use rtdb_history::lineage::restore::RestoreCutProof;
-use rtdb_log::{sealed_frame::{FrameProof, SealedBirth, SealedFrame}, writer_seal::WriterSeal};
+use rtdb_log::{physical::Replication, sealed_frame::{FrameProof, SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -21,12 +21,13 @@ pub(crate) fn matches_folded_basis(meta: &DbHead, proof: &RestoreCutProof, versi
 
 pub fn authenticates_restore(
     proof: &RestoreCutProof, database: [u8; 16], version: Version, time_micros: Option<i64>, facts: &dyn FrameFacts,
+    replication: Replication,
 ) -> Result<()> {
     let invalid = || Anomaly::from_code(rtdb_history::errors::INVALID_RESTORE, "The restore proof does not bind its surviving cut");
     let authentic = match proof {
         RestoreCutProof::Genesis => version == Version(0) && time_micros.is_none(),
         RestoreCutProof::Exact(exact) => {
-            let (Some(witness), Ok(frame)) = (WriterSeal::decode(&exact.seal.sealed), FrameProof::decode(&exact.frame)) else {
+            let (Some(witness), Ok(frame)) = (WriterSeal::decode(&exact.seal.sealed), FrameProof::decode(&exact.frame, replication)) else {
                 return Err(invalid());
             };
             let sealed = SealedFrame { witness, frame, commit: Default::default() };
@@ -35,7 +36,7 @@ pub fn authenticates_restore(
                 && sealed.digest() == exact.seal.frame_digest
                 && sealed.home_version(facts)? == version
         }
-        RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts)?,
+        RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts, replication)?,
         RestoreCutProof::DeclaredLoss => true,
     };
     if authentic { Ok(()) } else { Err(invalid()) }
@@ -50,13 +51,13 @@ fn a_structural_restore_record_still_requires_log_evidence() {
     let database = [3; 16];
     let genesis = RestoreCutProof::Genesis;
     let facts = &rtdb_history::frame_facts::AlignedFacts;
-    assert!(authenticates_restore(&genesis, database, Version(0), None, facts).is_ok());
-    assert!(authenticates_restore(&genesis, database, Version(1), None, facts).is_err());
+    assert!(authenticates_restore(&genesis, database, Version(0), None, facts, Replication::Standard).is_ok());
+    assert!(authenticates_restore(&genesis, database, Version(1), None, facts, Replication::Standard).is_err());
     let broken_seal = RestoreCutProof::Exact(ExactRestoreCut {
         seal: RestoredCutSeal { frame_digest: [4; 32], sealed: vec![5; 16] },
         frame: Vec::new(),
     });
-    assert!(authenticates_restore(&broken_seal, database, Version(1), Some(0), facts).is_err());
+    assert!(authenticates_restore(&broken_seal, database, Version(1), Some(0), facts, Replication::Standard).is_err());
 }
 
 #[cfg(test)]

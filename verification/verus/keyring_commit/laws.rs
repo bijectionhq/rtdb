@@ -6,7 +6,7 @@ verus! {
 
 /// Over any run of sends, each `true` when it had no answer, one unanswered send rules out every answer that says that
 /// nothing was written, whatever base the loop reads last.
-pub fn an_unanswered_send_is_never_refused(sends: &[bool], retiring: bool, closed: bool, spent: bool) {
+pub fn an_unanswered_send_is_never_refused(sends: &[bool], closed: bool, spent: bool) {
     let mut in_doubt = false;
     let mut at = 0usize;
     while at < sends.len()
@@ -21,22 +21,20 @@ pub fn an_unanswered_send_is_never_refused(sends: &[bool], retiring: bool, close
         in_doubt = in_doubt || lost;
         at = at + 1;
     }
-    let step = base_step(retiring, closed, spent, in_doubt);
+    let step = base_step(closed, spent, in_doubt);
     assert((exists |i: int| 0 <= i < sends@.len() && #[trigger] sends@[i])
-        ==> !(step is Retiring) && !(step is Closed) && !(step is Exhausted));
+        ==> !(step is Closed) && !(step is Exhausted));
 }
 
 /// The loop ends: with no attempt left, it never sends again.
-pub fn a_spent_loop_sends_nothing(retiring: bool, closed: bool, in_doubt: bool) {
-    let step = base_step(retiring, closed, true, in_doubt);
+pub fn a_spent_loop_sends_nothing(closed: bool, in_doubt: bool) {
+    let step = base_step(closed, true, in_doubt);
     assert(!(step is Send));
 }
 
-/// Nothing is ever sent over a retirement fence, or over a base that closed the generation of the swap.
-pub fn a_fenced_base_takes_no_send(retiring: bool, closed: bool, spent: bool, in_doubt: bool)
-    requires retiring || closed,
-{
-    let step = base_step(retiring, closed, spent, in_doubt);
+/// Nothing is ever sent over a base that closed the generation of the swap.
+pub fn a_closed_base_takes_no_send(spent: bool, in_doubt: bool) {
+    let step = base_step(true, spent, in_doubt);
     assert(!(step is Send));
 }
 
@@ -48,14 +46,14 @@ pub fn an_unwritten_change_is_not_read_back() {
 
 /// A swap generation at or below the keyring's closed floor stops before sending, and the last attempt does not wait.
 pub fn a_closed_swap_stops_and_final_attempt_does_not_wait(
-    generation: u64, floor: u64, attempt: u32, limit: u32, retiring: bool, spent: bool, in_doubt: bool,
+    generation: u64, floor: u64, attempt: u32, limit: u32, spent: bool, in_doubt: bool,
 ) {
     let closed = swap_closed(Some(generation), floor);
     assert(closed <==> generation <= floor);
     let open = swap_closed(None, floor);
     assert(!open);
     if closed {
-        let step = base_step(retiring, closed, spent, in_doubt);
+        let step = base_step(closed, spent, in_doubt);
         assert(!(step is Send));
     }
     let waits = wait_before_retry(attempt, limit);

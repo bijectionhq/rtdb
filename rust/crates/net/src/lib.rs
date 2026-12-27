@@ -2,7 +2,7 @@
 //! same rustls mTLS over duplex streams, deterministic stream decorator [`faulty::Faulty`], and
 //! the `contract` suite that every implementation passes in its tests (Pass O §2, §3.2, N5).
 //!
-//! A [`NetStream`] is the byte-stream seam (`logkeeper_net::WireStream`) every RTDB protocol codec and
+//! A [`NetStream`] is the byte-stream seam (`bijection_effects::WireStream`) every RTDB protocol codec and
 //! session takes: pgwire, gRPC and Flight SQL, cell ingress, health. Sockets are the leaves of
 //! [`TcpNetwork`]; [`faulty::Faulty`] drops the one deterministic pipe (`logkeeper_net::SimWire`) under
 //! every stream it accepts or dials.
@@ -18,6 +18,7 @@ mod contract;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 pub mod listen;
+mod member;
 pub mod memory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod net_step;
@@ -36,15 +37,15 @@ use std::{
 };
 
 use async_trait::async_trait;
-use logkeeper_net::WireStream;
 use rtdb_crypto::ConnectionProof;
-use bijection_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, Pause, Tick, WallClock, WallTime, WireStream};
 use rtdb_effects::HeldSince;
 use rtdb_value::{error::{Anomaly, Result}, stated::Stated};
 use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
+use member::MemberAddressError;
 use net_step as step;
 
 pub use memory::MemoryNetwork;
@@ -90,9 +91,9 @@ impl NetAddress {
     }
 }
 
-/// Checks a concrete socket address against the Cell and Logkeeper member address contract.
+/// Checks a concrete socket address against the member address contract of RTDB.
 pub fn require_member_address(address: SocketAddr) -> Result<()> {
-    logkeeper_proto::member_address(address).map(drop).map_err(member_address_refusal)
+    member::member_address(address).map(drop).map_err(member_address_refusal)
 }
 
 /// Checks the syntax of an advertisement and the address family of a literal.
@@ -101,9 +102,9 @@ pub fn check_member_endpoint(endpoint: &str) -> Result<()> {
     if matches!(endpoint.parse(), Ok(NetAddress::Memory(_))) {
         return Ok(());
     }
-    match logkeeper_proto::member_endpoint(endpoint) {
+    match member::member_endpoint(endpoint) {
         Ok(_) => Ok(()),
-        Err(logkeeper_proto::MemberAddressError::NotLiteral) => named_member_endpoint(endpoint).map(drop),
+        Err(MemberAddressError::NotLiteral) => named_member_endpoint(endpoint).map(drop),
         Err(error) => Err(member_address_refusal(error)),
     }
 }
@@ -118,8 +119,7 @@ fn named_member_endpoint(endpoint: &str) -> Result<(&str, u16)> {
         .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {endpoint}")))
 }
 
-fn member_address_refusal(error: logkeeper_proto::MemberAddressError) -> Anomaly {
-    use logkeeper_proto::MemberAddressError;
+fn member_address_refusal(error: MemberAddressError) -> Anomaly {
     let code = match error {
         MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4,
         MemberAddressError::NotLiteral | MemberAddressError::NotEndpoint => errors::ADDRESS_KIND,

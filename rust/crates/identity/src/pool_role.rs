@@ -50,14 +50,6 @@ pub enum Access {
     Reader,
 }
 
-/// The Logkeeper access as a certificate states it. `Unknown` is a value that names neither access.
-#[derive(Clone, Copy)]
-pub enum StatedAccess {
-    Absent,
-    Known(Access),
-    Unknown,
-}
-
 /// What a process is started, or advertises itself, as.
 #[derive(Clone, Copy)]
 pub enum ProcessKind {
@@ -99,13 +91,9 @@ pub open spec fn named_of(role: PoolRole) -> Option<PoolRole> {
     }
 }
 
-pub open spec fn as_stated(access: Option<Access>) -> StatedAccess {
-    match access { Some(access) => StatedAccess::Known(access), None => StatedAccess::Absent }
-}
-
 /// The role that a certificate states: the one whose own certificate has exactly these names.
-pub open spec fn states(pool: PoolKind, named: Option<PoolRole>, access: StatedAccess, role: PoolRole) -> bool {
-    held(role, pool) && named == named_of(role) && access == as_stated(access_of(role))
+pub open spec fn states(pool: PoolKind, named: Option<PoolRole>, access: Option<Access>, role: PoolRole) -> bool {
+    held(role, pool) && named == named_of(role) && access == access_of(role)
 }
 
 /// The processes that write a pool's databases.
@@ -125,13 +113,13 @@ pub open spec fn required_of(process: ProcessKind) -> PoolRole {
 pub proof fn an_issued_role_is_read_back(pool: PoolKind, role: PoolRole, read: PoolRole)
     requires
         held(role, pool),
-        states(pool, named_of(role), as_stated(access_of(role)), read),
+        states(pool, named_of(role), access_of(role), read),
     ensures read == role,
 {}
 
 /// A process that writes runs only under a certificate that states the writer's access, for a data pool.
 pub proof fn only_a_member_runs_a_writer(
-    pool: PoolKind, named: Option<PoolRole>, access: StatedAccess, certified: PoolRole, process: ProcessKind,
+    pool: PoolKind, named: Option<PoolRole>, access: Option<Access>, certified: PoolRole, process: ProcessKind,
 )
     requires
         states(pool, named, access, certified),
@@ -140,7 +128,7 @@ pub proof fn only_a_member_runs_a_writer(
     ensures
         pool is Data,
         named is None,
-        access == StatedAccess::Known(Access::Writer),
+        access == Some(Access::Writer),
 {}
 
 }
@@ -185,14 +173,14 @@ pub const fn access(role: PoolRole) -> Option<Access> {
         out matches Some(role) ==> states(pool, named, access, role),
         out is None ==> forall|role: PoolRole| !states(pool, named, access, role),
 ))]
-pub const fn stated(pool: PoolKind, named: Option<PoolRole>, access: StatedAccess) -> Option<PoolRole> {
+pub const fn stated(pool: PoolKind, named: Option<PoolRole>, access: Option<Access>) -> Option<PoolRole> {
     match (pool, named, access) {
-        (PoolKind::Data, None, StatedAccess::Known(Access::Writer)) => Some(PoolRole::Member),
-        (PoolKind::Data, Some(PoolRole::Follower), StatedAccess::Known(Access::Reader)) => Some(PoolRole::Follower),
-        (PoolKind::Data, Some(PoolRole::AnalyticalReader), StatedAccess::Known(Access::Reader)) => Some(PoolRole::AnalyticalReader),
-        (PoolKind::Control, None, StatedAccess::Absent) => Some(PoolRole::Control),
-        (PoolKind::Ingress, None, StatedAccess::Absent) => Some(PoolRole::Ingress),
-        (PoolKind::Keeper, None, StatedAccess::Absent) => Some(PoolRole::Keeper),
+        (PoolKind::Data, None, Some(Access::Writer)) => Some(PoolRole::Member),
+        (PoolKind::Data, Some(PoolRole::Follower), Some(Access::Reader)) => Some(PoolRole::Follower),
+        (PoolKind::Data, Some(PoolRole::AnalyticalReader), Some(Access::Reader)) => Some(PoolRole::AnalyticalReader),
+        (PoolKind::Control, None, None) => Some(PoolRole::Control),
+        (PoolKind::Ingress, None, None) => Some(PoolRole::Ingress),
+        (PoolKind::Keeper, None, None) => Some(PoolRole::Keeper),
         _ => None,
     }
 }

@@ -49,9 +49,6 @@
     "proof::trust_step::checks_client": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::trust_step::last_place": "rust/crates/identity/src/trust/trust_step.rs",
-    "proof::trust_step::same_key": "rust/crates/identity/src/trust/trust_step.rs",
-    "proof::trust_step::holds_key": "rust/crates/identity/src/trust/trust_step.rs",
-    "proof::trust_step::shares_key": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::address::address_step::end_agrees": "rust/crates/typed/src/owner_counter/address_step.rs",
     "proof::drop_step::check_restore": "rust/crates/cell-records/src/records/drop/drop_step.rs",
     "proof::drop_step::label_fits": "rust/crates/cell-records/src/records/drop/drop_step.rs",
@@ -78,8 +75,6 @@
     "proof::laws::a_ruled_out_type_stays_out": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::fixed_cells_never_share_a_hash": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::a_pick_names_one_place": "verification/verus/w21_c07_steps/laws.rs",
-    "proof::laws::a_shared_key_is_shared_back": "verification/verus/w21_c07_steps/laws.rs",
-    "proof::laws::sharing_a_key_is_mutual": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
   },
   "controls": {
@@ -614,57 +609,6 @@
         {
           "file": "rust/crates/identity/src/trust/trust_step.rs",
           "function": "last_place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c07_trust_same_key": {
-      "defect": "Takes keys of two lengths for one.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "find": "if left.len() != right.len() {\n        return false;",
-          "replace": "if left.len() != right.len() {\n        return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "function": "same_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c07_trust_holds_key": {
-      "defect": "Overlooks a key that it found.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "find": "assert(keys@[at as int]@ == key@); }\n            return true;",
-          "replace": "assert(keys@[at as int]@ == key@); }\n            return false;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "function": "holds_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c07_trust_shares_key": {
-      "defect": "Overlooks a shared key.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "find": "assert(holds(right@, left@[at as int]@)); }\n            return true;",
-          "replace": "assert(holds(right@, left@[at as int]@)); }\n            return false;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/trust/trust_step.rs",
-          "function": "shares_key",
           "category": "postcondition not satisfied"
         }
       ]
