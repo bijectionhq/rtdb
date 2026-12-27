@@ -39730,7 +39730,6 @@ rust/crates/typed/src/read/answer_charge.rs	materialized	shell	Skips unlimited a
 rust/crates/typed/src/read/answer_charge.rs	ordered	shell	forwards the optional keyset charge to AnswerCharge::hold
 rust/crates/typed/src/read/answer_charge.rs	ranked	shell	forwards checked footprint, cursor and metadata charges to the bounded ledger
 rust/crates/typed/src/read/answer_charge.rs	ranked_page	shell	walks the ranked rows and charges each through checked_row_page_bytes
-rust/crates/typed/src/read/answer_charge.rs	remaining	verus	returns the remaining byte allowance under a page budget via verified page_bytes
 rust/crates/typed/src/read/answer_charge.rs	row_payload	shell	Dispatches row-bearing answers to the ordered, section, ranked, joined or fused charge path.
 rust/crates/typed/src/read/answer_charge.rs	rows_payload	shell	Forwards each adapter row image to the page ledger.
 rust/crates/typed/src/read/answer_charge.rs	section_fragment	shell	Applies the section continuation charge before walking its aggregate.
