@@ -59,7 +59,7 @@ pub struct Batch {
 impl Batch {
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
     pub fn fence_lineage(&self) -> Option<rtdb_typed_model::fence::FenceLineageName> {
-        self.ops.iter().any(checks::writes_fence)
+        checks::has_fence(&self.ops)
             .then(|| rtdb_typed_model::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
     }
 }
@@ -328,7 +328,7 @@ impl Observations {
     fn decision(&mut self, result: Decision, expected: &Expected) {
         match (result, expected) {
             (Decision::Applied(receipt), Expected::Applied { mark, adds }) => {
-                assert_ne!(receipt.digest, [0; 32]);
+                assert!(checks::named_digest(&receipt.digest));
                 assert_eq!(&receipt.adds, adds);
                 assert!(self.receipts.insert(*mark, receipt).is_none());
             }
@@ -346,9 +346,9 @@ impl Observations {
             (Refusal::AssertFailed { guard, competitor }, Expected::Refused(
                 Refusal::AssertFailed { guard: wanted, competitor: target },
             )) => assert!(checks::failed_guard(guard, competitor, *wanted, *target)),
-            // A moved generation can be reported as a failed guard without a competitor.
-            (Refusal::AssertFailed { guard, competitor: None },
-                Expected::Refused(Refusal::GlobalChangedAt { guard: wanted })) => assert_eq!(guard, *wanted),
+            (Refusal::AssertFailed { guard, competitor },
+                Expected::Refused(Refusal::GlobalChangedAt { guard: wanted })) =>
+                assert!(checks::moved_generation(guard, competitor, *wanted)),
             (cause, Expected::Refused(wanted)) => assert_eq!(&cause, wanted),
             (Refusal::IndexBuilding { mutation, coverage }, Expected::IndexBuilding { mutation: wanted }) => {
                 assert!(checks::building(mutation, *wanted, coverage.owners, coverage.missing));
@@ -407,7 +407,7 @@ impl Observations {
                 assert_eq!(actual.name, stage.name);
                 assert_eq!(actual.definition_digest, stage.definition_digest);
                 assert_eq!(actual.declared_at_micros, stage.declared_at.0);
-                assert_ne!(actual.identity, [0; 32]);
+                assert!(checks::named_digest(&actual.identity));
                 assert!(actual.coverage.owners > 0);
                 if let Coverage::GrowsFrom(previous) = stage.coverage {
                     let (identity, coverage) = self.stages[previous];
@@ -478,7 +478,7 @@ impl Observations {
             Evidence::WitnessedRead { query, save } => {
                 let read = runner.read(Database::Parent, None, query).await?;
                 self.answer(read.answer, expected);
-                let witness = read.witness.filter(|bytes| !bytes.is_empty()).expect("the answer has a sealed witness");
+                let witness = checks::sealed_witness(read.witness).expect("the answer has a sealed witness");
                 assert!(self.witnesses.insert(*save, witness).is_none());
             }
             Evidence::RecordedRead { query, save } => {
@@ -515,9 +515,7 @@ impl Observations {
     }
 
     fn check_read(&mut self, vector: &Vector, query: &Query, cut: Option<u64>, read: Read, expected: &Expected) {
-        if let Some(cut) = cut {
-            assert_eq!(read.position, cut);
-        }
+        assert!(checks::at_cut(cut, read.position), "expected cut {cut:?}, received {}", read.position);
         if matches!(expected, Expected::Rows { .. }) {
             assert!(checks::row_shape(&query.shape, &read.answer),
                 "{}: wrong answer shape: {:?}", vector.name, read.answer);
@@ -543,8 +541,7 @@ impl Observations {
         let read = runner.read(Database::Parent, Some(at), &query).await?;
         assert_eq!(read.position, at);
         let page = read.count_contributors.expect("the answer has a count contributor page");
-        assert_eq!(page.next, None);
-        assert_eq!(page.contributors.len(), rows.len());
+        assert!(checks::contributor_page(page.next.is_some(), page.contributors.len(), rows.len()));
         for (contributor, row) in page.contributors.iter().zip(rows) {
             assert_eq!((&contributor.place, &contributor.id), (&row.place, &row.id));
             assert_eq!(contributor.units, row.units);

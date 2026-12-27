@@ -13,6 +13,53 @@ pub(crate) fn writes_fence(op: &Mutation) -> bool {
     matches!(op, Mutation::Fence(_))
 }
 
+#[allow(clippy::indexing_slicing, reason = "The loop condition bounds the index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> exists|i: int| 0 <= i < ops@.len() && (#[trigger] ops@[i]) is Fence,
+))]
+pub(crate) fn has_fence(ops: &[Mutation]) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= ops@.len(),
+            forall|i: int| 0 <= i < at ==> !((#[trigger] ops@[i]) is Fence),
+        decreases ops@.len() - at,
+    ))]
+    while at < ops.len() {
+        if writes_fence(&ops[at]) { return true; }
+        at += 1;
+    }
+    false
+}
+
+/// All zeroes stand for the missing identity in an uncovered stage.
+#[allow(clippy::indexing_slicing, reason = "The loop condition bounds the index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> exists|i: int| 0 <= i < 32 && #[trigger] digest@[i] != 0,
+))]
+pub(crate) fn named_digest(digest: &[u8; 32]) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= 32, digest@.len() == 32,
+            forall|i: int| 0 <= i < at ==> #[trigger] digest@[i] == 0,
+        decreases 32 - at,
+    ))]
+    while at < digest.len() {
+        if digest[at] != 0 { return true; }
+        at += 1;
+    }
+    false
+}
+
+/// An assertion can report a moved generation only in the absence of a competing version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> guard == wanted && competitor.is_none(),
+))]
+pub(crate) fn moved_generation(guard: usize, competitor: Option<u64>, wanted: usize) -> bool {
+    competitor.is_none() && guard == wanted
+}
+
 /// A fixture may leave the competitor unspecified, but an ordinary failed assertion must name one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> guard == wanted && actual.is_some()
@@ -49,6 +96,36 @@ pub(crate) fn progressed(
 ) -> bool {
     (same_identity || uncovered) && previous.0 <= current.0
         && previous.1 >= current.1 && previous.2 == current.2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> requested.is_none() || requested == Some(position),
+))]
+pub(crate) fn at_cut(requested: Option<u64>, position: u64) -> bool {
+    match requested {
+        Some(cut) => position == cut,
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !more && returned == expected,
+))]
+pub(crate) fn contributor_page(more: bool, returned: usize, expected: usize) -> bool {
+    returned == expected && !more
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match witness {
+        Some(bytes) => if bytes@.len() > 0 { Some(bytes) } else { None },
+        None => None,
+    },
+))]
+pub(crate) fn sealed_witness(witness: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    match witness {
+        Some(bytes) if !bytes.is_empty() => Some(bytes),
+        _ => None,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

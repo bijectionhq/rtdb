@@ -40,7 +40,13 @@
     "proof::rules::guard_work": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::sealed": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::join_order": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::byte_refusal": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::byte_refusal": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::checks::has_fence": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::named_digest": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::moved_generation": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::at_cut": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::contributor_page": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::sealed_witness": "rust/crates/conformance/src/checks.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -532,6 +538,108 @@
         {
           "file": "rust/crates/conformance/src/adapter/rules.rs",
           "function": "byte_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_has_fence": {
+      "defect": "Omits the lineage when a fence occurs in a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "if writes_fence(&ops[at]) { return true; }",
+          "replace": "if writes_fence(&ops[at]) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "has_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_named_digest": {
+      "defect": "Rejects a digest with a nonzero byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "if digest[at] != 0 { return true; }",
+          "replace": "if digest[at] != 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "named_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_moved_generation": {
+      "defect": "Accepts a competing version as a moved generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "competitor.is_none() && guard == wanted",
+          "replace": "guard == wanted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "moved_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_at_cut": {
+      "defect": "Accepts a later read than the named receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Some(cut) => position == cut",
+          "replace": "Some(cut) => position >= cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "at_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_contributor_page": {
+      "defect": "Accepts a contributor page with an outstanding cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "returned == expected && !more",
+          "replace": "returned == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "contributor_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_sealed_witness": {
+      "defect": "Stores an empty witness for later redemption.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Some(bytes) if !bytes.is_empty() => Some(bytes)",
+          "replace": "Some(bytes) => Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "sealed_witness",
           "category": "postcondition not satisfied"
         }
       ]
