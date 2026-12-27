@@ -120,6 +120,26 @@ def wouldTruncate (kept limit : Nat) : Prop := limit ≤ kept
 
 namespace Assembly
 
+def schemaFirst (schema schemaIndex key keyIndex : Nat) : Prop :=
+  schema < key ∨ (schema = key ∧ schemaIndex < keyIndex)
+
+theorem keyed_first (schema schemaIndex key keyIndex : Nat) :
+    ¬ schemaFirst schema schemaIndex key keyIndex ↔
+      key < schema ∨ (key = schema ∧ keyIndex ≤ schemaIndex) := by
+  unfold schemaFirst
+  omega
+
+def resumeSkip (commit after ordinal : Nat) : Nat :=
+  if commit = after then ordinal else 0
+
+theorem resume_owed {commit after : Nat} (window : after ≤ commit) (ordinal index : Nat) :
+    resumeSkip commit after ordinal ≤ index ↔
+      owed commit after (some (decide (ordinal ≤ index))) := by
+  by_cases same : commit = after <;> simp [resumeSkip, owed, same] <;> omega
+
+def sameGroup (previous : Option Nat) (incoming : Nat) : Prop :=
+  previous = some incoming
+
 def openWindow (after through head count : Nat) : Prop :=
   after ≤ through ∧ through ≤ head ∧ 0 < count
 
@@ -165,6 +185,11 @@ theorem resolution_distinguishes_empty (place : Nat) (more : List Nat) :
 necessary. A fragment of a later commit does not hold up an older notice. -/
 def toldThrough (position : Nat) (inside : Bool) (observed : Nat) : Prop :=
   observed ≤ position ∧ ¬ needsDrain position inside observed
+
+/-- A page stopped by the next delivery can release its last commit only across a group boundary. -/
+theorem stopped_prefix (last incoming : Nat) :
+    toldThrough last (decide (last = incoming)) last ↔ ¬ sameGroup (some last) incoming := by
+  simp [toldThrough, needsDrain, sameGroup]
 
 /-- Test the worst remaining event at each version. At the current
 version it can still lie beyond the cursor exactly for a partial group. -/

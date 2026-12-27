@@ -51,6 +51,25 @@ theorem link_range_union (prior offered : Nat) (sameEnd : Bool) :
 #print axioms link_range_union
 #print axioms FeedPage.Assembly.range_coverage
 
+theorem link_schema_before (schema schemaIndex key keyIndex : Nat) :
+    schema_before schema schemaIndex key keyIndex ↔ FeedPage.Assembly.schemaFirst schema schemaIndex key keyIndex := by
+  simp [schema_before, FeedPage.Assembly.schemaFirst]
+
+theorem link_resume_skip (commit after ordinal : Nat) :
+    resume_skip commit after ordinal = FeedPage.Assembly.resumeSkip commit after ordinal := by
+  simp [resume_skip, FeedPage.Assembly.resumeSkip]
+
+theorem link_same_group (previous : Option Nat) (incoming : Nat) :
+    same_group previous incoming ↔ FeedPage.Assembly.sameGroup previous incoming := by
+  simp [same_group, FeedPage.Assembly.sameGroup]
+
+#print axioms link_schema_before
+#print axioms link_resume_skip
+#print axioms link_same_group
+#print axioms FeedPage.Assembly.keyed_first
+#print axioms FeedPage.Assembly.resume_owed
+#print axioms FeedPage.Assembly.stopped_prefix
+
 theorem link_open_window (after through head count : Nat) :
     open_window after through head count ↔ FeedPage.Assembly.openWindow after through head count := by
   simp [open_window, FeedPage.Assembly.openWindow, and_assoc]

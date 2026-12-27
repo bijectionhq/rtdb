@@ -1941,6 +1941,8 @@ class ProtocolsShellTests(ShellCase):
         for original, replacement in (
             ("entry.feed.iter().enumerate().skip(skip)", "entry.feed.iter().skip(skip).enumerate()"),
             ("NativeBudget::new(limits)", "NativeBudget::new(ChangeLimits::default())"),
+            ("feeds::feed_step::resume_skip(at, after, ordinal)", "ordinal"),
+            ("memory_w50_step::schema_first(defined.peek().copied(), keys.peek().copied())", "true"),
             ("!budget.reserve(groups.len() + usize::from(new_group), charge)", "!budget.reserve(groups.len(), charge)"),
             ("!budget.reserve(groups.len() + usize::from(new_group), charge)", "!budget.reserve(groups.len() + usize::from(new_group), 0)"),
             ("bytes.saturating_add(change_bytes(&held.change))", "bytes"),

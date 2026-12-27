@@ -13,7 +13,7 @@ use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timesta
 use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod feed_step;
+pub(super) mod feed_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feeds_w43_step;
 

@@ -1,5 +1,26 @@
 [
   {
+    "name": "schema_precedes_a_tied_key",
+    "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+    "find": "schema < key || (schema == key && schema_index < key_index)",
+    "replace": "schema < key || (schema == key && schema_index <= key_index)",
+    "theorem": "link_schema_before"
+  },
+  {
+    "name": "resume_skips_later_commits",
+    "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+    "find": "if commit == after { ordinal } else { 0 }",
+    "replace": "if commit >= after { ordinal } else { 0 }",
+    "theorem": "link_resume_skip"
+  },
+  {
+    "name": "split_group_is_complete",
+    "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+    "find": "previous == Some(incoming)",
+    "replace": "previous != Some(incoming)",
+    "theorem": "link_same_group"
+  },
+  {
     "name": "a_point_erase_can_omit_its_row",
     "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "find": "table && (!point_erase || id > 0) && transition",

@@ -103476,6 +103476,7 @@
         "rtdb_typed_memory::memory::feeds::feed_step::extend_range": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::feeds::feed_step::open_window": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::feeds::feed_step::restore_here": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+        "rtdb_typed_memory::memory::feeds::feed_step::resume_skip": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::feeds::feed_step::witness_end": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
         "rtdb_typed_memory::memory::feeds::feeds_w43_step::conclude": "rust/crates/typed-memory/src/memory/feeds/feeds_w43_step.rs",
         "rtdb_typed_memory::memory::feeds::feeds_w43_step::first_recheck": "rust/crates/typed-memory/src/memory/feeds/feeds_w43_step.rs",
@@ -107341,6 +107342,13 @@
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "find": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live || any_names_keys\n}",
           "replace": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live\n}"
+        },
+        "embedded_resume_skip": {
+          "function": "rtdb_typed_memory::memory::feeds::feed_step::resume_skip",
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "find": "if after != commit { 0 } else { ordinal }",
+          "replace": "if after != commit { ordinal } else { 0 }",
+          "defect": "Replays the consumed prefix and drops events from subsequent commits."
         }
       }
     },

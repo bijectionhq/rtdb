@@ -37963,7 +37963,7 @@ rust/crates/typed-memory/src/memory.rs	events	shell	Passes the admitted feed win
 rust/crates/typed-memory/src/memory.rs	expired_feed	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	expired_keys	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	feed_before	shell	gathers the inputs and acts on the result; engine_step::slice_nonempty decides
-rust/crates/typed-memory/src/memory.rs	feed_candidates	shell	Enumerates original ordinals and merges the schema and key iterators through schema_first
+rust/crates/typed-memory/src/memory.rs	feed_candidates	shell	Enumerates original ordinals from resume_skip and merges the schema and key iterators through schema_first.
 rust/crates/typed-memory/src/memory.rs	feed_definition	shell	Checks the selected definition with check_series_feed and projection admission
 rust/crates/typed-memory/src/memory.rs	feed_notice	shell	Supplies the affected table and scope to the erased sample notice rule
 rust/crates/typed-memory/src/memory.rs	feed_span	shell	refuses an opening above the head and maps the admitted span to its catalog
@@ -38441,6 +38441,7 @@ rust/crates/typed-memory/src/memory/feeds.rs	new	shell	Starts an empty WholeWind
 rust/crates/typed-memory/src/memory/feeds.rs	project_groups	shell	Looks up retained stamps and passes each projected entry with its original receipt ordinal and byte charge to WholeWindow.
 rust/crates/typed-memory/src/memory/feeds.rs	read_source	shell	Charges the registration, checks witness continuity and drains only the selected source interval.
 rust/crates/typed-memory/src/memory/feeds.rs	record_restore	shell	Checks the admitted marker against the one already held before recording it.
+rust/crates/typed-memory/src/memory/feeds.rs	release_ranges	shell	Projects each held range at the common prefix computed by intersect_source.
 rust/crates/typed-memory/src/memory/feeds.rs	require_native_stamps	shell	Checks the admitted cut and each group against the immutable opening before projection.
 rust/crates/typed-memory/src/memory/feeds.rs	witness_limit	shell	Routes the witness verdict through first_recheck, ready_notice and witness_end and contributes coverage for a rowless witness.
 rust/crates/typed-memory/src/memory/local_receipt.rs	applied_frame	shell	leaves out an expired, a refused and a redacted receipt

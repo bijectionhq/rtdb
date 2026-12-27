@@ -6,6 +6,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Only the resumed commit loses the events named by the cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if commit == after { ordinal } else { 0 }),
+))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.resumeSkip
+pub(crate) fn resume_skip(commit: u64, after: u64, ordinal: usize) -> usize {
+    if after != commit { 0 } else { ordinal }
+}
+
 /// A quiet interval is valid. An empty set of registrations cannot attest to it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (after <= through && through <= head && count > 0),
@@ -72,4 +81,11 @@ fn quiet_windows_restore_boundaries_and_drained_witnesses() {
     assert_eq!(witness_end(4, 3, 8), 4);
     assert_eq!(witness_end(4, 6, 8), 6);
     assert_eq!(witness_end(4, u64::MAX, 8), 8);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_resumed_ordinal_never_skips_the_next_commit() {
+    assert_eq!(resume_skip(5, 5, 3), 3);
+    assert_eq!(resume_skip(6, 5, 3), 0);
 }

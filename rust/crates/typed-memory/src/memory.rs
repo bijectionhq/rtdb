@@ -2145,7 +2145,8 @@ impl MemoryDatabase {
         let after = cursor.version().0;
         match selection {
             FeedSelection::Ordinary(_) | FeedSelection::Derived(_) => Box::new(self.history.range((start, Included(through))).flat_map(move |(&at, entry)| {
-                let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
+                let ordinal = cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize);
+                let skip = feeds::feed_step::resume_skip(at, after, ordinal);
                 entry.feed.iter().enumerate().skip(skip).map(move |(index, event)| {
                     ((at, index as u64 + 1), entry.state.time.expect("a logged change has a system time"), event)
                 })
