@@ -117,10 +117,9 @@ impl SessionSettings {
     pub fn application_name(&self) -> Option<&str> { self.application_name.as_deref() }
     pub(crate) fn traffic_lane(&self) -> Result<rtdb_budget::traffic_lane::TrafficLane> {
         use rtdb_budget::traffic_lane::TrafficLane;
-        match self.user_guc(rtdb_domain::traffic_lane::SETTING) {
-            None => Ok(TrafficLane::Interactive),
-            Some(raw) => TrafficLane::parse(raw).ok_or_else(|| Anomaly::from_code(INVALID_SETTING, "Invalid traffic lane")),
-        }
+        let stated = self.user_guc(rtdb_domain::traffic_lane::SETTING).map(TrafficLane::parse);
+        settings_w29_step::stated(stated, Some(TrafficLane::Interactive))
+            .ok_or_else(|| Anomaly::from_code(INVALID_SETTING, "Invalid traffic lane"))
     }
 
     pub fn user_guc(&self, name: &str) -> Option<&str> { self.user_gucs.get(name).map(String::as_str) }
@@ -425,6 +424,9 @@ mod tests {
         use rtdb_budget::traffic_lane::TrafficLane;
         use rtdb_domain::traffic_lane::SETTING;
         let base = initial();
+        assert_eq!(base.traffic_lane().unwrap(), TrafficLane::Interactive);
+        let invalid = base.clone().with_fact(SETTING, "bad");
+        assert_eq!(invalid.traffic_lane().unwrap_err().code, INVALID_SETTING);
         let bulk = base.clone().set(SETTING, Some("BULK"), &base).unwrap();
         assert_eq!(bulk.traffic_lane().unwrap(), TrafficLane::Bulk);
         assert!(base.clone().set(SETTING, Some("bad"), &base).is_err());
