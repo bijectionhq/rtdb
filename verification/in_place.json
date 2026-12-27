@@ -11569,7 +11569,8 @@
         "rtdb_cell::store_admission::store_admission_step::turns": "rust/crates/cell/src/store_admission_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::admitted": "rust/crates/cell/src/zone_peers_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
-        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs"
+        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs",
+        "rtdb_cell::agent::residency_step::activate_stage_outcome": "rust/crates/cell/src/agent/residency_step.rs"
       },
       "controls": {
         "a_closed_route_takes_a_due": {
@@ -18388,6 +18389,12 @@
           "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
           "find": "    target_hi == due_hi && target_lo == due_lo\n}",
           "replace": "    target_hi == due_hi\n}"
+        },
+        "retire_an_early_index_stage": {
+          "function": "rtdb_cell::agent::residency_step::activate_stage_outcome",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "} else if early_window {\n        ActivateStageOutcome::RetrySoon",
+          "replace": "} else if early_window {\n        ActivateStageOutcome::Retire"
         }
       }
     },
