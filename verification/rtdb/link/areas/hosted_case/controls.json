@@ -1,0 +1,16 @@
+[
+  {
+    "name": "relay_without_family",
+    "file": "rust/crates/conformance/src/hosted.rs",
+    "find": "HostedCase::FamilyMemberRelay => true,",
+    "replace": "HostedCase::FamilyMemberRelay => false,",
+    "theorem": "link_requires_family_spec"
+  },
+  {
+    "name": "omit_owner_lineage",
+    "file": "rust/crates/conformance/src/hosted.rs",
+    "find": "seq![Feature::PendingDuesScope, Feature::RowDueOwnerLineage]",
+    "replace": "seq![Feature::PendingDuesScope]",
+    "theorem": "link_features_spec"
+  }
+]

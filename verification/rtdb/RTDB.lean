@@ -113,6 +113,7 @@ import RTDB.Multi.RootSketches
 import RTDB.Writer.ClaimCut
 import RTDB.Recovery.RootChain
 import RTDB.Serve.DropDeadline
+import RTDB.Serve.HostedCase
 import RTDB.Serve.InheritedRestore
 import RTDB.Serve.ForkBirthRetention
 import RTDB.Serve.Lease

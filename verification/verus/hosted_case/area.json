@@ -1,0 +1,67 @@
+{
+  "summary": "All fourteen hosted cases occur in the roster. Exactly five require a family fixture. Each case reports its ordered feature names, including both secondary capabilities.",
+  "caller_sources": [
+    "rust/crates/conformance/src/lib.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::hosted::HostedCase::requires_family": "rust/crates/conformance/src/hosted.rs",
+    "proof::hosted::HostedCase::features": "rust/crates/conformance/src/hosted.rs",
+    "proof::hosted::roster_complete": "rust/crates/conformance/src/hosted.rs"
+  },
+  "controls": {
+    "hosted_case_relay": {
+      "defect": "Routes a cross-pool relay through the single database fixture.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "find": "| Self::FamilySubjectHits | Self::FamilyMemberRelay)",
+          "replace": "| Self::FamilySubjectHits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "function": "requires_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hosted_case_work": {
+      "defect": "Drops the query plan from refusal work coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "find": "&[\"typed.refusal-query-work\", \"typed.query-work-plan\"]",
+          "replace": "&[\"typed.refusal-query-work\"]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "function": "features",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hosted_case_roster": {
+      "defect": "Repeats the join instead of exercising the unwitnessed read.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "find": "Self::UnwitnessedRead, Self::Join,",
+          "replace": "Self::Join, Self::Join,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "function": "roster_complete",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
