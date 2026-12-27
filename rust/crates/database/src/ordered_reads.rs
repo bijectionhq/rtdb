@@ -332,7 +332,7 @@ impl SeenRangeErase {
 
 /// Resolves a read's position within the published history window.
 pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
-    use crate::read_selector::ReadSelector;
+    use rtdb_attachment::read_selector::ReadSelector;
     let selector = match step::asked(at) {
         Asked::Latest => ReadSelector::latest(),
         Asked::Exact(position) => ReadSelector::exact(Basis::new(head.cut().basis.database_id(), position)),

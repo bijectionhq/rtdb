@@ -119,7 +119,7 @@ pub async fn judged_loss(error: Anomaly, read: &StatementRead) -> Anomaly {
 pub async fn still_reads(database: &DatabaseHandle, lost: &LostFile) -> Result<bool> {
     let head = database.linearizable_head().await?.into_head();
     let lost = file_at_root(u128::from_be_bytes(head.cut().basis.database_id()), u128::from_be_bytes(lost.database), lost)
-        .ok_or_else(|| Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "The lost file belongs to another database than this one"))?;
+        .ok_or_else(|| Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, "The lost file belongs to another database than this one"))?;
     head.reads_file(&lost.table, &lost.file).await
 }
 

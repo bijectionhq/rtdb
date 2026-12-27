@@ -1,8 +1,8 @@
 //! The read demand a pool scales its followers on.
 //!
 //! Every client read a pool node routes reaches [`PoolAdapter::reader`](crate::process) once, after
-//! [`ReadConsistency::of`](rtdb_database::ReadConsistency::of) has decided it is bounded and minted its
-//! [`ReplicaRead`](rtdb_database::ReplicaRead). There, before the node chooses between its pool's follower and its own followed replica, it counts
+//! [`ReadConsistency::of`](rtdb_attachment::read_bound::ReadConsistency::of) has decided it is bounded and minted its
+//! [`ReplicaRead`](rtdb_attachment::read_bound::ReplicaRead). There, before the node chooses between its pool's follower and its own followed replica, it counts
 //! the read ([`PoolReadDemand::place`]), so a read relayed to a follower and one served here count alike.
 //! A head read is counted once at the node that certifies it ([`PoolReadDemand::place_certified`]).
 //! Both contribute to pool demand, and a certified read also widens its database's own follower placement.
@@ -161,7 +161,7 @@ pub(crate) fn register_pool_read_demand(
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_database::ReadConsistency;
+    use rtdb_attachment::read_bound::ReadConsistency;
     use rtdb_observe::{CatalogMetric, CatalogMetrics};
 
     fn origin(relayed: bool) -> RequestOrigin {

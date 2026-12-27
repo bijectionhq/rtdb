@@ -40,10 +40,11 @@ memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
 sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-index/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
 verus = [
-    "logkeeper-effects/verus",
     "logkeeper-contract/verus",
+    "logkeeper-effects/verus",
     "rtdb-adapter-api?/verus",
     "rtdb-adapter-server?/verus",
+    "rtdb-attachment/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -57,6 +58,7 @@ verus = [
     "rtdb-database/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
+    "rtdb-engine/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-core/verus",
@@ -72,8 +74,8 @@ verus = [
     "rtdb-maintenance/verus",
     "rtdb-native-api?/verus",
     "rtdb-pool-feed/verus",
-    "rtdb-engine/verus",
     "rtdb-reclaim-ledger/verus",
+    "rtdb-recovery-proof/verus",
     "rtdb-session/verus",
     "rtdb-sql/verus",
     "rtdb-store/verus",
@@ -85,10 +87,10 @@ verus = [
     "rtdb-value/verus",
     "rtdb-wire/verus",
     "rtdb-writer/verus",
-    "rtdb-recovery-proof/verus",
 ]
 
 [dependencies]
+rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }
 tempfile = { workspace = true, optional = true }

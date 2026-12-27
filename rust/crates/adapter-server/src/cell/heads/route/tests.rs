@@ -128,7 +128,7 @@ async fn pool_feed_is_scoped_to_its_configured_pool() {
 async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads() {
     let fixture = Fixture::with_parts(DueStore::in_memory(), Default::default());
     let database = DatabaseId::from(fixture.bind_with_birth_access("orders", 1, None).await.0);
-    let access = rtdb_database::attached::TenantAccess::for_local(
+    let access = rtdb_attachment::tenant_access::TenantAccess::for_local(
         rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     ).unwrap();
     let denied = DatabaseId::from(fixture.bind_with_birth_access("other", 3, Some(access)).await.0);
@@ -1331,7 +1331,7 @@ async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves()
     let (cell, source, dest) = (Cell::new("cell"), Pool::new("pool"), Pool::new("dest"));
     let ledger = Db(Uuid::from_u128(52));
     records.create_named(&cell, ledger, &NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
         lineage_policy: rtdb_history::lineage::LineagePolicy::Immutable, ..NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.claim_route(&cell, "journal", &source, ledger, true).await.unwrap();
@@ -1427,7 +1427,7 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
     let move_candidate = Db(Uuid::from_u128(61));
     let records = fixture.registers.control_records();
     records.create_named(&cell, move_candidate, &NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
         ..NamedRecord::new("moving", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.claim_route(&cell, "moving", &pool, move_candidate, true).await.unwrap();
@@ -1478,7 +1478,7 @@ async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 
 #[tokio::test]
 async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_grant_that_names_its_birth() {
     use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
-    use rtdb_database::serving::AttachmentAccess;
+    use rtdb_attachment::access::AttachmentAccess;
     use rtdb_history::lineage::BirthStatement;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -1530,7 +1530,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
 #[tokio::test]
 async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant() {
     use rtdb_cell_due::{database_dues::DatabaseDue, due_queue::DueMarker};
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_row_deadlines::{DueTarget, EventTimer, TimerId};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -1568,7 +1568,7 @@ async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant()
 #[tokio::test]
 async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent_before_the_attach() {
     use rtdb_cell_records::records::ForkSource;
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1620,7 +1620,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     use rtdb_cell_records::records::{
         DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase, DropCoverage, DropStatement,
     };
-    use rtdb_database::serving::AttachmentAccess;
+    use rtdb_attachment::access::AttachmentAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::end_order::{DropOrdered, EndOrder};
 
@@ -2377,7 +2377,7 @@ async fn capable_head(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db
 
 #[tokio::test]
 async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id() {
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_trust::capability::{Coverage, DUE_TICKET_MICROS, LabelCoverage};
     use rtdb_value::scope::ScopeGrant;
 
@@ -2942,7 +2942,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let dest_logs = fixture.add_destination(&dest_pool);
     let dest_born = dest_logs.database(born_in_dest.0);
     fixture.registers.control_records().create_named(&cell, born_in_dest, &NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::Open), ..NamedRecord::new("born-dest", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open), ..NamedRecord::new("born-dest", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     fixture.registers.control_records().claim_route(&cell, "born-dest", &dest_pool, born_in_dest, true).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
@@ -3136,7 +3136,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 #[tokio::test]
 async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_root_of_the_chain() {
     use proto::{table_storage_totals_entry::Outcome as TotalsOutcome, retained_footprint_entry::Outcome as FootprintOutcome};
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -3392,7 +3392,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
     let within = |ordinal: u128| (u128::from(b'a') << 120) | ordinal;
     let idle = fixture.create("idle", within(1)).await;
     let outside = fixture.create("outside", u128::from(b'c') << 120).await;
-    let hidden = fixture.bind_with_birth_access("hidden", within(2), Some(rtdb_database::attached::TenantAccess::Hidden)).await;
+    let hidden = fixture.bind_with_birth_access("hidden", within(2), Some(rtdb_attachment::tenant_access::TenantAccess::Hidden)).await;
     fixture.born(hidden, &empty_root()).await.unwrap();
     let late = Db(Uuid::from_u128(within(3)));
 

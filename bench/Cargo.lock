@@ -3287,6 +3287,7 @@ dependencies = [
  "parking_lot",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-attachment",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-cell",
@@ -3338,6 +3339,16 @@ dependencies = [
  "flatbuffers",
  "lz4_flex",
  "zstd",
+]
+
+[[package]]
+name = "rtdb-attachment"
+version = "0.1.0"
+dependencies = [
+ "rtdb-domain",
+ "rtdb-history",
+ "rtdb-value",
+ "serde",
 ]
 
 [[package]]
@@ -3492,6 +3503,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-durable",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
@@ -3620,9 +3632,9 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-blob",
  "rtdb-crypto",
- "rtdb-database",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erasure",
@@ -3756,6 +3768,7 @@ dependencies = [
  "futures",
  "imbl",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
@@ -4310,6 +4323,7 @@ dependencies = [
  "regex",
  "rtdb-adapter-api",
  "rtdb-adapter-server",
+ "rtdb-attachment",
  "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
@@ -4640,6 +4654,7 @@ dependencies = [
  "http",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-attachment",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
@@ -5170,6 +5185,7 @@ dependencies = [
  "ciborium",
  "futures",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-database",

@@ -168,7 +168,7 @@ fn fork_conflict() -> Anomaly {
 }
 
 fn not_parked(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
+    Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -2898,7 +2898,7 @@ mod tests {
             advance_head(&store, &log, rollable).await;
             assert!(!heads.ends_from_hot(db, rollable.0, &evidence, unmarked()).await.unwrap());
             let refused = heads.drop_selected(db, rollable.0, evidence.clone(), unmarked()).await.unwrap_err();
-            assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
+            assert_eq!(refused.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
 
             let last = HeadVersion(u64::MAX - 2);
             advance_head(&store, &log, last).await;

@@ -196,7 +196,8 @@ async fn forwarded_handshakes_refuse_unverified_placements_and_native_refuses_th
 async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_writer_catalog() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
-    use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector, read_tokens::ReadTokens};
+    use rtdb_database::{read_progress::InflightBasis, read_tokens::ReadTokens};
+    use rtdb_attachment::read_selector::ReadSelector;
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
     use rtdb_session::serving::Attachment;
     use rtdb_value::scope::ScopeGrant;
@@ -232,7 +233,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             self.inner.read_tokens()
         }
 
-        async fn admit(&self, at: rtdb_database::read_selector::ReadSelector, now: Timestamp, cancel: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
+        async fn admit(&self, at: rtdb_attachment::read_selector::ReadSelector, now: Timestamp, cancel: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
             self.opens.fetch_add(1, Ordering::Relaxed);
             self.inner.admit(at, now, cancel).await
         }
@@ -269,7 +270,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         target: ExactReplicaTarget {
             database: "replica-only".into(), id, birth_key: id.to_vec(),
             cell: "cell".to_owned().try_into().unwrap(), pool: "pool".to_owned().try_into().unwrap(),
-            access: rtdb_database::serving::AttachmentAccess::Open, installation, instance,
+            access: rtdb_attachment::access::AttachmentAccess::Open, installation, instance,
         },
         storage: driver.placed().files().clone(),
         read: counted.clone(),
@@ -657,7 +658,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             self.inner.placed().clear_erased_since(basis, cancellation).await
         }
 
-        async fn admit(&self, at: rtdb_database::read_selector::ReadSelector, now: Timestamp, cancellation: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
+        async fn admit(&self, at: rtdb_attachment::read_selector::ReadSelector, now: Timestamp, cancellation: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
             self.inner.query().admit(at, now, cancellation).await
         }
 
@@ -703,7 +704,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         target: ExactReplicaTarget {
             database: "replica-only".into(), id: *database.as_bytes(), birth_key: database.as_bytes().to_vec(),
             cell: "cell".to_owned().try_into().unwrap(), pool: "pool".to_owned().try_into().unwrap(),
-            access: rtdb_database::serving::AttachmentAccess::Open, installation, instance: attached_instance,
+            access: rtdb_attachment::access::AttachmentAccess::Open, installation, instance: attached_instance,
         },
         read: fenced.clone(),
         storage: storage.clone(),
@@ -867,7 +868,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
         fn capability_scope(&self) -> Option<(&str, &[u8])> { self.inner.placed().capability_scope() }
         fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.inner.placed().read_tokens() }
 
-        async fn admit(&self, at: rtdb_database::read_selector::ReadSelector, now: Timestamp, cancellation: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
+        async fn admit(&self, at: rtdb_attachment::read_selector::ReadSelector, now: Timestamp, cancellation: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
             self.inner.query().admit(at, now, cancellation).await
         }
 
@@ -910,7 +911,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
             target: ExactReplicaTarget {
                 database: "replica-only".into(), id, birth_key: id.to_vec(),
                 cell: "cell".to_owned().try_into().unwrap(), pool: "pool".to_owned().try_into().unwrap(),
-                access: rtdb_database::serving::AttachmentAccess::Open, installation: uuid::Uuid::new_v4(), instance: uuid::Uuid::new_v4(),
+                access: rtdb_attachment::access::AttachmentAccess::Open, installation: uuid::Uuid::new_v4(), instance: uuid::Uuid::new_v4(),
             },
             read: Arc::new(HeldFrame { inner, issuer, then, frames: AtomicUsize::new(0) }),
             storage,
@@ -2700,7 +2701,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let head = database
         .serving()
         .query()
-        .admit(rtdb_database::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
+        .admit(rtdb_attachment::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
         .cut()
@@ -2867,7 +2868,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let head = database
         .serving()
         .query()
-        .admit(rtdb_database::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
+        .admit(rtdb_attachment::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
         .cut()
@@ -2994,7 +2995,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let admission = rtdb_session::ServiceAdmission::new(node.clone());
         let admitted = admission.admit_database(&caller, &database, Right::Read, &cancel).unwrap();
         let view = admitted.query(
-            rtdb_database::read_selector::ReadSelector::linearizable(),
+            rtdb_attachment::read_selector::ReadSelector::linearizable(),
             None, node.now(),
         ).await.unwrap();
         let context = node.admit_cell_statement(

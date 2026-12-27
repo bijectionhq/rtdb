@@ -15,14 +15,15 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
 use std::sync::Arc;
 
-use rtdb_database::{DatabaseHandle, ReplicaRead};
+use rtdb_database::DatabaseHandle;
+use rtdb_attachment::read_bound::ReplicaRead;
 use crate::cut_views::CutViews;
 use crate::followers::{Followers, StandingScope, open_pool_follower};
 use crate::fresh::FreshProbes;
 use crate::lifecycle::placed_caller::covers_pool;
 use rtdb_database::read_capture::{CapturedHead, UnopenedHead};
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
-use rtdb_database::serving::AttachmentAccess;
+use rtdb_attachment::access::AttachmentAccess;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::records::{NamePlace, NameRecord, RouteRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
@@ -372,7 +373,7 @@ impl HomeRoute {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_database::ReadConsistency;
+    use rtdb_attachment::read_bound::ReadConsistency;
     use rtdb_store::register::RegisterStore;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
@@ -521,7 +522,7 @@ mod tests {
     #[tokio::test]
     async fn pool_admission_hides_absent_unprovisioned_and_unauthorized_databases_equally() {
         use rtdb_cell_records::records::NamedRecord;
-        use rtdb_database::attached::TenantAccess;
+        use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
         let scope = CellLogs::scope();
@@ -554,7 +555,7 @@ mod tests {
     #[tokio::test]
     async fn a_name_that_left_the_pool_is_moved_or_under_way_and_gone_only_without_its_birth_record() {
         use rtdb_cell_records::records::{NamedRecord, RouteClaim};
-        use rtdb_database::attached::TenantAccess;
+        use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
         let scope = CellLogs::scope();
@@ -595,7 +596,7 @@ mod tests {
     #[tokio::test]
     async fn a_name_that_no_birth_bound_is_gone_once_the_head_of_its_database_ended() {
         use rtdb_cell_records::records::NamedRecord;
-        use rtdb_database::attached::TenantAccess;
+        use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
         let scope = CellLogs::scope();
@@ -622,7 +623,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_capability_addresses_a_database_by_its_id_and_an_id_is_never_a_binding() {
         use rtdb_cell_records::records::NamedRecord;
-        use rtdb_database::attached::TenantAccess;
+        use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
         let scope = CellLogs::scope();

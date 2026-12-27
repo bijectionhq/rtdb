@@ -40,10 +40,9 @@ pub mod names { pub use crate::carried::CellName; }
 pub mod tenant { pub use crate::carried::{ExplicitCeilings, TenantMember, TenantSelectors}; }
 pub mod lineage { pub use crate::carried::Audience; }
 
-#[path = "../../../rust/crates/database/src/attached/tenant_access.rs"]
+#[path = "../../../rust/crates/attachment/src/tenant_access.rs"]
 mod tenant_access;
-mod attached { pub use crate::tenant_access::TenantAccess; }
-#[path = "../../../rust/crates/database/src/serving/access.rs"]
+#[path = "../../../rust/crates/attachment/src/access.rs"]
 mod access;
 #[path = "../../../rust/crates/database/src/serving/role.rs"]
 mod role;

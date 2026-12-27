@@ -17,9 +17,9 @@ impl rtdb_observe::CatalogMetrics for Placed {
 
 /// Attaches a reader of `db_id` to `node` as `name`, as a writer of the tenure `writer_epoch` places it.
 async fn attach(node: &Node, cell: &HostedCell, name: &str, db_id: Uuid, writer_epoch: u64) -> Arc<Database> {
-    let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.reader(db_id).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+    let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.reader(db_id).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)));
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
-    let placement = rtdb_database::attached::AttachmentGeneration { database: db_id.into(), writer_epoch };
+    let placement = rtdb_attachment::placement::AttachmentGeneration { database: db_id.into(), writer_epoch };
     node.attach_hosted(name.into(), serving, placement, permit).await.unwrap()
 }
 
@@ -82,7 +82,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let admitted = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
-    let query = admitted.query(rtdb_database::read_selector::ReadSelector::latest(), Some(node.now()), node.now()).await.unwrap();
+    let query = admitted.query(rtdb_attachment::read_selector::ReadSelector::latest(), Some(node.now()), node.now()).await.unwrap();
     assert!(query.claim.is_none());
 
     let _reopen = node.reopen("tenant");
@@ -122,10 +122,10 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     cell.create(id).await;
     let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(
         rtdb_database::DatabaseHandle::open(Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory),
-    ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+    ).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)));
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
     let database = node.attach_hosted("tenant".into(), serving,
-        rtdb_database::attached::AttachmentGeneration { database: id.into(), writer_epoch: 1 }, permit).await.unwrap();
+        rtdb_attachment::placement::AttachmentGeneration { database: id.into(), writer_epoch: 1 }, permit).await.unwrap();
 
     let cancellation = CancellationToken::new();
     let writer = database.serving().write();

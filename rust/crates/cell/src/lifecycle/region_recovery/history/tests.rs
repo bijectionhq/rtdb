@@ -552,7 +552,7 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
     assert_eq!(binding.birth.lineage_policy, LineagePolicy::Mutable);
     assert_eq!(binding.birth.custody, rtdb_history::disposal::Custody::Managed);
     assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");
-    assert!(matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed));
+    assert!(matches!(binding.access, rtdb_attachment::access::AttachmentAccess::Closed));
     assert_eq!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap().value.pool, Pool::new("partner"));
     assert!(binding.birth.inherits_founder(), "the replacement inherits the source's family founder");
 }

@@ -1,11 +1,10 @@
 //! Refusal and anomaly codes raised by a placed database and its catalog.
 
-use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{Anomaly, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
 
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));
 pub const ANSWER_EGRESS: Code = Code::new("rtdb.cell/answer-egress", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CATALOG_ALLOCATION: Code = Code::new("rtdb.node/catalog-allocation", Kind::Incorrect(IncorrectKind::Invalid));
-pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held", Kind::Route(RouteRefusal::NotHere { redirect: None }));
 pub const DB_EXISTS: Code = Code::new("rtdb.cell/db-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const FOLLOWER_SOURCE: Code = Code::new("rtdb/follower-source", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const MULTI_ATTACHMENT: Code = Code::new("rtdb/multi-attachment", Kind::Incorrect(IncorrectKind::Invalid));

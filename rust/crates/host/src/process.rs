@@ -520,9 +520,9 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     /// never comes here: the data service sends it to the writer ([`rtdb_adapter_server::data::adapter::AdapterIngress::writer`]).
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
-        read: rtdb_database::ReplicaRead,
+        read: rtdb_attachment::read_bound::ReplicaRead,
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
-        if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) {
+        if matches!(read.cut(), rtdb_attachment::read_bound::ReplicaCut::Certified(_)) {
             return Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "Only a read follower serves a certified read"));
         }
         let agent = self.agent()?;
@@ -555,7 +555,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
             .with_capability_scope(self.pool.clone(), feed_key);
         Ok(Some(rtdb_adapter_server::data::adapter::SuspendedReader {
             attachment: Arc::new(attachment),
-            read: rtdb_database::ReplicaRead::from_read_index(head.cut().basis),
+            read: rtdb_attachment::read_bound::ReplicaRead::from_read_index(head.cut().basis),
             hold: Box::new(qos_lease),
         }))
     }
@@ -697,8 +697,8 @@ impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
 #[cfg(feature = "servers")]
 pub(crate) async fn followed_attachment(
     reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
-    read: &rtdb_database::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
-    access: rtdb_database::serving::AttachmentAccess,
+    read: &rtdb_attachment::read_bound::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
+    access: rtdb_attachment::access::AttachmentAccess,
 ) -> Result<Arc<rtdb_database::serving::HostedDatabase>> {
     let feed_key = reads.feed_key(db_id).await?;
     Ok(Arc::new(
@@ -1616,7 +1616,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        _: rtdb_database::ReplicaRead,
+        _: rtdb_attachment::read_bound::ReplicaRead,
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let starting = || Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting");
         let reads = self.reads.get().ok_or_else(starting)?;

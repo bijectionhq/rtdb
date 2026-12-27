@@ -6,7 +6,7 @@ mod audience_step;
 
 use uuid::Uuid;
 
-use rtdb_database::serving::AttachmentAccess;
+use rtdb_attachment::access::AttachmentAccess;
 use rtdb_domain::tenant::TenantMember;
 
 use audience_step::Reader;

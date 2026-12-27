@@ -26,10 +26,8 @@ use rtdb_adapter_api::{DataClient, data::v1 as data, typed};
 use rtdb_adapter_server::data::service::DataRoutes;
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_cell::seat::Seat;
-use rtdb_database::{
-    attached::{AttachmentGeneration, TenantAccess},
-    serving::{AttachmentAccess, HostedDatabase},
-};
+use rtdb_attachment::{placement::AttachmentGeneration, tenant_access::TenantAccess, access::AttachmentAccess};
+use rtdb_database::serving::HostedDatabase;
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;

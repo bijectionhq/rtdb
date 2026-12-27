@@ -2718,7 +2718,7 @@ async fn rolled_past(node: &Node, db: Db, from: SegmentId) -> SegmentId {
         // the node reopens the database on the new segment finds no writer: a client recovers or retries each.
         if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
             assert!(
-                [rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, rtdb_database::errors::DATABASE_NOT_HELD].contains(&error.code)
+                [rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, rtdb_attachment::errors::DATABASE_NOT_HELD].contains(&error.code)
                     || roll_refusal(&error),
                 "{error:?}"
             );
@@ -3414,7 +3414,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     match second.fresh_read(db, &IDS).await {
         Ok((during, ..)) => assert!(during >= k2, "a fresh read during the failover never answers stale: {during:?} >= {k2:?}"),
         Err(refused) => assert!(
-            refused.code == rtdb_database::errors::DATABASE_NOT_HELD
+            refused.code == rtdb_attachment::errors::DATABASE_NOT_HELD
                 || [rtdb_value::error::NOT_HELD, "rtdb.cell/unknown-db"].contains(&refused.code.name),
             "a node that does not serve D, or cannot confirm its head, refuses: {refused:?}",
         ),
@@ -4602,7 +4602,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
     let (records, cell_name) = (node.registers().control_records(), rtdb_cell_records::records::Cell::new(support::CELL));
     let unopened = Db(uuid::Uuid::new_v4());
     records.create_named(&cell_name, unopened, &NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
         ..NamedRecord::new("unopened", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let source = records.require_rebuildable(&cell_name, parent).await.unwrap();

@@ -17,8 +17,8 @@ use super::{
     head_choice::{InstantHead, instant_head, same_masks},
     read_capture::{self, UnopenedHead},
     read_files::DatabaseFiles,
-    read_selector::{ReadPoint, ReadSelector},
 };
+use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
 
 /// A read the cell admitted: a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one
 /// version. Binding reads its catalog unloaded; a statement opens exactly the stored tables it scans.

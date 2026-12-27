@@ -17,11 +17,9 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_database::scope_filter::{admit_scoped, event_visible, project_event_at_cut, scope_column_at_cut};
 use rtdb_database::read_files::{DatabaseFiles, ScopedCut};
 use rtdb_value::scope::ScopeFilter;
-use {
-    rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_budget::memory::MemoryBudget,
-    rtdb_database::read_selector::ReadSelector,
-};
+use rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_attachment::read_selector::ReadSelector;
 
 use crate::AdmittedQuery;
 use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, FeedStop, PageEnd, append_change_rows, cursor_expired, first_stop, page_end, table_dropped, table_images};

@@ -235,7 +235,7 @@ fn writer_wrote_nothing<T>(answer: &Result<T>) -> bool {
 }
 
 fn not_held(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: this node does not write it"))
+    Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db}: this node does not write it"))
 }
 
 fn ended(db: Db) -> Anomaly {

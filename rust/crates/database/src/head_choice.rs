@@ -10,7 +10,7 @@ use vstd::prelude::*;
 
 use rtdb_value::coord::Cut as Basis;
 
-use crate::read_selector::{ReadPoint, ReadSelector};
+use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
 
 #[cfg(verus_keep_ghost)]
 verus! {

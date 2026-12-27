@@ -990,7 +990,7 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
         "an audience recorded by name alone does not decode");
     let tenant = serde_json::from_str::<TenantAccess>(wire).unwrap();
     assert_eq!(serde_json::to_string(&tenant).unwrap(), wire);
-    let access = rtdb_database::serving::AttachmentAccess::from_birth(
+    let access = rtdb_attachment::access::AttachmentAccess::from_birth(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), tenant,
     );
     assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "ada", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));

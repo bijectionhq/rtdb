@@ -24,8 +24,6 @@ pub mod read_capture;
 mod read_capture_step;
 pub mod read_files;
 pub mod read_progress;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod read_selector;
 pub mod read_tokens;
 pub mod resolution;
 pub mod retained_batches;
@@ -39,7 +37,7 @@ mod head_choice;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_source;
 mod read;
-pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};
+pub use read::{MinCut, ReadAdmission};
 #[cfg(test)]
 mod read_residency_tests;
 mod view_cache;
@@ -63,9 +61,9 @@ use self::{
     head_source::Source,
     read_capture::UnopenedHead,
     read_progress::{AppliedProgress, MirrorEvidence},
-    read_selector::ReadSelector,
     view_cache::FreshViewCoalescer,
 };
+use rtdb_attachment::read_selector::ReadSelector;
 
 /// Rechecks the current scope of a pool reader against its placement authority.
 #[async_trait::async_trait]
@@ -411,6 +409,6 @@ fn not_held(error: Anomaly) -> Anomaly {
     let no_writer = lost_writer(&error);
     match handle_step::kept_refusal(error, no_writer) {
         Some(error) => error,
-        None => Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, "This node no longer holds the database"),
+        None => Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, "This node no longer holds the database"),
     }
 }

@@ -208,7 +208,7 @@ impl LifecycleApi {
         let realm = self.administrator_realm().map_err(|error| refusal(&error))?;
         let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
         let Some(binding) = binding else { return Ok(Acts::Operator) };
-        let named = matches!(binding.access, rtdb_database::serving::AttachmentAccess::Restricted { .. })
+        let named = matches!(binding.access, rtdb_attachment::access::AttachmentAccess::Restricted { .. })
             && actor.member_in(&realm).is_some_and(|member| binding.access.admits(Some(member)));
         match (named, binding.birth.custody) {
             (true, _) => Ok(Acts::Custodian),

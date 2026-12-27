@@ -28,3 +28,21 @@ impl AttachmentGeneration {
         self.writer_epoch == earlier.writer_epoch && self.database.same(earlier.database)
     }
 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::AttachmentGeneration;
+
+    #[test]
+    fn a_placement_is_continued_exactly_within_its_own_tenure() {
+        let placements = [1, 2].map(uuid::Uuid::from_u128).into_iter()
+            .flat_map(|database| (1..=3).map(move |writer_epoch| AttachmentGeneration { database: database.into(), writer_epoch }))
+            .collect::<Vec<_>>();
+        for session in &placements {
+            for current in &placements {
+                let one_tenure = (current.database, current.writer_epoch) == (session.database, session.writer_epoch);
+                assert_eq!(current.continues(session), one_tenure, "{current:?} over {session:?}");
+            }
+        }
+    }
+}

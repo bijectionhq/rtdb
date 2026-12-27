@@ -108,7 +108,7 @@ pub(super) fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
 }
 
 fn written_elsewhere(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))
+    Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))
 }
 
 #[async_trait]

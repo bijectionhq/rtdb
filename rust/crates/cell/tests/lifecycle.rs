@@ -558,7 +558,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         let address = x.log.database(db.0).db.clone();
         logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
         let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
+        assert_eq!(refused.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
         assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
 
         logs.advance_head(&address, HeadVersion(u64::MAX - 2)).await;
@@ -566,7 +566,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         if elsewhere {
             advertise(&registers, &p, &log_member(key(1)), key(1)).await;
             let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
-            assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
+            assert_eq!(routed.code, rtdb_attachment::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
             assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
             expire(&registers, &p, &log_member(key(1))).await;
         }
@@ -809,7 +809,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
     let name = DatabaseName::parse("n").unwrap();
     let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
-    assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD);
+    assert_eq!(routed.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
     assert_eq!(head(&x.log, db).await.version, HeadVersion(u64::MAX - 2));
 
     x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect("the writer's node parks, then ends");

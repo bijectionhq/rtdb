@@ -19,7 +19,7 @@ use rtdb_catalog::TrieCatalog;
 use rtdb_catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
-use rtdb_database::attached::AttachmentGeneration;
+use rtdb_attachment::placement::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
 use logkeeper_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
@@ -238,7 +238,7 @@ impl Placed {
         // attachments' ServedLogs from fencing each other while giving every restart a fresh failover node.
         let writer_node = u8::try_from((epoch - 1).rem_euclid(240) + 1).unwrap();
         let seat = Arc::new(Seat::new(self.open_writer_with_retry(db_id, writer_node).await));
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
         let placement = AttachmentGeneration { database: db_id.into(), writer_epoch: u64::try_from(epoch).unwrap() };
         let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();

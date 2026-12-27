@@ -3,12 +3,14 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit, AttachmentGeneration, Reopen};
+use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit, Reopen};
+use rtdb_attachment::placement::AttachmentGeneration;
 use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings, Unguarded};
-use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles, read_selector::ReadSelector};
+use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles};
+use rtdb_attachment::read_selector::ReadSelector;
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, scope::ScopeFilter, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -437,7 +439,7 @@ fn same_serving_attachment(
     if node_step::is_requested(same_placement, same_driver) {
         Ok(database)
     } else {
-        Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another database is attached at this name"))
+        Err(Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, "Another database is attached at this name"))
     }
 }
 
@@ -606,7 +608,7 @@ impl rtdb_database::attached::LocalAttachments for Node {
 
     async fn attach(
         &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: AttachmentGeneration, permit: AttachmentOpenPermit,
-        access: rtdb_database::serving::AttachmentAccess, pool: String, feed_key: Vec<u8>,
+        access: rtdb_attachment::access::AttachmentAccess, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(self.memory()))
             .with_attachment_access(access)

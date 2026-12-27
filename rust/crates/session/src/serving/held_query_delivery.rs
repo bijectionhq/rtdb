@@ -6,7 +6,8 @@ use held_query_delivery_step as step;
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_database::attached::{LocalCatalog, AttachmentGeneration};
+use rtdb_database::attached::LocalCatalog;
+use rtdb_attachment::placement::AttachmentGeneration;
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_value::error::Result;
@@ -62,7 +63,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
                 return Ok(current);
             }
             if !self.catalog.reopen_settled(&self.name, token, deadline).await {
-                return Err(rtdb_database::attached::not_held(&self.name));
+                return Err(rtdb_attachment::errors::not_held(&self.name));
             }
         }
     }

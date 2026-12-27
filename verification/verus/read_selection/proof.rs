@@ -23,17 +23,17 @@ mod carried {
 }
 use carried::{Followed, UnopenedHead};
 
-#[path = "../../../rust/crates/database/src/read_selector.rs"]
+#[path = "../../../rust/crates/attachment/src/read_selector.rs"]
 mod read_selector;
 #[path = "../../../rust/crates/database/src/head_source.rs"]
 mod head_source;
 #[path = "../../../rust/crates/database/src/attached/open_limit.rs"]
 mod open_limit;
-#[path = "../../../rust/crates/database/src/attached/placement.rs"]
+#[path = "../../../rust/crates/attachment/src/placement.rs"]
 mod placement;
 #[path = "../../../rust/crates/database/src/replica/quorum_proof.rs"]
 mod quorum_proof;
-#[path = "../../../rust/crates/database/src/read/bound.rs"]
+#[path = "../../../rust/crates/attachment/src/read_bound.rs"]
 mod bound;
 #[path = "../../../rust/crates/database/src/ordered_reads/erase_line.rs"]
 mod erase_line;

@@ -5,15 +5,9 @@ mod catalog_step;
 mod driver;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod open_limit;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod placement;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod tenant_access;
 
 pub use driver::{LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit};
 pub use open_limit::placed_opens_for;
-pub use placement::AttachmentGeneration;
-pub use tenant_access::TenantAccess;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -21,6 +15,8 @@ use imbl::OrdMap;
 use parking_lot::RwLock;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use tokio::sync::Notify;
+
+use rtdb_attachment::{access::AttachmentAccess, errors::not_held, placement::AttachmentGeneration};
 
 use crate::DatabaseHandle;
 
@@ -166,16 +162,13 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
 }
 
-/// The attachment left this node, as at a planned move. The database itself may be served elsewhere.
-pub fn not_held(name: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("This node no longer holds {name}")).with_context("db-name", name.into())
-}
-
 fn no_database(name: &str) -> Anomaly { Anomaly::from_code(crate::errors::NO_SUCH_DB, "Database does not exist").with_context("db-name", name.into()) }
 
 #[cfg(test)]
 mod placement_tests {
-    use super::{Arc, AttachmentGeneration, LocalAttachment, LocalCatalog};
+    use rtdb_attachment::placement::AttachmentGeneration;
+
+    use super::{Arc, LocalAttachment, LocalCatalog};
 
     struct Attachment(Arc<AttachmentGeneration>);
 
@@ -256,19 +249,6 @@ mod placement_tests {
         drop(claim);
         assert!(!catalog.database("orders").unwrap().attachment_generation().continues(&before));
     }
-
-    #[test]
-    fn a_placement_is_continued_exactly_within_its_own_tenure() {
-        let placements = [1, 2].map(uuid::Uuid::from_u128).into_iter()
-            .flat_map(|database| (1..=3).map(move |writer_epoch| AttachmentGeneration { database: database.into(), writer_epoch }))
-            .collect::<Vec<_>>();
-        for session in &placements {
-            for current in &placements {
-                let one_tenure = (current.database, current.writer_epoch) == (session.database, session.writer_epoch);
-                assert_eq!(current.continues(session), one_tenure, "{current:?} over {session:?}");
-            }
-        }
-    }
 }
 
 /// Conservative memory allowance for an open database's retained metadata and live state.
@@ -276,15 +256,6 @@ mod placement_tests {
 pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
 
 const _: () = assert!(open_limit::PLACED_OPEN_FOOTPRINT == 8 * AWAKE_IDLE_FOOTPRINT);
-
-impl TenantAccess {
-    pub fn for_local(
-        realm: rtdb_domain::names::CellName, subject: &str, incarnation: rtdb_domain::tenant::AccountIncarnation,
-    ) -> Result<Self> {
-        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, incarnation, None)
-            .map(|identities| Self::restricted(identities, rtdb_domain::tenant::ExplicitCeilings::NONE))
-    }
-}
 
 /// Publishes writer attachments in the local serving catalog and owns its open reservations.
 #[async_trait::async_trait]
@@ -297,7 +268,7 @@ pub trait LocalAttachments: Send + Sync {
 
     async fn attach(
         &self, name: String, handle: Arc<DatabaseHandle>, placement: AttachmentGeneration, permit: AttachmentOpenPermit,
-        access: crate::serving::AttachmentAccess, pool: String, feed_key: Vec<u8>,
+        access: AttachmentAccess, pool: String, feed_key: Vec<u8>,
     ) -> Result<()>;
 
     async fn detach(&self, name: String) -> Result<()>;

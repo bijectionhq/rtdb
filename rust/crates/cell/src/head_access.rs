@@ -8,7 +8,7 @@ use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, ended::HeadEnd, head_annex::{ControlKind, HeadAnnex}, refusal::is_retired_unborn, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::Cell;
-use rtdb_database::serving::AttachmentAccess;
+use rtdb_attachment::access::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::{frame_header::FrameCoordinates, lineage::ForkBirthProof};
@@ -1106,7 +1106,7 @@ pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }
 #[cfg(test)]
 mod tests {
     use rtdb_cell_records::records::{NameRecord, NamedRecord};
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
 
     use super::*;
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};

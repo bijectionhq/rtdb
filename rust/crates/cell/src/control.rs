@@ -228,7 +228,7 @@ fn unexpected_peer_read() -> Anomaly {
 /// The birth that a create asks for, as far as its founder authority depends on it.
 struct FounderBirth<'a> {
     name: &'a DatabaseName,
-    access: &'a rtdb_database::attached::TenantAccess,
+    access: &'a rtdb_attachment::tenant_access::TenantAccess,
     statement: &'a rtdb_history::lineage::BirthStatement,
     claim: IdClaim,
 }
@@ -548,7 +548,7 @@ impl ControlPlane {
                 stale_work_bound_micros: request.stale_work_bound_micros,
                 held_until_micros: Some(Provisioned::held_from(now)),
             }),
-            birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
+            birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
             ..NamedRecord::new(request.name.as_str(), request.statement)
         };
         self.desk.reserve_birth(&pool, db, &record).await?;

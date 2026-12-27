@@ -7,7 +7,7 @@ use genesis_w34_step::{Name, Need, Progress};
 
 use std::collections::BTreeSet;
 
-use rtdb_database::attached::TenantAccess;
+use rtdb_attachment::tenant_access::TenantAccess;
 use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, RegisterKey, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::PoolName;

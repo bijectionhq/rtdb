@@ -15,7 +15,8 @@ use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverloa
 use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
 use crate::residency::visit_step::{Owed, Pauses, SeatUse, crowded_pause, next_visit, park_at};
-use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
+use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit};
+use rtdb_attachment::placement::AttachmentGeneration;
 use rtdb_maintenance::jobs::{JobDispatcher, ReceiptWork};
 use tokio::{sync::watch::Receiver, time::Instant};
 use tokio_util::sync::CancellationToken;

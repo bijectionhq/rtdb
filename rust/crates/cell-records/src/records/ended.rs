@@ -1,7 +1,7 @@
 //! What stays of a database after disposal deleted its birth record: how it ended, for whoever its birth admitted and for
 //! whoever reaches the database it was forked from.
 
-use rtdb_database::serving::AttachmentAccess;
+use rtdb_attachment::access::AttachmentAccess;
 use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{TenantMember, TenantSelector}};
 
 use super::*;

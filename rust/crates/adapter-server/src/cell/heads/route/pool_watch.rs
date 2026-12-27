@@ -1242,7 +1242,7 @@ mod audience_tests {
         let reader = feed_range_reader(&fixture, store).await;
         let ranges = [FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let admitted = fixture.create("admitted", within(1)).await;
-        let foreign = fixture.bind_with_birth_access("foreign", within(2), Some(rtdb_database::attached::TenantAccess::Hidden)).await;
+        let foreign = fixture.bind_with_birth_access("foreign", within(2), Some(rtdb_attachment::tenant_access::TenantAccess::Hidden)).await;
         fixture.born(foreign, &empty_root()).await.unwrap();
 
         let (node, watch) = (&fixture.heads, fixture.heads.pool_watch.as_ref().unwrap());

@@ -8,7 +8,7 @@ use vstd::prelude::*;
 use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{ExplicitCeilings, TenantMember, TenantSelectors}};
 use rtdb_history::lineage::Audience;
 
-use crate::attached::TenantAccess;
+use crate::tenant_access::TenantAccess;
 
 /// Access to one published attachment.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]

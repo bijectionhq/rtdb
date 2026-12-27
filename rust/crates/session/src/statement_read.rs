@@ -371,7 +371,7 @@ impl Session {
             timezone: self.state.effective_timezone().to_owned(),
             search_path: self.state.settings().search_path().to_vec(),
         };
-        let selector = Some(rtdb_database::read_selector::ReadSelector::exact(cut));
+        let selector = Some(rtdb_attachment::read_selector::ReadSelector::exact(cut));
         let read = self
             .query_admission_at(&basis, selector, cancellation)
             .await?
@@ -386,7 +386,7 @@ impl Session {
         &mut self, basis: &QueryBasis<QueryCapture<Database>>, cut: Option<Cut>, cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
         let claims = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let selector = cut.map(rtdb_database::read_selector::ReadSelector::exact);
+        let selector = cut.map(rtdb_attachment::read_selector::ReadSelector::exact);
         let read = self.query_admission_at(basis, selector, cancellation).await?;
         Ok(StatementAdmission { read, claims })
     }

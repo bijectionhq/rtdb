@@ -171,7 +171,7 @@ impl Seats {
             ParentAnswer::Forkable => Ok((observed, moving)),
             ParentAnswer::Ended => Err(Anomaly::gone(format!("{parent} has ended"))),
             ParentAnswer::AskWriter => Err(Anomaly::from_code(
-                rtdb_database::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork"),
+                rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork"),
             )),
         }
     }

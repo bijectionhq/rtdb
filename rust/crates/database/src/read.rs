@@ -1,8 +1,5 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod bound;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
-pub use bound::{ReadConsistency, ReplicaCut, ReplicaRead};
 
 use std::sync::Arc;
 
@@ -140,7 +137,7 @@ impl DatabaseHandle {
     pub async fn confirm_head_read_captured(&self) -> Result<UnopenedHead> {
         if !self.is_seat() {
             return Err(Anomaly::from_code(
-                crate::errors::DATABASE_NOT_HELD,
+                rtdb_attachment::errors::DATABASE_NOT_HELD,
                 "A followed replica serves only a read bounded by a min cut or an exact position; a head read goes to the writer",
             ));
         }
@@ -255,30 +252,6 @@ fn follower_unavailable() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_read_naming_no_cut_is_linearizable() {
-        assert_eq!(ReadConsistency::of(None, None, None), ReadConsistency::Linearizable);
-    }
-
-    #[test]
-    fn a_read_bound_to_a_writer_epoch_is_linearizable_whatever_cut_it_names() {
-        assert_eq!(ReadConsistency::of(Some(3), None, None), ReadConsistency::Linearizable);
-        assert_eq!(ReadConsistency::of(Some(3), None, Some(7)), ReadConsistency::Linearizable);
-        assert_eq!(ReadConsistency::of(Some(3), Some(7), None), ReadConsistency::Linearizable);
-    }
-
-    #[test]
-    fn a_read_naming_a_min_cut_or_an_exact_position_is_bounded_by_it() {
-        let ReadConsistency::Bounded(at_least) = ReadConsistency::of(None, None, Some(7)) else {
-            panic!("a min-cut read is bounded")
-        };
-        assert_eq!((at_least.cut(), at_least.applied_through()), (ReplicaCut::AtLeast(7), 7));
-        let ReadConsistency::Bounded(exact) = ReadConsistency::of(None, Some(5), None) else {
-            panic!("an exact read is bounded")
-        };
-        assert_eq!((exact.cut(), exact.applied_through()), (ReplicaCut::Exact(5), 5));
-    }
 
     fn admission(floor: u64) -> ReadAdmission {
         ReadAdmission { floor, masks: Arc::new(LineageErasures::default()) }

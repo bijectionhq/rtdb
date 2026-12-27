@@ -4,7 +4,8 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::Sealed;
 use parking_lot::Mutex;
-use rtdb_database::{DatabaseHandle, attached::{AttachmentGeneration, LocalAttachments}, serving::AttachmentAccess};
+use rtdb_database::{DatabaseHandle, attached::LocalAttachments};
+use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
 use rtdb_fold_persisted::{durable_roots::{self, ColdImage}, meta::DEFAULT_HISTORY_WINDOW};
 use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
 use rtdb_session::node_runtime::Node;

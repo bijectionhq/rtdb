@@ -2,7 +2,7 @@
 
 use rtdb_cell_records::records::{ControlRecords, NamedRecord};
 use rtdb_cell_records::records::fork_step::{ForkAudience, OwnAudience, fork_audience, reservation_pool};
-use rtdb_database::serving::AttachmentAccess;
+use rtdb_attachment::access::AttachmentAccess;
 use rtdb_domain::tenant::TenantMember;
 use rtdb_value::error::Result;
 

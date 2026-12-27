@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/serving/access.rs"
+        "rust/crates/attachment/src/access.rs"
       ],
       "require": {
         "missing and hidden attachment facts both deny any tenant member": "TenantAccess::Hidden => Self::Closed,[\\s\\S]*?pub fn admits\\(&self, principal: Option<TenantMember<'_>>\\) -> bool \\{\\s*match self \\{\\s*Self::Open => admits\\(Admission::Everyone, None\\),\\s*Self::Closed => admits\\(Admission::NoOne, None\\),[\\s\\S]*?impl Default for AttachmentAccess \\{\\s*(?:#\\[[^\\n]*\\n\\s*)?fn default\\(\\) -> Self \\{\\s*Self::Closed"
@@ -217,7 +217,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "birth lookup resolves an explicit grant before the missing tenant policy": "let mut access = named\\.birth_access\\.clone\\(\\);[\\s\\S]*?access = Some\\(TenantAccess::restricted\\(binding\\.audience, binding\\.ceilings\\)\\);[\\s\\S]*?access = Some\\(TenantAccess::Hidden\\)[\\s\\S]*?Some\\(tenant\\) => rtdb_database::serving::AttachmentAccess::from_birth\\(realm, tenant\\),\\s*None => rtdb_database::serving::AttachmentAccess::Closed,",
+        "birth lookup resolves an explicit grant before the missing tenant policy": "let mut access = named\\.birth_access\\.clone\\(\\);[\\s\\S]*?access = Some\\(TenantAccess::restricted\\(binding\\.audience, binding\\.ceilings\\)\\);[\\s\\S]*?access = Some\\(TenantAccess::Hidden\\)[\\s\\S]*?Some\\(tenant\\) => rtdb_attachment::access::AttachmentAccess::from_birth\\(realm, tenant\\),\\s*None => rtdb_attachment::access::AttachmentAccess::Closed,",
         "a birth grant cannot be rewritten": "(?s)async fn write_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
       }
     },
@@ -386,7 +386,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "logical pool placement records the audience before publishing the name": "(?s)async fn create_placed\\(.*?birth_access: Some\\(rtdb_database::attached::TenantAccess::restricted\\(request\\.audience\\.clone\\(\\), request\\.ceilings\\.clone\\(\\)\\)\\).*?self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;.*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;.*?LifecycleRequest::Create \\{[^}]*audience: request\\.audience,"
+        "logical pool placement records the audience before publishing the name": "(?s)async fn create_placed\\(.*?birth_access: Some\\(rtdb_attachment::tenant_access::TenantAccess::restricted\\(request\\.audience\\.clone\\(\\), request\\.ceilings\\.clone\\(\\)\\)\\).*?self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;.*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;.*?LifecycleRequest::Create \\{[^}]*audience: request\\.audience,"
       }
     },
     {

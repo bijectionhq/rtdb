@@ -383,10 +383,10 @@ impl Fixture {
     }
 
     pub async fn bind(&self, name: &str, n: u128) -> Db {
-        self.bind_with_birth_access(name, n, Some(rtdb_database::attached::TenantAccess::Open)).await
+        self.bind_with_birth_access(name, n, Some(rtdb_attachment::tenant_access::TenantAccess::Open)).await
     }
 
-    pub(super) async fn bind_with_birth_access(&self, name: &str, n: u128, birth_access: Option<rtdb_database::attached::TenantAccess>) -> Db {
+    pub(super) async fn bind_with_birth_access(&self, name: &str, n: u128, birth_access: Option<rtdb_attachment::tenant_access::TenantAccess>) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
         self.registers.control_records().create_named(&cell, db, &NamedRecord { birth_access, ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) }).await.unwrap();
         self.registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();

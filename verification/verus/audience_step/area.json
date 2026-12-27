@@ -1,7 +1,7 @@
 {
   "summary": "Whether a database's audience admits the caller: anyone where it is open, no one where it is closed, and otherwise only an identity that is proved and that the birth lists.",
   "caller_sources": [
-    "rust/crates/database/src/serving/access.rs",
+    "rust/crates/attachment/src/access.rs",
     "rust/crates/cell-records/src/records/ended.rs"
   ],
   "flags": [

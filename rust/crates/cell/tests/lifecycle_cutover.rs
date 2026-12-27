@@ -492,7 +492,7 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
 
 #[tokio::test]
 async fn a_named_fork_keeps_its_parents_tenant_access() {
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::names::CellName;
     use rtdb_domain::tenant::TenantMember;
 
@@ -524,7 +524,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     records.publish_unnamed_route(&Cell::new("c1"), &Pool::new("p1"), parent).await.unwrap();
     let child = Db(Uuid::from_u128(101));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::for_local(
+        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::for_local(
             rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         ).unwrap()),
         ..rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
@@ -669,12 +669,12 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     let child = Db(Uuid::from_u128(111));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
         ..rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
-    let alice = rtdb_database::attached::TenantAccess::for_local(
+    let alice = rtdb_attachment::tenant_access::TenantAccess::for_local(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     ).unwrap();
     let request = LifecycleRequest::PrepareFork {
@@ -765,7 +765,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
 #[tokio::test]
 async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
     use rtdb_cell_records::errors::{FORK_AUDIENCE, FORK_STATEMENT};
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{AccountIncarnation, TenantSelectors}};
     use rtdb_history::lineage::{Audience, BirthStatement};
 
@@ -1039,7 +1039,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
     assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &filtered).await.unwrap_err().code, CLAIMED_ID_TAKEN);
     use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     let birth = records.named(&cell, child).await.unwrap().unwrap().value;
-    let access = EndedAccess::of(child, &pool, &rtdb_database::serving::AttachmentAccess::Closed);
+    let access = EndedAccess::of(child, &pool, &rtdb_attachment::access::AttachmentAccess::Closed);
     records.record_end(&cell, child, &EndedDatabase::of(child, &birth, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
     assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &request).await.unwrap(), ForkResolution::NeverAttached);
     assert_eq!(dispatcher.dispatches.lock().len(), before);

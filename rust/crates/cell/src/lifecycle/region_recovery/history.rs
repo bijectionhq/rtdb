@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use rtdb_cell_records::records::{ControlFamily, ControlRecords, NamedRecord, Pool, PoolReference};
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_identity::NodeIdentity;
-use rtdb_database::attached::TenantAccess;
+use rtdb_attachment::tenant_access::TenantAccess;
 use rtdb_recovery_proof::{
     cell::DeclaredLossBirth, replaced::{CertifiedControl, DestroyedRegion, ReplacedRegions, SignedDestroyedRegion},
 };

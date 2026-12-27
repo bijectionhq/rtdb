@@ -182,9 +182,10 @@ The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb
 
 ## 2. Data models and wire contracts
 
-**Crates.** `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-tx-contract`, `rtdb-wire`.
+**Crates.** `rtdb-attachment`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-tx-contract`, `rtdb-wire`.
 
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
+`rtdb-attachment` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), and its refusal once the node lost it.
 `rtdb-client-api` owns the interface `Database` that the embedded and the hosted database both answer, and the loop that applies a schema over it ([client.md](client.md)). It holds no runtime, clock or transport. It takes the lease and the coverage of a staged index from `rtdb-index`.
 Its module `archive` is the facade over `rtdb-derivation` and the archive forms of `rtdb-history`: what a custodian of copies in another repository asks, with no type of those crates in its signatures outside `archive::provider` and `archive::register`.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
@@ -417,14 +418,14 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 
 **Crates.** `rtdb-database`, `rtdb-typed-memory`, `rtdb-embedded`.
 
-**Owns.** `rtdb-database` owns serving handles, followed replicas, captured reads and file access, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
+**Owns.** `rtdb-database` owns serving handles, followed replicas, captured reads and file access, typed reads and change pages, recorded erase status, and the node-local attachment catalog, which publishes the `rtdb-attachment` identity of each placement.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
 Its `resolution` module declares the port through which it has a submitted transaction resolved.
 Its serving surface speaks lower-band types: typed adapter submit options are `rtdb-tx-contract::adapter` types, a certified pool read index is its cut, and a retired cut refuses with the `rtdb-fold-persisted` code.
 `rtdb-typed-memory` owns the passive in-process typed database, including its retained history, forks, family erase ledger and restores.
 
-The cell, session and protocols use `rtdb-database` for its serving and placement contracts.
+The cell, session and protocols use `rtdb-database` to serve. The registers of the cell take `rtdb-attachment` alone.
 `rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.

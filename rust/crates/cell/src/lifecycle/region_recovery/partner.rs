@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_blob::{Dated, ObjectKey, Observed};
-use rtdb_database::attached::TenantAccess;
+use rtdb_attachment::tenant_access::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_history::lineage::{AudienceSeed, BirthStatement, BirthTerms, ForkPoint};
 use rtdb_recovery_proof::{

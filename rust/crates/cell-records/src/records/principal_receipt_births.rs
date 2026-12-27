@@ -854,7 +854,7 @@ fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_database::attached::TenantAccess;
+    use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_store::register::{RegisterStore, encode_envelope};
     use uuid::Uuid;
 

@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::{ReplicaCut, ReplicaRead};
+use rtdb_attachment::read_bound::{ReplicaCut, ReplicaRead};
 
 /// The cut of a typed read. `U` is until when a followed replica may take to apply it.
 #[derive(Clone, Copy)]

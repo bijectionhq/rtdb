@@ -1,8 +1,6 @@
 //! Kernel-facing serving for a placed database.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod access;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod delivery_step;
@@ -14,7 +12,7 @@ mod observations;
 mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod serving_step;
-pub use access::AttachmentAccess;
+use rtdb_attachment::access::AttachmentAccess;
 pub use role::ServingRole;
 pub use family_member::{
     FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectWork,
@@ -40,17 +38,11 @@ use rtdb_domain::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    AttachmentHealth, DatabaseHandle, MinCut, ReadAdmission, ReplicaCut, ReplicaRead, Source,
-    delivery::cleared::Cleared,
-    feeds::{ChangePage, ChangeSource, Changes, change_page},
-    confirmed_head::ConfirmedHead,
-    read_capture::{CapturedHead, UnopenedHead},
-    read_files::DatabaseFiles,
-    read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase},
-    read_tokens::ReadTokens,
-    transaction::OrderedTransaction,
-};
+use crate::{AttachmentHealth, DatabaseHandle, MinCut, ReadAdmission, Source, delivery::cleared::Cleared, feeds::{ChangePage,
+    ChangeSource, Changes, change_page}, confirmed_head::ConfirmedHead, read_capture::{CapturedHead, UnopenedHead},
+    read_files::DatabaseFiles, read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch,
+    InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase}, read_tokens::ReadTokens, transaction::OrderedTransaction};
+use rtdb_attachment::read_bound::{ReplicaCut, ReplicaRead};
 use cut_step::{can_be_recorded, page_end_at_birth, tip_answers};
 use feed_wait::{FeedWait, Found, Window};
 
@@ -156,48 +148,6 @@ impl AdapterWitnessHead {
 
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure, at: rtdb_value::coord::Version) -> Result<()> {
         self.head.fold().check_answer_erasure(erasure, at)
-    }
-}
-
-impl AttachmentAccess {
-    /// The birth's explicit Erase and Export extensions, under which a capability is authorized at this attachment.
-    pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::ExplicitCeilings {
-        static NONE: rtdb_domain::tenant::ExplicitCeilings = rtdb_domain::tenant::ExplicitCeilings::NONE;
-        match self {
-            Self::Restricted { ceilings, .. } => ceilings,
-            Self::Open | Self::Closed => &NONE,
-        }
-    }
-}
-
-#[cfg(test)]
-mod attachment_access_tests {
-    use super::*;
-    use crate::attached::TenantAccess;
-    use rtdb_domain::names::CellName;
-
-    #[test]
-    fn missing_tenant_access_denies_by_default_and_explicit_grants_take_priority() {
-        let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let other = CellName::try_from("other".to_owned()).unwrap();
-        let key = [5; 32];
-        let member = Some(TenantMember::CapabilityKey { cell: &realm, key_digest: key });
-        let identities = rtdb_domain::tenant::TenantSelectors::try_from([
-            rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: key },
-        ].into_iter().collect::<BTreeSet<_>>()).unwrap();
-        let access = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities, Default::default()));
-        assert!(access.admits(member));
-        assert!(!access.admits(None));
-        assert!(!access.admits(Some(TenantMember::Local { subject: "cell", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
-        assert!(!access.admits(Some(TenantMember::CapabilityKey { cell: &other, key_digest: key })));
-        assert!(!access.admits(Some(TenantMember::CapabilityKey { cell: &realm, key_digest: [6; 32] })));
-        assert!(!AttachmentAccess::default().admits(member));
-        assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::Hidden).admits(member));
-        let identities = rtdb_domain::tenant::TenantSelectors::provision(
-            rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
-            None,
-        ).unwrap();
-        assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities, Default::default())).admits(member));
     }
 }
 

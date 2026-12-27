@@ -3594,6 +3594,7 @@ dependencies = [
  "prost",
  "rcgen",
  "rtdb-adapter-api",
+ "rtdb-attachment",
  "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
@@ -3663,6 +3664,16 @@ dependencies = [
  "lz4_flex",
  "tempfile",
  "zstd",
+]
+
+[[package]]
+name = "rtdb-attachment"
+version = "0.1.0"
+dependencies = [
+ "rtdb-domain",
+ "rtdb-history",
+ "rtdb-value",
+ "serde",
 ]
 
 [[package]]
@@ -3831,6 +3842,7 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
@@ -3964,9 +3976,9 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-testkit",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-blob",
  "rtdb-crypto",
- "rtdb-database",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erasure",
@@ -4190,6 +4202,7 @@ dependencies = [
  "futures",
  "imbl",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
@@ -4429,6 +4442,7 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-collection",
@@ -4897,6 +4911,7 @@ dependencies = [
  "regex",
  "rtdb-adapter-api",
  "rtdb-adapter-server",
+ "rtdb-attachment",
  "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
@@ -5328,6 +5343,7 @@ dependencies = [
  "http",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-attachment",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
@@ -5899,6 +5915,7 @@ dependencies = [
  "ciborium",
  "futures",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-database",

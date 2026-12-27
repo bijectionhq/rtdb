@@ -1,8 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_database::{
-    AttachmentHealth, DatabaseHandle, read_capture, read_selector::ReadSelector, retained_batches::read_applied_batches,
-};
+use rtdb_database::{AttachmentHealth, DatabaseHandle, read_capture, retained_batches::read_applied_batches};
+use rtdb_attachment::read_selector::ReadSelector;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::Role;
 

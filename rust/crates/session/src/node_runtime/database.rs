@@ -9,7 +9,8 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_database::attached::{LocalAttachment, AttachmentGeneration};
+use rtdb_database::attached::LocalAttachment;
+use rtdb_attachment::placement::AttachmentGeneration;
 
 use super::NodeOptions;
 use crate::serving::Attachment;

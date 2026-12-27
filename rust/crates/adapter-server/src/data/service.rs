@@ -57,7 +57,7 @@ use rtdb_budget::{
     memory::MemoryReservation,
     traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TrafficLane},
 };
-use rtdb_database::ReadConsistency;
+use rtdb_attachment::read_bound::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, RelayWitness, cleared::Cleared, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
@@ -1098,7 +1098,7 @@ impl DataService {
         let CertifiedCut { basis, signed_cut } = index;
         self.admit_needs(admitted, name, read_needs(false))?;
         let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
-        let read = rtdb_database::ReplicaRead::from_read_index(basis);
+        let read = rtdb_attachment::read_bound::ReplicaRead::from_read_index(basis);
         let target = ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
         let ReaderTarget::Replica { attachment, hold } = target else {
             return Err(unavailable_status("The certified follower did not admit the read", RefusalEffect::NotApplied));
@@ -1382,9 +1382,9 @@ impl DataService {
                 let route = match database {
                     Reading::Catalog(_) => "catalog",
                     Reading::Replica { read, .. } => match read.cut() {
-                        rtdb_database::ReplicaCut::Certified(_) => "certified",
-                        rtdb_database::ReplicaCut::Exact(_) => "exact",
-                        rtdb_database::ReplicaCut::AtLeast(_) => "at_least",
+                        rtdb_attachment::read_bound::ReplicaCut::Certified(_) => "certified",
+                        rtdb_attachment::read_bound::ReplicaCut::Exact(_) => "exact",
+                        rtdb_attachment::read_bound::ReplicaCut::AtLeast(_) => "at_least",
                     },
                 };
                 tracing::debug!(node = ?service.ingress().and_then(|ingress| ingress.serving_node()),
@@ -2869,10 +2869,8 @@ mod tests {
         use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
         use rtdb_cell::seat::Seat;
         use rtdb_cell_due::due_store::DueStore;
-        use rtdb_database::{
-            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
-            serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
-        };
+        use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
+        use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed::{
             model::{TableDef, TableName},
@@ -3178,10 +3176,8 @@ mod tests {
         use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
         use rtdb_cell::seat::Seat;
         use rtdb_cell_due::due_store::DueStore;
-        use rtdb_database::{
-            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
-            serving::{AttachmentAccess, CommittedReadOutcome, HostedDatabase, ServingAttachment},
-        };
+        use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
+        use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{CommittedReadOutcome, HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed::{
             filter::Predicate,
@@ -3458,10 +3454,8 @@ mod tests {
         use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
         use rtdb_cell::seat::Seat;
         use rtdb_cell_due::due_store::DueStore;
-        use rtdb_database::{
-            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
-            serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
-        };
+        use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
+        use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed::{
             filter::{Column, Compare, Filter, Predicate, ValidSelect},

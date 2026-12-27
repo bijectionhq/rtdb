@@ -96,7 +96,7 @@ use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Row
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_database::feeds::AdapterReadEvidence;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
-use rtdb_database::read_selector::ReadSelector;
+use rtdb_attachment::read_selector::ReadSelector;
 use rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS;
 use logkeeper::PortError;
 use logkeeper_contract::Clock as _;

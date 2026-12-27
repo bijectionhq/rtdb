@@ -381,7 +381,7 @@ mod tests {
     use rtdb_log::succession::Successor;
     use rtdb_cell_records::records::{DropBasis, DropOrigin, DropRecord, EndedAccess, SurvivingCut};
     use rtdb_head_look::told_end::SignedCause;
-    use rtdb_database::serving::AttachmentAccess;
+    use rtdb_attachment::access::AttachmentAccess;
 
     use super::*;
 

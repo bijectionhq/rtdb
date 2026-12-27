@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_columnar::{FundedBatch, FundedColumn};
-use rtdb_database::read_selector::ReadSelector;
+use rtdb_attachment::read_selector::ReadSelector;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::Parameters};
 use rtdb_lang::{Asker, CatalogNamesAdapter, DeclaredLocale, NeverCancelled, PgCatalogLookup, ServerIdentity, SessionEnv, StatementInstant};

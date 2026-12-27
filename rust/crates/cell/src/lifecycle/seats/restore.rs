@@ -214,7 +214,7 @@ fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<A
             head_moved(db, format!("expected version {}, found {}", port.order()?.version, port.observed()?.head.version.0))
         }
         Unsettled::NotParked => {
-            Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first"))
+            Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first"))
         }
         Unsettled::OtherStanding => head_moved(db, "the standing that admitted the restore changed"),
         Unsettled::LaterCommit => later_commit(db, port.last_commit),
@@ -518,7 +518,7 @@ impl Seats {
         match decide::place(head, self.me, &self.pool)? {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
-                return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
+                return Err(Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
             }
             Place::Here | Place::Parked { .. } => {}
         }

@@ -629,7 +629,7 @@ impl<L> Node<L> {
             window,
             custody: rtdb_history::disposal::Custody::Standalone,
             lineage_policy: LineagePolicy::Mutable,
-            access: rtdb_database::attached::TenantAccess::for_local(
+            access: rtdb_attachment::tenant_access::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,
             claim: IdClaim::First,

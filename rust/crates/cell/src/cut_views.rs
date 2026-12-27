@@ -194,9 +194,9 @@ impl CutViews {
         let (head, selector) = match basis {
             Some(cut) => (
                 handle.admitted_head(cut.position(), handle.monotonic().now()).await?,
-                rtdb_database::read_selector::ReadSelector::exact(cut),
+                rtdb_attachment::read_selector::ReadSelector::exact(cut),
             ),
-            None => (handle.applied_head().await?, rtdb_database::read_selector::ReadSelector::latest()),
+            None => (handle.applied_head().await?, rtdb_attachment::read_selector::ReadSelector::latest()),
         };
         let masked = view.admission().mask(&head);
         let inflight = InflightBasis::of(&masked);

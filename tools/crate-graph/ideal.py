@@ -18,7 +18,7 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
-    'Data models and wire contracts': 'client-api pg-codec tx-contract wire',
+    'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof trust',
     'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
@@ -121,9 +121,9 @@ USES = {
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
-    'cell-records': 'database head-look',  # Birth records use the shared attachment access contract.
+    'cell-records': 'head-look',
     'cell-membership': 'cell-records',
-    'cell-due': 'cell-records cell-membership database',  # A due reads the attached database head.
+    'cell-due': 'cell-records cell-membership',
     'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
     'auth': 'outbound principal trust',
     'principal': 'trust',

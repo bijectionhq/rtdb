@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Duration};
 
 use base64::Engine as _;
-use rtdb_database::attached::AttachmentGeneration;
+use rtdb_attachment::placement::AttachmentGeneration;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::txn::unasked_step::unasked;
@@ -12,12 +12,10 @@ use rtdb_sql::RowUse;
 use rtdb_tx_contract::values::{ArrowDocumentWrite, TxOp};
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
-use {
-    rtdb_value::{error::{Anomaly, Result, WriteEnd}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
-    rtdb_budget::memory::MemoryBudget,
-    rtdb_database::held_read::HeldRead,
-    rtdb_database::read_selector::ReadSelector,
-};
+use rtdb_value::{error::{Anomaly, Result, WriteEnd}, position::{TimeBasis, TxBasis}, timestamp::Timestamp};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_database::held_read::HeldRead;
+use rtdb_attachment::read_selector::ReadSelector;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_principal::Principal;
@@ -768,6 +766,6 @@ async fn open_log_sql(
     Ok(LogQueryCapture { attachment: Arc::downgrade(attachment), read })
 }
 
-fn lost_placement(database: &str) -> Anomaly { rtdb_database::attached::not_held(database) }
+fn lost_placement(database: &str) -> Anomaly { rtdb_attachment::errors::not_held(database) }
 
 fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_database::errors::OPERATION_CANCELLED, "Operation was cancelled") }
