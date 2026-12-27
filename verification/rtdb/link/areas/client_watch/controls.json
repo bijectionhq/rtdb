@@ -1,0 +1,135 @@
+[
+  {
+    "name": "watch_session_reclaimable_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn session_reclaimable_spec(handles: usize, idle_expired: bool) -> bool {\n    handles == 1",
+    "replace": "pub open spec fn session_reclaimable_spec(handles: usize, idle_expired: bool) -> bool {\n    handles >= 1",
+    "theorem": "link_session_reclaimable_spec"
+  },
+  {
+    "name": "watch_next_identity_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn next_identity_spec(last: u64) -> Option<u64> {\n    if last == u64::MAX {\n        None\n    } else {\n        Some((last + 1) as u64)",
+    "replace": "pub open spec fn next_identity_spec(last: u64) -> Option<u64> {\n    if last == u64::MAX {\n        None\n    } else {\n        Some(last)",
+    "theorem": "link_next_identity_spec"
+  },
+  {
+    "name": "watch_watch_admission_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn watch_admission_spec(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if from <= after",
+    "replace": "pub open spec fn watch_admission_spec(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if from < after",
+    "theorem": "link_watch_admission_spec"
+  },
+  {
+    "name": "watch_passes_cut_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn passes_cut_spec(pos: u64, cut: u64) -> bool {\n    pos > cut",
+    "replace": "pub open spec fn passes_cut_spec(pos: u64, cut: u64) -> bool {\n    pos >= cut",
+    "theorem": "link_passes_cut_spec"
+  },
+  {
+    "name": "watch_event_is_usable_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn event_is_usable_spec(through: u64, from: u64, resumable: bool) -> bool {\n    through >= from",
+    "replace": "pub open spec fn event_is_usable_spec(through: u64, from: u64, resumable: bool) -> bool {\n    through > from",
+    "theorem": "link_event_is_usable_spec"
+  },
+  {
+    "name": "watch_principal_step_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn principal_step_spec(selected: bool, same: bool) -> PrincipalStep {\n    if !selected {\n        PrincipalStep::Select\n    } else if same {\n        PrincipalStep::Keep\n    } else {\n        PrincipalStep::Refuse",
+    "replace": "pub open spec fn principal_step_spec(selected: bool, same: bool) -> PrincipalStep {\n    if !selected {\n        PrincipalStep::Select\n    } else if same {\n        PrincipalStep::Keep\n    } else {\n        PrincipalStep::Keep",
+    "theorem": "link_principal_step_spec"
+  },
+  {
+    "name": "watch_forgets_principal_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn forgets_principal_spec(refused: bool, principal_lane: bool) -> bool {\n    refused && principal_lane",
+    "replace": "pub open spec fn forgets_principal_spec(refused: bool, principal_lane: bool) -> bool {\n    refused || principal_lane",
+    "theorem": "link_forgets_principal_spec"
+  },
+  {
+    "name": "watch_lane_accepts_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn lane_accepts_spec(full: bool, retiring: bool) -> bool {\n    !full && !retiring",
+    "replace": "pub open spec fn lane_accepts_spec(full: bool, retiring: bool) -> bool {\n    !full || !retiring",
+    "theorem": "link_lane_accepts_spec"
+  },
+  {
+    "name": "watch_lane_upkeep_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn lane_upkeep_spec(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {\n    if idle && idle_expired {\n        LaneUpkeep::Close\n    } else if !idle && rotation_due",
+    "replace": "pub open spec fn lane_upkeep_spec(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {\n    if idle && idle_expired {\n        LaneUpkeep::Close\n    } else if rotation_due",
+    "theorem": "link_lane_upkeep_spec"
+  },
+  {
+    "name": "watch_lane_after_release_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn lane_after_release_spec(empty: bool, retiring: bool) -> LaneAfterRelease {\n    if !empty {\n        LaneAfterRelease::Carries\n    } else if retiring {\n        LaneAfterRelease::Drained",
+    "replace": "pub open spec fn lane_after_release_spec(empty: bool, retiring: bool) -> LaneAfterRelease {\n    if !empty {\n        LaneAfterRelease::Carries\n    } else if retiring {\n        LaneAfterRelease::Idles",
+    "theorem": "link_lane_after_release_spec"
+  },
+  {
+    "name": "watch_registration_moves_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn registration_moves_spec(current: bool, leaving: bool) -> bool {\n    current && !leaving",
+    "replace": "pub open spec fn registration_moves_spec(current: bool, leaving: bool) -> bool {\n    current",
+    "theorem": "link_registration_moves_spec"
+  },
+  {
+    "name": "watch_registration_role_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn registration_role_spec(leaving: bool, current: bool) -> RegistrationRole {\n    if leaving {\n        RegistrationRole::Leaving",
+    "replace": "pub open spec fn registration_role_spec(leaving: bool, current: bool) -> RegistrationRole {\n    if leaving {\n        RegistrationRole::Stale",
+    "theorem": "link_registration_role_spec"
+  },
+  {
+    "name": "watch_lost_registration_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn lost_registration_spec(role: RegistrationRole, has_old: bool) -> LostRegistration {\n    match role {\n        RegistrationRole::Stale => LostRegistration::Unrelated,\n        RegistrationRole::Leaving => LostRegistration::OldGone,\n        RegistrationRole::Current => {\n            if has_old {\n                LostRegistration::KeepOld",
+    "replace": "pub open spec fn lost_registration_spec(role: RegistrationRole, has_old: bool) -> LostRegistration {\n    match role {\n        RegistrationRole::Stale => LostRegistration::Unrelated,\n        RegistrationRole::Leaving => LostRegistration::OldGone,\n        RegistrationRole::Current => {\n            if has_old {\n                LostRegistration::Unplaced",
+    "theorem": "link_lost_registration_spec"
+  },
+  {
+    "name": "watch_keeps_old_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn keeps_old_spec(failed_is_current: bool, has_old: bool) -> bool {\n    failed_is_current && has_old",
+    "replace": "pub open spec fn keeps_old_spec(failed_is_current: bool, has_old: bool) -> bool {\n    has_old",
+    "theorem": "link_keeps_old_spec"
+  },
+  {
+    "name": "watch_moves_from_full_lane_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn moves_from_full_lane_spec(overflow: bool, shared: bool) -> bool {\n    !overflow || shared",
+    "replace": "pub open spec fn moves_from_full_lane_spec(overflow: bool, shared: bool) -> bool {\n    !overflow",
+    "theorem": "link_moves_from_full_lane_spec"
+  },
+  {
+    "name": "watch_page_ends_registration_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn page_ends_registration_spec(ended: bool, stopped: bool) -> bool {\n    ended || stopped",
+    "replace": "pub open spec fn page_ends_registration_spec(ended: bool, stopped: bool) -> bool {\n    ended",
+    "theorem": "link_page_ends_registration_spec"
+  },
+  {
+    "name": "watch_leaving_step_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn leaving_step_spec(form: ReplyForm) -> LeavingStep {\n    match form {\n        ReplyForm::Changed => LeavingStep::Progress",
+    "replace": "pub open spec fn leaving_step_spec(form: ReplyForm) -> LeavingStep {\n    match form {\n        ReplyForm::Changed => LeavingStep::Stay",
+    "theorem": "link_leaving_step_spec"
+  },
+  {
+    "name": "watch_confirmation_batch_full_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn confirmation_batch_full_spec(pending: usize, most: usize) -> bool {\n    pending >= most",
+    "replace": "pub open spec fn confirmation_batch_full_spec(pending: usize, most: usize) -> bool {\n    pending > most",
+    "theorem": "link_confirmation_batch_full_spec"
+  },
+  {
+    "name": "watch_confirmations_correspond_broken",
+    "file": "rust/crates/client/src/watch.rs",
+    "find": "pub open spec fn confirmations_correspond_spec(replies: usize, asked: usize, same_scopes: bool) -> bool {\n    replies == asked && same_scopes",
+    "replace": "pub open spec fn confirmations_correspond_spec(replies: usize, asked: usize, same_scopes: bool) -> bool {\n    replies == asked",
+    "theorem": "link_confirmations_correspond_spec"
+  }
+]

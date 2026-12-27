@@ -11,6 +11,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum WatchAdmission {
     /// A change past its cut is already known.
     Answer,
@@ -24,6 +25,7 @@ pub enum WatchAdmission {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum PrincipalStep {
     Keep,
     /// The first commissioned feed selects every lane's default grant.
@@ -35,6 +37,7 @@ pub enum PrincipalStep {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum LaneUpkeep {
     Keep,
     /// It carried nothing for the whole idle time.
@@ -47,6 +50,7 @@ pub enum LaneUpkeep {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum LaneAfterRelease {
     Carries,
     Idles,
@@ -58,6 +62,7 @@ pub enum LaneAfterRelease {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum LostRegistration {
     Unrelated,
     /// The registration being left ended. Its replacement stands.
@@ -71,6 +76,7 @@ pub enum LostRegistration {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum RegistrationRole {
     Stale,
     Leaving,
@@ -81,6 +87,7 @@ pub enum RegistrationRole {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum ReplyForm {
     Subscribed,
     Unsubscribed,
@@ -95,6 +102,7 @@ pub enum ReplyForm {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: client_watch
 pub enum LeavingStep {
     Stay,
     /// It may carry a cut past the subscription's.
@@ -108,10 +116,12 @@ pub enum LeavingStep {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.sessionReclaimable
 pub open spec fn session_reclaimable_spec(handles: usize, idle_expired: bool) -> bool {
     handles == 1 && idle_expired
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.nextIdentity
 pub open spec fn next_identity_spec(last: u64) -> Option<u64> {
     if last == u64::MAX {
         None
@@ -120,6 +130,7 @@ pub open spec fn next_identity_spec(last: u64) -> Option<u64> {
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.watchAdmission
 pub open spec fn watch_admission_spec(known_change: bool, from: u64, after: u64) -> WatchAdmission {
     if known_change {
         WatchAdmission::Answer
@@ -130,14 +141,17 @@ pub open spec fn watch_admission_spec(known_change: bool, from: u64, after: u64)
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.passesCut
 pub open spec fn passes_cut_spec(pos: u64, cut: u64) -> bool {
     pos > cut
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.eventIsUsable
 pub open spec fn event_is_usable_spec(through: u64, from: u64, resumable: bool) -> bool {
     through >= from && resumable
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.principalStep
 pub open spec fn principal_step_spec(selected: bool, same: bool) -> PrincipalStep {
     if !selected {
         PrincipalStep::Select
@@ -148,14 +162,17 @@ pub open spec fn principal_step_spec(selected: bool, same: bool) -> PrincipalSte
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.forgetsPrincipal
 pub open spec fn forgets_principal_spec(refused: bool, principal_lane: bool) -> bool {
     refused && principal_lane
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.laneAccepts
 pub open spec fn lane_accepts_spec(full: bool, retiring: bool) -> bool {
     !full && !retiring
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.laneUpkeep
 pub open spec fn lane_upkeep_spec(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {
     if idle && idle_expired {
         LaneUpkeep::Close
@@ -166,6 +183,7 @@ pub open spec fn lane_upkeep_spec(idle: bool, idle_expired: bool, rotation_due: 
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.laneAfterRelease
 pub open spec fn lane_after_release_spec(empty: bool, retiring: bool) -> LaneAfterRelease {
     if !empty {
         LaneAfterRelease::Carries
@@ -176,10 +194,12 @@ pub open spec fn lane_after_release_spec(empty: bool, retiring: bool) -> LaneAft
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.registrationMoves
 pub open spec fn registration_moves_spec(current: bool, leaving: bool) -> bool {
     current && !leaving
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.registrationRole
 pub open spec fn registration_role_spec(leaving: bool, current: bool) -> RegistrationRole {
     if leaving {
         RegistrationRole::Leaving
@@ -190,6 +210,7 @@ pub open spec fn registration_role_spec(leaving: bool, current: bool) -> Registr
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.lostRegistration
 pub open spec fn lost_registration_spec(role: RegistrationRole, has_old: bool) -> LostRegistration {
     match role {
         RegistrationRole::Stale => LostRegistration::Unrelated,
@@ -204,18 +225,22 @@ pub open spec fn lost_registration_spec(role: RegistrationRole, has_old: bool) -
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.keepsOld
 pub open spec fn keeps_old_spec(failed_is_current: bool, has_old: bool) -> bool {
     failed_is_current && has_old
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.movesFromFullLane
 pub open spec fn moves_from_full_lane_spec(overflow: bool, shared: bool) -> bool {
     !overflow || shared
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.pageEndsRegistration
 pub open spec fn page_ends_registration_spec(ended: bool, stopped: bool) -> bool {
     ended || stopped
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.leavingStep
 pub open spec fn leaving_step_spec(form: ReplyForm) -> LeavingStep {
     match form {
         ReplyForm::Changed => LeavingStep::Progress,
@@ -225,10 +250,12 @@ pub open spec fn leaving_step_spec(form: ReplyForm) -> LeavingStep {
     }
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.confirmationBatchFull
 pub open spec fn confirmation_batch_full_spec(pending: usize, most: usize) -> bool {
     pending >= most
 }
 
+// lean-link: client_watch = RTDB.Core.ClientWatch.confirmationsCorrespond
 pub open spec fn confirmations_correspond_spec(replies: usize, asked: usize, same_scopes: bool) -> bool {
     replies == asked && same_scopes
 }
@@ -248,8 +275,8 @@ pub fn session_reclaimable(handles: usize, idle_expired: bool) -> bool {
 /// The next registration, lane or interest number. A spent count gives none, so no number returns.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == next_identity_spec(last),
-    last == u64::MAX ==> out is None,
-    out matches Some(next) ==> next > last,
+    (out is None) <==> last == u64::MAX,
+    out matches Some(next) ==> next > last && next == last + 1,
 ))]
 pub fn next_identity(last: u64) -> Option<u64> {
     if last == u64::MAX {
@@ -263,7 +290,7 @@ pub fn next_identity(last: u64) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == watch_admission_spec(known_change, from, after),
     known_change ==> out == WatchAdmission::Answer,
-    out == WatchAdmission::Join ==> from <= after,
+    out == WatchAdmission::Join <==> (!known_change && from <= after),
     (!known_change && after < from) ==> out == WatchAdmission::Register,
 ))]
 pub fn watch_admission(known_change: bool, from: u64, after: u64) -> WatchAdmission {
@@ -336,7 +363,7 @@ pub fn lane_accepts(full: bool, retiring: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == lane_upkeep_spec(idle, idle_expired, rotation_due),
     out == LaneUpkeep::Close <==> (idle && idle_expired),
-    idle ==> out != LaneUpkeep::Rotate,
+    out == LaneUpkeep::Rotate <==> (!idle && rotation_due),
 ))]
 pub fn lane_upkeep(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {
     if idle && idle_expired {
@@ -368,6 +395,7 @@ pub fn lane_after_release(empty: bool, retiring: bool) -> LaneAfterRelease {
 /// earlier move is still open.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == registration_moves_spec(current, leaving),
+    out <==> registration_role_spec(leaving, current) == RegistrationRole::Current,
     !current ==> !out,
     leaving ==> !out,
 ))]
@@ -394,6 +422,7 @@ pub fn registration_role(leaving: bool, current: bool) -> RegistrationRole {
 /// What a subscription does when the lane of one of its registrations ended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == lost_registration_spec(role, has_old),
+    out == LostRegistration::KeepOld <==> keeps_old_spec(role == RegistrationRole::Current, has_old),
     out == LostRegistration::Unplaced <==> (role == RegistrationRole::Current && !has_old),
     role == RegistrationRole::Leaving ==> out == LostRegistration::OldGone,
 ))]

@@ -1,0 +1,360 @@
+{
+  "summary": "Watch admission, cut progression, principal selection, lane rotation and handoff, and confirmation matching. Callers supply the observed positions, lane state and scope comparison.",
+  "caller_sources": [],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::watch::session_reclaimable": "rust/crates/client/src/watch.rs",
+    "proof::watch::next_identity": "rust/crates/client/src/watch.rs",
+    "proof::watch::watch_admission": "rust/crates/client/src/watch.rs",
+    "proof::watch::passes_cut": "rust/crates/client/src/watch.rs",
+    "proof::watch::event_is_usable": "rust/crates/client/src/watch.rs",
+    "proof::watch::principal_step": "rust/crates/client/src/watch.rs",
+    "proof::watch::forgets_principal": "rust/crates/client/src/watch.rs",
+    "proof::watch::lane_accepts": "rust/crates/client/src/watch.rs",
+    "proof::watch::lane_upkeep": "rust/crates/client/src/watch.rs",
+    "proof::watch::lane_after_release": "rust/crates/client/src/watch.rs",
+    "proof::watch::registration_moves": "rust/crates/client/src/watch.rs",
+    "proof::watch::registration_role": "rust/crates/client/src/watch.rs",
+    "proof::watch::lost_registration": "rust/crates/client/src/watch.rs",
+    "proof::watch::keeps_old": "rust/crates/client/src/watch.rs",
+    "proof::watch::moves_from_full_lane": "rust/crates/client/src/watch.rs",
+    "proof::watch::page_ends_registration": "rust/crates/client/src/watch.rs",
+    "proof::watch::leaving_step": "rust/crates/client/src/watch.rs",
+    "proof::watch::confirmation_batch_full": "rust/crates/client/src/watch.rs",
+    "proof::watch::confirmations_correspond": "rust/crates/client/src/watch.rs",
+    "proof::laws::joined_cut": "verification/verus/client_watch/laws.rs",
+    "proof::laws::move_and_loss": "verification/verus/client_watch/laws.rs",
+    "proof::laws::drained_lane": "verification/verus/client_watch/laws.rs"
+  },
+  "controls": {
+    "watch_session_reclaimable_broken": {
+      "defect": "Reclaims a session with outstanding handles.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn session_reclaimable(handles: usize, idle_expired: bool) -> bool {\n    handles == 1",
+          "replace": "pub fn session_reclaimable(handles: usize, idle_expired: bool) -> bool {\n    handles >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "session_reclaimable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_next_identity_broken": {
+      "defect": "Reuses the last identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn next_identity(last: u64) -> Option<u64> {\n    if last == u64::MAX {\n        None\n    } else {\n        Some(last + 1)",
+          "replace": "pub fn next_identity(last: u64) -> Option<u64> {\n    if last == u64::MAX {\n        None\n    } else {\n        Some(last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "next_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_watch_admission_broken": {
+      "defect": "Registers again at an equal cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn watch_admission(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if from <= after",
+          "replace": "pub fn watch_admission(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if from < after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "watch_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_passes_cut_broken": {
+      "defect": "Reports the cut itself as news.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn passes_cut(pos: u64, cut: u64) -> bool {\n    pos > cut",
+          "replace": "pub fn passes_cut(pos: u64, cut: u64) -> bool {\n    pos >= cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "passes_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_event_is_usable_broken": {
+      "defect": "Discards a resumable event at the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn event_is_usable(through: u64, from: u64, resumable: bool) -> bool {\n    through >= from",
+          "replace": "pub fn event_is_usable(through: u64, from: u64, resumable: bool) -> bool {\n    through > from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "event_is_usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_principal_step_broken": {
+      "defect": "Accepts a different principal on a commissioned feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn principal_step(selected: bool, same: bool) -> PrincipalStep {\n    if !selected {\n        PrincipalStep::Select\n    } else if same {\n        PrincipalStep::Keep\n    } else {\n        PrincipalStep::Refuse",
+          "replace": "pub fn principal_step(selected: bool, same: bool) -> PrincipalStep {\n    if !selected {\n        PrincipalStep::Select\n    } else if same {\n        PrincipalStep::Keep\n    } else {\n        PrincipalStep::Keep"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "principal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_forgets_principal_broken": {
+      "defect": "Forgets the principal after a refusal on another lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn forgets_principal(refused: bool, principal_lane: bool) -> bool {\n    refused && principal_lane",
+          "replace": "pub fn forgets_principal(refused: bool, principal_lane: bool) -> bool {\n    refused || principal_lane"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "forgets_principal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_lane_accepts_broken": {
+      "defect": "Admits a registration to a retiring lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn lane_accepts(full: bool, retiring: bool) -> bool {\n    !full && !retiring",
+          "replace": "pub fn lane_accepts(full: bool, retiring: bool) -> bool {\n    !full || !retiring"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "lane_accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_lane_upkeep_broken": {
+      "defect": "Rotates an idle lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn lane_upkeep(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {\n    if idle && idle_expired {\n        LaneUpkeep::Close\n    } else if !idle && rotation_due",
+          "replace": "pub fn lane_upkeep(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {\n    if idle && idle_expired {\n        LaneUpkeep::Close\n    } else if rotation_due"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "lane_upkeep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_lane_after_release_broken": {
+      "defect": "Retains an empty retired lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn lane_after_release(empty: bool, retiring: bool) -> LaneAfterRelease {\n    if !empty {\n        LaneAfterRelease::Carries\n    } else if retiring {\n        LaneAfterRelease::Drained",
+          "replace": "pub fn lane_after_release(empty: bool, retiring: bool) -> LaneAfterRelease {\n    if !empty {\n        LaneAfterRelease::Carries\n    } else if retiring {\n        LaneAfterRelease::Idles"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "lane_after_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_registration_moves_broken": {
+      "defect": "Starts a second move during handoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn registration_moves(current: bool, leaving: bool) -> bool {\n    current && !leaving",
+          "replace": "pub fn registration_moves(current: bool, leaving: bool) -> bool {\n    current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "registration_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_registration_role_broken": {
+      "defect": "Ignores replies from a departing registration.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn registration_role(leaving: bool, current: bool) -> RegistrationRole {\n    if leaving {\n        RegistrationRole::Leaving",
+          "replace": "pub fn registration_role(leaving: bool, current: bool) -> RegistrationRole {\n    if leaving {\n        RegistrationRole::Stale"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "registration_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_lost_registration_broken": {
+      "defect": "Drops a surviving registration when its replacement fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn lost_registration(role: RegistrationRole, has_old: bool) -> LostRegistration {\n    match role {\n        RegistrationRole::Stale => LostRegistration::Unrelated,\n        RegistrationRole::Leaving => LostRegistration::OldGone,\n        RegistrationRole::Current => {\n            if has_old {\n                LostRegistration::KeepOld",
+          "replace": "pub fn lost_registration(role: RegistrationRole, has_old: bool) -> LostRegistration {\n    match role {\n        RegistrationRole::Stale => LostRegistration::Unrelated,\n        RegistrationRole::Leaving => LostRegistration::OldGone,\n        RegistrationRole::Current => {\n            if has_old {\n                LostRegistration::Unplaced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "lost_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_keeps_old_broken": {
+      "defect": "Restores the old lane after an unrelated failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn keeps_old(failed_is_current: bool, has_old: bool) -> bool {\n    failed_is_current && has_old",
+          "replace": "pub fn keeps_old(failed_is_current: bool, has_old: bool) -> bool {\n    has_old"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "keeps_old",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_moves_from_full_lane_broken": {
+      "defect": "Stops on a shared overflow lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn moves_from_full_lane(overflow: bool, shared: bool) -> bool {\n    !overflow || shared",
+          "replace": "pub fn moves_from_full_lane(overflow: bool, shared: bool) -> bool {\n    !overflow"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "moves_from_full_lane",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_page_ends_registration_broken": {
+      "defect": "Continues after the reader stopped.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn page_ends_registration(ended: bool, stopped: bool) -> bool {\n    ended || stopped",
+          "replace": "pub fn page_ends_registration(ended: bool, stopped: bool) -> bool {\n    ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "page_ends_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_leaving_step_broken": {
+      "defect": "Loses progress from the departing lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn leaving_step(form: ReplyForm) -> LeavingStep {\n    match form {\n        ReplyForm::Changed => LeavingStep::Progress",
+          "replace": "pub fn leaving_step(form: ReplyForm) -> LeavingStep {\n    match form {\n        ReplyForm::Changed => LeavingStep::Stay"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "leaving_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_confirmation_batch_full_broken": {
+      "defect": "Delays a full batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn confirmation_batch_full(pending: usize, most: usize) -> bool {\n    pending >= most",
+          "replace": "pub fn confirmation_batch_full(pending: usize, most: usize) -> bool {\n    pending > most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "confirmation_batch_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_confirmations_correspond_broken": {
+      "defect": "Accepts a reply for another scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "find": "pub fn confirmations_correspond(replies: usize, asked: usize, same_scopes: bool) -> bool {\n    replies == asked && same_scopes",
+          "replace": "pub fn confirmations_correspond(replies: usize, asked: usize, same_scopes: bool) -> bool {\n    replies == asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/watch.rs",
+          "function": "confirmations_correspond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

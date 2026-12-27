@@ -7,6 +7,7 @@ import RTDB.Core.FoldMetaDispatch
 import RTDB.Core.FoldMetaLaws
 import RTDB.Core.History
 import RTDB.Core.ChangePosting
+import RTDB.Core.ClientWatch
 import RTDB.Core.Fold
 import RTDB.Core.Control
 import RTDB.Core.Resolve
