@@ -84,3 +84,19 @@ pub(super) fn fork_genesis(genesis: bool, created: bool) -> bool {
 pub(super) fn witness_length(len: usize) -> Option<u32> {
     if len <= u32::MAX as usize { Some(len as u32) } else { None }
 }
+
+/// A batch accounts for every opening under the exact authenticated seal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_seal && well_formed && openings == commits),
+))]
+pub(super) fn batch_admitted(same_seal: bool, well_formed: bool, openings: usize, commits: usize) -> bool {
+    same_seal && well_formed && openings == commits
+}
+
+/// Check coordinates before computing the fallible commitment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (index == ordinal && same_segment && positioned),
+))]
+pub(super) fn path_admitted(index: u64, ordinal: u64, same_segment: bool, positioned: bool) -> bool {
+    index == ordinal && same_segment && positioned
+}

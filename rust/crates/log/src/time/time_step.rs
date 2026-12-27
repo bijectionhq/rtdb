@@ -63,3 +63,13 @@ pub(super) fn vouched_wall(wall: i64, checked: Option<i64>) -> i64 {
         None => wall,
     }
 }
+
+/// A prepared round can advance only the clock and opening that collected it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_epoch && same_clock && same_opening && same_log && current && !withdrawn),
+))]
+pub(super) fn may_consume(
+    same_epoch: bool, same_clock: bool, same_opening: bool, same_log: bool, current: bool, withdrawn: bool,
+) -> bool {
+    same_epoch && same_clock && same_opening && same_log && current && !withdrawn
+}

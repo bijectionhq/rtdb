@@ -416,12 +416,11 @@ impl KeeperTime {
     pub fn consume(&self, PreparedWitness(sample): PreparedWitness) -> Option<Witnessed> {
         let seat = self.seat.as_ref()?;
         let stand = seat.stand();
-        if sample.epoch != seat.epoch
-            || !sample.source.ptr_eq(&Arc::downgrade(&self.log.monotonic))
-            || !stand.matches_opening(&sample.opening)
-            || stand.segment.log_ref() != &self.log.log_ref()
-            || !stand.is_current_authority()
-            || seat.writer.is_withdrawn()
+        if !time_step::may_consume(
+            sample.epoch == seat.epoch, sample.source.ptr_eq(&Arc::downgrade(&self.log.monotonic)),
+            stand.matches_opening(&sample.opening), stand.segment.log_ref() == &self.log.log_ref(),
+            stand.is_current_authority(), seat.writer.is_withdrawn(),
+        )
         {
             return None;
         }

@@ -2275,7 +2275,7 @@ class WriterShellTests(ShellCase):
             ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
              "rtdb_tx::time_window::TimeWindow::of(request).not_before.is_some(),", "false,"),
             ("prepared time is checked against its live stand and retained clock",
-             "!stand.matches_opening(&sample.opening)", "false"),
+             "stand.matches_opening(&sample.opening)", "true"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (replacement,))
 

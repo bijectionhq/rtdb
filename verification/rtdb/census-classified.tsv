@@ -24111,6 +24111,7 @@ rust/crates/log/src/sealed_frame.rs	forked	shell	takes the fork of the birth tha
 rust/crates/log/src/sealed_frame.rs	from_batch	shell	unpacks the singleton frame for from_frame
 rust/crates/log/src/sealed_frame.rs	from_frame	shell	verify decides
 rust/crates/log/src/sealed_frame.rs	from_pack	shell	selects a batch path and verifies the indexed frame
+rust/crates/log/src/sealed_frame.rs	from_validated	shell	Supplies batch_admitted and path_admitted with seal and placement evidence, verifies each commitment and collects the complete frame list.
 rust/crates/log/src/sealed_frame.rs	home_version	shell	asks frame facts for the verified home version
 rust/crates/log/src/sealed_frame.rs	open	shell	packs the batch and passes it to from_validated
 rust/crates/log/src/sealed_frame.rs	opened_birth	shell	checks the database of the authenticated birth
@@ -24595,6 +24596,7 @@ rust/crates/log/src/time.rs	after_late_writes	shell	arms the in-flight write mar
 rust/crates/log/src/time.rs	after_segment_key	shell	uses the key lease deadline
 rust/crates/log/src/time.rs	clock_bounds	shell	reads the clock bounds of the log
 rust/crates/log/src/time.rs	clone	shell	starts independent witness locks
+rust/crates/log/src/time.rs	consume	shell	Samples the seat and clock for may_consume before strengthening the round and advancing the online bounds.
 rust/crates/log/src/time.rs	default	shell	initializes the two witness locks
 rust/crates/log/src/time.rs	enter	shell	joins a waiting room or acquires its flight guard
 rust/crates/log/src/time.rs	fresh_stamps	shell	measures one SegmentReads::stamp call and asks Logkeeper to verify its reply

@@ -104,15 +104,19 @@ impl SealedFrames {
         let seal = batch.seal();
         let genesis = &witness.genesis;
         replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
-        if witness.seal != Some(seal) || !genesis.well_formed_with_replication(replication)
-            || VerifiedSeal::verify(genesis, &seal).is_err() || openings.len() != batch.commits().len()
+        if !sealed_frame_step::batch_admitted(
+            witness.seal == Some(seal), genesis.well_formed_with_replication(replication),
+            openings.len(), batch.commits().len(),
+        ) || VerifiedSeal::verify(genesis, &seal).is_err()
         {
             return Err(malformed());
         }
         let segment = genesis.id();
         let frames = openings.into_iter().zip(batch.paths()).zip(batch.commits()).enumerate().map(|(index, ((opening, path), commit))| {
-            if path.index != index as u64 || opening.header.segment() != segment
-                || opening.batch_position(genesis, &seal, path.index).is_none() || opening.commitment()? != *commit
+            if !sealed_frame_step::path_admitted(
+                path.index, index as u64, opening.header.segment() == segment,
+                opening.batch_position(genesis, &seal, path.index).is_some(),
+            ) || opening.commitment()? != *commit
             {
                 return Err(malformed());
             }

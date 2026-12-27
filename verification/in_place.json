@@ -74586,12 +74586,14 @@
         "rtdb_log::seal_pack::seek::select": "rust/crates/log/src/seal_pack/seek.rs",
         "rtdb_log::seal_pack::window::Window::collect": "rust/crates/log/src/seal_pack/window.rs",
         "rtdb_log::seal_pack::window::Window::joins": "rust/crates/log/src/seal_pack/window.rs",
+        "rtdb_log::sealed_frame::sealed_frame_step::batch_admitted": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::commit_covers": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::depth_allowed": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::fork_genesis": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::hash_bytes": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::indirect_commit": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::opening_matches": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+        "rtdb_log::sealed_frame::sealed_frame_step::path_admitted": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::point_index": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::range_birth": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
         "rtdb_log::sealed_frame::sealed_frame_step::wire_depth": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
@@ -74971,6 +74973,7 @@
         "rtdb_log::time::deadline::WitnessedDeadline::from_micros": "rust/crates/log/src/time/deadline.rs",
         "rtdb_log::time::deadline::WitnessedDeadline::judge_interval": "rust/crates/log/src/time/deadline.rs",
         "rtdb_log::time::time_step::interval_ordered": "rust/crates/log/src/time/time_step.rs",
+        "rtdb_log::time::time_step::may_consume": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::pacing_millis": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::past_limit": "rust/crates/log/src/time/time_step.rs",
         "rtdb_log::time::time_step::policy_admitted": "rust/crates/log/src/time/time_step.rs",
@@ -75092,6 +75095,18 @@
           "file": "rust/crates/log/src/head_annex/optional.rs",
           "find": "None => bytes.push(0),",
           "replace": "None => { bytes.push(1); return; },"
+        },
+        "another_path_opens_frame": {
+          "function": "rtdb_log::sealed_frame::sealed_frame_step::path_admitted",
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "index == ordinal && same_segment && positioned\n}",
+          "replace": "same_segment && positioned\n}"
+        },
+        "another_seal_opens_batch": {
+          "function": "rtdb_log::sealed_frame::sealed_frame_step::batch_admitted",
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "same_seal && well_formed && openings == commits\n}",
+          "replace": "well_formed && openings == commits\n}"
         },
         "clock_envelope_authenticated_returns_none": {
           "function": "rtdb_log::clock_envelope::ClockEnvelope::authenticated",
@@ -78233,6 +78248,12 @@
           "file": "rust/crates/log/src/seal_pack/window.rs",
           "find": "batch.previous_last.0 < self.before.0 || ",
           "replace": ""
+        },
+        "withdrawn_seat_consumes_prepared_round": {
+          "function": "rtdb_log::time::time_step::may_consume",
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "same_log && current && !withdrawn\n}",
+          "replace": "same_log && current\n}"
         },
         "wrong_keeper_refutes_the_loss": {
           "function": "rtdb_log::database_scope::keeper_release_step::refuting_keeper",
