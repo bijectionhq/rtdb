@@ -294,6 +294,7 @@ Branch selectors, timed writes and administrative actions require their correspo
 A node needs the lifecycle route and a database administration grant to serve either call.
 `/ForkDatabase`, `/RestoreDatabase`, `/SuspendDatabase` and `/ResumeDatabase` complete the lifecycle on the same service, for an administrator alone.
 Each takes a retry key of the caller, whose first eight bytes are its time in Unix milliseconds, and answers a repeat under it from the first outcome.
+`/RestoreDatabase` is one call for a database that serves: it stops the writer, undoes what lies behind the asked version, and lets the database serve again.
 Grant-root edits use `rtdb.operator.v1.Operator` on Control’s separate operator listener.
 An administrator, or a creator for CreateDatabase, needs a verified, unscoped credential and the matching database administration grant.
 CreateDatabase bears the database the request's `database_id` names, or one the control process picks, born parked at its tier's default history window, and replies with that id and no basis.

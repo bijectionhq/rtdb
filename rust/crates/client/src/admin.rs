@@ -90,7 +90,7 @@ pub struct Standing {
     pub time: Option<Timestamp>,
 }
 
-/// One suspension for good. A resume, a restore and a delete are ordered over it, so keep it as it was answered.
+/// One suspension for good. A resume and a delete are ordered over it, so keep it as it was answered.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Suspension {
     /// The writer that was stopped.
@@ -144,8 +144,11 @@ pub struct Resumed {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RestoreDatabase {
     pub key: OrderKey,
-    pub suspension: Suspension,
+    pub database: DatabaseId,
+    pub writer_epoch: u64,
     pub to: Standing,
+    /// The head that the caller judged. A database that committed since is left as it is. `None` undoes every later commit.
+    pub expected_head: Option<Standing>,
     /// Keeps the undone head as a fork under this name. `None` discards it.
     pub keep_undone_as: Option<String>,
 }
@@ -153,7 +156,7 @@ pub struct RestoreDatabase {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Restored {
     pub serving: Serving,
-    /// `None` for a restore to the head, which undoes nothing and leaves the suspension.
+    /// `None` for a restore to the head, which undoes nothing.
     pub rewind: Option<Rewind>,
     pub kept: Option<DatabaseId>,
 }
@@ -318,10 +321,13 @@ impl AdminClient {
         messages::resumed(order.suspension.stopped.database, told)
     }
 
-    /// Takes a suspended database back to one of its versions. It keeps its id and its name.
+    /// Takes a database that serves back to one of its versions. It keeps its id and its name, and serves again afterwards.
+    ///
+    /// The order stops the writer and starts it again by itself. After an error that leaves it open the database can stand still
+    /// until the same order is given again.
     pub async fn restore_database(&self, order: &RestoreDatabase) -> Result<Restored, Anomaly> {
         let message = messages::restore(order);
-        let session = DatabaseSession::new(order.suspension.stopped.database);
+        let session = DatabaseSession::new(order.database);
         let told = self.ordered(&session, || {
             let request = addressed(&session, message.clone());
             self.send(request, |mut client, request| async move { client.restore_database(request).await })

@@ -28,11 +28,15 @@ service Admin {
   // audience and the birth statement of its parent, and no row deadline and no wakeup. The parent goes on unchanged.
   // The parent's place, a filtered fork and a fork for another audience are orders of its tenant, not of an administrator.
   rpc ForkDatabase(ForkDatabaseRequest) returns (NamedDatabase);
-  // Takes a suspended database back to one of its own versions. The database keeps its id and its name. A restore that
-  // undoes commits ends the suspension. One to the head undoes nothing and leaves the suspension for a ResumeDatabase.
+  // Takes a database that serves back to one of its own versions, in one call. The database keeps its id and its name.
+  // RTDB stops the writer, compares the head with expected_head, undoes what lies behind `to`, and lets the database serve
+  // again. A refused restore undid nothing, and the database serves as before.
+  // A call that was cut short, or that was answered MAY_HAVE_APPLIED, can leave the database suspended. Send the same
+  // request again: it goes on where the last attempt stopped, or answers what that one came to.
+  // Refused Suspended while a suspension of another order stands, which is left as it is.
   rpc RestoreDatabase(RestoreDatabaseRequest) returns (RestoredDatabase);
-  // Stops every commit but an erase until a resume, a restore or a delete. Reads go on. The answer names what a
-  // RestoreDatabase, a ResumeDatabase and the statement of a DeleteDatabase are ordered over.
+  // Stops every commit but an erase until a resume or a delete. Reads go on. The answer names what a ResumeDatabase and the
+  // statement of a DeleteDatabase are ordered over. A RestoreDatabase needs no suspension.
   // Refused Suspended while another suspension stands.
   rpc SuspendDatabase(SuspendDatabaseRequest) returns (Suspension);
   // Lifts exactly the suspension that the request names, and admits a new writer epoch at the head.
@@ -112,8 +116,9 @@ message ResumedDatabase {
 }
 message RestoreDatabaseRequest {
   bytes retry_key = 1;
-  // As SuspendDatabase answered it. The restore runs only while it stands, and ends it.
-  Suspension suspension = 2;
+  // The suspension that the caller had to begin before.
+  reserved 2;
+  reserved "suspension";
   // A committed version of the same database that survives.
   Cut to = 3;
   // Keeps the undone head as a fork under this name. Absent discards it.
@@ -121,9 +126,14 @@ message RestoreDatabaseRequest {
   // A decision about legal holds, which RTDB no longer asks for.
   reserved 5;
   reserved "holds";
+  // The current writer epoch, or one the database ran under before it parked.
+  ScopeRef scope = 6;
+  // The head at which the caller decided what may be undone. If the database committed since, the call is refused HeadMoved
+  // with the head that stands and undoes nothing. Absent undoes every commit behind `to`.
+  Cut expected_head = 7;
 }
 message RestoredDatabase {
-  // The database after the restore.
+  // Where the database is served after the restore.
   ServingScope scope = 1;
   // What the restore undid. Absent for a restore to the head.
   message Rewind {

@@ -6,7 +6,7 @@ use rtdb_adapter_server::admin::{
     database::{DatabaseAdminAction, DatabaseAdminAuthority},
 };
 use rtdb_adapter_server::cell::lifecycle::DatabaseLifecycle;
-use rtdb_adapter_server::protocol::decode::{admin::DecodedDatabaseFork, cell::{DecodedRestore, DecodedResume, DecodedSuspend}};
+use rtdb_adapter_server::protocol::decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore}, cell::{DecodedResume, DecodedSuspend}};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}};
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use rtdb_wire::admin::v1 as proto;
@@ -80,7 +80,7 @@ impl DatabaseLifecycle for AdministeredDatabase {
         self.answer(proto::NamedDatabase::default())
     }
 
-    async fn restore_database(&self, _: DecodedRestore, _: &TenantSelector) -> Result<proto::RestoredDatabase> {
+    async fn restore_database(&self, _: DecodedDatabaseRestore, _: &TenantSelector) -> Result<proto::RestoredDatabase> {
         self.answer(proto::RestoredDatabase::default())
     }
 

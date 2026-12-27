@@ -400,7 +400,9 @@ The module has six outputs: `ingress_endpoint` (with `private_link` for the stor
 === An administrator needs no cell protocol
 
 `rtdb.admin.v1.Admin` also serves `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase` and `ResumeDatabase`, for the accounts in `databaseAdminPrincipals`.
-`SuspendDatabase` answers the suspension that a restore, a resume and the statement of a delete name, so no administrator calls `rtdb.cell.v1` any more.
+`SuspendDatabase` answers the suspension that a resume and the statement of a delete name, so no administrator calls `rtdb.cell.v1` any more.
+`RestoreDatabase` needs no suspension. It names the scope, the version to go back to and, if the caller judged one, the head that may be undone (`expected_head`). RTDB suspends, compares, restores and resumes in that one call, and a repeat of the request answers its outcome. `RestoreDatabaseRequest.suspension` is gone.
+An account restores a managed database that it created itself, which was refused before.
 The crate `rtdb-client` has the client of these calls, a hub that shares the change feed of a database between its followers, a stream of exact Arrow pages, and the narrowing of a capability to a read of one database.
 The crate `rtdb-analytical-client` is gone. Its reader is `rtdb_client_api::read_arrow_stream`, over an `AnalyticalReader`: the hosted, the embedded and the simulated database each are one.
 `ArrowPage::mark` is an opaque version in the place of the custody.

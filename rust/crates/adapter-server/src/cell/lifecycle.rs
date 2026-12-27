@@ -1,6 +1,7 @@
 mod hosted;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hosted_step;
+mod in_place;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lifecycle_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -11,11 +12,11 @@ mod suspension_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verb_step;
 
-use hosted::LifecycleApi;
+use hosted::{Acts, LifecycleApi};
 pub use reads::BoundLifecycleReads;
 pub use verb_step::Verb;
 use verb_step::{FreshCopy, Gate, copies_to_fresh_audience, gate, needed};
-use crate::protocol::decode::admin::DecodedDatabaseFork;
+use crate::protocol::decode::admin::{DecodedDatabaseFork, DecodedDatabaseRestore};
 use crate::protocol::decode::cell::{drop_statement, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
@@ -326,7 +327,7 @@ pub trait DatabaseLifecycle: Send + Sync {
     ) -> rtdb_value::error::Result<admin::NamedDatabase>;
 
     async fn restore_database(
-        &self, order: DecodedRestore, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, order: DecodedDatabaseRestore, actor: &rtdb_domain::tenant::TenantSelector,
     ) -> rtdb_value::error::Result<admin::RestoredDatabase>;
 
     async fn suspend_database(
@@ -391,10 +392,16 @@ impl DatabaseLifecycle for PoolLifecycle {
         }
     }
 
-    async fn restore_database(&self, order: DecodedRestore, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::RestoredDatabase> {
-        match self.administer(Request::Restore(order), actor).await? {
-            Ok(Done::Restored(done)) => restored_database(done),
-            answer => Err(unmade(Call::RestoreDatabase, answer)),
+    async fn restore_database(&self, order: DecodedDatabaseRestore, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::RestoredDatabase> {
+        self.api.require_current_administrator(actor).await?;
+        let answer = match self.api.account_acts(actor, order.scope.database_id).await {
+            Ok(acts) => in_place::restore(&AccountOrders { api: &self.api, caller: self.administrator(actor), actor, acts }, &order).await,
+            Err(reason) => Err(Refused::before_order(reason)),
+        };
+        self.api.require_current_administrator(actor).await?;
+        match answer {
+            Ok(done) => restored_database(done),
+            Err(refused) => Err(unmade(Call::RestoreDatabase, Err(refused))),
         }
     }
 
@@ -432,6 +439,21 @@ impl PoolLifecycle {
         self.api.require_current_administrator(actor).await?;
         Ok(answer)
     }
+}
+
+/// The steps of one order of a configured account.
+struct AccountOrders<'a> {
+    api: &'a LifecycleApi,
+    caller: CallerScope,
+    actor: &'a rtdb_domain::tenant::TenantSelector,
+    acts: Acts,
+}
+
+#[async_trait::async_trait]
+impl in_place::Orders for AccountOrders<'_> {
+    async fn order(&self, step: Request) -> Ordered<Done> { self.api.dispatch_as(&self.caller, Some(self.actor), None, self.acts, step).await }
+
+    async fn serving(&self, database: rtdb_cell_records::records::Db) -> Reply<proto::ServingScope> { self.api.serving(&self.caller, database).await }
 }
 
 /// The anomaly of an order under the caller's own retry key that has no answer of its kind. It says what is known of every

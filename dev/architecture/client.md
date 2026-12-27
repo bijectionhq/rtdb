@@ -207,7 +207,8 @@ A create and a delete are told apart by their database, and the others by an `Or
 The caller writes the key down first, because only that key finds out what became of an order whose client is gone.
 An error says whether any send of the order may have had an effect.
 
-A suspension is kept as it was answered: a resume, a restore and a delete are ordered over it.
+A suspension is kept as it was answered: a resume and a delete are ordered over it.
+A restore needs none. It is one order that stops the database, restores it and lets it serve again, and names the head that the caller judged.
 A delete also carries the statement of the owner that the data may go, and with `cascade_forks` it ends every fork of the database under that one statement.
 A restore carries no statement about holds.
 An answer about another database, name or key is not an answer.

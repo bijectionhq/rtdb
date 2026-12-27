@@ -40,8 +40,10 @@ pub(super) fn resume(order: &ResumeDatabase) -> proto::ResumeDatabaseRequest {
 
 pub(super) fn restore(order: &RestoreDatabase) -> proto::RestoreDatabaseRequest {
     proto::RestoreDatabaseRequest {
-        retry_key: order.key.as_bytes().to_vec(), suspension: Some(suspension(&order.suspension)),
-        to: Some(cut(order.suspension.stopped.database, order.to)), keep_undone_as: order.keep_undone_as.clone(),
+        retry_key: order.key.as_bytes().to_vec(),
+        scope: Some(proto::ScopeRef { database_id: order.database.0.to_vec(), writer_epoch: order.writer_epoch }),
+        to: Some(cut(order.database, order.to)), keep_undone_as: order.keep_undone_as.clone(),
+        expected_head: order.expected_head.map(|head| cut(order.database, head)),
     }
 }
 
@@ -112,7 +114,7 @@ pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -
     // A head that was to be kept is not discarded without a word, and one that was to be discarded is not kept unnoticed.
     if told.rewind.is_some() && kept.is_some() != order.keep_undone_as.is_some() { return Err(malformed()); }
     Ok(Restored {
-        serving: serving(order.suspension.stopped.database, told.scope)?,
+        serving: serving(order.database, told.scope)?,
         rewind: told.rewind.map(|rewind| Rewind {
             through: Standing { version: Version(rewind.through), time: rewind.through_time_micros.map(Timestamp) }, at: Version(rewind.at),
         }),
@@ -209,9 +211,11 @@ mod tests {
     #[test]
     fn a_restore_says_what_became_of_the_undone_head() {
         let restore = |keep: Option<&str>| RestoreDatabase {
-            key: key(), suspension: suspended(&order(), answer()).unwrap(), to: Standing { version: Version(2), time: None },
-            keep_undone_as: keep.map(str::to_owned),
+            key: key(), database: DB, writer_epoch: 4, to: Standing { version: Version(2), time: None },
+            expected_head: Some(Standing { version: Version(9), time: None }), keep_undone_as: keep.map(str::to_owned),
         };
+        let sent = super::restore(&restore(None));
+        assert_eq!((sent.scope.unwrap().writer_epoch, sent.expected_head.unwrap().position, sent.to.unwrap().position), (4, Some(9), Some(2)));
         let rewind = || Some(proto::restored_database::Rewind { through: 2, at: 12, through_time_micros: Some(5) });
         let told = |rewind, kept: Option<DatabaseId>| proto::RestoredDatabase { scope: scope(DB), rewind, kept_database_id: kept.map(|id| id.0.to_vec()) };
         let kept = DatabaseId([9; 16]);

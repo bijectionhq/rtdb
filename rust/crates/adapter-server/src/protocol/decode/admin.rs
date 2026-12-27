@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_records::{
     name::DatabaseName,
-    records::{Db, RestoreBasis, RestoreStatement, ScopeRef},
+    records::{Db, ScopeRef},
 };
 use rtdb_value::coord::{TerminalCut, Version};
 use rtdb_wire::{
@@ -13,9 +13,9 @@ use rtdb_wire::{
 };
 use tonic::Status;
 
-use super::cell::{DecodedRestore, DecodedResume, DecodedSuspend};
+use super::cell::{DecodedResume, DecodedSuspend};
 use super::cell_step::scope_writer_epoch_valid;
-use crate::protocol::{fields::{require, reserved_uuid, retry_key}, proto};
+use crate::protocol::fields::{require, reserved_uuid, retry_key};
 
 /// A branch of a whole database under a name, at a version that its caller chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +24,18 @@ pub struct DecodedDatabaseFork {
     pub at: Version,
     pub child: Db,
     pub name: DatabaseName,
+    pub retry_key: Bytes,
+}
+
+/// A restore of a database that serves, to a version of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedDatabaseRestore {
+    /// The current writer epoch, or an older one that no resume and no restore retired.
+    pub scope: ScopeRef,
+    pub target: TerminalCut,
+    /// The head that the caller judged. Without one every later commit is undone.
+    pub expected_head: Option<TerminalCut>,
+    pub keep_name: Option<DatabaseName>,
     pub retry_key: Bytes,
 }
 
@@ -62,25 +74,18 @@ impl TryFrom<admin::ResumeDatabaseRequest> for DecodedResume {
     }
 }
 
-impl TryFrom<admin::RestoreDatabaseRequest> for DecodedRestore {
+impl TryFrom<admin::RestoreDatabaseRequest> for DecodedDatabaseRestore {
     type Error = Status;
 
     fn try_from(request: admin::RestoreDatabaseRequest) -> Result<Self, Status> {
         retry_key(&request.retry_key)?;
-        let NamedSuspension { scope, retry_key: suspended_by, fence } = NamedSuspension::of(request.suspension.as_ref())?;
-        let target = cut("to", request.to.as_ref(), scope.database_id)?;
-        let statement = RestoreStatement {
-            restored: scope.database_id,
-            basis: RestoreBasis::Suspension { writer_epoch: scope.writer_epoch, retry_key: suspended_by, fence },
-        };
+        let scope = scope(request.scope.as_ref())?;
         Ok(Self {
-            custody_edep: None,
             scope,
-            target,
+            target: cut("to", request.to.as_ref(), scope.database_id)?,
+            expected_head: request.expected_head.as_ref().map(|head| cut("expected_head", Some(head), scope.database_id)).transpose()?,
             keep_name: request.keep_undone_as.as_deref().map(name).transpose()?,
             retry_key: request.retry_key.into(),
-            statement,
-            mode: Some(proto::LifecycleMode::Order),
         })
     }
 }
@@ -89,7 +94,6 @@ impl TryFrom<admin::RestoreDatabaseRequest> for DecodedRestore {
 struct NamedSuspension {
     scope: ScopeRef,
     retry_key: Vec<u8>,
-    fence: TerminalCut,
 }
 
 impl NamedSuspension {
@@ -97,8 +101,8 @@ impl NamedSuspension {
         let wire = present("suspension", wire).map_err(field_refused)?;
         let scope = scope(wire.scope.as_ref().and_then(|placed| placed.r#ref.as_ref()))?;
         retry_key(&wire.retry_key)?;
-        let fence = cut("suspension.fence", wire.fence.as_ref(), scope.database_id)?;
-        Ok(Self { scope, retry_key: wire.retry_key.clone(), fence })
+        cut("suspension.fence", wire.fence.as_ref(), scope.database_id)?;
+        Ok(Self { scope, retry_key: wire.retry_key.clone() })
     }
 }
 
@@ -143,30 +147,32 @@ mod tests {
     fn restore() -> admin::RestoreDatabaseRequest {
         admin::RestoreDatabaseRequest {
             retry_key: vec![2; 16],
-            suspension: Some(suspension()),
+            scope: Some(admin::ScopeRef { database_id: DATABASE.to_vec(), writer_epoch: 3 }),
             to: Some(at(DATABASE, Some(4))),
             keep_undone_as: None,
+            expected_head: Some(at(DATABASE, Some(12))),
         }
     }
 
     #[test]
-    fn a_restore_stands_on_the_whole_suspension_it_names() {
-        let decoded = DecodedRestore::try_from(restore()).unwrap();
+    fn a_restore_names_its_target_and_can_name_the_head_that_was_judged() {
+        let decoded = DecodedDatabaseRestore::try_from(restore()).unwrap();
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes(DATABASE)), writer_epoch: 3 });
         assert_eq!(decoded.target, TerminalCut { position: 4, time_micros: Some(9) });
-        assert_eq!(decoded.statement.basis, RestoreBasis::Suspension {
-            writer_epoch: 3, retry_key: vec![1; 16], fence: TerminalCut { position: 12, time_micros: Some(9) },
-        });
-        assert_eq!(decoded.statement.restored, decoded.scope.database_id);
+        assert_eq!(decoded.expected_head, Some(TerminalCut { position: 12, time_micros: Some(9) }));
+        let unjudged = admin::RestoreDatabaseRequest { expected_head: None, ..restore() };
+        assert_eq!(DecodedDatabaseRestore::try_from(unjudged).unwrap().expected_head, None);
         for incomplete in [
-            admin::RestoreDatabaseRequest { suspension: None, ..restore() },
-            admin::RestoreDatabaseRequest { suspension: Some(admin::Suspension { fence: None, ..suspension() }), ..restore() },
+            admin::RestoreDatabaseRequest { scope: None, ..restore() },
+            admin::RestoreDatabaseRequest { scope: Some(admin::ScopeRef { database_id: DATABASE.to_vec(), writer_epoch: 0 }), ..restore() },
             admin::RestoreDatabaseRequest { to: Some(at([8; 16], Some(4))), ..restore() },
             admin::RestoreDatabaseRequest { to: Some(at(DATABASE, None)), ..restore() },
+            admin::RestoreDatabaseRequest { to: None, ..restore() },
+            admin::RestoreDatabaseRequest { expected_head: Some(at([8; 16], Some(12))), ..restore() },
             admin::RestoreDatabaseRequest { retry_key: vec![2; 15], ..restore() },
             admin::RestoreDatabaseRequest { keep_undone_as: Some(String::new()), ..restore() },
         ] {
-            assert!(DecodedRestore::try_from(incomplete).is_err());
+            assert!(DecodedDatabaseRestore::try_from(incomplete).is_err());
         }
     }
 

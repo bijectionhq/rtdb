@@ -1439,7 +1439,13 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A principal with the grant to create alone orders none of the others.
 -- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
 -- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement, and has no row deadline and no wakeup. It needs no Attach.
--- RestoreDatabase and ResumeDatabase name the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence. Neither carries a statement about legal holds: an administrator that has any decides about them before it orders a restore.
+-- ResumeDatabase names the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence.
+-- RestoreDatabase needs no suspension. In one call it suspends the database that serves, compares the fence with the head that the caller judged, restores under exactly that suspension, and resumes.
+-- A head other than the judged one is refused HeadMoved, and nothing is undone. Without a judged head every commit behind the target is undone.
+-- Every refusal of the restore is told after the resume, so the database is restored or serves as before. Only an open answer or a lost call can leave it suspended, and a repeat of the request goes on from there and ends that.
+-- Each step is an order of its own under a key made from the whole request, so a finished restore is answered from the receipts of its steps and another request under the same key takes over none of them.
+-- An account that the birth of the database names is its custodian and restores it also where it is managed. Any other administrator restores a standalone database alone.
+-- No restore carries a statement about legal holds: an administrator that has any decides about them at the head that it names.
 -- An administrator that knows a suspension lifts it whoever began it, unless a Drop was ordered over it.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
@@ -1972,7 +1978,7 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- No successor starts from a restore that was not decided.
     -- A restore whose own segment has lost its keepers cannot be ended by them. A declaration whose evidence names those keepers gives the restore up: the key of the restore records it once and first, then the head returns to its parked base. Nothing is declared lost, and the database wakes from the state before the restore. That key restores nothing any more.
     -- A pending restore ends by its own due. While that fails it is tried again without an end, and after an hour each failure tells an operator.
-    -- An operator restore requires the immutable standalone birth. A managed database requires its custodian's suspended order.
+    -- An operator restore requires the immutable standalone birth. A managed database requires its custodian's order under a suspension, which Admin.RestoreDatabase begins and ends itself.
     -- An operator's restore has no retry key. A second one with a newer last commit is a new order and undoes what was committed since.
     -- A restore whose receipt is stored is decided and is never given up. An erase that waited for the hidden head stays owed.
     -- A rewind is finished from its receipt and the parked base, and no keeper of its segment is asked. The receipt keeps the fence. A finisher that reads fewer erases than the receipt names is refused.

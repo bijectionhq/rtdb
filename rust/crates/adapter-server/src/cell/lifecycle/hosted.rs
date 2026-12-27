@@ -24,6 +24,7 @@ use rtdb_cell_records::records::{
 use rtdb_cell_records::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
 use bijection_effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
+use rtdb_history::disposal::Custody;
 use rtdb_log::physical::Replication;
 use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
 use rtdb_log::terminal_register::TerminalSource;
@@ -52,11 +53,30 @@ pub(super) struct LifecycleApi {
     pub(super) replication: Replication,
 }
 
-/// Who sends this call: it begins a suspension, ends one, or restores under one. Only the configured operator presents no capability.
-fn sender(caller: &CallerScope, capability: Option<&AdmittedCapability>) -> SuspensionParty {
-    match capability {
-        Some(_) => SuspensionParty::caller(caller.principal()),
-        None => SuspensionParty::operator(caller.principal()),
+/// For whom a call acts on a database that exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Acts {
+    /// For the audience that the birth of the database names.
+    Custodian,
+    /// For the cell.
+    Operator,
+}
+
+impl Acts {
+    /// Only the configured operator presents no capability. A step of [`LifecycleApi::account_acts`] is the one exception.
+    fn of(capability: Option<&AdmittedCapability>) -> Self {
+        match capability {
+            Some(_) => Self::Custodian,
+            None => Self::Operator,
+        }
+    }
+}
+
+/// Who sends this call: it begins a suspension, ends one, or restores under one.
+fn sender(caller: &CallerScope, acts: Acts) -> SuspensionParty {
+    match acts {
+        Acts::Custodian => SuspensionParty::caller(caller.principal()),
+        Acts::Operator => SuspensionParty::operator(caller.principal()),
     }
 }
 
@@ -180,6 +200,27 @@ impl LifecycleApi {
 
     pub(super) async fn require_current_administrator(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Result<()> {
         self.desk.records().require_current_actor(self.desk.cell(), actor).await
+    }
+
+    /// For whom a configured account restores `database`. An account that the birth names is the custodian of what it made. Any
+    /// other one acts for the cell, which restores no managed database.
+    pub(super) async fn account_acts(&self, actor: &TenantSelector, database: Db) -> Reply<Acts> {
+        let realm = self.administrator_realm().map_err(|error| refusal(&error))?;
+        let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
+        let Some(binding) = binding else { return Ok(Acts::Operator) };
+        let named = matches!(binding.access, rtdb_database::serving::AttachmentAccess::Restricted { .. })
+            && actor.member_in(&realm).is_some_and(|member| binding.access.admits(Some(member)));
+        match (named, binding.birth.custody) {
+            (true, _) => Ok(Acts::Custodian),
+            (false, Custody::Standalone) => Ok(Acts::Operator),
+            (false, Custody::Managed) => Err(Reason::Forbidden(Empty {})),
+        }
+    }
+
+    /// The scope that serves `database` now.
+    pub(super) async fn serving(&self, caller: &CallerScope, database: Db) -> Reply<proto::ServingScope> {
+        let head = self.reads.desk.suspension(caller, &self.pool, database).await.map_err(|error| refusal(&error))?.ok_or_else(unavailable)?;
+        Ok(placed_scope(ScopeRef { database_id: database, writer_epoch: head.view().writer_epoch }, &self.pool, self.desk.cell()))
     }
 
     pub(super) async fn create_database(
@@ -523,6 +564,12 @@ impl LifecycleApi {
         &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::TenantSelector>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
     ) -> Ordered<Done> {
+        self.dispatch_as(caller, creator, capability, Acts::of(capability), request).await
+    }
+
+    pub(super) async fn dispatch_as(
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>, acts: Acts, request: Request,
+    ) -> Ordered<Done> {
         let before = Refused::before_order;
         let audience = |additional| {
             let creator = creator.cloned().ok_or_else(|| Anomaly::from_code(
@@ -750,7 +797,7 @@ impl LifecycleApi {
                     db: req.scope.database_id,
                     target: req.target,
                     statement: req.statement,
-                    sender: sender(caller, capability),
+                    sender: sender(caller, acts),
                     custody_edep: req.custody_edep,
                     keep_as: req.keep_name,
                     history_window: None,
@@ -808,7 +855,7 @@ impl LifecycleApi {
                     database_id: scope.database_id.0,
                     writer_epoch: scope.writer_epoch,
                     retry_key: req.retry_key.to_vec(),
-                    began_by: sender(caller, capability),
+                    began_by: sender(caller, acts),
                 };
                 let (now, key) = self.receipt_key(caller, &req.retry_key).map_err(before)?;
                 let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };
@@ -827,7 +874,7 @@ impl LifecycleApi {
                     suspension: ResumeTarget {
                         writer_epoch: scope.writer_epoch,
                         retry_key: req.suspension_retry_key.to_vec(),
-                        by: sender(caller, capability),
+                        by: sender(caller, acts),
                     },
                     expected_cut: req.expected,
                     retry_key: req.retry_key.to_vec(),

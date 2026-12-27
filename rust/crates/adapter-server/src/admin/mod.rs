@@ -42,7 +42,7 @@ use tonic::{
 };
 
 use crate::protocol::{
-    RefusalEffect, Verb, decode::{admin::DecodedDatabaseFork, cell::{DecodedRestore, DecodedResume, DecodedSuspend}, data::CheckedRequestCodec}, requirement::require_known_features,
+    RefusalEffect, Verb, decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore}, cell::{DecodedResume, DecodedSuspend}, data::CheckedRequestCodec}, requirement::require_known_features,
     status::{WriteStatus, status_from_anomaly, status_from_external, unsupported_status, write_of},
 };
 
@@ -114,7 +114,7 @@ impl AdminService {
     async fn restore_database(&self, request: Request<proto::RestoreDatabaseRequest>) -> Result<Response<proto::RestoredDatabase>, WriteStatus> {
         let before = |status| WriteStatus::before(Verb::RestoreDatabase, status);
         let admitted = Admitted::of(&request).map_err(before)?;
-        let order = DecodedRestore::try_from(request.into_inner()).map_err(before)?;
+        let order = DecodedDatabaseRestore::try_from(request.into_inner()).map_err(before)?;
         let action = DatabaseAdminAction::Restore { database: order.scope.database_id };
         let (lifecycle, actor) = self.admit(&admitted, action).map_err(before)?;
         written(Verb::RestoreDatabase, admitted.cancellation().run_until_cancelled(lifecycle.restore_database(order, &actor)).await)
