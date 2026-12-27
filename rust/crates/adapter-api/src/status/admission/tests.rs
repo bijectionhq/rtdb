@@ -137,6 +137,10 @@ fn status_routes_admit_the_effect_before_the_reason() {
     assert_eq!(status_route(None, Some(ReplyView { not_applied: false, ..reply }), true), Route::ReplyEffect);
     assert_eq!(status_route(Some(ErrorView { cut_undone: true, ..settled }), Some(reply), true), Route::UndoneDetailMissing);
     assert_eq!(status_route(Some(ErrorView { cut_retired: true, ..settled }), Some(reply), true), Route::PreExchange);
+    let retired = ReplyView { cut_retired: true, ..reply };
+    let floor = ErrorView { cut_retired: true, ..settled };
+    assert_eq!(status_route(Some(floor), Some(retired), true), Route::Body);
+    assert_eq!(status_route(Some(ErrorView { metadata_only: true, ..floor }), Some(retired), true), Route::PreExchange);
     assert_eq!(status_route(Some(ErrorView { names_root_version: true, ..settled }), Some(reply), true), Route::BodyOrRoot);
     assert_eq!(status_route(Some(settled), None, true), Route::PreExchange);
     assert_eq!(status_route(None, None, true), Route::Unanswered);

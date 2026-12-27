@@ -41,10 +41,23 @@ class ProtocolsShellTests(ShellCase):
             ("the metadata view uses the metadata fork and effect",
              "decides_fork: error_reports_fork_state(error)", "decides_fork: true"),
             ("the detail view uses the detail fork and effect",
-             "decides_fork: reply.reason.as_ref().is_some_and(reports_fork_state)", "decides_fork: true"),
+             "decides_fork: reason.as_ref().is_some_and(reports_fork_state)", "decides_fork: true"),
+            ("the metadata view uses the metadata fork and effect",
+             "metadata_only: error.feature.is_some()", "metadata_only: false"),
             ("missing diagnostics supply an unspecified effect",
              "map_or(error_wire::OutcomeEffect::Unspecified as i32, |diagnostics| diagnostics.effect)",
              "map_or(error_wire::OutcomeEffect::NotApplied as i32, |diagnostics| diagnostics.effect)"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
+    def test_erasure_chain_binds_the_position_and_the_signed_issuer(self):
+        for law, original, mutant in (
+            ("An erase follows the entire verified chain from the requested database to the issuer",
+             "ancestry::leads_to(self.database, &births, child, position.0)",
+             "ancestry::leads_to(self.database, &births, child, 0)"),
+            ("An erase follows the entire verified chain from the requested database to the issuer",
+             "answer::verify_erasure(certificate, &self.database, &child, self.origin(pool), slot)?;",
+             "answer::verify_erasure(certificate, &self.database, &self.database, self.origin(pool), slot)?;"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
@@ -1860,6 +1873,9 @@ class ProtocolsShellTests(ShellCase):
 
     def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
         for law, original, mutants in (
+            ("A retired critical placed opening refuses before protobuf decoding",
+             "Fault::Extension => crate::status::extension_refusal(super::certificate::unsupported_extension()),",
+             ("Fault::Extension => Status::invalid_argument(\"extension\"),",)),
             ("the retired R58 cut certificate fields reserve their tags and names",
              '  reserved 2 to 4;\n  reserved "mark_w", "mark_grants", "seals";',
              ('  reserved 2 to 4;', '  reserved "mark_w", "mark_grants", "seals";')),

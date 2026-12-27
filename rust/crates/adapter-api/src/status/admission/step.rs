@@ -298,7 +298,7 @@ pub(super) fn status_route(error: Option<ErrorView>, reply: Option<ReplyView>, n
     match (error, reply) {
         (Some(error), Some(reply)) => if error.cut_undone {
             if reply.undone { Route::Body } else { Route::UndoneDetailMissing }
-        } else if error.metadata_only || (error.cut_retired && !reply.cut_retired) {
+        } else if metadata_only(error.metadata_only, error.cut_retired && !reply.cut_retired) {
             Route::PreExchange
         } else if error.names_root_version {
             Route::BodyOrRoot
