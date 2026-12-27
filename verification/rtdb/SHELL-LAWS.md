@@ -301,7 +301,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`pool-feed`](shells/pool-feed.json) | 45 | 2 | - | `adapter-services`, `cell-custody`, `pool-feed` |
 | [`predicate-erasure`](shells/predicate-erasure.json) | 51 | 0 | - | `database`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `history`, `host`, `log`, `value`, `writer` |
 | [`prepared-execution`](shells/prepared-execution.json) | 2 | 0 | - | `session` |
-| [`primary-row-page`](shells/primary-row-page.json) | 19 | 0 | - | `adapter-feeds`, `fold-persisted`, `typed-engine`, `typed-memory`, `typed-model` |
+| [`primary-row-page`](shells/primary-row-page.json) | 21 | 0 | - | `adapter-feeds`, `fold-persisted`, `typed-engine`, `typed-memory`, `typed-model` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
 | [`purge-receipt`](shells/purge-receipt.json) | 43 | 2 | - | `adapter-api`, `cell-membership`, `cell-registers`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `lineage`, `restore-plan`, `writer` |
 | [`queries-filter`](shells/queries-filter.json) | 12 | 0 | - | `adapter-api`, `domain`, `query-scan`, `query`, `session` |
