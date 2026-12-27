@@ -12,7 +12,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::InflightBasis, read_tokens::{ReadTokenIssuer, ReadTokens}};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
-use rtdb_keys::claims::ClaimEvidence;
+use rtdb_domain::claim::evidence::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, HeldJudgement, ResultCursor,
     node_runtime::Database,
@@ -579,7 +579,7 @@ impl NativeService {
                 let evidence = ClaimEvidence {
                     basis: page.basis,
                     footprint,
-                    binding: rtdb_keys::claims::ClaimBinding::Unbound,
+                    binding: rtdb_domain::claim::evidence::ClaimBinding::Unbound,
                     // A committed read judges lifetimes at its cut (`rtdb_query_scan::expiry_instant`), whatever the clock says.
                     live_at: None,
                     valid_at: Some(clock),

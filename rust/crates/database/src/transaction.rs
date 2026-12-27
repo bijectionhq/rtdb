@@ -13,7 +13,7 @@ use {
     rtdb_value::{error::{Anomaly, Result}, retry_identity::RetryIdentity},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt},
-    rtdb_keys::claims::Claim,
+    rtdb_domain::claim::evidence::Claim,
 };
 use transaction_step::Forward;
 pub(super) use transaction_step::{ScopedVisibility, anchor_place, local_admission, scoped_visibility};

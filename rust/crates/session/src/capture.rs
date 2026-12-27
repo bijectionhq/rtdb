@@ -9,7 +9,7 @@ use std::{pin::pin, sync::{Arc, Weak}};
 use futures::{StreamExt, future::select, stream::FuturesUnordered};
 use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::held_read::HeldRead;
-use rtdb_keys::claims::Claim;
+use rtdb_domain::claim::evidence::Claim;
 use rtdb_query::{DatabaseSnapshot, HeldJudgement};
 use rtdb_domain::claim::ClaimReads;
 use rtdb_value::scope::ScopeFilter;

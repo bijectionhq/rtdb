@@ -9,7 +9,6 @@
 
 pub mod bucket;
 pub(crate) use service::{unwrap_wrapped_key, wrap_with_key};
-pub mod claims;
 pub mod compartment;
 #[cfg(test)]
 mod contract;

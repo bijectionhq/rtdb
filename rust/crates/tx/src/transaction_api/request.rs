@@ -4,7 +4,7 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_value::error::{Anomaly, Result},
     crate::{errors::DEFINITION_AFTER_ROWS, valid_time::ValidTime},
-    rtdb_keys::claims::Claim,
+    rtdb_domain::claim::evidence::Claim,
 };
 
 #[path = "request_step.rs"]

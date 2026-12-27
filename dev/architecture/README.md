@@ -119,6 +119,7 @@ Its module `archive` is the facade over `rtdb-derivation` and the archive forms 
 `rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the erasure assurances that the key service states and a purge receipt repeats.
 Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
+Its `claim::evidence` module owns the claim that a query's caller carries and the evidence behind it. `rtdb-unit-store` seals and opens the token.
 Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 `rtdb-arrow-ipc` is RTDB's reader and writer of Arrow IPC: Apache's `arrow-ipc` 58.4.1 with the changes that its [RTDB-PATCHES.adoc](../../rust/crates/arrow-ipc/RTDB-PATCHES.adoc) lists.
@@ -243,7 +244,7 @@ What makes one is a free function, and `rtdb-log` re-exports the types alone, so
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-s3` implements it over KMS.
-`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, claims and protected-read token key custody.
+`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation and protected-read token key custody.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, upload tagging (`UploadTag` / `claims`) and due-armed fork-staged unit publication, unit names, page overlays, object retirement and the erasable log record payload codec.
 `rtdb-delivery` owns plaintext release checks, deadlines and the transport handoff.
@@ -427,7 +428,7 @@ It uses `rtdb-net` and `rtdb-identity` for peer connections and `rtdb-trust` for
 Session gets placement, read admission and ordered submission from `rtdb-database`.
 
 **Allowed dependencies.** `rtdb-session` uses Foundation and the query engine for SQL and query execution, `rtdb-principal` for the caller it runs for, `rtdb-trust` for bound capability decisions, and `rtdb-database` for placed serving.
-Its direct contracts may include transaction requests, resolution and receipts from `rtdb-tx` and claim types from `rtdb-keys`.
+Its direct contracts may include transaction requests, resolution and receipts from `rtdb-tx`.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 10. Protocols

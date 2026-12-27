@@ -9,7 +9,7 @@ use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
 use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::read::Read;
 use rtdb_domain::claim::ClaimReads;
-use rtdb_keys::claims::ClaimEvidence;
+use rtdb_domain::claim::evidence::ClaimEvidence;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_value::{error::Anomaly, id::TableRef, scope::DecisionScope};
 use rtdb_value::walks;
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn resolved_write_keeps_catalog_and_row_effects_typed_apart() {
-        use rtdb_keys::claims::ClaimBinding;
+        use rtdb_domain::claim::evidence::ClaimBinding;
         use rtdb_value::claim::ClaimFootprint;
         use rtdb_value::{coord::Cut, id::{EntityId, TableRef}};
 

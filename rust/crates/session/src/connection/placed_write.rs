@@ -273,7 +273,7 @@ async fn finish(database: &Database, staged: Staged, cancellation: &Cancellation
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use rtdb_keys::claims::Claim;
+    use rtdb_domain::claim::evidence::Claim;
     use rtdb_tx::transact::RowEffect;
     use rtdb_value::id::{EntityId, TableRef};
     use super::*;

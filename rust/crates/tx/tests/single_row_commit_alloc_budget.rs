@@ -12,7 +12,7 @@ use std::{
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{catalog::PageCache, history::DbHead, persisted::prefetch};
-use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
+use rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys},
     request::Request,

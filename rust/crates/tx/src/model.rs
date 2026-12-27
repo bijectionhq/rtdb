@@ -10,7 +10,7 @@ use rtdb_fold_persisted::{
     meta::{CountRange, GroupedCount, IndexDefinition},
     persisted::ReadKey,
 };
-use rtdb_keys::claims::Claim;
+use rtdb_domain::claim::evidence::Claim;
 use rtdb_typed::{
     fence::{FenceClaim, FenceId, FenceIncarnation, FenceNamespace, LineageStamp},
     filter::WitnessSelection,

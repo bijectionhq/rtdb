@@ -14,7 +14,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
-use rtdb_keys::claims::ClaimVerifier;
+use rtdb_domain::claim::evidence::ClaimVerifier;
 use rtdb_value::{
     coord::Cut as Basis,
     error::Result,
@@ -323,7 +323,7 @@ mod tests {
     use rtdb_fold_persisted::{history::DbHead, catalog::PageCache, persisted::prefetch};
     use rtdb_catalog::Admission;
     use rtdb_catalog::PublishRecord;
-    use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
+    use rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{
         coord::{Lsn, Version},

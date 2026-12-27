@@ -8,7 +8,7 @@ use {
 use bijection_effects::Entropy;
 use {
     rtdb_value::{scope::ScopeGrant, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
-    rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
+    rtdb_domain::claim::evidence::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier, MAX_CLAIM_PAYLOAD_BYTES},
     rtdb_value::coord::SpaceId,
 };
 use rtdb_value::codec::{CanonicalCodec as _, image, read_image};
@@ -199,8 +199,13 @@ macro_rules! token_payload {
 
 struct QueryPage;
 
+/// What the bytes of a [`Claim`] are sealed as.
+struct QueryClaim;
+
 token_payload!(ExportTicket, "rtdb.read/export", EXPORT_BYTES,
     Anomaly::from_code(crate::errors::INVALID_EXPORT, "Invalid checkpoint export ticket"));
+token_payload!(QueryClaim, "rtdb.read/claim", MAX_CLAIM_PAYLOAD_BYTES,
+    Anomaly::from_code(crate::errors::INVALID_CLAIM, "Invalid query claim"));
 token_payload!(QueryPage, "rtdb.read/page", tokens_step::page_width(Basis::WIDTH),
     Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "Resume from a fresh query"));
 token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
@@ -216,11 +221,11 @@ pub async fn seal_claim(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, evidence
 }
 
 pub async fn open_claim(database_id: Uuid, keys: &dyn TokenKeyRing, claim: &Claim) -> Result<ClaimEvidence> {
-    let (bytes, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
+    let (bytes, _) = open_token::<QueryClaim>(database_id, keys, claim.as_bytes()).await?;
     let evidence: ClaimEvidence =
-        serde_json::from_slice(&bytes).map_err(|_| Claim::invalid())?;
+        serde_json::from_slice(&bytes).map_err(|_| QueryClaim::invalid())?;
     if !of_reader(&evidence.basis.database_id(), database_id.as_bytes()) {
-        return Err(Claim::invalid());
+        return Err(QueryClaim::invalid());
     }
     Ok(evidence)
 }
@@ -273,13 +278,13 @@ pub(crate) async fn open_scoped_claim(
     claim: &Claim,
     scope: &ScopeGrant,
 ) -> Result<ClaimEvidence> {
-    let (payload, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
-    let payload = tokens_step::behind(SCOPED_CLAIM_DOMAIN, &payload).ok_or_else(|| Claim::invalid())?;
-    let stored::ScopedClaim { basis, valid_at, namespace, nonce: _ } = read_image(payload).map_err(|_| Claim::invalid())?;
-    let basis = Basis::from_bytes(&basis).map_err(|_| Claim::invalid())?;
+    let (payload, _) = open_token::<QueryClaim>(database_id, keys, claim.as_bytes()).await?;
+    let payload = tokens_step::behind(SCOPED_CLAIM_DOMAIN, &payload).ok_or_else(|| QueryClaim::invalid())?;
+    let stored::ScopedClaim { basis, valid_at, namespace, nonce: _ } = read_image(payload).map_err(|_| QueryClaim::invalid())?;
+    let basis = Basis::from_bytes(&basis).map_err(|_| QueryClaim::invalid())?;
     if !of_reader(&basis.database_id(), database_id.as_bytes())
         || !of_reader(&namespace, &scope.main_read_database_id(*database_id.as_bytes()))
-    { return Err(Claim::invalid()); }
+    { return Err(QueryClaim::invalid()); }
     Ok(ClaimEvidence {
         basis, footprint: Default::default(), binding: ClaimBinding::Unbound, live_at: None,
         valid_at: Some(Timestamp(valid_at)),
@@ -363,11 +368,11 @@ impl TokenIssuer {
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
         if !of_reader(&evidence.basis.database_id(), self.database_id.as_bytes()) {
-            return Err(Claim::invalid());
+            return Err(QueryClaim::invalid());
         }
         let bytes =
-            Zeroizing::new(serde_json::to_vec(evidence).map_err(|_| Claim::invalid())?);
-        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.key, &bytes)?))
+            Zeroizing::new(serde_json::to_vec(evidence).map_err(|_| QueryClaim::invalid())?);
+        Ok(Claim::from_bytes(seal_token::<QueryClaim>(self.database_id, &self.key, &bytes)?))
     }
 
     #[cfg(test)]
@@ -378,14 +383,14 @@ impl TokenIssuer {
     /// The claim of a label-scoped query over all it could read at the raw `basis`, with `valid_at` as its current valid time.
     pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &ScopeGrant, entropy: &dyn Entropy) -> Result<Claim> {
         let database_id = *self.database_id.as_bytes();
-        if !of_reader(&basis.database_id(), &database_id) { return Err(Claim::invalid()); }
+        if !of_reader(&basis.database_id(), &database_id) { return Err(QueryClaim::invalid()); }
         let mut nonce = [0; 16];
         entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
         let claim = Zeroizing::new(image(&stored::ScopedClaim {
             basis: basis.to_bytes(), valid_at: valid_at.0, namespace: scope.main_read_database_id(database_id), nonce,
         }));
         let bytes = Zeroizing::new(tokens_step::joined(SCOPED_CLAIM_DOMAIN, &claim));
-        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.key, &bytes)?))
+        Ok(Claim::from_bytes(seal_token::<QueryClaim>(self.database_id, &self.key, &bytes)?))
     }
 
     pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&ScopeGrant>, expires_at: Timestamp) -> Result<Vec<u8>> {
@@ -429,7 +434,7 @@ impl ClaimVerifier for VerifiedClaims {
             .iter()
             .find(|(known, _)| known == claim)
             .map(|(_, result)| result.clone())
-            .unwrap_or_else(|| Err(Claim::invalid()))
+            .unwrap_or_else(|| Err(QueryClaim::invalid()))
     }
 }
 
@@ -472,6 +477,56 @@ mod tests {
         assert_eq!(image(&page), bytes);
         let claim = stored::ScopedClaim { basis: [1; 24], valid_at: 2, namespace: [3; 16], nonce: [4; 16] };
         assert_eq!(image(&claim), [&[1_u8; 24][..], &2_i64.to_be_bytes(), &[3; 16], &[4; 16]].concat());
+    }
+
+    #[test]
+    fn query_claim_uses_the_shared_token_envelope_and_refuses_the_retired_format() {
+        use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES};
+        use rtdb_value::claim::ClaimFootprint;
+
+        let database = [1; 16];
+        let key = [2; 32];
+        let basis = Basis::new(database, 256);
+        let evidence = ClaimEvidence {
+            basis,
+            footprint: ClaimFootprint::default(),
+            binding: ClaimBinding::Unbound,
+            live_at: None,
+            valid_at: None,
+        };
+        let payload = serde_json::to_vec(&evidence).unwrap();
+        let sealer = TokenSealer::new(database);
+        let sealed = sealer.seal::<QueryClaim>(1, &key, &payload).unwrap().into_bytes();
+        let read = sealer.open::<QueryClaim>(1, &key, &sealed).unwrap();
+        assert_eq!(serde_json::from_slice::<ClaimEvidence>(&read).unwrap(), evidence);
+        assert!(TokenSealer::new([3; 16]).open::<QueryClaim>(1, &key, &sealed).is_err());
+        assert!(sealer.open::<QueryClaim>(1, &[4; 32], &sealed).is_err());
+
+        let bound = ClaimEvidence {
+            basis,
+            footprint: ClaimFootprint::default(),
+            binding: ClaimBinding::Grant([7; 32]),
+            live_at: Some(Timestamp(300)),
+            valid_at: Some(Timestamp(400)),
+        };
+        let bound_sealed = sealer.seal::<QueryClaim>(1, &key, &serde_json::to_vec(&bound).unwrap()).unwrap().into_bytes();
+        let bound_read = sealer.open::<QueryClaim>(1, &key, &bound_sealed).unwrap();
+        assert_eq!(serde_json::from_slice::<ClaimEvidence>(&bound_read).unwrap(), bound);
+
+        // Retired branch/layer ClaimScope payload is refused by ClaimEvidence decode.
+        let retired_scope = serde_json::json!({
+            "scope": { "branch": "main", "basis": basis, "layer": "Merged" },
+            "footprint": null,
+        });
+        assert!(serde_json::from_slice::<ClaimEvidence>(&serde_json::to_vec(&retired_scope).unwrap()).is_err());
+
+        let nonce = [0; GCM_NONCE_BYTES];
+        let mut old_payload = basis.to_bytes().to_vec();
+        old_payload.extend_from_slice(b"\0main");
+        Aes256Gcm::new(&key).seal_in_place_append_tag(nonce, b"rtdb.v1/branch-claim/1", &mut old_payload).unwrap();
+        let mut retired = nonce.to_vec();
+        retired.extend_from_slice(&old_payload);
+        assert!(sealer.open::<QueryClaim>(1, &key, &retired).is_err());
     }
 
     const DOMAIN: SpaceId = SpaceId([7; 32]);

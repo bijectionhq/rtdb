@@ -2820,7 +2820,7 @@ rust/crates/keys/src/bucket/media_step.rs	rust/crates/keys	kernel	3	3	0	0	0	0	0	
 rust/crates/keys/src/bucket/memory.rs	rust/crates/keys	kernel+test	16	0	0	2	0	0	0	10	4	0	0	0	-
 rust/crates/keys/src/bucket/memory_step.rs	rust/crates/keys	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c12_steps
 rust/crates/keys/src/bucket/stored_key.rs	rust/crates/keys	kernel	4	3	0	0	0	0	0	0	0	1	3	0	stored_key
-rust/crates/keys/src/claims.rs	rust/crates/keys	kernel+test	7	0	0	3	0	0	0	2	1	1	0	0	-
+rust/crates/domain/src/claim/evidence.rs	rust/crates/domain	kernel+test	7	0	0	3	0	0	0	2	1	1	0	0	-
 rust/crates/keys/src/compartment.rs	rust/crates/keys	kernel+test	9	0	0	0	0	0	0	2	7	0	0	0	-
 rust/crates/keys/src/contract.rs	rust/crates/keys	test	5	0	0	0	0	0	0	0	5	0	0	0	-
 rust/crates/keys/src/database_keys.rs	rust/crates/keys	kernel+test	18	0	0	5	0	0	0	6	7	0	0	0	-

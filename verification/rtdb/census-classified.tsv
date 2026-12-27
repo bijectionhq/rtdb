@@ -20697,8 +20697,6 @@ rust/crates/keys/src/bucket/memory.rs	replace	shell	performs the replacement bet
 rust/crates/keys/src/bucket/memory.rs	require_enabled	shell	maps a disabled key to the unavailable anomaly
 rust/crates/keys/src/bucket/memory.rs	unwrap	shell	one require_enabled call, which decides whether the key may be used, then one Record::open call, which decides whether the record is authentic; data_key takes only a whole key; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/memory.rs	wrap	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
-rust/crates/keys/src/claims.rs	invalid	shell	Forwards the token rejection to invalid_claim, which constructs the typed INVALID_CLAIM anomaly.
-rust/crates/keys/src/claims.rs	invalid_claim	shell	constructs INVALID_CLAIM with fixed wording
 rust/crates/keys/src/compartment.rs	cold_object_scope	shell	Streams the fixed scope prefix and unmodified object key through SHA-256.
 rust/crates/keys/src/compartment.rs	cold_object_scope	shell	Supplies the cold-object domain, unit bytes and full immutable key to the digest in that order.
 rust/crates/keys/src/compartment.rs	compartment_keyring_id	shell	Hashes the framed lineage and unit and binds the digest prefix to the supplied lineage.

@@ -15,6 +15,7 @@ pub const MAINTENANCE_CLOSED: Code =
     Code::new("rtdb.maintenance/closed", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotRetained));
 pub const EMPTY_RECORD: Code = Code::new("rtdb.unit-store/empty-record", Kind::Fault(FaultKind::Internal));
+pub const INVALID_CLAIM: Code = Code::new("rtdb/invalid-claim", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_DEPLOYMENT_ERASURE: Code =
     Code::new("rtdb/invalid-deployment-erasure", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_EXPORT: Code = Code::new("rtdb/invalid-export", Kind::Incorrect(IncorrectKind::Invalid));

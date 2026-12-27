@@ -5,7 +5,6 @@ use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, UnavailableKind};
 pub const GENERATION_DESTROYED: Code = Code::new("rtdb.crypt/generation-destroyed", Kind::Fault(FaultKind::Internal));
 pub const GENERATION_GAP: Code = Code::new("rtdb.crypt/generation-gap", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GENERATION_OVERFLOW: Code = Code::new("rtdb.crypt/generation-overflow", Kind::Fault(FaultKind::Internal));
-pub const INVALID_CLAIM: Code = Code::new("rtdb/invalid-claim", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_ENVELOPE: Code = Code::new("rtdb.crypt/invalid-envelope", Kind::Fault(FaultKind::Internal));
 pub const KEY_DERIVATION: Code = Code::new("rtdb.lineage/key-derivation", Kind::Fault(FaultKind::Internal));
 pub const KEY_FILE: Code = Code::new("rtdb.crypt/key-file", Kind::Unavailable(UnavailableKind::Unavailable));

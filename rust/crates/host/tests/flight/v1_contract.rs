@@ -963,7 +963,7 @@ async fn assert_same_reads(running: &Running, actual: &Option<v1::Claim>, expect
     let (Some(actual), Some(expected)) = (actual, expected) else { return };
     let authority = running.token_authority("rtdb");
     let open = async |claim: &v1::Claim| {
-        authority.open_claim(&rtdb_keys::claims::Claim::from_bytes(claim.value.clone())).await.unwrap()
+        authority.open_claim(&rtdb_domain::claim::evidence::Claim::from_bytes(claim.value.clone())).await.unwrap()
     };
     let (actual, expected) = (open(actual).await, open(expected).await);
     assert_eq!((actual.basis, &actual.footprint, actual.live_at), (expected.basis, &expected.footprint, expected.live_at));
@@ -1348,7 +1348,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 #[tokio::test]
 async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use arrow_array::UInt64Array;
-    use {rtdb_value::id::TableRef, rtdb_keys::claims::Claim, rtdb_value::claim::ClaimRegion};
+    use {rtdb_value::id::TableRef, rtdb_domain::claim::evidence::Claim, rtdb_value::claim::ClaimRegion};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
@@ -1646,7 +1646,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
 
 #[tokio::test]
 async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::claims::Claim, rtdb_value::claim::ClaimRegion};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_domain::claim::evidence::Claim, rtdb_value::claim::ClaimRegion};
 
     let mut request = input("SELECT n FROM wire_rows WHERE _id = 1 OR _id = 2 ORDER BY _id");
     // The Flight SQL update acknowledgement does not select an applied v1 cut.

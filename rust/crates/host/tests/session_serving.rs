@@ -695,7 +695,7 @@ async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place()
 #[tokio::test]
 async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
     use rtdb_database::transaction::OrderedTransaction;
-    use rtdb_keys::claims::ClaimEvidence;
+    use rtdb_domain::claim::evidence::ClaimEvidence;
     use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
     use rtdb_tx::transact::{Guard, Version};
     use rtdb_value::{error::ForbiddenKind, scope::ScopeFilter};

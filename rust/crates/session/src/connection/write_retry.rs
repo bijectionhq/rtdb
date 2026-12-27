@@ -23,7 +23,7 @@ use {
         position::TransactionKey,
         retry_identity::RetryIdentity,
     },
-    rtdb_keys::claims::Claim,
+    rtdb_domain::claim::evidence::Claim,
 };
 use tokio_util::sync::CancellationToken;
 

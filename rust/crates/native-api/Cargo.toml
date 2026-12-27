@@ -17,9 +17,9 @@ verus = [
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
     "rtdb-database/verus",
+    "rtdb-domain/verus",
     "rtdb-format/verus",
     "rtdb-history/verus",
-    "rtdb-keys/verus",
     "rtdb-session/verus",
     "rtdb-tx/verus",
     "rtdb-value/verus",
@@ -37,7 +37,7 @@ rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-session.workspace = true
 rtdb-tx.workspace = true
-rtdb-keys.workspace = true
+rtdb-domain.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true

@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_value::{error::{Anomaly, WriteEnd}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
-    rtdb_keys::claims::Claim,
+    rtdb_domain::claim::evidence::Claim,
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}},
     rtdb_format::derived::KindId,
 };

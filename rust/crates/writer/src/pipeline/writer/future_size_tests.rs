@@ -12,7 +12,7 @@ use super::{
     decisions::DecisionInput,
     submission::{Turn, burst},
 };
-use rtdb_keys::claims::ClaimVerifier;
+use rtdb_domain::claim::evidence::ClaimVerifier;
 use rtdb_log::append_capacity::AppendKind;
 use rtdb_typed::submit::{Submit, SubmitGrant};
 use rtdb_value::scope::DecisionScope;

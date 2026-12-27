@@ -27,7 +27,7 @@ use {
     rtdb_value::scope::ScopeTagColumn,
 };
 use prost::Message as _;
-use rtdb_keys::claims::Claim;
+use rtdb_domain::claim::evidence::Claim;
 use rtdb_value::{error::{Anomaly, Result}, id::Place, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 

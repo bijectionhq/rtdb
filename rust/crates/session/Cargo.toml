@@ -22,7 +22,6 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-seal.workspace = true
 rtdb-wire.workspace = true
 rtdb-tx.workspace = true
-rtdb-keys.workspace = true
 rtdb-principal.workspace = true
 rtdb-trust.workspace = true
 futures.workspace = true

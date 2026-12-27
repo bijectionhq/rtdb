@@ -3,7 +3,7 @@ use rtdb_typed::filter::{Filter, WitnessSelection};
 use std::sync::Arc;
 
 use {
-    rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
+    rtdb_domain::claim::evidence::{Claim, ClaimEvidence}, rtdb_keys::tokens::TokenKeyRing,
     rtdb_index::guard_token::GuardToken,
     rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };

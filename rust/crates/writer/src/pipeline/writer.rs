@@ -117,7 +117,7 @@ use logkeeper_contract::Lsn as LogPosition;
 use {
     rtdb_value::{scope::{DecisionScope, ScopeGrant}, error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
-    rtdb_keys::claims::ClaimVerifier,
+    rtdb_domain::claim::evidence::ClaimVerifier,
 };
 use tokio::{
     sync::{mpsc, oneshot, watch},

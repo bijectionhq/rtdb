@@ -22,7 +22,6 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-history/verus",
-    "rtdb-index/verus",
     "rtdb-reclaim/verus",
     "rtdb-seal/verus",
     "rtdb-value/verus",
@@ -30,7 +29,6 @@ verus = [
 
 [dependencies]
 bijection-effects.workspace = true
-rtdb-index.workspace = true
 rtdb-reclaim.workspace = true
 async-trait.workspace = true
 futures.workspace = true
@@ -56,7 +54,6 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-rtdb-index = { workspace = true, features = ["token-sealing"] }
 aws-lc-rs = "=1.19.0"
 logkeeper-testkit.workspace = true
 rtdb-columnar.workspace = true

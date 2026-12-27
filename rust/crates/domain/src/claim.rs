@@ -3,6 +3,7 @@
 #[path = "claim_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claim_step;
+pub mod evidence;
 
 use claim_step::{Batch, Merge};
 use std::collections::BTreeSet;

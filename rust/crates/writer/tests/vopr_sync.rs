@@ -10,7 +10,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, basis::Basis};
 use rtdb_fold_persisted::{catalog::PageCache, history::DbHead, persisted::prefetch};
 use rtdb_format::event::StoredOperation;
 use rtdb_history::Entry;
-use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
+use rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys},
     request::Request,

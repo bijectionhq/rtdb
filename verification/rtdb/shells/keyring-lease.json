@@ -21,9 +21,9 @@
       }
     },
     {
-      "paths": ["rust/crates/keys/src/claims.rs"],
+      "paths": ["rust/crates/unit-store/src/crypt/tokens.rs"],
       "require": {
-        "a refused claim reports the typed invalid claim anomaly": "(?s)impl rtdb_index::read_token::TokenPayload for Claim \\{\\s*const PURPOSE: &'static str = \"rtdb\\.read/claim\";\\s*const MAX_BYTES: usize = MAX_CLAIM_PAYLOAD_BYTES;\\s*fn invalid\\(\\) -> Anomaly \\{\\s*invalid_claim\\(\\)\\s*\\}.*?fn invalid_claim\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_CLAIM, \"Invalid query claim\"\\)\\s*\\}"
+        "a refused claim reports the typed invalid claim anomaly": "token_payload!\\(QueryClaim, \"rtdb\\.read/claim\", MAX_CLAIM_PAYLOAD_BYTES,\\s*Anomaly::from_code\\(crate::errors::INVALID_CLAIM, \"Invalid query claim\"\\)\\);"
       }
     },
     {

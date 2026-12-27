@@ -677,7 +677,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         require: vec![LINEARIZABLE.into(), RELATIVE_VALID_TIME.into(), LINEARIZABLE.into()],
         window: Window { not_before: Some(Timestamp(1)), before: None },
         guards: vec![
-            Guard::Unchanged(rtdb_keys::claims::Claim::from_bytes(vec![1, 2])),
+            Guard::Unchanged(rtdb_domain::claim::evidence::Claim::from_bytes(vec![1, 2])),
             Guard::Version { table: table.clone(), id: EntityId::Integer(-3), valid_at: Some(Timestamp(4)), expect: super::Version::Written(Basis::new([7; 16], 3)) },
         ],
         then: Effects {

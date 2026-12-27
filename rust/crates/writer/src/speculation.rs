@@ -18,7 +18,7 @@ use rtdb_store::register::Db;
 use rtdb_catalog::{Admission, StagingRoom};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_keys::claims::ClaimVerifier;
+use rtdb_domain::claim::evidence::ClaimVerifier;
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     ledger::TxKey,
@@ -1138,7 +1138,7 @@ mod tests {
 
     struct NoClaims;
     impl ClaimVerifier for NoClaims {
-        fn verify(&self, _: &rtdb_keys::claims::Claim) -> Result<rtdb_keys::claims::ClaimEvidence> {
+        fn verify(&self, _: &rtdb_domain::claim::evidence::Claim) -> Result<rtdb_domain::claim::evidence::ClaimEvidence> {
             Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb/claim", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "No claims in this test"))
         }
     }
