@@ -55,7 +55,6 @@
     "proof::key_step::algorithm_identifier": "rust/crates/identity/src/key_step.rs",
     "proof::key_step::seed_headers": "rust/crates/identity/src/key_step.rs",
     "proof::key_step::pkcs8_prefix": "rust/crates/identity/src/key_step.rs",
-    "proof::key_step::cose_signature": "rust/crates/identity/src/key_step.rs",
     "proof::pool_lineage_step::lowercase": "rust/crates/keys/src/pool_lineage_step.rs",
     "proof::pool_lineage_step::digit": "rust/crates/keys/src/pool_lineage_step.rs",
     "proof::pool_lineage_step::name_byte": "rust/crates/keys/src/pool_lineage_step.rs",
@@ -735,23 +734,6 @@
         {
           "file": "rust/crates/identity/src/key_step.rs",
           "function": "pkcs8_prefix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c17_key_cose_signature": {
-      "defect": "Rejects a complete fixed-width signature.",
-      "mutate": [
-        {
-          "file": "rust/crates/identity/src/key_step.rs",
-          "find": "    Some(signature)\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/identity/src/key_step.rs",
-          "function": "cose_signature",
           "category": "postcondition not satisfied"
         }
       ]

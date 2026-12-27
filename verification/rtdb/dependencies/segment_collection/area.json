@@ -8158,8 +8158,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
-          "find": "ensures *out == self.named()",
-          "replace": "ensures out.through.0 == self.named().through.0"
+          "find": "verus_spec(out => ensures *out == self.named()))]\n    pub fn",
+          "replace": "verus_spec(out => ensures out.through.0 == self.named().through.0))]\n    pub fn"
         }
       ],
       "expect": [

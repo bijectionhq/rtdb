@@ -613,8 +613,8 @@
         "adapter_pin_evidence": {
           "function": "rtdb_adapter_api::status::refusal_step::limit",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "LimitKind::PinAccount if pins => Limit::Pins,",
-          "replace": "LimitKind::PinAccount if !pins => Limit::Pins,",
+          "find": "if pins { Limit::Pins }",
+          "replace": "if !pins { Limit::Pins }",
           "defect": "Disclose pin exhaustion without its class or account."
         },
         "adapter_pressure_dimension": {
@@ -1884,8 +1884,8 @@
         "w14_c01_read_record": {
           "function": "rtdb_adapter_api::typed::read_admission::step::record",
           "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
-          "find": "token == recipe &&",
-          "replace": "token == recipe ||"
+          "find": "fn record(eligible: bool, may_stop: bool, token: bool, recipe: bool) -> bool {\n    token == recipe &&",
+          "replace": "fn record(eligible: bool, may_stop: bool, token: bool, recipe: bool) -> bool {\n    token == recipe ||"
         },
         "w14_c01_read_selector": {
           "function": "rtdb_adapter_api::typed::read_admission::step::selector",
@@ -7371,8 +7371,8 @@
         "w21_c03_admin_call_named": {
           "function": "rtdb_adapter_server::admin::admin_step::call_named",
           "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
-          "find": "    } else if delete {\n        Some(Call::Delete)\n",
-          "replace": "    } else if delete {\n        Some(Call::Create)\n"
+          "find": "    Some(Call::Delete)\n",
+          "replace": "    Some(Call::Create)\n"
         },
         "w21_c03_admin_message_limit": {
           "function": "rtdb_adapter_server::admin::admin_step::message_limit",
@@ -10282,8 +10282,8 @@
         "w24_c04_lru_compact_to": {
           "function": "rtdb_budget::lru::lru_step::compact_to",
           "file": "rust/crates/budget/src/lru_step.rs",
-          "find": "if last == u128::MAX { Some(live as u128) }",
-          "replace": "if last == u128::MAX { Some(last) }"
+          "find": "fn compact_to(last: u128, live: usize) -> Option<u128> {\n    if last == u128::MAX { Some(live as u128) }",
+          "replace": "fn compact_to(last: u128, live: usize) -> Option<u128> {\n    if last == u128::MAX { Some(last) }"
         },
         "w24_c04_lru_insertion": {
           "function": "rtdb_budget::lru::lru_step::insertion",
@@ -23150,8 +23150,8 @@
         "client_hedge_step_other_copy_broken": {
           "function": "rtdb_client::hedge_step::other_copy",
           "file": "rust/crates/client/src/hedge_step.rs",
-          "find": "    match racer {\n        Copied::First => Copied::Second,\n        Copied::Second => Copied::First,\n    }\n}",
-          "replace": "    racer\n}"
+          "find": "fn other_copy(racer: Copied) -> Copied {\n    match racer {\n        Copied::First => Copied::Second,\n        Copied::Second => Copied::First,\n    }\n}",
+          "replace": "fn other_copy(racer: Copied) -> Copied {\n    racer\n}"
         },
         "client_hedge_step_spend_broken": {
           "function": "rtdb_client::hedge_step::spend",
@@ -23162,8 +23162,8 @@
         "client_hedge_step_waits_for_copy_broken": {
           "function": "rtdb_client::hedge_step::waits_for_copy",
           "file": "rust/crates/client/src/hedge_step.rs",
-          "find": "    match answer {\n        Answer::Transient => true,\n        Answer::Served | Answer::Final => false,\n    }\n}",
-          "replace": "    true\n}"
+          "find": "fn waits_for_copy(answer: Answer) -> bool {\n    match answer {\n        Answer::Transient => true,\n        Answer::Served | Answer::Final => false,\n    }\n}",
+          "replace": "fn waits_for_copy(answer: Answer) -> bool {\n    true\n}"
         },
         "client_submission_step_may_dispatch_broken": {
           "function": "rtdb_client::submission_step::may_dispatch",
@@ -23186,68 +23186,68 @@
         "client_watch_confirmation_batch_full_broken": {
           "function": "rtdb_client::watch::confirmation_batch_full",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "{\n    pending >= most",
-          "replace": "{\n    pending > most"
+          "find": "fn confirmation_batch_full(pending: usize, most: usize) -> bool {\n    pending >= most",
+          "replace": "fn confirmation_batch_full(pending: usize, most: usize) -> bool {\n    pending > most"
         },
         "client_watch_confirmations_correspond_broken": {
           "function": "rtdb_client::watch::confirmations_correspond",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "replies == asked && same_scopes",
-          "replace": "same_scopes"
+          "find": "fn confirmations_correspond(replies: usize, asked: usize, same_scopes: bool) -> bool {\n    replies == asked && same_scopes",
+          "replace": "fn confirmations_correspond(replies: usize, asked: usize, same_scopes: bool) -> bool {\n    same_scopes"
         },
         "client_watch_event_is_usable_broken": {
           "function": "rtdb_client::watch::event_is_usable",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "through >= from && resumable",
-          "replace": "resumable"
+          "find": "fn event_is_usable(through: u64, from: u64, resumable: bool) -> bool {\n    through >= from && resumable",
+          "replace": "fn event_is_usable(through: u64, from: u64, resumable: bool) -> bool {\n    resumable"
         },
         "client_watch_forgets_principal_broken": {
           "function": "rtdb_client::watch::forgets_principal",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "refused && principal_lane",
-          "replace": "refused"
+          "find": "fn forgets_principal(refused: bool, principal_lane: bool) -> bool {\n    refused && principal_lane",
+          "replace": "fn forgets_principal(refused: bool, principal_lane: bool) -> bool {\n    refused"
         },
         "client_watch_keeps_old_broken": {
           "function": "rtdb_client::watch::keeps_old",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "failed_is_current && has_old",
-          "replace": "has_old"
+          "find": "fn keeps_old(failed_is_current: bool, has_old: bool) -> bool {\n    failed_is_current && has_old",
+          "replace": "fn keeps_old(failed_is_current: bool, has_old: bool) -> bool {\n    has_old"
         },
         "client_watch_lane_accepts_broken": {
           "function": "rtdb_client::watch::lane_accepts",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "!full && !retiring",
-          "replace": "!retiring"
+          "find": "fn lane_accepts(full: bool, retiring: bool) -> bool {\n    !full && !retiring",
+          "replace": "fn lane_accepts(full: bool, retiring: bool) -> bool {\n    !retiring"
         },
         "client_watch_lane_after_release_broken": {
           "function": "rtdb_client::watch::lane_after_release",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "else if retiring",
-          "replace": "else if !retiring"
+          "find": "fn lane_after_release(empty: bool, retiring: bool) -> LaneAfterRelease {\n    if !empty {\n        LaneAfterRelease::Carries\n    } else if retiring",
+          "replace": "fn lane_after_release(empty: bool, retiring: bool) -> LaneAfterRelease {\n    if !empty {\n        LaneAfterRelease::Carries\n    } else if !retiring"
         },
         "client_watch_lane_upkeep_broken": {
           "function": "rtdb_client::watch::lane_upkeep",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "!idle && rotation_due",
-          "replace": "rotation_due"
+          "find": "fn lane_upkeep(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {\n    if idle && idle_expired {\n        LaneUpkeep::Close\n    } else if !idle && rotation_due",
+          "replace": "fn lane_upkeep(idle: bool, idle_expired: bool, rotation_due: bool) -> LaneUpkeep {\n    if idle && idle_expired {\n        LaneUpkeep::Close\n    } else if rotation_due"
         },
         "client_watch_leaving_step_broken": {
           "function": "rtdb_client::watch::leaving_step",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "ReplyForm::OtherEvent | ReplyForm::Unreadable => LeavingStep::Abandon",
-          "replace": "ReplyForm::OtherEvent | ReplyForm::Unreadable => LeavingStep::Ended"
+          "find": "fn leaving_step(form: ReplyForm) -> LeavingStep {\n    match form {\n        ReplyForm::Changed => LeavingStep::Progress,\n        ReplyForm::Subscribed => LeavingStep::Stay,\n        ReplyForm::Refusal | ReplyForm::Unsubscribed | ReplyForm::Rescan => LeavingStep::Ended,\n        ReplyForm::OtherEvent | ReplyForm::Unreadable => LeavingStep::Abandon",
+          "replace": "fn leaving_step(form: ReplyForm) -> LeavingStep {\n    match form {\n        ReplyForm::Changed => LeavingStep::Progress,\n        ReplyForm::Subscribed => LeavingStep::Stay,\n        ReplyForm::Refusal | ReplyForm::Unsubscribed | ReplyForm::Rescan => LeavingStep::Ended,\n        ReplyForm::OtherEvent | ReplyForm::Unreadable => LeavingStep::Ended"
         },
         "client_watch_lost_registration_broken": {
           "function": "rtdb_client::watch::lost_registration",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "if has_old",
-          "replace": "if !has_old"
+          "find": "fn lost_registration(role: RegistrationRole, has_old: bool) -> LostRegistration {\n    match role {\n        RegistrationRole::Stale => LostRegistration::Unrelated,\n        RegistrationRole::Leaving => LostRegistration::OldGone,\n        RegistrationRole::Current => {\n            if has_old",
+          "replace": "fn lost_registration(role: RegistrationRole, has_old: bool) -> LostRegistration {\n    match role {\n        RegistrationRole::Stale => LostRegistration::Unrelated,\n        RegistrationRole::Leaving => LostRegistration::OldGone,\n        RegistrationRole::Current => {\n            if !has_old"
         },
         "client_watch_moves_from_full_lane_broken": {
           "function": "rtdb_client::watch::moves_from_full_lane",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "!overflow || shared",
-          "replace": "true"
+          "find": "fn moves_from_full_lane(overflow: bool, shared: bool) -> bool {\n    !overflow || shared",
+          "replace": "fn moves_from_full_lane(overflow: bool, shared: bool) -> bool {\n    true"
         },
         "client_watch_next_identity_broken": {
           "function": "rtdb_client::watch::next_identity",
@@ -23258,56 +23258,56 @@
         "client_watch_page_ends_registration_broken": {
           "function": "rtdb_client::watch::page_ends_registration",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "ended || stopped",
-          "replace": "ended"
+          "find": "fn page_ends_registration(ended: bool, stopped: bool) -> bool {\n    ended || stopped",
+          "replace": "fn page_ends_registration(ended: bool, stopped: bool) -> bool {\n    ended"
         },
         "client_watch_passes_cut_broken": {
           "function": "rtdb_client::watch::passes_cut",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "pos > cut",
-          "replace": "pos >= cut"
+          "find": "fn passes_cut(pos: u64, cut: u64) -> bool {\n    pos > cut",
+          "replace": "fn passes_cut(pos: u64, cut: u64) -> bool {\n    pos >= cut"
         },
         "client_watch_principal_step_broken": {
           "function": "rtdb_client::watch::principal_step",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "else if same",
-          "replace": "else if !same"
+          "find": "fn principal_step(selected: bool, same: bool) -> PrincipalStep {\n    if !selected {\n        PrincipalStep::Select\n    } else if same",
+          "replace": "fn principal_step(selected: bool, same: bool) -> PrincipalStep {\n    if !selected {\n        PrincipalStep::Select\n    } else if !same"
         },
         "client_watch_registration_moves_broken": {
           "function": "rtdb_client::watch::registration_moves",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "current && !leaving",
-          "replace": "current"
+          "find": "fn registration_moves(current: bool, leaving: bool) -> bool {\n    current && !leaving",
+          "replace": "fn registration_moves(current: bool, leaving: bool) -> bool {\n    current"
         },
         "client_watch_registration_role_broken": {
           "function": "rtdb_client::watch::registration_role",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "else if current",
-          "replace": "else if !current"
+          "find": "fn registration_role(leaving: bool, current: bool) -> RegistrationRole {\n    if leaving {\n        RegistrationRole::Leaving\n    } else if current",
+          "replace": "fn registration_role(leaving: bool, current: bool) -> RegistrationRole {\n    if leaving {\n        RegistrationRole::Leaving\n    } else if !current"
         },
         "client_watch_session_reclaimable_broken": {
           "function": "rtdb_client::watch::session_reclaimable",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "handles == 1 && idle_expired",
-          "replace": "idle_expired"
+          "find": "fn session_reclaimable(handles: usize, idle_expired: bool) -> bool {\n    handles == 1 && idle_expired",
+          "replace": "fn session_reclaimable(handles: usize, idle_expired: bool) -> bool {\n    idle_expired"
         },
         "client_watch_watch_admission_broken": {
           "function": "rtdb_client::watch::watch_admission",
           "file": "rust/crates/client/src/watch.rs",
-          "find": "else if from <= after",
-          "replace": "else if after <= from"
+          "find": "fn watch_admission(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if from <= after",
+          "replace": "fn watch_admission(known_change: bool, from: u64, after: u64) -> WatchAdmission {\n    if known_change {\n        WatchAdmission::Answer\n    } else if after <= from"
         },
         "client_window_step_page_step_broken": {
           "function": "rtdb_client::window_step::page_step",
           "file": "rust/crates/client/src/window_step.rs",
-          "find": "if awaited > 0 {\n        PageStep::Reopen\n    } else if own && covers {\n        PageStep::Answer\n    } else {\n        PageStep::Uncovered\n    }\n}",
-          "replace": "if awaited > 0 { PageStep::Answer } else if own && covers { PageStep::Answer } else { PageStep::Uncovered }\n}"
+          "find": "fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if awaited > 0 {\n        PageStep::Reopen",
+          "replace": "fn page_step(awaited: usize, own: bool, covers: bool) -> PageStep {\n    if awaited > 0 {\n        PageStep::Answer"
         },
         "client_window_step_registration_broken": {
           "function": "rtdb_client::window_step::registration",
           "file": "rust/crates/client/src/window_step.rs",
-          "find": "} else {\n        Registration::Foreign\n    }\n}",
-          "replace": "} else {\n        Registration::Take\n    }\n}"
+          "find": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Foreign\n    }\n}",
+          "replace": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Take\n    }\n}"
         },
         "w38_c05_hedge_credit": {
           "function": "rtdb_client::hedge_step::credit",
@@ -31671,8 +31671,8 @@
         "a_list_is_empty_when_it_holds_one": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::is_empty",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "{ self.rows.is_empty() }",
-          "replace": "{ !self.rows.is_empty() }"
+          "find": "let empty = self.rows.is_empty();",
+          "replace": "let empty = !self.rows.is_empty();"
         },
         "a_missing_cut_reads_as_zero": {
           "function": "rtdb_domain::erase_observation::looked_to",
@@ -45324,8 +45324,8 @@
         "w21_c04_section_section_page": {
           "function": "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::section_page",
           "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
-          "find": "        RootSection::Statistics => RootPage::Statistics,\n        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        RootSection::Statistics => RootPage::Registers,\n        RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}\n\n#[cfg_attr"
+          "find": "section_page(section: RootSection) -> RootPage {\n    match section {\n        RootSection::RowAddresses | RootSection::Definitions | RootSection::Retention\n        | RootSection::Tables => RootPage::Schema,\n        RootSection::Statistics => RootPage::Statistics,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}",
+          "replace": "section_page(section: RootSection) -> RootPage {\n    match section {\n        RootSection::RowAddresses | RootSection::Definitions | RootSection::Retention\n        | RootSection::Tables => RootPage::Schema,\n        RootSection::Statistics => RootPage::Registers,\n        RootSection::InstantSeries | RootSection::TextCounts | RootSection::Globals | RootSection::OwnerCounters | RootSection::Erases\n        | RootSection::Other => RootPage::Registers,\n    }\n}"
         },
         "w21_c04_section_takes_of": {
           "function": "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::takes_of",
@@ -47013,8 +47013,8 @@
         "w26_rebuild_inverts_time_membership": {
           "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::missing_time",
           "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
-          "find": "if written { None } else { Some(at) }",
-          "replace": "if written { Some(at) } else { None }"
+          "find": "fn missing_time(at: u64, written: bool) -> Option<u64> {\n    if written { None } else { Some(at) }",
+          "replace": "fn missing_time(at: u64, written: bool) -> Option<u64> {\n    if written { Some(at) } else { None }"
         },
         "w26_rebuild_masks_a_hit": {
           "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::asks_mask",
@@ -65463,8 +65463,8 @@
         "w24_c12_pool_domain_media_format": {
           "function": "rtdb_identity::issuer_records::pool_domain::pool_domain_step::media_format",
           "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-          "find": "    1\n",
-          "replace": "    3\n"
+          "find": "fn media_format() -> u32 {\n    2",
+          "replace": "fn media_format() -> u32 {\n    3"
         },
         "w24_c12_pool_domain_media_suffix": {
           "function": "rtdb_identity::issuer_records::pool_domain::pool_domain_step::media_suffix",
@@ -97256,8 +97256,8 @@
         "a_scoped_change_discloses_the_hidden_payload": {
           "function": "rtdb_session::visibility::image_step::image",
           "file": "rust/crates/session/src/visibility/image_step.rs",
-          "find": "Operation::Put(_) | Operation::Delete(_) if !visible => Image::Mask,",
-          "replace": "Operation::Put(_) | Operation::Delete(_) if !visible => Image::Keep,"
+          "find": "Operation::Put(_) if !visible => Image::Mask,\n        Operation::Delete(_) if !visible => Image::Mask,",
+          "replace": "Operation::Put(_) if !visible => Image::Keep,\n        Operation::Delete(_) if !visible => Image::Keep,"
         },
         "a_scoped_drop_accepts_a_denied_batch": {
           "function": "rtdb_session::visibility::image_step::named_drop",
@@ -98580,8 +98580,8 @@
         "w22_c15_statement_batch_take_extended": {
           "function": "rtdb_session::statement_batch::statement_batch_step::take_extended",
           "file": "rust/crates/session/src/statement_batch_step.rs",
-          "find": "    std::mem::replace(slot, empty)\n",
-          "replace": "    let previous = std::mem::replace(slot, empty);\n    std::mem::replace(slot, previous)\n"
+          "find": "std::mem::swap(slot, &mut previous);\n    previous",
+          "replace": "std::mem::swap(slot, &mut previous);\n    std::mem::swap(slot, &mut previous);\n    previous"
         },
         "w22_c16_set_charge_fits": {
           "function": "rtdb_session::connection::control::set::set_step::charge_fits",
@@ -103116,8 +103116,8 @@
         "narrowing_expired_delegation_stands": {
           "function": "rtdb_trust::capability::narrowing::delegation_stands",
           "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "    narrows(assigned, above, link) && now < link.expires_at\n}",
-          "replace": "    narrows(assigned, above, link)\n}"
+          "find": "narrows(assigned, above, link) && ends_within(now, link.expires_at, MAX_CAPABILITY_HORIZON_MICROS)",
+          "replace": "narrows(assigned, above, link) && (now >= link.expires_at || ends_within(now, link.expires_at, MAX_CAPABILITY_HORIZON_MICROS))"
         },
         "operator_step_expired_stands": {
           "function": "rtdb_trust::operator_step::is_live",
@@ -111370,14 +111370,10 @@
         "rtdb_typed::submit::edit_time::written": "rust/crates/typed/src/submit/edit_time.rs",
         "rtdb_typed::submit::envelope::envelope_step::admission": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::admits_fresh": "rust/crates/typed/src/submit/envelope_step.rs",
-        "rtdb_typed::submit::envelope::envelope_step::candidate": "rust/crates/typed/src/submit/envelope_step.rs",
-        "rtdb_typed::submit::envelope::envelope_step::is_staged": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::joined": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::measured": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::records_fit": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::remaining": "rust/crates/typed/src/submit/envelope_step.rs",
-        "rtdb_typed::submit::envelope::envelope_step::settled": "rust/crates/typed/src/submit/envelope_step.rs",
-        "rtdb_typed::submit::envelope::envelope_step::staged_fits": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::take_edit": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::take_guard": "rust/crates/typed/src/submit/envelope_step.rs",
         "rtdb_typed::submit::envelope::envelope_step::terminal_fits": "rust/crates/typed/src/submit/envelope_step.rs",
@@ -111408,11 +111404,6 @@
         "rtdb_typed::submit::interest::interest_step::names_place": "rust/crates/typed/src/submit/interest/interest_step.rs",
         "rtdb_typed::submit::interest::interest_step::selects": "rust/crates/typed/src/submit/interest/interest_step.rs",
         "rtdb_typed::submit::order::bounded_slot": "rust/crates/typed/src/submit/order.rs",
-        "rtdb_typed::submit::order::mixed_erase": "rust/crates/typed/src/submit/order.rs",
-        "rtdb_typed::submit::order::route": "rust/crates/typed/src/submit/order.rs",
-        "rtdb_typed::submit::order::select": "rust/crates/typed/src/submit/order.rs",
-        "rtdb_typed::submit::order::submitted_slot": "rust/crates/typed/src/submit/order.rs",
-        "rtdb_typed::submit::order::terminal_slot": "rust/crates/typed/src/submit/order.rs",
         "rtdb_typed::submit::ordinal::ordinal_step::discloses": "rust/crates/typed/src/submit/ordinal_step.rs",
         "rtdb_typed::submit::ordinal::ordinal_step::index_of": "rust/crates/typed/src/submit/ordinal_step.rs",
         "rtdb_typed::submit::ordinal::ordinal_step::keeps_each": "rust/crates/typed/src/submit/ordinal_step.rs",
@@ -111764,12 +111755,6 @@
           "find": "if incoming < 0 { return Err",
           "replace": "if incoming < -1 { return Err"
         },
-        "a_lane_loses_its_last_position": {
-          "function": "rtdb_typed::submit::order::select",
-          "file": "rust/crates/typed/src/submit/order.rs",
-          "find": "    result\n}",
-          "replace": "    let _ = result.pop();\n    result\n}"
-        },
         "a_last_dependency_lingers": {
           "function": "rtdb_typed::maintained::counts::count_patch",
           "file": "rust/crates/typed/src/maintained/counts.rs",
@@ -111830,12 +111815,6 @@
           "file": "rust/crates/typed/src/read/batch_cut.rs",
           "find": "matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)",
           "replace": "!matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Greater)"
-        },
-        "a_mixed_erase_loses_the_alternative": {
-          "function": "rtdb_typed::submit::order::mixed_erase",
-          "file": "rust/crates/typed/src/submit/order.rs",
-          "find": "    has_erase && (alternative || guarded || has_deadline || has_ordinary)\n",
-          "replace": "    has_erase && (guarded || has_deadline || has_ordinary)\n"
         },
         "a_moved_holder_selects_the_alternative": {
           "function": "rtdb_typed::judge::arm::after_scope",
@@ -111938,12 +111917,6 @@
           "file": "rust/crates/typed/src/maintained/joined_buckets.rs",
           "find": "    out\n}",
           "replace": "    { let _ = out; Some(JoinedPage { pairs: Vec::new(), omitted: 0, has_more: false }) }\n}"
-        },
-        "a_placed_write_loses_its_schema_conflict": {
-          "function": "rtdb_typed::submit::order::route",
-          "file": "rust/crates/typed/src/submit/order.rs",
-          "find": "        Placement::Schema { after_placed_write: true } => None,\n        Placement::Row { placed: true } => Some(Lane::Span),\n        Placement::Erase => Some(Lane::Terminal),\n        Placement::Home",
-          "replace": "        Placement::Schema { after_placed_write: true } => Some(Lane::Home),\n        Placement::Row { placed: true } => Some(Lane::Span),\n        Placement::Erase => Some(Lane::Terminal),\n        Placement::Home"
         },
         "a_plan_that_may_be_kept_is_refused": {
           "function": "rtdb_typed::algebra::evidence::AdmittedPlan::check_scoped_maintained_structure",
@@ -112100,12 +112073,6 @@
           "file": "rust/crates/typed/src/judge/bounds/movement.rs",
           "find": "(None, Some(number), _) => Some(Generation { number, fresh: true }),",
           "replace": "(None, Some(number), _) => Some(Generation { number, fresh: false }),"
-        },
-        "a_terminal_erase_drops_the_deadlines": {
-          "function": "rtdb_typed::submit::order::terminal_slot",
-          "file": "rust/crates/typed/src/submit/order.rs",
-          "find": "ordinary as u128 + deadlines as u128 + rank as u128",
-          "replace": "ordinary as u128 + rank as u128"
         },
         "a_terminal_ranked_page_ignores_the_lower_bound": {
           "function": "rtdb_typed::query::ranked::ranked_step::projected_bounds",
@@ -112905,7 +112872,7 @@
         "line_stops_at_the_start_of_the_seal": {
           "function": "rtdb_typed::fence::reseal::go_on",
           "file": "rust/crates/typed/src/fence/reseal.rs",
-          "find": "    extend(cuts, stretches, to, old, span);\n}",
+          "find": "    extend(cuts, stretches, to, prior, span);\n}",
           "replace": "}"
         },
         "listed_block_outlives_its_account": {
@@ -113651,12 +113618,6 @@
           "file": "rust/crates/typed/src/query/staged/admission.rs",
           "find": "Some(false) => Some(EditIssue::Payload),",
           "replace": "Some(false) => None,"
-        },
-        "staged_refusal_uses_physical_slot": {
-          "function": "rtdb_typed::submit::order::submitted_slot",
-          "file": "rust/crates/typed/src/submit/order.rs",
-          "find": "bounded_slot(slots[index], slots.len())",
-          "replace": "bounded_slot(physical, slots.len())"
         },
         "staged_replacement_changes_place": {
           "function": "rtdb_typed::query::staged::admission::replacement_fits",
@@ -117396,20 +117357,8 @@
         "w22_c06_envelope_admits_fresh": {
           "function": "rtdb_typed::submit::envelope::envelope_step::admits_fresh",
           "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "        Admission::Retained => false,\n        Admission::Inline { expects_versions: measured } => measured == expects_versions,\n        Admission::Staged => !expects_versions,\n    }\n}\n\n#[",
-          "replace": "        Admission::Retained => true,\n        Admission::Inline { expects_versions: measured } => measured == expects_versions,\n        Admission::Staged => !expects_versions,\n    }\n}\n\n#["
-        },
-        "w22_c06_envelope_candidate": {
-          "function": "rtdb_typed::submit::envelope::envelope_step::candidate",
-          "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "        if expects_versions { SubmissionPlan::Exceeded } else { SubmissionPlan::Staged }\n    } else {\n        SubmissionPlan::Inline",
-          "replace": "        SubmissionPlan::Staged\n    } else {\n        SubmissionPlan::Inline"
-        },
-        "w22_c06_envelope_is_staged": {
-          "function": "rtdb_typed::submit::envelope::envelope_step::is_staged",
-          "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "    matches!(admission, Admission::Staged)\n",
-          "replace": "    !matches!(admission, Admission::Retained)\n"
+          "find": "fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {\n    match admission {\n        Admission::Retained => false",
+          "replace": "fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {\n    match admission {\n        Admission::Retained => true"
         },
         "w22_c06_envelope_joined": {
           "function": "rtdb_typed::submit::envelope::envelope_step::joined",
@@ -117435,18 +117384,6 @@
           "find": "    if whole > part { whole - part } else { 0 }\n",
           "replace": "    if whole > part { whole - part } else { whole }\n"
         },
-        "w22_c06_envelope_settled": {
-          "function": "rtdb_typed::submit::envelope::envelope_step::settled",
-          "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "            if erases || expects_versions { ",
-          "replace": "            if expects_versions { "
-        },
-        "w22_c06_envelope_staged_fits": {
-          "function": "rtdb_typed::submit::envelope::envelope_step::staged_fits",
-          "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "entries <= max_mutations as usize && bytes <= operation",
-          "replace": "bytes <= operation"
-        },
         "w22_c06_envelope_take_edit": {
           "function": "rtdb_typed::submit::envelope::envelope_step::take_edit",
           "file": "rust/crates/typed/src/submit/envelope_step.rs",
@@ -117456,8 +117393,8 @@
         "w22_c06_envelope_take_guard": {
           "function": "rtdb_typed::submit::envelope::envelope_step::take_guard",
           "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "let largest = if held.largest < bytes { bytes } else { held.largest };",
-          "replace": "let largest = bytes;"
+          "find": "Some(Recipes { bytes: joined(held.bytes, recipe) })",
+          "replace": "Some(Recipes { bytes: recipe })"
         },
         "w22_c06_envelope_terminal_fits": {
           "function": "rtdb_typed::submit::envelope::envelope_step::terminal_fits",
@@ -120897,19 +120834,15 @@
         "rtdb_typed_memory::durable::local::family::delta::delta_run_step::is_whole": "rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs",
         "rtdb_typed_memory::durable::local::family::delta::delta_run_step::is_written": "rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs",
         "rtdb_typed_memory::durable::local::family::delta::delta_run_step::next_block": "rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_step::append_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::begin_family": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::can_extend": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_step::checkpoint_end": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_span": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::drops_record": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_step::file_covers": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::first_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::is_identified": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::is_published": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::journal_generation": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_step::journal_lengths": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::literal_marker": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::manifest_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::manifest_fits": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -120920,16 +120853,13 @@
         "rtdb_typed_memory::durable::local::family::family_step::member_motion": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::names_scope": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::needs_no_key": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_step::next_ordinal": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::next_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::owes_turn": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::published_issuer": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::receipt_due": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::record_fits": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_step::replay_complete": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::roster_form": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::roster_is_whole": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-        "rtdb_typed_memory::durable::local::family::family_step::sealed_size": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::stops_at": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::suffix_space": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w29_step::admission_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
@@ -120946,14 +120876,7 @@
         "rtdb_typed_memory::durable::local::family::family_w32_step::is_unbound": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
         "rtdb_typed_memory::durable::local::family::family_w32_step::writes_base": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
         "rtdb_typed_memory::durable::local::family::journal::journal_step::accepts_turn": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-        "rtdb_typed_memory::durable::local::family::journal::journal_step::alternate_slot": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-        "rtdb_typed_memory::durable::local::family::journal::journal_step::checkpoint_label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-        "rtdb_typed_memory::durable::local::family::journal::journal_step::label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
         "rtdb_typed_memory::durable::local::family::journal::journal_step::needs_compaction": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-        "rtdb_typed_memory::durable::local::family::journal::journal_step::receipt_label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-        "rtdb_typed_memory::durable::local::family::journal::journal_step::slot_bit": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-        "rtdb_typed_memory::durable::local::family::journal::journal_step::slot_name": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-        "rtdb_typed_memory::durable::local::family::journal::journal_step::turn_label": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
         "rtdb_typed_memory::durable::local::family::manifest::manifest_step::cuts_are_read": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
         "rtdb_typed_memory::durable::local::family::manifest::manifest_step::edit_of": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
         "rtdb_typed_memory::durable::local::family::manifest::manifest_step::history_is_whole": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
@@ -120972,10 +120895,7 @@
         "rtdb_typed_memory::durable::local::family::manifest::tree::tree_step::overlap": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
         "rtdb_typed_memory::durable::local::family::manifest::tree::tree_step::placed": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
         "rtdb_typed_memory::durable::local::family::manifest::tree::tree_step::upper": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-        "rtdb_typed_memory::durable::local::local_step::directory_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
-        "rtdb_typed_memory::durable::local::local_step::file_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
         "rtdb_typed_memory::durable::local::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
-        "rtdb_typed_memory::durable::local::local_step::staging_is_free": "rust/crates/typed-memory/src/durable/local_step.rs",
         "rtdb_typed_memory::durable::local::local_w29_step::swept_cut": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
         "rtdb_typed_memory::durable::stored::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
         "rtdb_typed_memory::durable::transitions::transitions_w34_step::answered": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
@@ -121810,12 +121730,6 @@
           "find": "if next > prior { next } else { prior }",
           "replace": "if next < prior { next } else { prior }"
         },
-        "family_ignore_rebuilt_image": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::replay_complete",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "same_tail && same_image && remaining == 0",
-          "replace": "same_tail && remaining == 0"
-        },
         "family_ignores_named_source": {
           "function": "rtdb_typed_memory::memory::family::transition::transition_step::named_or",
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -121839,12 +121753,6 @@
           "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
           "find": "same_ids && distinct == supplied",
           "replace": "same_ids"
-        },
-        "family_journal_empty_checkpoint": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::journal_lengths",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "checkpoint > 64 && checkpoint - 64",
-          "replace": "checkpoint >= 64 && checkpoint - 64"
         },
         "family_journal_ignores_prior_run": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",
@@ -121876,12 +121784,6 @@
           "find": "    if rewind { Some(cut) } else { None }",
           "replace": "    None"
         },
-        "family_misplaced_boundary": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::checkpoint_end",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "committed - remaining == checkpoint",
-          "replace": "committed - remaining <= checkpoint"
-        },
         "family_misses_final_name_byte": {
           "function": "rtdb_typed_memory::memory::family::transition::transition_step::names_nothing",
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -121911,12 +121813,6 @@
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
           "find": "Some(child) => child != asked",
           "replace": "Some(child) => child == asked"
-        },
-        "family_receipt_spends_no_ordinal": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::next_ordinal",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "turns.checked_add(if dated { 3 } else { 2 })",
-          "replace": "turns.checked_add(2)"
         },
         "family_record_substitution": {
           "function": "rtdb_typed_memory::memory::family::image::image_step::record_named",
@@ -121984,18 +121880,6 @@
           "find": "!names_nothing(id) && !parent && first",
           "replace": "!names_nothing(id) && first"
         },
-        "family_short_committed_file": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::file_covers",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "length >= committed && limit >= length",
-          "replace": "limit >= length"
-        },
-        "family_short_sealed_record": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::append_extent",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "committed.checked_add(sealed + 64)",
-          "replace": "committed.checked_add(sealed + 63)"
-        },
         "family_skip_only_child": {
           "function": "rtdb_typed_memory::memory::purge_step::scan_peers",
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -122025,12 +121909,6 @@
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "find": "Some(count) => history_retained(count)",
           "replace": "Some(count) => true"
-        },
-        "family_zero_frame": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::sealed_size",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "size != 0 && limit >= size",
-          "replace": "limit >= size"
         },
         "journal_control_with_collection": {
           "function": "rtdb_typed_memory::durable::stored::checked_kind",
@@ -122263,8 +122141,8 @@
         "receipt_evidence_lost": {
           "function": "rtdb_typed_memory::memory::family_step::receipt_evidence",
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-          "find": "(inherits || birth < at) && !expired",
-          "replace": "(inherits || birth <= at) && !expired"
+          "find": "fn receipt_evidence(inherits: bool, birth: u64, head: u64, at: u64, expired: bool) -> bool {\n    0 < at && at <= head && (inherits || birth < at) && !expired",
+          "replace": "fn receipt_evidence(inherits: bool, birth: u64, head: u64, at: u64, expired: bool) -> bool {\n    0 < at && at <= head && (inherits || birth <= at) && !expired"
         },
         "register_backwards": {
           "function": "rtdb_typed_memory::memory::control_step::register_floor",
@@ -122926,29 +122804,11 @@
           "find": "    field.len() > 0\n",
           "replace": "    true\n"
         },
-        "w22_c04_local_directory_mode": {
-          "function": "rtdb_typed_memory::durable::local::local_step::directory_mode",
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "find": "{ 0o700 }",
-          "replace": "{ 0o701 }"
-        },
-        "w22_c04_local_file_mode": {
-          "function": "rtdb_typed_memory::durable::local::local_step::file_mode",
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "find": "{ 0o600 }",
-          "replace": "{ 0o640 }"
-        },
         "w22_c04_local_may_answer": {
           "function": "rtdb_typed_memory::durable::local::local_step::may_answer",
           "file": "rust/crates/typed-memory/src/durable/local_step.rs",
           "find": "Some(stopped) => !stopped,",
           "replace": "Some(_) => true,"
-        },
-        "w22_c04_local_staging_is_free": {
-          "function": "rtdb_typed_memory::durable::local::local_step::staging_is_free",
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "find": "{ removed || missing }",
-          "replace": "{ removed }"
         },
         "w23_c16_state_allows_first_visibility": {
           "function": "rtdb_typed_memory::memory::state::state_step::allows_first_visibility",
@@ -123414,53 +123274,11 @@
           "find": "sequence == proposed, None => false",
           "replace": "sequence == proposed, None => true"
         },
-        "w27_c11_journal_alternate_slot": {
-          "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::alternate_slot",
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "Slot::A => Slot::B,",
-          "replace": "Slot::A => Slot::A,"
-        },
-        "w27_c11_journal_checkpoint_label": {
-          "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::checkpoint_label",
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "    \"checkpoint\"\n",
-          "replace": "    \"receipt\"\n"
-        },
-        "w27_c11_journal_label": {
-          "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::label",
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "Kind::Receipt => receipt_label(),",
-          "replace": "Kind::Receipt => turn_label(),"
-        },
         "w27_c11_journal_needs_compaction": {
           "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::needs_compaction",
           "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
           "find": "    committed != checkpoint\n",
           "replace": "    committed == checkpoint\n"
-        },
-        "w27_c11_journal_receipt_label": {
-          "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::receipt_label",
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "    \"receipt\"\n",
-          "replace": "    \"turn\"\n"
-        },
-        "w27_c11_journal_slot_bit": {
-          "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::slot_bit",
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "matches!(slot, Slot::B)",
-          "replace": "matches!(slot, Slot::A)"
-        },
-        "w27_c11_journal_slot_name": {
-          "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::slot_name",
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "Slot::B => \"family.b\"",
-          "replace": "Slot::B => \"family.a\""
-        },
-        "w27_c11_journal_turn_label": {
-          "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::turn_label",
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "    \"turn\"\n",
-          "replace": "    \"checkpoint\"\n"
         },
         "w28_c02_tree_bit_number": {
           "function": "rtdb_typed_memory::durable::local::family::manifest::tree::tree_step::bit_number",
@@ -125998,8 +125816,8 @@
         "w22_c01_pool_keys_own_key": {
           "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::own_key",
           "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "if won { Some(drawn) } else { None }",
-          "replace": "Some(drawn)"
+          "find": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    if won { Some(drawn) } else { None }",
+          "replace": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    Some(drawn)"
         },
         "w22_c02_scoped_path_begins_with": {
           "function": "rtdb_unit_store::scoped_path::scoped_path_step::begins_with",

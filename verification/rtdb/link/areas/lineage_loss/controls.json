@@ -48,19 +48,5 @@
     "find": "if overflows_spec(unread) { shorter } else { None }",
     "replace": "shorter",
     "theorem": "link_retry_prefix_spec"
-  },
-  {
-    "name": "a_mark_in_the_restored_cut_causes_a_wake",
-    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
-    "find": "position < erased",
-    "replace": "position <= erased",
-    "theorem": "link_erased_after_spec"
-  },
-  {
-    "name": "a_retired_erase_needs_a_surviving_series",
-    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
-    "find": "None => forgotten,",
-    "replace": "None => false,",
-    "theorem": "link_warn_table_spec"
   }
 ]

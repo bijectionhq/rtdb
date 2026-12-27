@@ -2337,30 +2337,13 @@
         }
       ]
     },
-    "missing_retired_origin": {
-      "defect": "An arbitrary refusal without a frame is treated as a direct firing refusal.",
-      "mutate": [
-        {
-          "file": "verification/verus/receipt_visibility/delivery.rs",
-          "find": "answer::Decision::Refused { .. }) && body.retired;",
-          "replace": "answer::Decision::Refused { .. });"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/receipt_visibility/delivery.rs",
-          "function": "accepts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "ordinary_origin": {
       "defect": "An ordinary receipt is incorrectly required to use the event coordinates.",
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/delivery.rs",
-          "find": "retained::origin_matches(body.adapter, body.frameless,",
-          "replace": "retained::origin_matches(true, body.frameless,"
+          "find": "retained::origin_matches(body.adapter,",
+          "replace": "retained::origin_matches(true,"
         }
       ],
       "expect": [

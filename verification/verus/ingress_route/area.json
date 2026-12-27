@@ -312,11 +312,6 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "Verb::Read | Verb::PlaceCensus | Verb::ReadRecoveryCertificate => true,\n        Verb::ReadIndex",
           "replace": "Verb::Read | Verb::PlaceCensus => true,\n        Verb::ReadRecoveryCertificate | Verb::ReadIndex"
-        },
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "        Verb::ReadIndex | Verb::FamilyRelayCapabilities",
-          "replace": "        Verb::ReadRecoveryCertificate | Verb::ReadIndex | Verb::FamilyRelayCapabilities"
         }
       ],
       "expect": [
