@@ -15,12 +15,11 @@ use rtdb_layout::Paging;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_dr_recovery::family_head::recovery::image::CertifiedImage;
-use rtdb_keys::names::LineageId;
+use rtdb_keys::{keyrings::UnitKeyrings, names::LineageId};
 use rtdb_value::coord::WriterEpoch;
 
 use crate::{
     StoredUnit,
-    keyrings::UnitKeyrings,
     publication::UploadTag,
     retirement::ObjectRetirement,
     unit_name::{KeyFamily, UnitName},

@@ -29,7 +29,7 @@ impl AsRef<[u8]> for CacheLease {
 
 #[derive(Clone)]
 pub struct DecodedLease {
-    lease: crate::keyrings::RangeLease,
+    lease: rtdb_keys::keyrings::RangeLease,
     generation: u64,
     pool: PoolId,
     budget: std::sync::Weak<CacheBudget>,

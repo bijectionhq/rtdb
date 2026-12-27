@@ -16,7 +16,7 @@ mod publication_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod writer_kind;
 
-use crate::{answer_step::{Content, compared, found, read_back}, keyrings::{KeyringCommit, ObjectErasure}, retirement::Retired, unit_store::UnitStore};
+use crate::{answer_step::{Content, compared, found, read_back}, retirement::Retired, unit_store::UnitStore};
 use claims::{ClaimName, Claimant};
 use lease::UploadLease;
 use std::{
@@ -30,7 +30,7 @@ use rtdb_blob::{
     error::{Error, Result},
     sha256,
 };
-use rtdb_keys::names::KeyringId;
+use rtdb_keys::{keyrings::{KeyringCommit, ObjectErasure}, names::KeyringId};
 use rtdb_store::fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging};
 use rtdb_value::coord::{Version, WriterEpoch};
 use uuid::Uuid;

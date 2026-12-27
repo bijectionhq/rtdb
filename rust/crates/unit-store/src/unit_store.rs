@@ -18,13 +18,13 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
 use rtdb_recovery_proof::replaced::ControlStatements;
-use rtdb_keys::keyrings::{Keyring, KeyringCommit, RangeLease};
+use rtdb_keys::keyrings::{Keyring, KeyringCommit, ObjectErasure, PublicationKeys, RangeLease, UnitKeyrings};
 use rtdb_layout::{PageLayout, Paging};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
 pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
-use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKeyrings, unit, unit::FIXED_BYTES, unit::UnitHeader};
+use crate::{unit, unit::FIXED_BYTES, unit::UnitHeader};
 use rtdb_store::{
     ExpectedObject, ObjectRead, StoredObject, UploadStaging, digest_mismatch, sha256,
     wrong_size,
@@ -1859,7 +1859,7 @@ impl ByteSource<'_> {
 
 /// Private backend holding the provider's disjoint spaces once `UnitStore::open_provider` consumes
 /// `OpenedProvider`. Only `UnitStore::store(SealedUnit)` writes to `units`, and only
-/// [`crate::ephemeral::EphemeralCustody::hold`] writes to `leases`.
+/// [`crate::ephemeral::EphemeralCustody`] writes to `leases`.
 pub(crate) struct ProviderBackend {
     retry_sequence: std::sync::atomic::AtomicU64,
     units: rtdb_blob::UnitSpace,
@@ -3165,7 +3165,7 @@ mod tests {
     #[tokio::test]
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
         use std::collections::BTreeMap;
-        use crate::keyrings::LeafPuncture;
+        use rtdb_keys::keyrings::LeafPuncture;
         use crate::page_view::PatchPage;
         let page = rtdb_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;

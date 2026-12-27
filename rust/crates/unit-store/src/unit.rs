@@ -706,7 +706,7 @@ mod tests {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
             let count = std::io::Read::read(&mut &self.body[self.read..], buffer)?;
             if self.read < self.lapse_after && self.read + count >= self.lapse_after {
-                self.clock.advance(crate::keyrings::L_KEY);
+                self.clock.advance(rtdb_keys::keyrings::L_KEY);
             }
             self.read += count;
             Ok(count)
@@ -722,7 +722,7 @@ mod tests {
     #[tokio::test]
     async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {
         use std::sync::Arc;
-        use crate::keyrings::PublicationKeys;
+        use rtdb_keys::keyrings::PublicationKeys;
         use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 
         let clock = Arc::new(ManualLeaseClock::default());

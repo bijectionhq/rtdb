@@ -178,22 +178,22 @@ struct StagedForkFilter {
 const RECORDS_PER_KEYRING: u16 = 4096;
 
 struct RecordPublication {
-    keys: std::sync::Arc<crate::keyrings::PublicationKeys>,
+    keys: std::sync::Arc<rtdb_keys::keyrings::PublicationKeys>,
     assignments: u16,
 }
 
 #[derive(Clone)]
 pub struct RecordKeys {
-    keys: std::sync::Arc<crate::keyrings::UnitKeyrings>,
+    keys: std::sync::Arc<rtdb_keys::keyrings::UnitKeyrings>,
     lineage: rtdb_keys::names::LineageId,
     publication: std::sync::Arc<parking_lot::Mutex<RecordPublication>>,
     database: uuid::Uuid,
 }
 
 impl RecordKeys {
-    pub fn new(keys: std::sync::Arc<crate::keyrings::UnitKeyrings>, lineage: rtdb_keys::names::LineageId, database: uuid::Uuid) -> Self {
+    pub fn new(keys: std::sync::Arc<rtdb_keys::keyrings::UnitKeyrings>, lineage: rtdb_keys::names::LineageId, database: uuid::Uuid) -> Self {
         let publication = RecordPublication {
-            keys: std::sync::Arc::new(crate::keyrings::PublicationKeys::new(keys.clone(), lineage)),
+            keys: std::sync::Arc::new(rtdb_keys::keyrings::PublicationKeys::new(keys.clone(), lineage)),
             assignments: 0,
         };
         Self { keys, lineage, publication: std::sync::Arc::new(parking_lot::Mutex::new(publication)), database }
@@ -225,8 +225,8 @@ impl RecordKeys {
         Err(expired_lease())
     }
 
-    fn fresh_publication(&self) -> std::sync::Arc<crate::keyrings::PublicationKeys> {
-        std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage))
+    fn fresh_publication(&self) -> std::sync::Arc<rtdb_keys::keyrings::PublicationKeys> {
+        std::sync::Arc::new(rtdb_keys::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage))
     }
 
     /// Counts one more record under the active keyring, or under a new one where that has sealed as many as it may.
@@ -238,7 +238,7 @@ impl RecordKeys {
     }
 
     /// Takes a new keyring in the place of `expired`, unless another record has replaced it already.
-    fn replace_expired(&self, expired: &std::sync::Arc<crate::keyrings::PublicationKeys>) {
+    fn replace_expired(&self, expired: &std::sync::Arc<rtdb_keys::keyrings::PublicationKeys>) {
         let mut active = self.publication.lock();
         if std::sync::Arc::ptr_eq(&active.keys, expired) {
             active.keys = self.fresh_publication();
