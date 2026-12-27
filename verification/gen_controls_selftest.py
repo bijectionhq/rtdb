@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fixtures for gen_controls.py: what it edits, what it doubts, and what it writes. Runs no verifier.
 
-The three repositories carry the same file. Keep the copies identical.
+RTDB and Logkeeper carry the same file. Keep the copies identical.
 """
 
 import json
@@ -299,30 +299,6 @@ class Registries(Fixture):
                 self.assertEqual(json.loads(g.insert(text, ("controls",), {"a": {"b": 1}}))["controls"], {"a": {"b": 1}})
         self.assertEqual(json.loads(g.insert("{}\n", (), {"a": {}})), {"a": {}})
 
-    def test_bijection_units_and_crates(self):
-        same = fn("pub fn same(a: u8, b: u8) -> bool {\n    a == b\n}\n")
-        self.write("crates/unit/src/rule.rs", same)
-        self.write("crates/whole/src/deep/rule.rs", same)
-        self.write("crates/whole/src/lib.rs", "mod deep;\n")
-        self.write("crates/whole/src/deep/mod.rs", "mod rule;\n")
-        self.write("crates/whole/Cargo.toml", '[package]\nname = "whole-crate"\n[package.metadata.verus]\nverify = true\n')
-        self.write("verification/verus/in_place_controls.json", json.dumps({"crates": {"crates/whole": {}}}, indent=2))
-        self.write("verification/verus/support_modules.json", "{}")
-        self.write("verification/verus/holds/units/rule/proof.rs", "fn main() {}\n")
-        self.write("verification/verus/holds/area.json", json.dumps({"units": {"rule": {
-            "harness": "verification/verus/holds/units/rule/proof.rs",
-            "flags": ["--verify-module", "production"],
-            "model_modules": [{"name": "production", "source": "crates/unit/src/rule.rs"}]}}}))
-        found = self.read(1)
-        g.register(self.root, found)
-        area = json.loads((self.root / "verification/verus/holds/controls.json").read_text())
-        (control,) = area.values()
-        self.assertEqual((control["unit"], control["mutate"][0]["file"]), ("rule", "crates/unit/src/rule.rs"))
-        (body,) = json.loads((self.root / "verification/verus/in_place_controls.json").read_text())[
-            "crates"]["crates/whole"].values()
-        self.assertEqual(body, {"item": "whole_crate::deep::rule::same", "file": "crates/whole/src/deep/rule.rs",
-                                "declaration": "same", "find": "    a == b".strip(), "replace": "a != b"})
-
     def test_what_verus_does_not_see_is_left(self):
         gate = 'cfg(any(not(verus_keep_ghost), feature = "verus"))'
         for name, text in {
@@ -342,12 +318,6 @@ class Registries(Fixture):
         self.write("verification/verus/c/proof.rs", '#[path = "../../../crates/c/src/lib.rs"]\nmod c;\n')
         self.write("verification/verus/c/area.json", '{"flags": [], "controls": {}}')
         self.assertEqual(names(), {"o"})
-        self.write("crates/c/Cargo.toml", '[package]\nname = "c"\n[package.metadata.verus]\nverify = true\n')
-        self.write("verification/verus/support_modules.json", "{}")
-        self.write("verification/verus/c/area.json", '{"units": {}}')
-        for registered, expected in (({"crates/c": {}}, {"g"}), ({}, set())):
-            self.write("verification/verus/in_place_controls.json", json.dumps({"crates": registered}))
-            self.assertEqual(names(), expected)
 
     def test_since_reads_only_what_changed(self):
         first = fn("fn one(a: u8) -> bool {\n    a == 1\n}\n")

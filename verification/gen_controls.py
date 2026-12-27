@@ -12,7 +12,7 @@ It cannot know that Verus refuses an edit. It states what the runner will compar
 can be wrong as a `doubt`. `--apply` registers only the edits without a doubt.
 `--doubtful` registers the others too, for a person who then runs them.
 
-Bijection, RTDB and Logkeeper carry the same file. Keep the copies identical.
+RTDB and Logkeeper carry the same file. Keep the copies identical.
 The token tree and most operators are those of `mutants.py`. See GEN-CONTROLS.md.
 """
 
@@ -31,7 +31,6 @@ import posixpath
 import re
 import subprocess
 import sys
-import tomllib
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE / "verus"), str(HERE)]
@@ -104,14 +103,12 @@ class Candidate:
     control: dict
     doubts: list[str]
     line: int
-    crate: str | None = None
 
     def report(self) -> dict:
-        return {key: value for key, value in {
+        return {
             "name": self.name, "file": self.file, "line": self.line, "function": self.function, "kind": self.kind,
-            "registry": self.registry, "unit": self.unit, "crate": self.crate, "doubts": self.doubts,
-            "control": self.control,
-        }.items() if value is not None}
+            "registry": self.registry, "unit": self.unit, "doubts": self.doubts, "control": self.control,
+        }
 
 
 # ---- Reading a contract ----------------------------------------------------------------------------
@@ -127,16 +124,13 @@ def split(source: Source, start: int, end: int) -> list[tuple[int, int]]:
     return [(low, high) for low, high in parts if low < high]
 
 
-def absent(source: Source, start: int, end: int, package: bool) -> bool:
-    """Whether a `cfg` predicate fails under Verus. Cargo Verus turns on a package's `verus` feature, an area does not."""
-    text = source.render(start, end)
-    if package:
-        text = re.sub(r'feature\s*=\s*"verus"', "verus_keep_ghost", text)
-    predicate = Source(source.file, text)
+def absent(source: Source, start: int, end: int) -> bool:
+    """Whether a `cfg` predicate fails in an area, which turns on no feature of the crate."""
+    predicate = Source(source.file, source.render(start, end))
     return predicate.configuration(0, len(predicate.words), True) is False
 
 
-def contract(source: Source, function: Function, package: bool = False) -> Contract | None:
+def contract(source: Source, function: Function) -> Contract | None:
     """The contract written on a function, in its attributes or in its header."""
     regions = []
     trusted = False
@@ -146,7 +140,7 @@ def contract(source: Source, function: Function, package: bool = False) -> Contr
         words = source.words[at + 1:close]
         if words[1:3] == ["cfg_attr", "("]:
             comma = next((index for index in source.top(at + 4, source.pairs[at + 3]) if source.words[index] == ","), None)
-            if comma is not None and absent(source, at + 4, comma, package):
+            if comma is not None and absent(source, at + 4, comma):
                 at = close + 1
                 continue
         trusted = trusted or bool(UNCHECKED.intersection(words))
@@ -593,7 +587,6 @@ class Unit:
     flags: list[str]
     controls: dict[str, dict]
     minimum: int | None = None  # What a control's own minimum is, where the runner wants one.
-    crate: str | None = None
     generated: bool = False  # Whether `mutants` already covers the unit.
 
     def verifies(self, file: str) -> bool:
@@ -607,10 +600,8 @@ class Unit:
 class Mounts:
     """Which files a harness mounts, and as which modules."""
 
-    def __init__(self, root: Path, overlays: dict[str, list[tuple[str, str]]] | None = None, package: bool = False):
-        self.package = package
+    def __init__(self, root: Path):
         self.root = root
-        self.overlays = overlays or {}
         self.seen: dict[str, list[tuple[str | None, str]]] = {}
 
     def left_out(self, attributes: str) -> bool:
@@ -619,7 +610,7 @@ class Mounts:
             return False
         source = Source("", attributes)
         return any(word == "cfg" and source.word(index + 1) == "(" and index + 1 in source.pairs
-                   and absent(source, index + 2, source.pairs[index + 1], self.package)
+                   and absent(source, index + 2, source.pairs[index + 1])
                    for index, word in enumerate(source.words))
 
     def children(self, file: str) -> list[tuple[str | None, str]]:
@@ -647,7 +638,7 @@ class Mounts:
         self.seen[file] = found
         return found
 
-    def files(self, harness: Iterable[str], overlays: dict[str, list[tuple[str, str]]] | None = None) -> dict[str, set[str]]:
+    def files(self, harness: Iterable[str]) -> dict[str, set[str]]:
         mounted: dict[str, set[str]] = defaultdict(set)
         pending = [(file, "") for file in harness]
         while pending:
@@ -655,28 +646,21 @@ class Mounts:
             if module in mounted[file] or module.count("::") > 8:
                 continue
             mounted[file].add(module)
-            for name, target in [*self.children(file), *self.overlays.get(file, ()), *(overlays or {}).get(file, ())]:
+            for name, target in self.children(file):
                 pending.append((target, "::".join(filter(None, (module, name)))))
         return mounted
 
 
 class Repository:
-    """The three layouts of areas and controls."""
+    """The areas of a repository and their controls."""
 
     def __init__(self, root: Path):
         self.root = root
-        self.in_place = root / "verification/verus/in_place_controls.json"
-        self.counted = False  # Whether the runner compares how often a diagnostic occurs.
-        self.named_once = False  # Whether an expected function must have the only `fn` of its name.
-        self.named_by_line = not self.in_place.is_file()
-        self.qualified = False  # Whether `Type::name` names an expected function.
-        if self.in_place.is_file():
-            self.qualified = True
-            self.units = [*self.kernel_units(), *self.crates()]
-        else:
-            folder = root / "verification/verus"
-            self.counted = self.named_once = (folder / "run.py").is_file()
-            self.units = list(self.areas(folder))
+        folder = root / "verification/verus"
+        # Logkeeper's runner compares how often a diagnostic occurs, and an expected function must have the only `fn`
+        # of its name there.
+        self.counted = self.named_once = (folder / "run.py").is_file()
+        self.units = list(self.areas(folder))
 
     def relative(self, path: Path) -> str:
         return path.relative_to(self.root).as_posix()
@@ -691,57 +675,12 @@ class Repository:
             yield Unit(self.relative(manifest), manifest.parent.name, mounts.files(harness), config.get("flags", []),
                        config.get("controls", {}), minimum, generated="mutants" in config)
 
-    def kernel_units(self) -> Iterator[Unit]:
-        """A Bijection area: units in `area.json`, controls in `controls.json`."""
-        support = self.root / "verification/verus/support_modules.json"
-        shared = {parent: [(child["name"], child["source"]) for child in children]
-                  for parent, children in json.loads(support.read_text(encoding="utf-8")).items()
-                  if isinstance(children, list)}
-        mounts = Mounts(self.root, shared)
-        for manifest in sorted((self.root / "verification/verus").glob("*/area.json")):
-            config = json.loads(manifest.read_text(encoding="utf-8"))
-            path = manifest.with_name("controls.json")
-            controls = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-            for name, unit in config.get("units", {manifest.parent.name: config}).items():
-                harness = unit.get("harness", self.relative(manifest.with_name("proof.rs")))
-                overlays = defaultdict(list)
-                for module in unit.get("model_modules", []):
-                    parent = posixpath.normpath(posixpath.join(posixpath.dirname(harness), module["parent"])) \
-                        if module.get("parent") else harness
-                    overlays[parent].append((module["name"], module["source"]))
-                yield Unit(self.relative(path), name, mounts.files([harness], overlays), unit.get("flags", []),
-                           {key: control for key, control in controls.items()
-                            if isinstance(control, dict) and control.get("unit", manifest.parent.name) == name},
-                           generated="mutants" in unit)
-
-    def crates(self) -> Iterator[Unit]:
-        """A Cargo package that Bijection verifies in place.
-
-        The census counts a package's contracts as verified from its first control on, so a person registers that one.
-        """
-        mounts = Mounts(self.root, package=True)
-        registry = json.loads(self.in_place.read_text(encoding="utf-8"))["crates"]
-        for manifest in sorted((self.root / "crates").glob("**/Cargo.toml")):
-            package = tomllib.loads(manifest.read_text(encoding="utf-8"))
-            if package.get("package", {}).get("metadata", {}).get("verus", {}).get("verify") is not True:
-                continue
-            crate = self.relative(manifest.parent)
-            if crate not in registry:
-                continue
-            files = mounts.files([f"{crate}/src/lib.rs"])
-            controls = {
-                name: {"mutate": [control], "expect": [{"file": control["file"], "function": control["declaration"],
-                                                        "category": POSTCONDITION}]}
-                for name, control in registry.get(crate, {}).items()}
-            library = package.get("lib", {}).get("name", package["package"]["name"]).replace("-", "_")
-            yield Unit(self.relative(self.in_place), library, files, [], controls, crate=crate)
-
     def unit_of(self, file: str) -> Unit | None:
         """The unit to control a file in: where it has controls, else the one that mounts the least."""
         found = [unit for unit in self.units if unit.verifies(file)]
         return min(found, key=lambda unit: (
             not any(edit["file"] == file for control in unit.controls.values() for edit in control.get("mutate", ())),
-            unit.crate is not None, len(unit.files), unit.name), default=None)
+            len(unit.files), unit.name), default=None)
 
 
 def changed(edit: dict[str, str], text: str) -> tuple[int, int] | None:
@@ -885,7 +824,7 @@ class Synthesizer:
         for function in functions:
             if revision and tuple(source.words[function.first:function.closing]) in old:
                 continue
-            terms = contract(source, function, unit.crate is not None)
+            terms = contract(source, function)
             if terms is None or terms.trusted:
                 continue
             self.counts["contracted"] += 1
@@ -897,18 +836,17 @@ class Synthesizer:
             self.counts["controlled" if met else "uncontrolled"] += 1
             if met and missing_only:
                 continue
-            made = self.function(source, function, terms, unit, spans, twins[name], keys[function.key])
+            made = self.function(source, function, terms, unit, spans, keys[function.key])
             if not made and not met:
                 self.bare.append({"file": file, "function": function.key})
             found.extend(made)
         return found
 
     def function(self, source: Source, function: Function, terms: Contract, unit: Unit,
-                 spans: list[tuple[int, int]], twins: int, same: int) -> list[Candidate]:
+                 spans: list[tuple[int, int]], same: int) -> list[Candidate]:
         body = Body(source, function, terms, self.partial)
         name = body.name
         invariants = "type_invariant" in source.text
-        expected = name if twins == 1 or not self.repository.qualified or unit.crate else function.key
         # A control that replaces the whole answer leaves each decision in it untried.
         whole = body.span(*body.tail) if body.tail else (0, len(source.text))
         tried = [(low, high) for low, high in spans if low > whole[0] or high < whole[1]]
@@ -917,9 +855,9 @@ class Synthesizer:
             if edit.overlaps(spans if edit.kind == "constant" else tried):
                 continue
             doubts = body.doubts(edit, invariants, self.repository.counted)
-            if self.repository.named_by_line and not body.stands_on_lines():
+            if not body.stands_on_lines():
                 doubts.append("the runner cannot tell the function from the form of its first lines")
-            if self.repository.named_by_line and body.implements:
+            if body.implements:
                 doubts.append("the trait can have postconditions of its own")
             if self.repository.named_once and sum(
                     word == "fn" and after == name for word, after in zip(source.words, source.words[1:])) > 1 or same > 1:
@@ -937,7 +875,7 @@ class Synthesizer:
                 continue
             if edit.kind != "constant":
                 used.append(edit.site or (edit.start, max(edit.end, edit.start + 1)))
-            chosen.append(self.candidate(source, function, expected, unit, edit, texts, doubts))
+            chosen.append(self.candidate(source, function, name, unit, edit, texts, doubts))
         return chosen
 
     def candidate(self, source: Source, function: Function, expected: str, unit: Unit, edit: Edit,
@@ -945,34 +883,23 @@ class Synthesizer:
         find, replace = texts
         mutation = {"file": source.file, "find": find, "replace": replace}
         slug = words_of(f"{function.key.replace('::', '_')}_{edit.slug}", 99)[:SLUG_LIMIT].rstrip("_")
-        if unit.crate:
-            module = source.file.removeprefix(f"{unit.crate}/src/").removesuffix(".rs").removesuffix("/mod")
-            path = "" if module in ("lib", "main") else module.replace("/", "::")
-            slug = f"{path.replace('::', '_') or 'lib'}__{slug}"
-            control = {"item": "::".join(filter(None, (unit.name, path, function.key))), "file": source.file,
-                       "declaration": function.key.rpartition("::")[2], "find": find, "replace": replace}
-        else:
-            control = {"defect": edit.defect, "mutate": [mutation],
-                       "expect": [{"file": source.file, "function": expected, "category": POSTCONDITION}]}
-            if self.repository.qualified:
-                slug = f"{unit.name}__{slug}"
-                control = {"unit": unit.name, **control}
-            if unit.minimum is not None:
-                control["min_verified_functions"] = unit.minimum
+        control = {"defect": edit.defect, "mutate": [mutation],
+                   "expect": [{"file": source.file, "function": expected, "category": POSTCONDITION}]}
+        if unit.minimum is not None:
+            control["min_verified_functions"] = unit.minimum
         # Logkeeper names its controls with hyphens, and a file name carries them.
         if self.repository.counted:
             slug = slug.replace("_", "-")
         return Candidate(source.file, function.key, unit.registry, unit.name, slug, edit.kind, control, doubts,
-                         source.line(edit.start), unit.crate)
-
+                         source.line(edit.start))
 
     def named(self, candidates: list[Candidate]) -> list[Candidate]:
         """Give each candidate a name that its registry does not hold."""
-        taken: dict[tuple[str, str | None], set[str]] = defaultdict(set)
+        taken: dict[str, set[str]] = defaultdict(set)
         for unit in self.repository.units:
-            taken[unit.registry, unit.crate].update(unit.controls)
+            taken[unit.registry].update(unit.controls)
         for candidate in candidates:
-            names, slug, number = taken[candidate.registry, candidate.crate], candidate.name, 2
+            names, slug, number = taken[candidate.registry], candidate.name, 2
             while candidate.name in names:
                 candidate.name, number = f"{slug}{'-' if self.repository.counted else '_'}{number}", number + 1
             names.add(candidate.name)
@@ -1051,25 +978,21 @@ def insert(text: str, path: tuple[str, ...], entries: dict[str, dict]) -> str:
 
 
 def register(root: Path, candidates: list[Candidate]) -> list[str]:
-    grouped: dict[tuple[str, str | None], dict[str, dict]] = defaultdict(dict)
+    grouped: dict[str, dict[str, dict]] = defaultdict(dict)
     for candidate in candidates:
-        grouped[candidate.registry, candidate.crate][candidate.name] = candidate.control
-    texts: dict[str, str] = {}
-    for (registry, crate), entries in grouped.items():
+        grouped[candidate.registry][candidate.name] = candidate.control
+    for registry, entries in grouped.items():
         path = root / registry
-        text = texts.get(registry) or (path.read_text(encoding="utf-8") if path.is_file() else "{}\n")
-        place = ("crates", crate) if crate else ("controls",) if registry.endswith("area.json") else ()
-        texts[registry] = insert(text, place, entries)
-        json.loads(texts[registry])
-    for registry, text in texts.items():
-        (root / registry).write_text(text, encoding="utf-8")
-    return sorted(texts)
+        text = insert(path.read_text(encoding="utf-8"), ("controls",), entries)
+        json.loads(text)
+        path.write_text(text, encoding="utf-8")
+    return sorted(grouped)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--file", action="append", default=[], metavar="RS_PATH", help="a shipped Rust file (repeatable)")
-    parser.add_argument("--unit", action="append", default=[], metavar="NAME", help="an area, a unit or a crate folder")
+    parser.add_argument("--unit", action="append", default=[], metavar="NAME", help="an area")
     parser.add_argument("--since", metavar="REV", help="only functions whose text or contract differs from this commit")
     parser.add_argument("--missing-only", action="store_true",
                         help="only functions at which no registered control must fail")
@@ -1097,8 +1020,7 @@ def main() -> int:
             parser.error(f"no unit verifies {', '.join(loose)}")
         files = wanted
     if args.unit:
-        chosen = [unit for unit in maker.repository.units
-                  if {unit.name, unit.crate, unit.registry.split("/")[-2]} & set(args.unit)]
+        chosen = [unit for unit in maker.repository.units if unit.name in args.unit]
         if not chosen:
             parser.error(f"no unit named {', '.join(args.unit)}")
         files = [file for file in files if maker.repository.unit_of(file) in chosen]

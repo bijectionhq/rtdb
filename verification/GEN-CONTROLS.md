@@ -4,8 +4,8 @@ A contract that refuses no wrong code says nothing. `gen_controls.py` finds each
 contract at which no registered control must fail, and writes one for it: a text edit of a decision, the function that
 must refuse it and the category of the diagnostic. It reads source and registries. It compiles and proves nothing.
 
-Bijection, RTDB and Logkeeper carry the same `gen_controls.py`, `gen_controls_selftest.py` and guide. Keep the copies
-identical. The layout of the repository is recognized from its registries.
+RTDB and Logkeeper carry the same `gen_controls.py`, `gen_controls_selftest.py` and guide. Keep the copies
+identical. Only Logkeeper has a `verification/verus/run.py`, and its rules on names and counts follow from that file.
 
 ```sh
 python3 verification/gen_controls.py --file <rs_path>          # what the file's decisions still lack
@@ -15,7 +15,7 @@ python3 verification/gen_controls.py --missing-only --apply    # register the ed
 python3 verification/gen_controls_selftest.py
 ```
 
-`--unit NAME` selects an area, a unit or a crate folder. `--per-function N` offers more than one edit of a function.
+`--unit NAME` selects an area. `--per-function N` offers more than one edit of a function.
 Without `--missing-only` a controlled function is read too, and only decisions that no control changes are offered.
 
 ## What it edits
