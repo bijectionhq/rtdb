@@ -132,3 +132,19 @@ pub(super) fn anchored_rows(same_cut: bool, holds_rows: bool) -> AnchoredRows {
     else if holds_rows { AnchoredRows::Retain }
     else { AnchoredRows::Missing }
 }
+
+pub(super) enum FrameWork {
+    Consumed,
+    Promoted,
+    Apply,
+}
+
+/// A promoted frame still binds its exact digest. Replay skips frames the prefix already consumed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Promoted <==> promoted,
+    out is Consumed <==> !promoted && at <= head,
+    out is Apply <==> !promoted && at > head,
+))]
+pub(super) fn frame_work(promoted: bool, at: u64, head: u64) -> FrameWork {
+    if promoted { FrameWork::Promoted } else if at <= head { FrameWork::Consumed } else { FrameWork::Apply }
+}

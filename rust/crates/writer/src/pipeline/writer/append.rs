@@ -874,6 +874,189 @@ impl Publication {
     }
 }
 
+struct PublicationClaim {
+    group: acknowledged::Settled,
+    packets: Vec<rtdb_log::segment_log::PacketSettlement>,
+    tail: [u8; 32],
+    writer_epoch: AppendAuthority,
+}
+
+struct PublicationEffects {
+    armed_expiry: Option<i64>,
+    ends_bound: bool,
+    begins_seed: bool,
+    text_places: rtdb_tx::text_room::TextPlaces,
+    left: Vec<(Basis, Arc<rtdb_tx::transact::left_counts::LeftCounts>)>,
+}
+
+impl PublicationEffects {
+    fn collect_effects(frames: &[Frame<Append>]) -> Self {
+        let armed_expiry = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min();
+        let ends_bound = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
+        let begins_seed = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_seed::begins_seed));
+        let text_places = frames.iter().filter_map(|frame| frame.write.transaction()).flat_map(rtdb_tx::text_room::counted_places).collect();
+        let left: Vec<_> = frames.iter().filter_map(|frame| frame.write.transaction())
+            .filter_map(|tx| Some((tx.receipt().basis, tx.left_counts()?))).collect();
+        Self { armed_expiry, ends_bound, begins_seed, text_places, left }
+    }
+
+    fn announce(self, database: &mut WriterCore) {
+        let Self { armed_expiry, ends_bound, begins_seed, text_places, left } = self;
+        if let Some(deadline) = armed_expiry {
+            database.row_expiry.arm(deadline);
+        }
+        if ends_bound { database.bound_reclaim.arm(); }
+        if begins_seed { database.bound_seed.arm(); }
+        database.report_outgrown_text(&text_places);
+        for (basis, left) in left { left.tell(basis); }
+    }
+}
+
+struct AppliedFrames {
+    receipts: Vec<Receipt>,
+    reload: bool,
+    fast: bool,
+    witnessed_only: bool,
+}
+
+impl PublicationClaim {
+    fn still_owned(&self, database: &WriterCore) -> Result<publish_order::OwnedNow> {
+        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+        let held = seat.require_settlement(&self.packets).map_err(|_| no_writer())?;
+        let owned = publish_order::owned(&self.group, held).ok_or_else(no_writer)?;
+        database.require_live_seat()?;
+        Ok(owned)
+    }
+
+    fn observe_group(
+        &self, database: &WriterCore, cut: &acknowledged::Cut, frames: &[Frame<Append>],
+    ) -> Result<rtdb_log::segment_log::Observed> {
+        self.still_owned(database)?;
+        // The served identity of this group is the segment and end its own send and poll verified.
+        let observed = database.db_log.seat().ok_or_else(no_writer)?.acknowledged(&self.packets)
+            .map_err(rtdb_log::segment_log::segment_log_error)?;
+        if !acknowledged::belongs_to(cut, database.db_log.database_id(), self.writer_epoch.epoch) {
+            return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
+        }
+        // A closed path has no ceiling left to learn from, so there every accepted append says whether the clocks meet again.
+        let proposes_none = database.db_log.seat().is_some_and(|seat| seat.writer.proposes_no_ceiling());
+        if append_w33_step::tells_clocks(proposes_none, frames.iter().any(|frame| frame.write.witness_ceiling.is_some())) {
+            let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
+            let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min()
+                .unwrap_or_else(|| database.options.wall.now().as_micros());
+            writer.keeper_time.observe_append(decided_wall_us);
+            tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = frames.len() as u64);
+        }
+        Ok(observed)
+    }
+
+    fn try_promotion(
+        &self, database: &WriterCore, state: &mut rtdb_tx::replay::Committed,
+        occupant: Option<&super::super::seat::Occupant>, witnessed_only: bool, frames: &mut [Frame<Append>],
+    ) -> Result<Option<Vec<Receipt>>> {
+        #[cfg(test)]
+        let allow_promotion = database.apply_fault.is_none();
+        #[cfg(not(test))]
+        let allow_promotion = true;
+        if let Some(live) = occupant
+            && publish_order::promotes(
+                allow_promotion, witnessed_only, live.serves(), live.writer.writer_epoch.epoch, self.writer_epoch.epoch,
+                live.writer.acknowledged, state.head,
+            )
+        {
+            live.writer.pipeline.apply_staged_group(
+                state, &database.db_log, frames,
+            )
+        } else {
+            Ok(None)
+        }
+    }
+
+    async fn apply_frames(
+        &self, database: &mut WriterCore, state: &mut rtdb_tx::replay::Committed,
+        occupant: Option<&super::super::seat::Occupant>, mut frames: Vec<Frame<Append>>, anchors: &[Anchor],
+    ) -> Result<AppliedFrames> {
+        let group_size = frames.len();
+        let witnessed_only = anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_)));
+        let promoted = self.try_promotion(database, state, occupant, witnessed_only, &mut frames)?;
+        let fast = promoted.is_some();
+        // The exact staged application excludes every reload carrier, including trust-only batches.
+        // Classifying trust on the fallback path opens the batch.
+        let reload = !fast && frames.iter().any(|frame| reload_writer_fold(&frame.write.entry.sections));
+        let mut receipts = promoted.unwrap_or_default();
+        // Each admission drops here, once its batch is in the live index.
+        for frame in frames {
+            self.apply_frame(database, state, frame, group_size, fast, &mut receipts).await?;
+        }
+        // A prefix that a read brought past these frames also names the packets a quorum acknowledged for them.
+        state.stand_on_acknowledged(&self.packets)?;
+        state.consumed().packet().map(drop)
+            .ok_or_else(|| order_error("The applied group ends at no packet its writer was acknowledged"))?;
+        Ok(AppliedFrames { receipts, reload, fast, witnessed_only })
+    }
+
+    async fn apply_frame(
+        &self, database: &mut WriterCore, state: &mut rtdb_tx::replay::Committed, frame: Frame<Append>,
+        group_size: usize, fast: bool, receipts: &mut Vec<Receipt>,
+    ) -> Result<()> {
+        use append_step::FrameWork;
+        let Frame { write: Append { at, entry, .. }, charge, digest: exact, commit: _ } = frame;
+        match append_step::frame_work(fast, at.0, state.head.0) {
+            FrameWork::Consumed => return Ok(()),
+            FrameWork::Promoted => {}
+            FrameWork::Apply => {
+                let applied = Box::pin(state.apply_log(&database.db_log, at, entry, charge)).await;
+                #[cfg(test)]
+                let applied = match database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
+                if let Some(receipt) = applied? {
+                    if receipts.is_empty() { receipts.reserve_exact(group_size); }
+                    receipts.push(receipt);
+                }
+            }
+        }
+        if append_step::tail_frame(at.0, self.group.through().0) {
+            state.read_back(self.tail, exact)?;
+        } else {
+            state.index_frame(at, exact)?;
+        }
+        // A cut inside this group names the packet before it, so the state moves packet by packet.
+        state.stand_on_acknowledged(&self.packets)
+    }
+
+    async fn keep_claim(
+        &self, database: &WriterCore, authorized: publish_order::AuthorizedNow, defer_full_evidence: bool,
+    ) -> Result<(publish_order::ConfirmedNow, Option<super::super::cut_evidence::FullEvidenceWork>)> {
+        let writer_epoch = self.writer_epoch;
+        let (before, through) = (self.group.before(), self.group.through());
+        // One stand decides what is due and names what is kept: a roll meanwhile leaves its packs to the next group.
+        let stand = database.db_log.seat().ok_or_else(no_writer)?.stand();
+        let segment_base = stand.segment.genesis.predecessor_end();
+        let due = authorized.due(before, stand.segment.id.0, segment_base);
+        // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
+        // closes fenced predecessor packs (`closed = true`) and persists birth evidence
+        // (`ensure_durable_birth`) before replying or allowing predecessor segment retirement.
+        let rolled_kept = if due.rolled() {
+            Some(Box::pin(database.write_view().keep_rolled_evidence(writer_epoch, &stand)).await?)
+        } else {
+            None
+        };
+        let (full_kept, full_evidence) = if due.full() {
+            if defer_full_evidence {
+                let (discharged, work) = database.write_view().prepare_full_evidence_packs(writer_epoch, &stand.segment, through)?;
+                (Some(discharged), work)
+            } else {
+                (Some(Box::pin(database.write_view().keep_full_evidence_packs(writer_epoch, &stand.segment, through)).await?), None)
+            }
+        } else {
+            (None, None)
+        };
+        let kept = due.kept(rolled_kept, full_kept)
+            .ok_or_else(|| order_error("The acknowledged group's due pack evidence was not kept"))?;
+        let confirmed = kept.confirmed(self.still_owned(database)?).ok_or_else(no_writer)?;
+        Ok((confirmed, full_evidence))
+    }
+}
+
 impl Writes<'_> {
     pub(in crate::pipeline) async fn publish_staged(
         &mut self,
@@ -920,195 +1103,21 @@ impl Writes<'_> {
         self.database.require_live_append(writer_epoch)?;
         let Accepted { batch, packets, records } = accepted;
         let group = batch.settled();
-        let before = group.before();
-        let (cut, mut frames, tail) = batch.into_parts();
-        // Each call takes a fresh ownership token of this group; the publication stages consume them in order.
-        let still_owned = |database: &WriterCore| -> Result<publish_order::OwnedNow> {
-            let seat = database.db_log.seat().ok_or_else(no_writer)?;
-            let held = seat.require_settlement(&packets).map_err(|_| no_writer())?;
-            let owned = publish_order::owned(&group, held).ok_or_else(no_writer)?;
-            database.require_live_seat()?;
-            Ok(owned)
-        };
-        still_owned(self.database)?;
-        // The served identity of this group is the segment and end its own send and poll verified.
-        let observed = self.database.db_log.seat().ok_or_else(no_writer)?.acknowledged(&packets)
-            .map_err(rtdb_log::segment_log::segment_log_error)?;
-        if !acknowledged::belongs_to(&cut, self.database.db_log.database_id(), writer_epoch.epoch) {
-            return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
-        }
-        // A closed path has no ceiling left to learn from, so there every accepted append says whether the clocks meet again.
-        let proposes_none = self.database.db_log.seat().is_some_and(|seat| seat.writer.proposes_no_ceiling());
-        if append_w33_step::tells_clocks(proposes_none, frames.iter().any(|frame| frame.write.witness_ceiling.is_some())) {
-            let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-            let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min()
-                .unwrap_or_else(|| self.database.options.wall.now().as_micros());
-            writer.keeper_time.observe_append(decided_wall_us);
-            tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = frames.len() as u64);
-        }
+        let (cut, frames, tail) = batch.into_parts();
+        let claim = PublicationClaim { group, packets, tail, writer_epoch };
+        let observed = claim.observe_group(self.database, &cut, &frames)?;
         let through = cut.through;
-        let armed_expiry = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min();
-        let ends_bound = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
-        let begins_seed = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_seed::begins_seed));
-        let text_places = frames.iter().filter_map(|frame| frame.write.transaction()).flat_map(rtdb_tx::text_room::counted_places).collect();
-        let left: Vec<_> = frames.iter().filter_map(|frame| frame.write.transaction())
-            .filter_map(|tx| Some((tx.receipt().basis, tx.left_counts()?))).collect();
-        if self.database.seat.phase.prefix().is_none() {
-            Box::pin(self.database.catch_up(through)).await?;
-        }
-        let stream = self.database.require_prefix()?.stream;
-        let mut anchors = Vec::new();
-        for Frame { write, .. } in &frames {
-            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.safe_lower().as_micros()))));
-            let version = stream.version(write.at)?.0;
-            anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
-        }
-        // The prefix and its writer leave the seat together while the group applies: a cancelled or failed apply drops
-        // both, since a partly applied entry leaves no prefix of the log.
-        let (state, occupant) = self.database.seat.phase.take_prefix();
-        let mut state = state.ok_or_else(no_writer)?;
+        let effects = PublicationEffects::collect_effects(&frames);
+        let anchors = self.group_anchors(through, &frames).await?;
         let group_size = frames.len();
         let applying = now();
-        let witnessed_only = anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_)));
-        #[cfg(test)]
-        let allow_promotion = self.database.apply_fault.is_none();
-        #[cfg(not(test))]
-        let allow_promotion = true;
-        let promoted = if let Some(live) = &occupant
-            && publish_order::promotes(
-                allow_promotion, witnessed_only, live.serves(), live.writer.writer_epoch.epoch, writer_epoch.epoch,
-                live.writer.acknowledged, state.head,
-            )
-        {
-            live.writer.pipeline.apply_staged_group(
-                &mut state, &self.database.db_log, &mut frames,
-            )
-        } else {
-            Ok(None)
-        };
-        let promoted = match promoted {
-            Ok(receipts) => receipts,
-            Err(error) => {
-                if let Some(occupant) = occupant { occupant.withdraw(); }
-                return Err(error);
-            }
-        };
-        let fast = promoted.is_some();
-        // The exact staged application excludes every reload carrier, including trust-only batches.
-        // Classifying trust on the fallback path opens the batch.
-        let reload = !fast && frames.iter().any(|frame| reload_writer_fold(&frame.write.entry.sections));
-        let mut receipts = promoted.unwrap_or_default();
-        // Each admission drops here, once its batch is in the live index.
-        for Frame { write: Append { at, entry, .. }, charge, digest: exact, commit: _ } in frames {
-            if !fast && at <= state.head { continue; }
-            if !fast {
-                let applied = Box::pin(state.apply_log(&self.database.db_log, at, entry, charge)).await;
-                #[cfg(test)]
-                let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
-                match applied {
-                    Ok(Some(receipt)) => {
-                        if receipts.is_empty() { receipts.reserve_exact(group_size); }
-                        receipts.push(receipt);
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        if let Some(occupant) = occupant {
-                            occupant.withdraw();
-                        }
-                        return Err(error);
-                    }
-                }
-            }
-            let indexed = if at == through {
-                state.read_back(tail, exact)
-            } else {
-                state.index_frame(at, exact)
-            };
-            // A cut inside this group names the packet before it, so the state moves packet by packet.
-            if let Err(error) = indexed.and_then(|()| state.stand_on_acknowledged(&packets)) {
-                if let Some(occupant) = occupant { occupant.withdraw(); }
-                return Err(error);
-            }
-        }
-        // A prefix that a read brought past these frames also names the packets a quorum acknowledged for them.
-        let named = state.stand_on_acknowledged(&packets).and_then(|()| {
-            state.consumed().packet().map(drop)
-                .ok_or_else(|| order_error("The applied group ends at no packet its writer was acknowledged"))
-        });
-        if let Err(error) = named {
-            if let Some(occupant) = occupant { occupant.withdraw(); }
-            return Err(error);
-        }
-        let owned = match still_owned(self.database) {
-            Ok(owned) => owned,
-            Err(error) => {
-                if let Some(occupant) = occupant { occupant.withdraw(); }
-                return Err(error);
-            }
-        };
-        let installing = now();
-        // The claim on the unended tail is made durable before any reader can see the position; a claim that cannot be
-        // kept serves nothing.
-        let installed = match self.database.install_committed(state, observed).await {
-            Ok(()) => owned.installed(),
-            Err(error) => {
-                if let Some(occupant) = occupant { occupant.withdraw(); }
-                return Err(error);
-            }
-        };
-        self.database.seat.phase.reoccupy(occupant);
-        self.database.recent_frames.keep(&records, &self.database.options.memory);
-        let current = self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch);
-        let authorized = installed.authorized(current).ok_or_else(no_writer)?;
+        let (applied, authorized, installing) = self.install_group(&claim, frames, &anchors, observed, &records, &now).await?;
         let evidence = now();
-        if let Some(deadline) = armed_expiry {
-            self.database.row_expiry.arm(deadline);
-        }
-        if ends_bound { self.database.bound_reclaim.arm(); }
-        if begins_seed { self.database.bound_seed.arm(); }
-        self.database.report_outgrown_text(&text_places);
-        for (basis, left) in left { left.tell(basis); }
-        // One stand decides what is due and names what is kept: a roll meanwhile leaves its packs to the next group.
-        let stand = self.database.db_log.seat().ok_or_else(no_writer)?.stand();
-        let segment_base = stand.segment.genesis.predecessor_end();
-        let due = authorized.due(before, stand.segment.id.0, segment_base);
-        // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
-        // closes fenced predecessor packs (`closed = true`) and persists birth evidence
-        // (`ensure_durable_birth`) before replying or allowing predecessor segment retirement.
-        let rolled_kept = if due.rolled() {
-            Some(Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch, &stand)).await?)
-        } else {
-            None
-        };
-        let (full_kept, full_evidence) = if due.full() {
-            if defer_full_evidence {
-                let (discharged, work) = self.database.write_view().prepare_full_evidence_packs(writer_epoch, &stand.segment, through)?;
-                (Some(discharged), work)
-            } else {
-                (Some(Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, &stand.segment, through)).await?), None)
-            }
-        } else {
-            (None, None)
-        };
-        let kept = due.kept(rolled_kept, full_kept)
-            .ok_or_else(|| order_error("The acknowledged group's due pack evidence was not kept"))?;
-        let confirmed = kept.confirmed(still_owned(self.database)?).ok_or_else(no_writer)?;
+        effects.announce(self.database);
+        let (confirmed, full_evidence) = claim.keep_claim(self.database, authorized, defer_full_evidence).await?;
         let acknowledging = now();
-        let state = self.database.require_prefix()?;
-        let publication = match publish_order::publication_kind(reload, receipts.len() == group_size, witnessed_only) {
-            publish_order::PublicationKind::Reload => Publication::Reload(self.database.write_view().new_pipeline()?),
-            publish_order::PublicationKind::Applied => {
-                let transactions = TransactState::captured(state)?;
-                if state.head != through {
-                    return Err(order_error("The applied transaction group must end at the acknowledged head"));
-                }
-                Publication::Applied { transactions, receipts }
-            }
-            publish_order::PublicationKind::Anchored => {
-                let folded = state.capture_basis(state.transactions.head().clone())?;
-                Publication::Anchored { anchors, folded }
-            }
-        };
+        let fast = applied.fast;
+        let publication = self.group_publication(through, group_size, applied, anchors)?;
         let receipts = self.acknowledge_publication(confirmed, publication)?;
         if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =
             (started, applying, installing, evidence, acknowledging, now())
@@ -1125,6 +1134,70 @@ impl Writes<'_> {
                 publish_ack_us = micros(end - ack));
         }
         Ok((receipts, full_evidence))
+    }
+
+    async fn group_anchors(&mut self, through: Lsn, frames: &[Frame<Append>]) -> Result<Vec<Anchor>> {
+        if self.database.seat.phase.prefix().is_none() {
+            Box::pin(self.database.catch_up(through)).await?;
+        }
+        let stream = self.database.require_prefix()?.stream;
+        let mut anchors = Vec::new();
+        for Frame { write, .. } in frames {
+            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.safe_lower().as_micros()))));
+            let version = stream.version(write.at)?.0;
+            anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
+        }
+        Ok(anchors)
+    }
+
+    async fn install_group(
+        &mut self, claim: &PublicationClaim, frames: Vec<Frame<Append>>, anchors: &[Anchor],
+        observed: rtdb_log::segment_log::Observed, records: &rtdb_log::segment_log::SealedRows,
+        now: &impl Fn() -> Option<Tick>,
+    ) -> Result<(AppliedFrames, publish_order::AuthorizedNow, Option<Tick>)> {
+        // The prefix and its writer leave the seat together while the group applies: a cancelled or failed apply drops
+        // both, since a partly applied entry leaves no prefix of the log.
+        let (state, mut occupant) = self.database.seat.phase.take_prefix();
+        let mut state = state.ok_or_else(no_writer)?;
+        let applied = claim.apply_frames(self.database, &mut state, occupant.as_ref(), frames, anchors).await;
+        let applied = Self::withdraw_on_failure(applied, &mut occupant)?;
+        let owned = Self::withdraw_on_failure(claim.still_owned(self.database), &mut occupant)?;
+        let installing = now();
+        // The claim on the unended tail is made durable before any reader can see the position; a claim that cannot be
+        // kept serves nothing.
+        Self::withdraw_on_failure(self.database.install_committed(state, observed).await, &mut occupant)?;
+        let installed = owned.installed();
+        self.database.seat.phase.reoccupy(occupant);
+        self.database.recent_frames.keep(records, &self.database.options.memory);
+        let current = self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch);
+        let authorized = installed.authorized(current).ok_or_else(no_writer)?;
+        Ok((applied, authorized, installing))
+    }
+
+    fn withdraw_on_failure<T>(result: Result<T>, occupant: &mut Option<super::super::seat::Occupant>) -> Result<T> {
+        result.inspect_err(|_| {
+            if let Some(occupant) = occupant.take() { occupant.withdraw(); }
+        })
+    }
+
+    fn group_publication(&self, through: Lsn, group_size: usize, applied: AppliedFrames, anchors: Vec<Anchor>) -> Result<Publication> {
+        let AppliedFrames { reload, receipts, witnessed_only, .. } = applied;
+        let state = self.database.require_prefix()?;
+        let publication = match publish_order::publication_kind(reload, receipts.len() == group_size, witnessed_only) {
+            publish_order::PublicationKind::Reload => Publication::Reload(self.database.write_view().new_pipeline()?),
+            publish_order::PublicationKind::Applied => {
+                let transactions = TransactState::captured(state)?;
+                if state.head != through {
+                    return Err(order_error("The applied transaction group must end at the acknowledged head"));
+                }
+                Publication::Applied { transactions, receipts }
+            }
+            publish_order::PublicationKind::Anchored => {
+                let folded = state.capture_basis(state.transactions.head().clone())?;
+                Publication::Anchored { anchors, folded }
+            }
+        };
+        Ok(publication)
     }
 
     /// Acknowledges only a confirmed group, at its own end and under its own writer epoch.

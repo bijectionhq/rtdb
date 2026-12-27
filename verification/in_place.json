@@ -117710,6 +117710,7 @@
         "rtdb_writer::pipeline::writer::append::append_step::client_command": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::durable_publication": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::empty_group": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+        "rtdb_writer::pipeline::writer::append::append_step::frame_work": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::offload": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::safe_lower": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
         "rtdb_writer::pipeline::writer::append::append_step::same_epoch": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
@@ -121754,6 +121755,13 @@
           "find": "    decided || applied\n}",
           "replace": "    applied\n}",
           "defect": "Skip a recorded refusal with a decision."
+        },
+        "writer_frame_work": {
+          "function": "rtdb_writer::pipeline::writer::append::append_step::frame_work",
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "if promoted { FrameWork::Promoted }",
+          "replace": "if promoted { FrameWork::Consumed }",
+          "defect": "Skip digest binding and packet advancement on a staged promotion."
         },
         "writer_horizon_visible": {
           "function": "rtdb_writer::pipeline::writer::plan_step::horizon_visible",

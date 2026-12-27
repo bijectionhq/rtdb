@@ -153,7 +153,7 @@ class NativeDecisions(ShellCase):
              "self.admits_end(genesis.id(), genesis.base, checkpoint.through, &checkpoint.chain)"),
             ("a state is opened only where it took no record", "_ if self.opened == at => ImageEnd::Opened,", "_ if true => ImageEnd::Opened,"),
             ("the writer's own group moves the fold over the packets a quorum acknowledged",
-             "indexed.and_then(|()| state.stand_on_acknowledged(&packets))", "indexed"),
+             "state.stand_on_acknowledged(&self.packets)\n    }", "Ok(())\n    }"),
         ):
             self.check_rejected_replacements("image-chain", law, before, (after,))
 
@@ -224,7 +224,7 @@ class NativeDecisions(ShellCase):
              "seat.settle_prepared(&packets, &self.records, self.witness_ceiling)",
              "seat.settle_prepared(&packets, &self.records, None)"),
             ("the sending writer and packet authority survive application",
-             "        still_owned(self.database)?;\n        // The served identity", "        // The served identity"),
+             "        self.still_owned(database)?;\n        // The served identity", "        // The served identity"),
             ("boundary checks both ends before appending",
              "let applied = rtdb_value::coord::Lsn(state.head.0);", "let applied = rtdb_value::coord::Lsn(end.0);"),
             ("boundary checks both ends before appending",

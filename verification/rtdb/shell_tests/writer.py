@@ -1109,8 +1109,8 @@ class WriterShellTests(ShellCase):
             ("PacketsHeldNow::checked(self.database_id(), self.epoch, self.tail())",))
         stages = "the publication stages take each input from the sending seat and the install"
         for original, replacement in (
-            ("seat.require_settlement(&packets)", "Ok::<(), ()>(())"),
-            ("publish_order::owned(&group, held).ok_or_else(no_writer)?", "publish_order::owned(&other, held).ok_or_else(no_writer)?"),
+            ("seat.require_settlement(&self.packets)", "Ok::<(), ()>(())"),
+            ("publish_order::owned(&self.group, held).ok_or_else(no_writer)?", "publish_order::owned(&other, held).ok_or_else(no_writer)?"),
             ("database.require_live_seat()?;", ""),
             ("self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch)", "Some(group.epoch())"),
         ):
@@ -2048,7 +2048,7 @@ class WriterShellTests(ShellCase):
             ("the staged transaction binds its scoped waiter before application",
              "namespace: tx.receipt_namespace(),", "namespace,"),
             ("the staged transaction binds its scoped waiter before application",
-             "admission: tx.write_admission().map(|admission| admission.encoded()),", "admission: None,"),
+             "body: tx.recorded_request(),", "body: None,"),
             ("the staged transaction binds its scoped waiter before application",
              "body: || tx.recorded_form(request),", "body: || tx.recorded_request().cloned(),"),
             ("the staged transaction binds its scoped waiter before application",
@@ -3403,7 +3403,7 @@ class WriterShellTests(ShellCase):
              ("let due = authorized.due(segment_base, stand.segment.id.0, segment_base);",
               "let due = authorized.due(before, stand.segment.id.0, Lsn(0));")),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
-             "let before = group.before();", ("let before = group.through();",)),
+             "let (before, through) = (self.group.before(), self.group.through());", ("let (before, through) = (self.group.through(), self.group.through());",)),
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
 
@@ -3962,17 +3962,17 @@ class WriterShellTests(ShellCase):
         prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
         capture = "one captured transaction state retains the new evidence and the writer policy"
         for law, original, mutant in (
-            (installation, "} else if !holds_rows {", "} else if false {"),
-            (publication, "if let Err(error) = indexed.and_then(|()| state.stand_on_acknowledged(&packets)) {", "if false {"),
+            (installation, "append_step::anchored_rows(pipeline.durable().cut() == folded.cut(), holds_rows)", "append_step::AnchoredRows::Retain"),
+            (publication, "state.stand_on_acknowledged(&self.packets)\n    }", "Ok(())\n    }"),
             (publication, "state.index_frame(at, exact)", "Ok(())"),
-            (publication, "&mut state, &self.database.db_log, &mut frames,", "&mut state, &self.database.db_log, &mut [],"),
-            (publication, "\n                            occupant.withdraw();", "drop(occupant);"),
-            (publication, "Ok(()) => owned.installed(),\n            Err(error) => {\n                if let Some(occupant) = occupant { occupant.withdraw(); }",
-             "Ok(()) => owned.installed(),\n            Err(error) => {\n                drop(occupant);"),
-            (publication, "(Some(Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, &stand.segment, through)).await?), None)",
+            (publication, "state, &database.db_log, frames,", "state, &database.db_log, &mut [],"),
+            (publication, "occupant.take() { occupant.withdraw(); }", "occupant.take() { drop(occupant); }"),
+            (publication, "Self::withdraw_on_failure(self.database.install_committed(state, observed).await, &mut occupant)?;",
+             "self.database.install_committed(state, observed).await?;"),
+            (publication, "(Some(Box::pin(database.write_view().keep_full_evidence_packs(writer_epoch, &stand.segment, through)).await?), None)",
              "(None, None)"),
             (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
-            (publication, "live.writer.writer_epoch.epoch, writer_epoch.epoch,", "writer_epoch.epoch, writer_epoch.epoch,"),
+            (publication, "live.writer.writer_epoch.epoch, self.writer_epoch.epoch,", "self.writer_epoch.epoch, self.writer_epoch.epoch,"),
             (publication, "live.writer.acknowledged, state.head,", "state.head, state.head,"),
             (publication, "allow_promotion, witnessed_only, live.serves(),", "allow_promotion, true, live.serves(),"),
             (publication, "receipts.len() == group_size, witnessed_only)", "receipts.len() == group_size, true)"),

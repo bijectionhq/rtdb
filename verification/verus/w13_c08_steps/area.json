@@ -88,7 +88,8 @@
     "proof::laws::follow_up_owner": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::redaction_is_occupied": "verification/verus/w13_c08_steps/laws.rs",
     "proof::append_step::durable_publication": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
-    "proof::append_step::anchored_rows": "rust/crates/writer/src/pipeline/writer/append/append_step.rs"
+    "proof::append_step::anchored_rows": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+    "proof::append_step::frame_work": "rust/crates/writer/src/pipeline/writer/append/append_step.rs"
   },
   "controls": {
     "tx_payload_start": {
@@ -1141,6 +1142,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
           "function": "anchored_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_frame_work": {
+      "defect": "Skip digest binding and packet advancement on a staged promotion.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "find": "if promoted { FrameWork::Promoted }",
+          "replace": "if promoted { FrameWork::Consumed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
+          "function": "frame_work",
           "category": "postcondition not satisfied"
         }
       ]
