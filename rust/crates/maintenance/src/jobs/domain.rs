@@ -130,8 +130,8 @@ impl JobPlan {
 /// `db_id` followed by its lineage chain through the ancestors of `descent`, nearest first, declared losses included,
 /// from the birth records `store` holds. Refused where a record that must be there is not: a shorter chain would serve
 /// erased rows. [`descent`](rtdb_fold_persisted::history::DbHead::descent) gives what `db_id`'s own fold says.
-pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, descent: rtdb_lineage::lineage::Descent) -> Result<Vec<Uuid>> {
-    rtdb_lineage::lineage::chain_of(store, db_id, descent).await
+pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, descent: rtdb_unit_store::lineage::Descent) -> Result<Vec<Uuid>> {
+    rtdb_unit_store::lineage::chain_of(store, db_id, descent).await
 }
 
 /// Passive: one storage domain's job planning and building, over the domain's units read as stored.
@@ -1069,7 +1069,7 @@ impl DomainJobs {
     /// losses: each ancestor's ledger is read whole, its entries after the fork included, since they still cover `db_id`.
     async fn catalog_chain(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Vec<Uuid>> {
         let descent = self.open_head(catalog)?
-            .map_or_else(|| rtdb_lineage::lineage::Descent::unfolded(Vec::new()), |meta| meta.descent());
+            .map_or_else(|| rtdb_unit_store::lineage::Descent::unfolded(Vec::new()), |meta| meta.descent());
         lineage_chain(self.store.as_ref(), db_id, descent).await
     }
 

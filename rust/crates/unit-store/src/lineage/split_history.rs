@@ -78,7 +78,7 @@ fn incident_positions_keep_the_full_twenty_digit_suffix() {
 #[cfg(test)]
 #[tokio::test]
 async fn the_first_two_votes_for_a_position_stay_until_a_person_removes_them() {
-    let store = rtdb_unit_store::memory::units();
+    let store = crate::memory::units();
     let vote = |keeper: u128, chain: &str| KeeperVote {
         keeper: Uuid::from_u128(keeper), store: Uuid::from_u128(keeper + 10), chain: chain.into(), signed: "00".into(),
     };

@@ -355,7 +355,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
             .ok_or_else(|| install_refused("The projection has no recorded time"))?;
         (head, Cut { basis: Basis::new(fork.parent.into_bytes(), version.0), system_time }, OwnerCounterSnapshot::default())
     };
-    let lineage = rtdb_lineage::birth_records::lineage_of(&catalogs.store, database).await?.into_bytes();
+    let lineage = rtdb_unit_store::birth_records::lineage_of(&catalogs.store, database).await?.into_bytes();
     let parent = head.meta.ancestors().first().map(|parent| parent.database_id);
     if !roots_step::belongs(head.meta.lineage_id().0 == lineage, parent == Some(fork.parent.into_bytes())) {
         return Err(install_refused("The fork catalog belongs to another lineage or parent"));
@@ -377,13 +377,13 @@ fn witnessed_head(head: HeadState, floor: Option<Timestamp>) -> HeadState {
 
 /// The head of a birth that succeeds `lost`, over the losses of its `path`.
 fn succeed_loss(
-    head: HeadState, lost: Uuid, path: rtdb_lineage::lineage::BirthPath, counters: OwnerCounterSnapshot,
+    head: HeadState, lost: Uuid, path: rtdb_unit_store::lineage::BirthPath, counters: OwnerCounterSnapshot,
 ) -> HeadState {
     let losses: Vec<_> = path.losses.into_iter().map(Uuid::into_bytes).collect();
     let mut meta = DbHead::clone(&head.meta).succeeding_loss(lost.into_bytes()).inheriting_losses(&losses);
     // Every hop down to the catalog is a loss, so the database that owes the counters is gone. The parent of a lost
     // fork still delivers its own.
-    if path.terminal == rtdb_lineage::lineage::Birth::DeclaredLoss { meta = meta.taking_over_counters(counters); }
+    if path.terminal == rtdb_lineage::Birth::DeclaredLoss { meta = meta.taking_over_counters(counters); }
     head.with_meta(Arc::new(meta))
 }
 
@@ -500,11 +500,11 @@ async fn succeed_import(
 ) -> Result<(BoundedCatalog, DbHead)> {
     let version = imported.birth_version();
     let lost = imported.lost.ok_or_else(|| install_refused("an imported catalog belongs to another database"))?;
-    let path = rtdb_lineage::lineage::birth_path(&catalogs.store, database, imported.owner, version.0).await?;
-    let through_losses = path.terminal == rtdb_lineage::lineage::Birth::DeclaredLoss;
+    let path = rtdb_unit_store::lineage::birth_path(&catalogs.store, database, imported.owner, version.0).await?;
+    let through_losses = path.terminal == rtdb_lineage::Birth::DeclaredLoss;
     // The reference is read only where the path is one of losses.
     let referred = through_losses
-        && rtdb_lineage::lineage::birth_root_reference(&catalogs.store, imported.owner, database).await?
+        && rtdb_unit_store::lineage::birth_root_reference(&catalogs.store, imported.owner, database).await?
             == Some((0, imported.root_publish.root));
     if !roots_step::records_path(through_losses, referred) {
         return Err(install_refused("the imported catalog lacks its recorded loss path or birth reference"));

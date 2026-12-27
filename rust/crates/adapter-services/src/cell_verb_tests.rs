@@ -782,8 +782,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
 
     // A promotable fork born at 5 lowers every floor above its birth cut to it.
     let child = uuid::Uuid::from_u128(0xf0);
-    rtdb_lineage::lineage::record_child(
-        store.as_ref(), db.0, child, rtdb_lineage::lineage::Birth::Fork { at: 5, as_of: Some(5) }, None, rtdb_lineage::lineage::BornOn::default(),
+    rtdb_unit_store::lineage::record_child(
+        store.as_ref(), db.0, child, rtdb_lineage::Birth::Fork { at: 5, as_of: Some(5) }, None, rtdb_lineage::BornOn::default(),
     ).await.unwrap();
     let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();

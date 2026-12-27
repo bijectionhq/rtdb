@@ -391,7 +391,7 @@ fn open_domain(
         None => units,
     };
     let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
-    let families = rtdb_lineage::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
+    let families = rtdb_unit_store::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families.clone());
     let settings = DatabaseSettings {
         erase_ledger_bytes: settings.erase_ledger_bytes(memory.limit_bytes())?,

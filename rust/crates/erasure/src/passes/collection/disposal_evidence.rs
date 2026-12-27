@@ -4,7 +4,7 @@ use super::{Reclamation, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_lineage::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, birth_records};
+use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, birth_records};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
@@ -569,7 +569,7 @@ fn terminal(ended: LogEnded, manifest: &lineage::Lineage) -> Result<CheckedEndin
         EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),
         EndKind::Unborn => Ok(CheckedEnding::unborn(db)),
         EndKind::UnsealedFork => manifest.born_of
-            .filter(|parent| matches!(parent.birth, lineage::Birth::Fork { .. } | lineage::Birth::BitemporalFork { .. }))
+            .filter(|parent| matches!(parent.birth, rtdb_lineage::Birth::Fork { .. } | rtdb_lineage::Birth::BitemporalFork { .. }))
             .and_then(|_| CheckedEnding::unsealed_fork(db, end))
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::NOT_ENDED,
                 "An unsealed fork ends at its birth, which its lineage records")),
@@ -888,13 +888,13 @@ mod tests {
     /// Unrun. The three orders in which a disposal once found nobody while a fork was about to read.
     #[tokio::test]
     async fn a_disposal_misses_no_fork_that_was_under_way_and_admits_none_after_it_closed() {
-        use rtdb_lineage::errors::LINEAGE_UNLINKED;
+        use rtdb_unit_store::errors::LINEAGE_UNLINKED;
 
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let [parent, fork, pruned, late, attempt] = [1, 2, 3, 4, 9].map(Uuid::from_u128);
         birth_records::write_birth(&store, parent, parent).await.unwrap();
-        let birth = lineage::Birth::fork(7, None, None);
+        let birth = rtdb_lineage::Birth::fork(7, None, None);
         let known = async || relatives(&store, &records, parent).await.unwrap();
         assert_eq!(known().await, Relatives::Open, "a database that still admits forks has no final list");
 
@@ -906,7 +906,7 @@ mod tests {
 
         // The fork registers, links and closes its edge between two reads of the disposal.
         assert_eq!(known().await, Relatives::UnderWay);
-        lineage::record_child(&store, parent, fork, birth, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, parent, fork, birth, None, rtdb_lineage::BornOn::default()).await.unwrap();
         assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
         lineage::close_edge(&store, parent, fork).await.unwrap();
         assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
@@ -916,7 +916,7 @@ mod tests {
         assert_eq!(lineage::begin_fork_root_pin(&store, parent, late, 0, (7, [1; 32])).await.err().unwrap().code, LINEAGE_UNLINKED);
 
         // The attempt outlived its edge.
-        assert_eq!(lineage::record_child(&store, parent, pruned, birth, None, lineage::BornOn::default()).await.unwrap_err().code, LINEAGE_UNLINKED);
+        assert_eq!(lineage::record_child(&store, parent, pruned, birth, None, rtdb_lineage::BornOn::default()).await.unwrap_err().code, LINEAGE_UNLINKED);
         assert!(!lineage::has_child(&store, parent, pruned).await.unwrap());
         // Its id is spent, so no pass waits for it. A linked fork is never forgotten this way.
         assert!(!lineage::forget_unborn(&store, fork).await.unwrap());
@@ -924,7 +924,7 @@ mod tests {
         assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
 
         // A repeated birth of the fork is still answered, and its own forks are not of the closed database.
-        lineage::record_child(&store, parent, fork, birth, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, parent, fork, birth, None, rtdb_lineage::BornOn::default()).await.unwrap();
         lineage::open_birth_edge(&store, fork, late, 0, attempt, i64::MAX, None).await.unwrap();
         assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
     }
@@ -939,7 +939,7 @@ mod tests {
         let regions = rtdb_recovery_proof::replaced::ReplacedRegions::default().followed_by(lost).unwrap();
         for import in [first, second] { birth_records::inherit_birth(&store, import, founder, &regions).await.unwrap(); }
         lineage::open_birth_edge(&store, second, fork, 0, Uuid::from_u128(9), i64::MAX, None).await.unwrap();
-        lineage::record_child(&store, second, fork, lineage::Birth::fork(7, None, None), None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, second, fork, rtdb_lineage::Birth::fork(7, None, None), None, rtdb_lineage::BornOn::default()).await.unwrap();
         birth_records::write_birth(&store, fork, second).await.unwrap();
         lineage::close_to_readers(&store, first).await.unwrap();
         // The fork of the other import reads the same rows too.
@@ -963,7 +963,7 @@ mod tests {
                 "the owner decided about another database");
         }
         birth_records::write_birth(&store, fork, fork).await.unwrap();
-        lineage::record_child(&store, parent, fork, lineage::Birth::Fork { at: 7, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, parent, fork, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, rtdb_lineage::BornOn::default()).await.unwrap();
         assert_eq!(judged(fork).await, LaterHolds::Possible, "a lineage link names a parent");
         let ended = |branch: Uuid, original: Uuid| Some(EndedBranch { branch: branch.as_u128(), original: original.as_u128() });
         assert_eq!(ordered(fork, ended(fork, parent), None).await, LaterHolds::BranchEndedFirst);
@@ -972,8 +972,8 @@ mod tests {
         assert_eq!(ordered(parent, ended(fork, parent), Some(3)).await, LaterHolds::Possible, "the end of a branch says nothing about its original");
         // The branch was declared lost twice. The last successor continues it, and the original's record covers that one.
         let [next, last] = [4, 5].map(Uuid::from_u128);
-        lineage::record_loss(&store, fork, next, 9, None, lineage::BornOn::default()).await.unwrap();
-        lineage::record_loss(&store, next, last, 9, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(&store, fork, next, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(&store, next, last, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
         for successor in [next, last] {
             assert_eq!(ordered(successor, ended(successor, parent), Some(3)).await, LaterHolds::BranchEndedFirst);
             assert_eq!(ordered(successor, ended(successor, fork), Some(3)).await, LaterHolds::Possible, "a lost branch recorded no end");
@@ -982,7 +982,7 @@ mod tests {
         }
         // The successor of an original continues that original and is no branch of it.
         let replacement = Uuid::from_u128(6);
-        lineage::record_loss(&store, parent, replacement, 9, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(&store, parent, replacement, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
         birth_records::write_birth(&store, replacement, parent).await.unwrap();
         assert_eq!(ordered(replacement, ended(replacement, parent), Some(3)).await, LaterHolds::Possible);
         assert_eq!(judged(replacement).await, LaterHolds::Possible);
@@ -1006,10 +1006,10 @@ mod tests {
         birth_records::write_birth(&store, original, original).await.unwrap();
         for (parent, child) in [(original, branch), (branch, deeper), (original, lost)] {
             birth_records::write_birth(&store, child, parent).await.unwrap();
-            lineage::record_child(&store, parent, child, lineage::Birth::Fork { at: 7, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
+            lineage::record_child(&store, parent, child, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, rtdb_lineage::BornOn::default()).await.unwrap();
         }
         for (lost, successor) in [(lost, successor), (successor, again), (original, founderless)] {
-            lineage::record_loss(&store, lost, successor, 9, None, lineage::BornOn::default()).await.unwrap();
+            lineage::record_loss(&store, lost, successor, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
             birth_records::write_birth(&store, successor, lost).await.unwrap();
         }
         let ruling = StatementDigest { high: 8, low: 5 };
@@ -1052,7 +1052,7 @@ mod tests {
         };
         let ended = LogEnded::unsealed_fork(fork, &head).unwrap();
         assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());
-        lineage::record_child(&store, parent, fork, lineage::Birth::Fork { at: 7, as_of: None }, None, lineage::BornOn::default())
+        lineage::record_child(&store, parent, fork, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, rtdb_lineage::BornOn::default())
             .await.unwrap();
         assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_ok());
     }

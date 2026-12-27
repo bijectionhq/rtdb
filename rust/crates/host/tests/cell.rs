@@ -3737,7 +3737,7 @@ async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
 // Must NOT happen: the parent's secret destroyed under an admitted child; a refused child counted by the parent.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
-    use rtdb_lineage::{lineage, birth_records};
+    use rtdb_unit_store::{lineage, birth_records};
 
     for passes in [0, 1, 2, 4] {
         let cell = Cell::new();
@@ -3750,7 +3750,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
         let objects = cell.objects();
         let disposal = CollectionRecords::new(&objects);
         let late = Db(uuid::Uuid::new_v4());
-        match lineage::record_child(&objects, parent.0, late.0, lineage::Birth::fork(cut, None, None), None, lineage::BornOn::default()).await {
+        match lineage::record_child(&objects, parent.0, late.0, rtdb_lineage::Birth::fork(cut, None, None), None, rtdb_lineage::BornOn::default()).await {
             Ok(()) => {
                 for _ in 0..4 { node.dispose_due().await.unwrap(); }
                 let held = lineage::lineage(&objects, parent.0).await.unwrap();
@@ -3759,7 +3759,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
                 assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "{passes} passes: no receipt over a live child");
             }
             Err(refused) => {
-                assert_eq!(refused.code, rtdb_lineage::errors::LINEAGE_UNLINKED, "{passes} passes");
+                assert_eq!(refused.code, rtdb_unit_store::errors::LINEAGE_UNLINKED, "{passes} passes");
                 assert!(!lineage::has_child(&objects, parent.0, late.0).await.unwrap(), "{passes} passes: a refused child is not linked");
             }
         }
@@ -3770,7 +3770,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
             rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
         ).unwrap();
         let refused = rtdb_fold_persisted::durable_roots::put_birth_root(&objects, parent.0, &cold, None).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_lineage::errors::LINEAGE_UNLINKED, "{passes} passes: an ended id is not born again");
+        assert_eq!(refused.code, rtdb_unit_store::errors::LINEAGE_UNLINKED, "{passes} passes: an ended id is not born again");
         assert_eq!(under(&cell, &format!("db/{}/", parent.0)).await, Vec::<String>::new());
         assert!(!birth_records::has_birth(&objects, parent.0).await.unwrap(), "{passes} passes");
         node.kill().await;
@@ -3784,7 +3784,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
     use rtdb_cell::lifecycle::{acts::{BirthAdmission, BirthPlan}};
-    use rtdb_lineage::lineage;
+    use rtdb_unit_store::lineage;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3873,7 +3873,7 @@ async fn storage_disposal_state(cell: &Cell, node: &Node, db: Db) -> String {
     let roots = disposal.has_registered_root(db.0).await.unwrap();
     let final_retirement = disposal.has_final_retirement(db.0).await.unwrap();
     let tombstones = disposal.tombstones(db.0).await.unwrap().len();
-    let lineage = rtdb_lineage::lineage::lineage(&objects, db.0).await.unwrap();
+    let lineage = rtdb_unit_store::lineage::lineage(&objects, db.0).await.unwrap();
     let edges = !lineage.edges.is_empty();
     let children = lineage.has_live_children();
     let pending_child = lineage.has_pending_child_edit();

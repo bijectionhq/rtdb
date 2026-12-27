@@ -25,7 +25,6 @@ verus = [
     "rtdb-index/verus",
     "rtdb-ipc/verus",
     "rtdb-keys/verus",
-    "rtdb-lineage/verus",
     "rtdb-observe/verus",
     "rtdb-reclaim/verus",
     "rtdb-reclaim-ledger/verus",
@@ -44,7 +43,6 @@ rtdb-domain.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true

@@ -15,7 +15,7 @@ use rtdb_typed_model::{
     submit::{Evidence, Mutation, Refusal},
 };
 use rtdb_typed_engine::erase::binding::DescendantBindingReader;
-use rtdb_lineage::lineage;
+use rtdb_unit_store::lineage;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, Result}, timestamp::Timestamp};
@@ -303,10 +303,10 @@ mod tests {
     async fn adoption_birth_projects_forks_and_losses_and_rejects_a_disposing_descendant() {
         let store = crate::test_support::Cell::new().units();
         let [parent, fork, successor, unrelated] = [1, 2, 3, 4].map(Uuid::from_u128);
-        let birth = lineage::Birth::Fork { at: 7, as_of: None };
-        rtdb_lineage::birth_records::write_birth(&store, parent, parent).await.unwrap();
-        lineage::record_child(&store, parent, fork, birth, Some(Timestamp(10)), lineage::BornOn::default()).await.unwrap();
-        lineage::record_loss(&store, fork, successor, 9, Some(Timestamp(20)), lineage::BornOn::default()).await.unwrap();
+        let birth = rtdb_lineage::Birth::Fork { at: 7, as_of: None };
+        rtdb_unit_store::birth_records::write_birth(&store, parent, parent).await.unwrap();
+        lineage::record_child(&store, parent, fork, birth, Some(Timestamp(10)), rtdb_lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(&store, fork, successor, 9, Some(Timestamp(20)), rtdb_lineage::BornOn::default()).await.unwrap();
 
         let [parent_id, fork_id, successor_id, unrelated_id] = [parent, fork, successor, unrelated].map(DatabaseId::from_uuid);
         let witnessed = adoption_birth(&store, parent_id, successor_id, &[parent_id, fork_id, unrelated_id])

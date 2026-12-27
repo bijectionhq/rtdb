@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
-use rtdb_lineage::lineage::EdgeOwner;
+use rtdb_unit_store::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::BirthTerms;
 use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
@@ -501,7 +501,7 @@ impl Forks<'_> {
         // A failed selection owns no exclusive close right. Only the armed
         // attempt, keeper expiry or settlement may release this shared pin.
         if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).is_disposed(parent).await?
-            || !rtdb_lineage::birth_records::has_birth(store, parent).await?
+            || !rtdb_unit_store::birth_records::has_birth(store, parent).await?
         {
             return Err(Anomaly::gone("The fork parent has been disposed"));
         }
@@ -524,7 +524,7 @@ impl Forks<'_> {
         if !step::time_agrees(asserted_time.map(|asserted| asserted.0), time.0) {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"));
         }
-        rtdb_lineage::lineage::require_fork_cut(self.database.store.as_ref(), database, version.0).await?;
+        rtdb_unit_store::lineage::require_fork_cut(self.database.store.as_ref(), database, version.0).await?;
         rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, database, version.0,
         ).await?;

@@ -146,7 +146,7 @@ impl<R> InMemoryHostedHarness<R> {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
+            hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
         };
         let units = rtdb_unit_store::memory::units();
         let domain = rtdb_domain::storage_domain::StorageDomain::new("domain").unwrap();

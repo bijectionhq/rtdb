@@ -7,7 +7,7 @@
 //! A history pin, a scoped hold and the restore window are none of them. They hold the history floor and old root
 //! objects, and a root object holds no row. The erase rewrites the files below a pin too, so releasing one frees nothing.
 
-use rtdb_lineage::lineage;
+use rtdb_unit_store::lineage;
 
 use super::super::collection::current_roots_unbounded;
 use super::{images::resolved, retained::MemberHold, *};

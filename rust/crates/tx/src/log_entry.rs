@@ -14,7 +14,7 @@ use rtdb_fold_persisted::history::{StagingRootEdit};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_value::walks;
 
-use rtdb_lineage::{lineage::fork_fence::FrameClass, lineage::fork_fence::GatedFrame, lineage::fork_fence::FencedWrites};
+use rtdb_unit_store::{lineage::fork_fence::FrameClass, lineage::fork_fence::GatedFrame, lineage::fork_fence::FencedWrites};
 
 pub struct HoldFrame<'a>(pub FrameStream, pub &'a Record, pub &'a HistoryEntry, pub &'a dyn RecordFacts);
 

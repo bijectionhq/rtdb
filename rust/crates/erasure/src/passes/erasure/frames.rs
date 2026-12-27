@@ -131,7 +131,7 @@ async fn standing_held(log: &DatabaseLog, head: Option<&Versioned<Head>>, held: 
 /// the erase covers even once no root of theirs is left for a pass to reach.
 pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: impl IntoIterator<Item = Uuid>) -> Result<BTreeSet<Uuid>> {
     let seeds = std::iter::once(issuer).chain(members);
-    Ok(rtdb_lineage::lineage::recorded_links(store, seeds).await?.into_iter().map(|(lost, _)| lost).collect())
+    Ok(rtdb_unit_store::lineage::recorded_links(store, seeds).await?.into_iter().map(|(lost, _)| lost).collect())
 }
 
 impl ErasureStorage {
@@ -164,7 +164,7 @@ impl ErasureStorage {
             Some(lineage) => lineage,
             None => {
                 // A dropped issuer whose own roots have already been swept keeps its lineage secret until Gone.
-                let founder = rtdb_lineage::birth_records::lineage_of(self.store().as_ref(), issuer).await
+                let founder = rtdb_unit_store::birth_records::lineage_of(self.store().as_ref(), issuer).await
                     .map_err(|_| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
                         "The issuer has no root or lineage to record a member's destruction under"))?;
                 rtdb_keys::names::LineageId(*founder.as_bytes())

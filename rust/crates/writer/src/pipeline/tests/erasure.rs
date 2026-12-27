@@ -245,11 +245,11 @@ async fn a_fork_arms_the_erase_job_of_each_issuer_of_its_chain_that_erased_anyth
     let (cell, _parent, _child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
     let storage = cell.storage.reattached(|ports| ports.due_reporter = Some(due.clone()));
-    storage.arm_birth_erasures(CHILD, DATABASE, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.unwrap();
+    storage.arm_birth_erasures(CHILD, DATABASE, rtdb_unit_store::lineage::Descent::folded(vec![DATABASE], None)).await.unwrap();
     assert!(due.has(DATABASE, &rtdb_history::attachment::due::DueKey::Erase), "the ancestor's job may have run before the birth was listed");
     assert!(due.set(CHILD).is_none(), "the child has erased nothing");
     due.failing.store(true, Ordering::SeqCst);
-    assert!(storage.arm_birth_erasures(CHILD, DATABASE, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.is_err(), "a birth whose jobs cannot be armed is not adopted");
+    assert!(storage.arm_birth_erasures(CHILD, DATABASE, rtdb_unit_store::lineage::Descent::folded(vec![DATABASE], None)).await.is_err(), "a birth whose jobs cannot be armed is not adopted");
 }
 
 #[tokio::test(start_paused = true)]
@@ -317,7 +317,7 @@ async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_ackno
 #[tokio::test]
 async fn a_writer_puts_a_lost_masking_mark_back_and_stores_the_incident_first() {
     use rtdb_erase_ledger::{errors::MASKING_MARK_MISSING, erase_ledger, masking_mark::MaskingMarkRegisters};
-    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+    use rtdb_unit_store::lineage::lost_mark::{LostMark, Outcome};
     use rtdb_store::register::Db;
 
     let cell = Cell::new();
@@ -362,7 +362,7 @@ async fn a_writer_puts_a_lost_masking_mark_back_and_stores_the_incident_first() 
 async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() {
     use rtdb_erase_ledger::{errors::MASKING_MARK_MISSING, erase_ledger, masking_mark::MaskingMarkRegisters};
     use rtdb_fold_core::erasure::EraseInflight;
-    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+    use rtdb_unit_store::lineage::lost_mark::{LostMark, Outcome};
     use rtdb_store::register::Db;
 
     let cell = Cell::new();
@@ -433,7 +433,7 @@ async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key:
 
 #[tokio::test]
 async fn a_ledger_that_lost_its_mark_and_every_entry_is_an_incident_until_its_entry_is_back() {
-    use rtdb_lineage::lineage::lost_mark::LostMark;
+    use rtdb_unit_store::lineage::lost_mark::LostMark;
 
     let cell = Cell::new();
     let (only, entry, kept) = an_erase_that_only_the_head_names(&cell).await;
@@ -485,7 +485,7 @@ pub(super) async fn lose_ledger(cell: &Cell, database: Uuid) {
 
 /// The erase that an incident over a silent ledger of `database` names, if one is stored.
 pub(super) async fn silent_erase_of(cell: &Cell, database: Uuid) -> Option<u64> {
-    rtdb_lineage::lineage::lost_mark::LostMark::of(cell.store.as_ref(), database).await.unwrap().and_then(|lost| lost.unsettled_silence())
+    rtdb_unit_store::lineage::lost_mark::LostMark::of(cell.store.as_ref(), database).await.unwrap().and_then(|lost| lost.unsettled_silence())
 }
 
 /// The catalog of a fork names the erases that it inherited. They stand in the ledger of the parent, and the own ledger of
@@ -603,7 +603,7 @@ async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
 #[tokio::test]
 async fn a_loss_that_no_writer_can_decide_is_counted_once_and_ends_when_the_entry_is_back() {
     use rtdb_erase_ledger::{errors::MASKING_MARK_MISSING, erase_ledger, masking_mark::MaskingMarkRegisters};
-    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+    use rtdb_unit_store::lineage::lost_mark::{LostMark, Outcome};
     use rtdb_store::register::Db;
 
     let cell = Cell::new();

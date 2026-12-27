@@ -123,7 +123,7 @@ impl OwedErase {
 #[cfg(test)]
 #[tokio::test]
 async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_the_database() {
-    let store = rtdb_unit_store::memory::units();
+    let store = crate::memory::units();
     let (dropped, relative) = (Uuid::from_u128(1), Uuid::from_u128(2));
     for database in [dropped, relative] { crate::birth_records::write_birth(&store, database, database).await.unwrap(); }
     let owed = OwedErase {

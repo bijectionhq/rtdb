@@ -21,7 +21,7 @@ use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_lineage::lineage;
+use rtdb_unit_store::lineage;
 use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 use uuid::Uuid;

@@ -37,7 +37,6 @@ rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-keys.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true

@@ -7830,7 +7830,7 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
 async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
+    use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
     use rtdb_value::{error::{BusyKind, Kind}, key_id::KeyId};
 
     let cell = Cell::new();

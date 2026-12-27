@@ -704,7 +704,9 @@ entity PublicationReceipt {
 -- Local deployment storage uses filesystem objects and registers.
 -- In-memory media supply objects and registers to processes assembled in code.
 -- RTDB supplies Logkeeper's register and object ports and injects its AWS clients into the KMS wrapper used for Logkeeper segment keys.
--- RTDB owns publication keyrings, page leaves, fork-family lineage secrets and custody group keys.
+-- RTDB owns publication keyrings, page leaves, secrets for shared snapshots and custody group keys.
+-- A database records its parent snapshot by database, cut and catalog.
+-- The unit store holds the reverse references that keep shared catalogs and their keys reachable after parent deletion.
 -- When the last member's lineage and leases have been removed, destroying the family lineage secret retires the empty fork-fence slot under its observed tag.
 -- A hold instance, a queued waiter or a lease of a stream whose id is not spent prevents family fence retirement.
 -- A lease that a stale writer opened after the disposal of its database has a stream with a spent id, and the retirement removes it.

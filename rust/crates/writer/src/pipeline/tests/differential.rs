@@ -380,7 +380,7 @@ impl DifferentialCell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
+            hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
         };
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");

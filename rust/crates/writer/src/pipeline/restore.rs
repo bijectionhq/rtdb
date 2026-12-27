@@ -103,7 +103,7 @@ pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, commi
 /// segment. An attempt whose mark another act released meets it at its next step and is refused: nothing was restored.
 mod attempt {
     use super::*;
-    use rtdb_lineage::lineage::fork_fence::{GateTicket, FenceGate};
+    use rtdb_unit_store::lineage::fork_fence::{GateTicket, FenceGate};
     use rtdb_log::RestoreFence;
     use rtdb_log::scoped_head::{RestoreClaim, RestoreEnd};
     use rtdb_log::segment_log::SealedRecord;
@@ -2272,7 +2272,7 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
 /// The step of a restore that is prepared at `at`: an earlier writer's record is taken, else the pending one is sent.
 fn handed<T>(
     recovered: Option<(attempt::ClosedSegment, logkeeper_contract::AcceptedPage)>, pending: Option<rtdb_log::segment_log::SealedRecord>,
-    at: Lsn, gate: Option<Arc<rtdb_lineage::lineage::fork_fence::FenceGate>>, prepared: T,
+    at: Lsn, gate: Option<Arc<rtdb_unit_store::lineage::fork_fence::FenceGate>>, prepared: T,
 ) -> Result<RestoreStep<T>> {
     match (restore_step::hand(recovered.is_some(), pending.is_some()), recovered, pending) {
         (Hand::Take, Some((closed, _)), _) => Ok(RestoreStep::Recorded { closed, prepared }),
@@ -3142,17 +3142,17 @@ mod tests {
 /// A rewind's frame, a G3 restore record: it touches every unit (§2.10-H.1.1).
 struct Rewind;
 
-impl rtdb_lineage::lineage::fork_fence::FrameClass for Rewind {
-    fn gated(&self) -> Result<Option<rtdb_lineage::lineage::fork_fence::GatedFrame>> {
-        Ok(Some(rtdb_lineage::lineage::fork_fence::GatedFrame::Restore))
+impl rtdb_unit_store::lineage::fork_fence::FrameClass for Rewind {
+    fn gated(&self) -> Result<Option<rtdb_unit_store::lineage::fork_fence::GatedFrame>> {
+        Ok(Some(rtdb_unit_store::lineage::fork_fence::GatedFrame::Restore))
     }
 }
 
 /// The gate ticket of a rewind sent at `at`: refused `ErasureFenced` while any instance applies to this member.
 async fn rewind_ticket(
-    gate: &rtdb_lineage::lineage::fork_fence::FenceGate, at: Lsn,
-) -> Result<rtdb_lineage::lineage::fork_fence::GateTicket> {
-    use rtdb_lineage::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
+    gate: &rtdb_unit_store::lineage::fork_fence::FenceGate, at: Lsn,
+) -> Result<rtdb_unit_store::lineage::fork_fence::GateTicket> {
+    use rtdb_unit_store::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
     match gate.check(&FenceGate::classify([Rewind])?, |_, _| None, at).await? {
         GateCheck::Admitted(ticket) => Ok(ticket),
         // A rewind is a gated restore record, so without a ticket it is not sent.

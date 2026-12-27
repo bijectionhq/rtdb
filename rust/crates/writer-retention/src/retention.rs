@@ -132,7 +132,7 @@ impl RetentionSnapshot {
             return Ok(held.map(Version));
         }
         let database = uuid::Uuid::from_bytes(self.head.cut().basis.database_id());
-        let births = rtdb_lineage::lineage::birth_cuts(self.buffers.object_store().as_ref(), database).await?;
+        let births = rtdb_unit_store::lineage::birth_cuts(self.buffers.object_store().as_ref(), database).await?;
         Ok(lowest_lane(held, decided.map(|decided| decided.0), &births).map(Version))
     }
 

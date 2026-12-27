@@ -1,5 +1,6 @@
 use rtdb_erase_ledger::{closed_units, erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, ReadRoots, Review, Settled, Step}};
-use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
+use rtdb_lineage::Birth;
+use rtdb_unit_store::lineage::{Ancestry, fence_forks};
 use rtdb_value::{coord::DatabaseId, error::Result};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;

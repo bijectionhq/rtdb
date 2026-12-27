@@ -48,7 +48,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered_hex::parse_s
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_lineage::{lineage, birth_records};
+use rtdb_unit_store::{lineage, birth_records};
 use rtdb_unit_store::publication::claims::{ClaimName, Claimant, Claimed};
 use rtdb_unit_store::{
     collection_kind::CollectionKind, passthrough::{Passthrough, delete_missing_ok},
@@ -2119,7 +2119,7 @@ impl<'a> CollectionRecords<'a> {
     pub async fn settled_children(
         &self, parent: Uuid, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<SettledChildren> {
-        use rtdb_lineage::lineage::settled_children::{ChildStanding, children_to_judge, judge_children};
+        use rtdb_unit_store::lineage::settled_children::{ChildStanding, children_to_judge, judge_children};
         use rtdb_log::settled_children;
 
         let children = children_to_judge(named_successors(head)?);
@@ -2931,7 +2931,7 @@ impl<'a> CollectionRecords<'a> {
     /// The descendants of `database` whose disposal is not recorded.
     pub async fn living_descendants(&self, database: Uuid) -> Result<Vec<Uuid>> {
         let mut living = Vec::new();
-        for member in rtdb_lineage::lineage::descendants(self.store, database).await? {
+        for member in rtdb_unit_store::lineage::descendants(self.store, database).await? {
             if !self.is_disposed(member).await? { living.push(member); }
         }
         Ok(living)

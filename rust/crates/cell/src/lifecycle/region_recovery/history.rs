@@ -55,7 +55,7 @@ pub trait ReplacementRoot: Send + Sync {
     async fn reopen(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<[u8; 32]>;
 
     /// Record the replacement in its source's fork family, with every region the family was taken from
-    /// ([`rtdb_lineage::birth_records::inherit_birth`]). An attempt that crashes here, or stalls until the replacement is
+    /// ([`rtdb_unit_store::birth_records::inherit_birth`]). An attempt that crashes here, or stalls until the replacement is
     /// disposed, leaves no record behind: the root owner arms what takes it back before it writes.
     async fn inherit(&self, replacement: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()>;
 

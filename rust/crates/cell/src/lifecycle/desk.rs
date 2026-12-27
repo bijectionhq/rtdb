@@ -671,9 +671,9 @@ impl LifecycleRead {
 #[serde(deny_unknown_fields)]
 pub struct LostErases {
     /// Relatives that committed an erase and could never publish it.
-    pub owed: Vec<rtdb_lineage::lineage::owed_erase::OwedErase>,
+    pub owed: Vec<rtdb_unit_store::lineage::owed_erase::OwedErase>,
     /// Relatives destroyed with a part of their log proven lost. An erase may have stood there.
-    pub unread: Vec<rtdb_lineage::lineage::unread::DisposedUnread>,
+    pub unread: Vec<rtdb_unit_store::lineage::unread::DisposedUnread>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

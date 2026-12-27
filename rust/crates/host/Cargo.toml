@@ -74,7 +74,6 @@ verus = [
     "rtdb-identity/verus",
     "rtdb-keys/verus",
     "rtdb-lang/verus",
-    "rtdb-lineage/verus",
     "rtdb-log/verus",
     "rtdb-maintenance/verus",
     "rtdb-native-api?/verus",
@@ -108,7 +107,6 @@ rtdb-domain.workspace = true
 libc = "0.2"
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-lineage.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-recovery-proof.workspace = true
 rtdb-wire.workspace = true
@@ -185,6 +183,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-lineage.workspace = true
 rtdb-flush-cut.workspace = true
 rtdb-cell-bridge.workspace = true
 rtdb-cell-records.workspace = true
@@ -208,7 +207,6 @@ rtdb-read-token.workspace = true
 rtdb-host = { path = ".", features = ["test-fixtures"] }
 rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
-rtdb-lineage.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-embedded = { workspace = true, features = ["test-support"] }
 arrow-array.workspace = true

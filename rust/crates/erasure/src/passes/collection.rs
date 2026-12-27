@@ -62,7 +62,7 @@ use rtdb_reclaim_ledger::collection::{
     Retirement, RetirementSettlement, RootRegister, Tombstone,
 };
 use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
-use rtdb_lineage::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
+use rtdb_unit_store::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
 mod root_objects;
@@ -1160,7 +1160,7 @@ pub(crate) struct BranchProbes<'a> {
     told: std::sync::Mutex<BTreeSet<(Uuid, lineage::LostRecord)>>,
 }
 
-fn catalog_root(root: lineage::NamedRoot) -> CatalogRoot { (root.owner, root.at, root.digest) }
+fn catalog_root(root: rtdb_lineage::NamedRoot) -> CatalogRoot { (root.owner, root.at, root.digest) }
 
 impl<'a> BranchProbes<'a> {
     pub(crate) fn new(storage: &'a ErasureStorage) -> Self {
@@ -1260,7 +1260,7 @@ impl<'a> BranchProbes<'a> {
 impl BirthEdges for BranchProbes<'_> {
     async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> {
         let incoming = lineage::incoming_birth(self.storage.store().as_ref(), child).await.inspect_err(|error| {
-            if error.code == rtdb_lineage::errors::LINEAGE_REGISTER_LOST {
+            if error.code == rtdb_unit_store::errors::LINEAGE_REGISTER_LOST {
                 self.tell_lost_record(child, None, lineage::LostRecord::Register);
             }
         })?;
@@ -3819,8 +3819,8 @@ impl Reclamation<'_> {
 
     /// The database `db` succeeds as its declared-loss successor, as `db`'s lineage manifest records its birth.
     pub async fn lost_predecessor(&self, db: Uuid) -> Result<Option<Uuid>> {
-        Ok(rtdb_lineage::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
-            .filter(|parent| parent.birth == rtdb_lineage::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
+        Ok(rtdb_unit_store::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
+            .filter(|parent| parent.birth == rtdb_lineage::Birth::DeclaredLoss).map(|parent| parent.database))
     }
 
     fn next_disposal_pass(&self) -> Timestamp {
@@ -4304,7 +4304,7 @@ impl Reclamation<'_> {
             let regions = birth_records::replaced_regions(self.storage.store().as_ref(), database).await?;
             // An imported family always names a region.
             let Some(images_end) = regions.images_end() else {
-                return Err(Anomaly::from_code(rtdb_lineage::errors::BIRTH_RECORD, format!("The imported family of {founder} names no lost region")));
+                return Err(Anomaly::from_code(rtdb_unit_store::errors::BIRTH_RECORD, format!("The imported family of {founder} names no lost region")));
             };
             let window = ImportWindow::until(images_end);
             let now = Dated::read(self.time.witness_scope()).await?;
@@ -4449,7 +4449,7 @@ impl Reclamation<'_> {
             for (child, root) in page {
                 // What a child reads that lost its register is not known, so nothing here is called unaccounted for.
                 let Some(root) = root else {
-                    return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_REGISTER_LOST,
+                    return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_REGISTER_LOST,
                         format!("No record names the catalog that {child} was born on")));
                 };
                 if !probed_roots.insert(root) { continue; }

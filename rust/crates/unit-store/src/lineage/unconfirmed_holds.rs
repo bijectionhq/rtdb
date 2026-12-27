@@ -75,13 +75,13 @@ impl SeenHolds {
 /// before the decision was judged. Only [`Self::decide`] makes one, and it serves once.
 ///
 /// ```compile_fail,E0451
-/// fn forged(seen: rtdb_lineage::lineage::unconfirmed_holds::SeenHolds) -> rtdb_lineage::lineage::unconfirmed_holds::HoldRelease {
-///     rtdb_lineage::lineage::unconfirmed_holds::HoldRelease { seen }
+/// fn forged(seen: rtdb_unit_store::lineage::unconfirmed_holds::SeenHolds) -> rtdb_unit_store::lineage::unconfirmed_holds::HoldRelease {
+///     rtdb_unit_store::lineage::unconfirmed_holds::HoldRelease { seen }
 /// }
 /// ```
 ///
 /// ```compile_fail,E0382
-/// use rtdb_lineage::lineage::unconfirmed_holds::HoldRelease;
+/// use rtdb_unit_store::lineage::unconfirmed_holds::HoldRelease;
 /// fn twice(release: HoldRelease) -> (HoldRelease, HoldRelease) { (release, release) }
 /// ```
 #[must_use]
@@ -263,7 +263,7 @@ mod tests {
     /// Unrun. The answer may have reached the caller, so the units stay named until the retention authority decides, and the slot is free.
     #[tokio::test]
     async fn a_hold_that_somebody_may_have_been_told_of_is_kept_until_the_decision_and_leaves_the_slot() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let identity = placed(&store).await;
         UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         let record = ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
@@ -279,7 +279,7 @@ mod tests {
     /// Unrun. The log was sealed at its end and nobody was answered. The hold is dropped, with an entry that says so.
     #[tokio::test]
     async fn a_hold_that_nobody_was_told_of_is_dropped_with_an_entry() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         UnconfirmedHolds::open(&store, LOST, false).await.unwrap();
         UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         let identity = placed(&store).await;
@@ -292,7 +292,7 @@ mod tests {
     /// Unrun. A record that is missing or damaged never lets a hold go. The decision ends the wait for both.
     #[tokio::test]
     async fn a_missing_or_damaged_record_counts_as_told_until_the_decision() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let first = placed(&store).await;
         let refused = ForkFence::release_ended(&store, LOST, LOST).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::UNCONFIRMED_HOLDS_MISSING);
@@ -301,7 +301,7 @@ mod tests {
         let record = ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
         assert!(record.kept().any(|hold| hold.identity == first));
 
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         let second = placed(&store).await;
         stored_as_garbage(&store).await;
@@ -319,7 +319,7 @@ mod tests {
     /// nothing.
     #[tokio::test]
     async fn a_told_hold_leaves_the_record_only_by_a_current_decision_on_what_it_names() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         for ruling in [HoldRuling::Unknown, HoldRuling::Decided { current: false }] {
             assert!(HoldRelease::decide(UnconfirmedHolds::seen(&store, LOST).await.unwrap(), ruling).is_none());

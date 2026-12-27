@@ -5,7 +5,7 @@ use rtdb_cell_registers::records::{LossRecord, LossStage, NamedRecord, ParkedSea
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
-use rtdb_lineage::lineage;
+use rtdb_unit_store::lineage;
 use rtdb_value::coord::DatabaseId;
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use uuid::Uuid;
@@ -16,7 +16,7 @@ use crate::maintenance::due_queue::DueMarker;
 
 #[tokio::test]
 async fn only_a_fork_that_wrote_nothing_and_has_no_root_can_skip_coverage() {
-    use lineage::{Birth, BornOn};
+    use rtdb_lineage::{Birth, BornOn};
     let [parent, child, loss] = [1, 2, 3].map(Uuid::from_u128);
     let store = rtdb_unit_store::memory::units();
     assert!(!unwritten_fork(&store, Db(child), 0).await.unwrap());

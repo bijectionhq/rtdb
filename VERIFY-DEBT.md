@@ -897,6 +897,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `refactor(storage): isolate the parent snapshot from unit retention (unverified)`
+  Run `cargo test --locked -p rtdb-unit-store a_birth_root_reference_belongs_to_its_one_parent_edge` and `cargo test --locked -p rtdb-unit-store a_database_with_a_linked_child_is_not_spent_until_the_child_ends`.
+  Confirm the storage dependency graph, lockfile, registration of moved verification sources and reverse reference handling through deletion and recovery.
+  All execution was deferred under the implementation-only policy.
+
 - `fix(lifecycle): remove split-only reader and admission branches (unverified)`
   Run `cargo test --locked -p rtdb-adapter-services only_observations_and_watch_remain_on_cell`, `cargo test --locked -p rtdb-writer refresh_for_delivery` and `cargo test --locked -p rtdb-cell followers`.
   Exercise reader refusal after deletion, verify coverage of the remaining terminal evidence, and reconcile proof mounts for deleted helpers.

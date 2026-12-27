@@ -21,7 +21,7 @@ use crate::acknowledged::Frame;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_history::LogWork;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
-use rtdb_lineage::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
+use rtdb_unit_store::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
 use rtdb_value::tighter_limit::tighter_limit;
 
 impl Append {

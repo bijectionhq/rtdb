@@ -121,14 +121,14 @@ impl Seats {
     /// Whether the lineage registers tell of a fork of `parent` as `child`, whichever pool holds it.
     pub async fn names_fork(&self, parent: Db, child: Db) -> Result<bool> {
         let buffers = self.databases.opener().buffers();
-        rtdb_lineage::lineage::names_fork(buffers.object_store().as_ref(), parent.0, child.0).await
+        rtdb_unit_store::lineage::names_fork(buffers.object_store().as_ref(), parent.0, child.0).await
     }
 
     /// Whether `db`'s lineage register spent its id or refused its birth for good.
     pub async fn lineage_spent(&self, db: Db) -> Result<bool> {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
-        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?.birth_refused())
+        Ok(rtdb_unit_store::lineage::lineage(store.as_ref(), db.0).await?.birth_refused())
     }
 
     /// Whether `parent` opens no fork edge any more and `child` has no birth image. A child with one is linked, and a
@@ -136,9 +136,9 @@ impl Seats {
     pub async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
-        if !rtdb_lineage::lineage::lineage(store.as_ref(), parent.0).await?.opens_no_edge() { return Ok(false); }
+        if !rtdb_unit_store::lineage::lineage(store.as_ref(), parent.0).await?.opens_no_edge() { return Ok(false); }
         // An object that landed after the birth was refused is no image that a retry adopts.
-        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), child.0).await?.birth_refused()
+        Ok(rtdb_unit_store::lineage::lineage(store.as_ref(), child.0).await?.birth_refused()
             || rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())
     }
 
@@ -168,9 +168,9 @@ impl Seats {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
         if loss {
-            rtdb_lineage::lineage::open_loss_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at).await?;
+            rtdb_unit_store::lineage::open_loss_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at).await?;
         } else {
-            rtdb_lineage::lineage::open_birth_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at, None).await?;
+            rtdb_unit_store::lineage::open_birth_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at, None).await?;
         }
         Ok(ArmedForkEdge { parent, child, attempt, marker })
     }
@@ -183,7 +183,7 @@ impl Seats {
         let closed = if collect {
             self.databases.collection().close_fork_edge(&opener.domain_floor(), &self.log(edge.parent), edge.child.0).await
         } else {
-            rtdb_lineage::lineage::close_edge(opener.buffers().object_store().as_ref(), edge.parent.0, edge.child.0).await
+            rtdb_unit_store::lineage::close_edge(opener.buffers().object_store().as_ref(), edge.parent.0, edge.child.0).await
         };
         match closed {
             Ok(true) => { let _ = self.registers.timers().clear(&edge.marker).await; }
@@ -198,14 +198,14 @@ impl Seats {
     /// takes the edge over. Without one the timer refuses the birth for good and then closes the edge.
     pub(super) async fn abort_fork_edge(&self, edge: &ArmedForkEdge) {
         let opener = self.databases.opener();
-        match rtdb_lineage::lineage::close_birth_edge(
+        match rtdb_unit_store::lineage::close_birth_edge(
             opener.buffers().object_store().as_ref(),
             edge.parent.0,
             edge.child.0,
             edge.attempt,
             None,
         ).await {
-            Ok(rtdb_lineage::lineage::AttemptEdge::Unsettled) => {
+            Ok(rtdb_unit_store::lineage::AttemptEdge::Unsettled) => {
                 tracing::info!(child = %edge.child, "The edge of an attempt that gave up stays open until its birth is settled");
             }
             Ok(_) => { let _ = self.registers.timers().clear(&edge.marker).await; }

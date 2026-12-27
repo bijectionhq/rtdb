@@ -19,7 +19,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_reclaim::{Coverage, admitted_drop_coverage};
-use rtdb_lineage::lineage::unread::DisposedUnread;
+use rtdb_unit_store::lineage::unread::DisposedUnread;
 use rtdb_reclaim_ledger::{collection::{CollectionRecords, DisposalEnd}, seal_archive::Archive};
 use rtdb_value::error::Result;
 use uuid::Uuid;

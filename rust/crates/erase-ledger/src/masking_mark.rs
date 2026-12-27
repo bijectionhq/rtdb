@@ -1,6 +1,6 @@
 //! Masking marks track acknowledged erase positions per database.
 
-use rtdb_lineage::lineage::{fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds};
+use rtdb_unit_store::lineage::{fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds};
 use rtdb_frame_evidence::ended::EndedIssuer;
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 

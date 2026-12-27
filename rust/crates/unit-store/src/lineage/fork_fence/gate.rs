@@ -648,7 +648,7 @@ mod tests {
 
     fn gate(interval: Duration) -> Arc<FenceGate> {
         FenceGate::descendant(
-            Arc::new(rtdb_unit_store::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, KeeperLsn(0),
+            Arc::new(crate::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, KeeperLsn(0),
             interval, Arc::new(Unmarked), rtdb_effects::system::monotonic(),
         ).unwrap()
     }
@@ -667,7 +667,7 @@ mod tests {
     /// ends the wait.
     #[tokio::test]
     async fn a_removed_publication_of_a_lost_issuer_gates_until_its_mark_is_closed_and_the_member_is_flagged() {
-        let store = Arc::new(rtdb_unit_store::memory::units());
+        let store = Arc::new(crate::memory::units());
         let (member, marks) = (Uuid::from_u128(2), Arc::new(Lost(std::sync::atomic::AtomicBool::new(false))));
         let gate = FenceGate::descendant(
             Arc::clone(&store), FAMILY, member, vec![FAMILY], STREAM, 1, KeeperLsn(0),
@@ -714,7 +714,7 @@ mod tests {
     /// The member writes.
     #[tokio::test]
     async fn a_publication_that_a_lost_issuer_adds_after_its_mark_closed_gates_nobody() {
-        let store = Arc::new(rtdb_unit_store::memory::units());
+        let store = Arc::new(crate::memory::units());
         UnconfirmedHolds::open(&store, FAMILY, true).await.unwrap();
         OwedErase {
             database: FAMILY, end: 9, erased_through: Some(4), last_masking: 7, unreadable: Vec::new(), named: Vec::new(),
@@ -732,7 +732,7 @@ mod tests {
     async fn a_late_hold_of_a_lost_issuer_gates_its_units_until_the_decision_if_somebody_may_have_been_told() {
         let unit = [7; 32];
         for told in [false, true] {
-            let store = Arc::new(rtdb_unit_store::memory::units());
+            let store = Arc::new(crate::memory::units());
             UnconfirmedHolds::open(&store, FAMILY, told).await.unwrap();
             let gate = gate_after_a_loss(&store);
             assert!(renewed(&gate).await.is_open());
@@ -760,7 +760,7 @@ mod tests {
     async fn a_hold_whose_committed_erase_was_lost_gates_its_units_until_the_decision() {
         let units = BTreeSet::from([[7; 32], [8; 32]]);
         for published in [false, true] {
-            let store = Arc::new(rtdb_unit_store::memory::units());
+            let store = Arc::new(crate::memory::units());
             let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
             let hold = ForkFence::hold(FAMILY, FAMILY, [2; 32], attempt, BTreeSet::from([(b"case".to_vec(), units.clone())]));
             let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("it opens") };
@@ -792,7 +792,7 @@ mod tests {
     /// retention authority decides.
     #[tokio::test]
     async fn a_missing_record_of_an_ended_issuer_gates_every_unit() {
-        let store = Arc::new(rtdb_unit_store::memory::units());
+        let store = Arc::new(crate::memory::units());
         let gate = gate_after_a_loss(&store);
         assert!(renewed(&gate).await.all);
         UnconfirmedHolds::decided_by_the_authority(&store, FAMILY).await;

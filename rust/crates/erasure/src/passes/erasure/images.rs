@@ -867,11 +867,11 @@ impl Collector {
         let mut seen = BTreeSet::new();
         while let Some((database, led_to)) = pending.pop() {
             if seen.insert((database, led_to)) {
-                if step::closure_exceeds(seen.len(), rtdb_lineage::lineage::MAX_CLOSURE_MEMBERS) {
-                    return Err(rtdb_lineage::lineage::reach_limit());
+                if step::closure_exceeds(seen.len(), rtdb_unit_store::lineage::MAX_CLOSURE_MEMBERS) {
+                    return Err(rtdb_unit_store::lineage::reach_limit());
                 }
                 // A lost register is refused: an ancestor that nobody names would keep its erase unanswered here.
-                let parent = rtdb_lineage::lineage::recorded_parent(self.storage.store().as_ref(), database, led_to).await?;
+                let parent = rtdb_unit_store::lineage::recorded_parent(self.storage.store().as_ref(), database, led_to).await?;
                 pending.extend(parent.map(|parent| (parent, true)));
             }
         }

@@ -82,7 +82,7 @@ pub(crate) struct TestCollection {
 impl TestCollection {
     /// The passes that `reach` runs over the domain of `parts`.
     pub(crate) fn new(reach: rtdb_erasure::ByReachability, parts: rtdb_erasure::CollectionParts) -> Self {
-        let families = rtdb_lineage::birth_records::family_secrets(
+        let families = rtdb_unit_store::birth_records::family_secrets(
             Arc::new(parts.units.clone()), Arc::clone(parts.units.keys().lineages()),
         );
         let (objects, registers) = (parts.objects.clone(), parts.registers.clone());
@@ -492,7 +492,7 @@ impl Cell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
+            hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
         };
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::new(rtdb_effects::system::entropy()));

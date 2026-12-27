@@ -143,7 +143,7 @@ async fn partner() -> Cell {
     cell.storage.units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
     let lost = rtdb_recovery_proof::replaced::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(13), Timestamp(13)).unwrap();
     let region = rtdb_recovery_proof::replaced::ReplacedRegions::default().followed_by(lost).unwrap();
-    rtdb_lineage::birth_records::inherit_birth(cell.store.as_ref(), REPLACEMENT, DATABASE, &region).await.unwrap();
+    rtdb_unit_store::birth_records::inherit_birth(cell.store.as_ref(), REPLACEMENT, DATABASE, &region).await.unwrap();
     cell
 }
 
@@ -826,14 +826,14 @@ async fn collection_keeps_the_imported_files_of_an_awake_replacement_and_of_its_
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
     let register = CollectionRecords::new(store).read_root_register(REPLACEMENT).await.unwrap().unwrap();
     assert!(register.protected().any(|&(at, _)| at == 0), "the opening registered the imported catalog");
-    assert_eq!(rtdb_lineage::lineage::incoming_birth_catalog(store, REPLACEMENT).await.unwrap(), None);
+    assert_eq!(rtdb_unit_store::lineage::incoming_birth_catalog(store, REPLACEMENT).await.unwrap(), None);
     collected(REPLACEMENT).await;
     assert_eq!(shown(&replacement, &docs()).await, 2);
 
     replacement.apply_transaction(&put(4, 4, "own")).await.unwrap();
     replacement.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert!(CollectionRecords::new(store).has_published_root(REPLACEMENT).await.unwrap());
-    assert_eq!(rtdb_lineage::lineage::incoming_birth_catalog(store, REPLACEMENT).await.unwrap(), None);
+    assert_eq!(rtdb_unit_store::lineage::incoming_birth_catalog(store, REPLACEMENT).await.unwrap(), None);
     collected(REPLACEMENT).await;
     assert_eq!(shown(&replacement, &docs()).await, 3);
 
@@ -942,11 +942,11 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
     // stands in for the source family key the partner adopts under its own key home.
     let partner = partner().await;
     let store = partner.store.as_ref();
-    assert!(!rtdb_lineage::birth_records::has_birth(store, DATABASE).await.unwrap(), "the source was never born here");
+    assert!(!rtdb_unit_store::birth_records::has_birth(store, DATABASE).await.unwrap(), "the source was never born here");
     let binding = image.binding([9; 32]);
     let cold = partner.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     partner.logs.bear(REPLACEMENT, &cold).await.unwrap();
-    assert_eq!(rtdb_lineage::birth_records::lineage_of(store, REPLACEMENT).await.unwrap(), DATABASE,
+    assert_eq!(rtdb_unit_store::birth_records::lineage_of(store, REPLACEMENT).await.unwrap(), DATABASE,
         "the replacement inherits the family founded in the lost Cell");
 
     let mut replacement = partner.writer(REPLACEMENT, 1).await;

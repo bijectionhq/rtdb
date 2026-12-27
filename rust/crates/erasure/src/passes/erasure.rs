@@ -231,8 +231,8 @@ impl LineageSuccessors {
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
         self.lineage.get_or_try_init(|| async {
             let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
-            let lost = rtdb_lineage::lineage::loss_links(self.store.as_ref(), seeds).await?;
-            let chain = rtdb_lineage::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
+            let lost = rtdb_unit_store::lineage::loss_links(self.store.as_ref(), seeds).await?;
+            let chain = rtdb_unit_store::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
     }
@@ -748,10 +748,10 @@ pub enum ErasureIncident {
     DropUnreadableLate { database: Uuid, unreadable_by: Option<Timestamp> },
     /// A dropped database is destroyed although part of its log was never certified. The stored `incident` names the range,
     /// and each living relative that may miss an erase carries a copy.
-    DisposedUnread { incident: rtdb_lineage::lineage::unread::DisposedUnread },
+    DisposedUnread { incident: rtdb_unit_store::lineage::unread::DisposedUnread },
     /// A dropped database committed an erase that can never be published. Each living relative carries the stored `incident`,
     /// and the erase has to be repeated there.
-    OwedErase { incident: rtdb_lineage::lineage::owed_erase::OwedErase },
+    OwedErase { incident: rtdb_unit_store::lineage::owed_erase::OwedErase },
     /// A dropped database is kept because part of its log is not certified, or because a fence instance it issued can no
     /// longer be settled, or a lost one because nobody decided about legal holds. `wait` says why, and what ends the wait or that nothing in RTDB can.
     DisposalWaits { database: Uuid, wait: super::collection::disposal_evidence::UnreadWait },
@@ -771,7 +771,7 @@ pub enum ErasureIncident {
     LostObjectNeeded { database: Uuid, object: ObjectKey, recovery_point: bool },
     /// A record of the birth of `database` is gone although the others say that it has to stand. `owner` is the database whose walk
     /// or catalog missed it. Nothing goes for want of it alone.
-    BirthRecordLost { database: Uuid, owner: Option<Uuid>, record: rtdb_lineage::lineage::LostRecord },
+    BirthRecordLost { database: Uuid, owner: Option<Uuid>, record: rtdb_unit_store::lineage::LostRecord },
     /// `uploads` files that writers of `database` stored, `object` among them, still wait for a published root a day after
     /// their lease ended. They can be the only copy of commits, so they stay until such a root stands or the database ends.
     UploadUnrooted { database: Uuid, object: ObjectKey, uploads: usize },
@@ -1789,8 +1789,8 @@ impl Collector {
     }
 
     async fn issuer_lineage_resolved(&self, issuer: Uuid) -> Result<bool> {
-        match rtdb_lineage::birth_records::lineage_of(self.storage.store().as_ref(), issuer).await {
-            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => Ok(false),
+        match rtdb_unit_store::birth_records::lineage_of(self.storage.store().as_ref(), issuer).await {
+            Err(error) if error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED => Ok(false),
             founder => { founder?; Ok(true) }
         }
     }

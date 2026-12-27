@@ -27,7 +27,6 @@ async-trait.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
 rtdb-history.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-store.workspace = true
 rtdb-typed-model.workspace = true

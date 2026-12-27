@@ -7,7 +7,7 @@ use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_catalog::page_names::root_ref;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
-use rtdb_lineage::{lineage, lineage::lineage};
+use rtdb_unit_store::{lineage, lineage::lineage};
 use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
@@ -171,7 +171,7 @@ impl SourceCuts {
         store: &rtdb_unit_store::unit_store::UnitStore,
         issuer: Uuid,
         members: &[Member],
-    ) -> Result<BTreeMap<Uuid, Option<lineage::Parent>>> {
+    ) -> Result<BTreeMap<Uuid, Option<rtdb_lineage::Parent>>> {
         let mut parents = BTreeMap::new();
         let mut pending = vec![issuer];
         pending.extend(members.iter().flat_map(|member| std::iter::once(member.database).chain(member.chain.iter().copied())));
@@ -185,14 +185,14 @@ impl SourceCuts {
     }
 
     fn build_path(
-        parents: &BTreeMap<Uuid, Option<lineage::Parent>>,
+        parents: &BTreeMap<Uuid, Option<rtdb_lineage::Parent>>,
         mut database: Uuid,
     ) -> Result<BTreeMap<Uuid, u64>> {
         let mut path = BTreeMap::new();
         let mut through = u64::MAX;
         loop {
             if path.insert(database, through).is_some() {
-                return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+                return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
             }
             let Some(Some(parent)) = parents.get(&database) else { break };
             through = through.min(parent.source_through);
@@ -862,7 +862,7 @@ pub(super) fn held_subjects(
 
 /// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every database id declared lost whose chain
 /// of successors leads to it, so that the forks taken of a lost database before its loss are its successor's family.
-pub(super) fn family(issuer: Uuid, lost: &rtdb_lineage::lineage::LossLinks) -> BTreeSet<Uuid> {
+pub(super) fn family(issuer: Uuid, lost: &rtdb_unit_store::lineage::LossLinks) -> BTreeSet<Uuid> {
     let mut family = BTreeSet::from([issuer]);
     while let Some(predecessor) = lost.iter()
         .find(|(predecessor, successor)| family.contains(successor) && !family.contains(predecessor))
@@ -933,7 +933,7 @@ impl<'a> ErasePlan<'a> {
         let mut root = issuer;
         let mut ancestry = lineage::Ancestry::of(store, issuer);
         while let Some(inherited) = ancestry.parent().await?
-            && inherited.birth.birth == lineage::Birth::DeclaredLoss
+            && inherited.birth.birth == rtdb_lineage::Birth::DeclaredLoss
         {
             root = inherited.birth.database;
         }
@@ -1158,8 +1158,8 @@ impl<'a> ErasePlan<'a> {
             return Ok(());
         }
         if collection::disposal(store, issuer).await? == Disposal::Disposing {
-            let lineage = rtdb_lineage::lineage::lineage(store, issuer).await?;
-            if lineage.has_live_children() || !lineage.edges.is_empty() || rtdb_lineage::lineage::read_beside_loss(store, issuer).await? {
+            let lineage = rtdb_unit_store::lineage::lineage(store, issuer).await?;
+            if lineage.has_live_children() || !lineage.edges.is_empty() || rtdb_unit_store::lineage::read_beside_loss(store, issuer).await? {
                 let incident = ErasureIncident::IssuerUnresolved { issuer, positions };
                 incident.raise(self.storage.incidents());
                 return Err(ErasureIncident::failure(&[incident]));
@@ -1293,8 +1293,8 @@ mod tests {
 
         let store = rtdb_unit_store::memory::units();
         let [ancestor, lost, successor] = [11, 12, 13].map(Uuid::from_u128);
-        lineage::record_child(&store, ancestor, lost, lineage::Birth::Fork { at: 5, as_of: Some(100) }, None, lineage::BornOn::default()).await.unwrap();
-        lineage::record_loss(&store, lost, successor, 7, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, ancestor, lost, rtdb_lineage::Birth::Fork { at: 5, as_of: Some(100) }, None, rtdb_lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(&store, lost, successor, 7, None, rtdb_lineage::BornOn::default()).await.unwrap();
         let sources = SourceCuts::read(&store, successor, &[]).await.unwrap();
         let source = sources.bind(database_id(ancestor)).unwrap();
         let own = sources.bind(database_id(successor)).unwrap();
@@ -1327,9 +1327,9 @@ mod tests {
     async fn a_line_orders_an_inherited_erase_at_its_own_reflection() {
         let store = rtdb_unit_store::memory::units();
         let [ancestor, issuer, fork, grandchild] = [21, 22, 23, 24].map(Uuid::from_u128);
-        lineage::record_child(&store, ancestor, issuer, lineage::Birth::Fork { at: 4, as_of: Some(100) }, None, lineage::BornOn::default()).await.unwrap();
-        lineage::record_child(&store, issuer, fork, lineage::Birth::Fork { at: 5, as_of: Some(110) }, None, lineage::BornOn::default()).await.unwrap();
-        lineage::record_child(&store, fork, grandchild, lineage::Birth::Fork { at: 12, as_of: Some(140) }, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, ancestor, issuer, rtdb_lineage::Birth::Fork { at: 4, as_of: Some(100) }, None, rtdb_lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, issuer, fork, rtdb_lineage::Birth::Fork { at: 5, as_of: Some(110) }, None, rtdb_lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, fork, grandchild, rtdb_lineage::Birth::Fork { at: 12, as_of: Some(140) }, None, rtdb_lineage::BornOn::default()).await.unwrap();
         let family = BTreeSet::from([issuer]);
         let member = database_id;
         for (recorded, fork_below, grandchild_below) in [

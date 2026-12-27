@@ -27,7 +27,7 @@ use rtdb_dr_recovery::family_head::{
     recovery::{cell::KeeperClock, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture}, Tenure, witness::{RecoveryWitness, authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}}},
 };
 use rtdb_recovery_proof::{HeadIdentity, Bucket, cell::{BarrierDatabase, LiveBucket}};
-use rtdb_lineage::birth_records::{region_destruction, replaced_regions};
+use rtdb_unit_store::birth_records::{region_destruction, replaced_regions};
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_domain::stale_work::StaleWorkBound;

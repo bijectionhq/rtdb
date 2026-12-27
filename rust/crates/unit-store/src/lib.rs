@@ -8,6 +8,7 @@
 #[cfg(test)]
 extern crate self as rtdb_unit_store;
 
+pub mod birth_records;
 pub mod cache;
 pub mod cache_budget;
 pub mod collection_kind;
@@ -30,6 +31,7 @@ mod answer_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod copy_trust;
 pub mod layout;
+pub mod lineage;
 pub mod memory;
 pub mod object_store;
 pub mod page_view;

@@ -3,7 +3,7 @@
 use rtdb_log::RootBasis;
 use rtdb_log::physical::{Checkpoint, Lsn, SealedCut};
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis};
-use rtdb_lineage::{lineage, birth_records};
+use rtdb_unit_store::{lineage, birth_records};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{Cut, Lsn as CatalogLsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -255,7 +255,7 @@ impl RegisteredForkBirth {
             first: path.losses.first().map(Uuid::as_u128),
             last: path.losses.last().map(Uuid::as_u128),
             parent: fork.parent.as_u128(),
-            ends_in_loss: path.terminal == lineage::Birth::DeclaredLoss,
+            ends_in_loss: path.terminal == rtdb_lineage::Birth::DeclaredLoss,
             ends_as_stated: stated,
             exact: fork.cut.exact().is_some(),
             filtered: None,

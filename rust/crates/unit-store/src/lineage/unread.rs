@@ -177,7 +177,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_living_relative_carries_what_an_operator_needs_to_repeat_an_erase() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let incident = incident();
         let relative = Uuid::from_u128(2);
         assert_eq!(DisposedUnread::of(&store, incident.database).await.unwrap(), None);

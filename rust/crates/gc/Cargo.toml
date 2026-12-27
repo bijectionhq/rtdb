@@ -27,7 +27,6 @@ rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true

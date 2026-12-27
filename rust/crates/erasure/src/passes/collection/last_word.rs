@@ -98,8 +98,8 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let records = ErasureRecords::new(store, self.storage.domain_name(), issuer, Some(marks));
         // A family without a birth record has lost the key that its records are sealed under, so they say nothing any more.
-        let founder = rtdb_lineage::birth_records::lineage_of(store, issuer).await;
-        let lost = founder.as_ref().is_err_and(|error| error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED);
+        let founder = rtdb_unit_store::birth_records::lineage_of(store, issuer).await;
+        let lost = founder.as_ref().is_err_and(|error| error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED);
         if step::unless_absent(founder, lost)?.is_none() { return Ok(false); }
         let (owing, mut words) = self.all_owing(&records, issuer).await?;
         if owing.is_empty() { return Ok(waits(&words)); }

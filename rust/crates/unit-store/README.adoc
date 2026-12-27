@@ -5,7 +5,8 @@ It verifies digest-qualified reads, authenticates page ranges and composes page 
 The sealed-byte tiers sit below the optional lease-scoped plaintext cache.
 Upload intents and claims protect publication while the new objects are unreachable from a root.
 
-Fork-family manifests and holds live in `rtdb-lineage`.
+`rtdb-lineage` describes a database's parent snapshot.
+The unit store tracks the shared roots and birth records that protect that snapshot during collection.
 Durable collection records, staged payload custody, held answers and adapter evidence live in `rtdb-reclaim-ledger`.
 
 See link:../../../spec/storage.allium[the storage specification] for publication and retirement rules.

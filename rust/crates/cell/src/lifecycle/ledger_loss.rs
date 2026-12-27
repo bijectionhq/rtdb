@@ -8,7 +8,7 @@ use ledger_loss_step as step;
 use logkeeper_contract::Head;
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_fold_persisted::durable_roots;
-use rtdb_lineage::lineage::{self, Ancestry, Descent};
+use rtdb_unit_store::lineage::{self, Ancestry, Descent};
 use rtdb_store::register::Db;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};

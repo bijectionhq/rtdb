@@ -4,7 +4,7 @@ use logkeeper_effects::Tick;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
-use rtdb_lineage::lineage::fork_fence::ForkFence;
+use rtdb_unit_store::lineage::fork_fence::ForkFence;
 use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -111,8 +111,8 @@ fn silent_mark_erase(remembered: &[u64], has_proved: bool, reads_as_never_erased
 
 fn lost_mark_outcome(
     proved: Option<rtdb_erase_ledger::masking_mark::decision::ProvedMark>,
-) -> rtdb_lineage::lineage::lost_mark::Outcome {
-    use rtdb_lineage::lineage::lost_mark::Outcome;
+) -> rtdb_unit_store::lineage::lost_mark::Outcome {
+    use rtdb_unit_store::lineage::lost_mark::Outcome;
     proved.map_or(Outcome::Undecided, |proved| Outcome::Restored { erase: proved.owes().or(proved.erase()) })
 }
 
@@ -127,7 +127,7 @@ fn untold(refusal: Refusal<Anomaly>) -> Anomaly {
     match refusal {
         Refusal::Unpublished(error) | Refusal::Publishing(error) => error,
         // H.19 U5: a publication is never removed unpublished.
-        Refusal::Behind => rtdb_lineage::lineage::fork_fence::fenced(),
+        Refusal::Behind => rtdb_unit_store::lineage::fork_fence::fenced(),
         Refusal::Stray => Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "A step of an erase's publication answered another one"),
     }
 }
@@ -860,7 +860,7 @@ impl ErasureView<'_> {
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }
         let silent = silent_mark_erase(&remembered, proved.is_some(), lost.reads_as_never_erased());
-        let new = rtdb_lineage::lineage::lost_mark::LostMark {
+        let new = rtdb_unit_store::lineage::lost_mark::LostMark {
             database: options.database, writer_epoch: epoch.epoch.0, told_through: told.through(), owed,
             newest_entry: lost.newest_entry(), retired: lost.retired(), silent, outcome: lost_mark_outcome(proved),
         }.record(store).await?;
@@ -1100,7 +1100,7 @@ impl ErasureView<'_> {
         let owed = self.owed_at(position)?;
         let database = self.database.options.database;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
-        rtdb_lineage::birth_records::require_recovery_bucket(publication.store.as_ref(), database).await?;
+        rtdb_unit_store::birth_records::require_recovery_bucket(publication.store.as_ref(), database).await?;
         let Some(scope) = ledger.scope_to_seal(position).await? else {
             let rows = rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() };
             return ledger.put_lost_pages_back(publication.store.as_ref(), position, rows).await;

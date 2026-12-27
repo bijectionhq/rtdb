@@ -17,7 +17,8 @@
 
 use bytes::Bytes;
 use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
-use rtdb_lineage::lineage::{self, Inherits};
+use rtdb_lineage::Inherits;
+use rtdb_unit_store::lineage;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::{error::Result, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};

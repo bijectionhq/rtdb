@@ -29,7 +29,7 @@ impl Collector {
         // Its disposal found no reader and takes the ledger away. Each swap asks for the mark once more.
         if is_closed(store, issuer, EndMark::Erases).await? { return Ok(()); }
         if !self.issuer_lineage_resolved(issuer).await? { return Ok(()); }
-        let family = plan::family(issuer, &rtdb_lineage::lineage::recorded_links(store, [issuer]).await?);
+        let family = plan::family(issuer, &rtdb_unit_store::lineage::recorded_links(store, [issuer]).await?);
         let (marks, marking) = self.storage.issuer_marks(issuer).await?;
         // The issuer still owes its own end, so the caller keeps each erase as outstanding.
         let mut inventory: BTreeMap<_, _> = positions.map(|at| (at, PassState::Unread)).collect();

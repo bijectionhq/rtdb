@@ -9,7 +9,7 @@ use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
-use rtdb_lineage::birth_records::replaced_regions;
+use rtdb_unit_store::birth_records::replaced_regions;
 use rtdb_value::{error::{Anomaly, Result}, span_walk::SpanWalk};
 use pack_walk::{First, SealWalk, Through, pack_end};
 use rtdb_effects::plan::{drive, lent};
@@ -556,7 +556,7 @@ impl WriteView<'_> {
             let meta = &state.transactions.head().meta;
             return Ok(evidence_step::born_of_another_meta(meta.birth_edge().is_some(), meta.succeeds_loss().is_some()));
         }
-        Ok(rtdb_lineage::lineage::lineage(
+        Ok(rtdb_unit_store::lineage::lineage(
             self.database.store.as_ref(), self.database.options.database,
         ).await?.born_of.is_some())
     }

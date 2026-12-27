@@ -36,7 +36,6 @@ rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-keys.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true

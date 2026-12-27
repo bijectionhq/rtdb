@@ -360,7 +360,8 @@ impl Seats {
     /// or a move replaces that. `None` for a database that continues none, or whose disposal deleted the two.
     pub(in crate::lifecycle) async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> {
         use rtdb_cell_registers::records::SurvivingCut;
-        use rtdb_lineage::lineage::{Birth, lineage};
+        use rtdb_lineage::Birth;
+        use rtdb_unit_store::lineage::lineage;
 
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();

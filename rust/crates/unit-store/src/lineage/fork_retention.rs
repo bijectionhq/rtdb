@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, object::sha256};
-use rtdb_unit_store::passthrough::{Passthrough, Register, framed, unframed};
-use rtdb_unit_store::unit_store::UnitStore;
+use crate::passthrough::{Passthrough, Register, framed, unframed};
+use crate::unit_store::UnitStore;
 use rtdb_value::{codec::{image, read_image}, error::{Anomaly, BusyKind, Kind, Result}};
 use uuid::Uuid;
 
@@ -258,7 +258,7 @@ async fn charge(remaining: &mut usize) {
 #[cfg(test)]
 mod tests {
     use super::{CHILD_PAGE_SIZE, Page, READS_PER_TURN, block, bounded_scope, head, register, scope};
-    use rtdb_unit_store::memory::units;
+    use crate::memory::units;
     use uuid::Uuid;
 
     #[test]

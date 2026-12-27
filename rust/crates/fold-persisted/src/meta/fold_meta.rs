@@ -591,9 +591,9 @@ impl DbHead {
 
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }
 
-    /// What this fold says of the descent of its own database: what [`rtdb_lineage::lineage::chain_of`] asks for.
-    pub fn descent(&self) -> rtdb_lineage::lineage::Descent {
-        rtdb_lineage::lineage::Descent::folded(
+    /// What this fold says of the descent of its own database: what [`rtdb_unit_store::lineage::chain_of`] asks for.
+    pub fn descent(&self) -> rtdb_unit_store::lineage::Descent {
+        rtdb_unit_store::lineage::Descent::folded(
             self.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect(),
             self.succeeds_loss().map(uuid::Uuid::from_bytes),
         )

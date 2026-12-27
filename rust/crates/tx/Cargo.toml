@@ -20,7 +20,6 @@ rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-frame-evidence.workspace = true
 rtdb-token-issuer.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-schema-vocab.workspace = true

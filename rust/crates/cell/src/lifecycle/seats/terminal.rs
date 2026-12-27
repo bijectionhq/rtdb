@@ -17,7 +17,7 @@ use rtdb_log::{DatabaseLog, log_error, no_head};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::{Db, Pool};
-use rtdb_lineage::lineage::ChildBirth;
+use rtdb_unit_store::lineage::ChildBirth;
 use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_value::error::{Anomaly, MovedHead, Result};
 
@@ -174,7 +174,7 @@ impl Seats {
         }
         let successor = Db(evidence.successor);
         let buffers = self.databases.opener().buffers();
-        let birth = rtdb_lineage::lineage::child_birth(
+        let birth = rtdb_unit_store::lineage::child_birth(
             buffers.object_store().as_ref(),
             db.0,
             successor.0,

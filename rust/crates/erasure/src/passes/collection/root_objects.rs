@@ -214,7 +214,7 @@ fn names_image(through: rtdb_log::physical::Lsn, digest: &rtdb_log::physical::Di
 pub(super) async fn lineage_protected_roots(
     store: &UnitStore, db: Uuid,
 ) -> Result<Listing<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)>> {
-    let lineage = Dated::read(rtdb_lineage::lineage::lineage(store, db)).await?;
+    let lineage = Dated::read(rtdb_unit_store::lineage::lineage(store, db)).await?;
     let fork_edge_roots: BTreeSet<(u64, [u8; 32])> = lineage.edges.values().flat_map(|edge| edge.pinned().copied()).collect();
     let references = lineage::birth_root_references(store, db).await?;
     let mut birth_roots = BTreeSet::new();
@@ -261,7 +261,7 @@ async fn unreferenced_birth_root(store: &UnitStore, db: Uuid, birth: &lineage::L
     let replaced = CollectionRecords::new(store).has_published_root(birth.child).await?;
     let named = birth.catalog.map(|root| (root.owner == db, (root.at, root.digest)));
     root_objects_step::unreferenced_root(replaced, named).map_err(|Unnamed| Anomaly::from_code(
-        rtdb_lineage::errors::LINEAGE_REGISTER_LOST, format!("No record names the catalog that {} was born on", birth.child),
+        rtdb_unit_store::errors::LINEAGE_REGISTER_LOST, format!("No record names the catalog that {} was born on", birth.child),
     ))
 }
 
@@ -291,9 +291,9 @@ mod tests {
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         birth_records::write_birth(&store, parent, parent).await.unwrap();
         birth_records::write_birth(&store, child, parent).await.unwrap();
-        let root = lineage::NamedRoot { owner: parent, at: 7, digest: [9; 32] };
-        let born_on = lineage::BornOn { source: lineage::Inherits::Root(root), borrowed: Some(root) };
-        lineage::record_child(&store, parent, child, lineage::Birth::Fork { at: 7, as_of: None }, None, born_on).await.unwrap();
+        let root = rtdb_lineage::NamedRoot { owner: parent, at: 7, digest: [9; 32] };
+        let born_on = rtdb_lineage::BornOn { source: rtdb_lineage::Inherits::Root(root), borrowed: Some(root) };
+        lineage::record_child(&store, parent, child, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, born_on).await.unwrap();
         let (_, birth_roots) = lineage_protected_roots(&store, parent).await.unwrap().into_value();
         assert_eq!(birth_roots, BTreeSet::from([(7, [9; 32])]));
     }

@@ -867,7 +867,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>> {
-        use rtdb_lineage::{lineage, birth_records};
+        use rtdb_unit_store::{lineage, birth_records};
 
         let store = self.databases.opener().store();
         let store = store.as_ref();
@@ -1746,7 +1746,7 @@ mod tests {
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_format::log_record::scope::FreezeAttempt;
         use rtdb_store::register::NodeId;
-        use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen, lineage::fork_fence::SlotRecord};
+        use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen, lineage::fork_fence::SlotRecord};
         use rtdb_value::{error::BusyKind, timestamp::Timestamp};
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));

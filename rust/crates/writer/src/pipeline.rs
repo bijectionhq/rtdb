@@ -265,7 +265,7 @@ struct Speculation {
     idle_since: logkeeper_effects::Tick,
     /// When the keepers last answered an append of this writer, or when it was seated.
     answered: logkeeper_effects::Tick,
-    hold_gate: Option<Arc<rtdb_lineage::lineage::fork_fence::FenceGate>>,
+    hold_gate: Option<Arc<rtdb_unit_store::lineage::fork_fence::FenceGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
     /// Grants one version and time per transaction.
@@ -1055,7 +1055,7 @@ impl WriterCore {
 
     /// The database followed by its lineage chain through the ancestors of `descent`, nearest first, declared losses
     /// included, read from the domain's objects.
-    pub async fn chain_of(&self, descent: rtdb_lineage::lineage::Descent) -> Result<Vec<Uuid>> {
+    pub async fn chain_of(&self, descent: rtdb_unit_store::lineage::Descent) -> Result<Vec<Uuid>> {
         rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, descent).await
     }
 
@@ -1070,7 +1070,7 @@ impl WriterCore {
     /// Whether a job planned against `planned` applied something else than what counts of the erase ledgers of the
     /// database's lineage chain through `descent`: it may carry versions a newer erase hides into a new object, or have
     /// left out rows for an ancestor's entry that no read applies.
-    pub async fn ledger_overtaken(&self, descent: rtdb_lineage::lineage::Descent, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
+    pub async fn ledger_overtaken(&self, descent: rtdb_unit_store::lineage::Descent, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
         let chain = self.chain_of(descent).await?;
         rtdb_erase_ledger::erase_ledger::overtaken(
             self.options.domain_objects.as_ref(), &self.options.domain, self.options.masking_marks.as_ref(), &chain, planned,

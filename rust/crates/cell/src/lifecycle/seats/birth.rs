@@ -39,8 +39,8 @@ fn kind_of(plan: &crate::lifecycle::acts::BirthPlan) -> BirthKind {
 }
 
 /// How the lineage says that a database came from its parent.
-fn descent_of(birth: &rtdb_lineage::lineage::Birth) -> Descent {
-    use rtdb_lineage::lineage::Birth;
+fn descent_of(birth: &rtdb_lineage::Birth) -> Descent {
+    use rtdb_lineage::Birth;
     match birth {
         Birth::Fork { .. } => Descent::Fork,
         Birth::BitemporalFork { .. } => Descent::BitemporalFork,
@@ -69,7 +69,7 @@ pub(super) fn bore_nothing(db: Db, why: bear_run::Unborn<Anomaly>) -> Anomaly {
 impl Seats {
     pub(super) async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {
         use rtdb_log::scoped_head::BirthOrigin;
-        use rtdb_lineage::lineage::lineage;
+        use rtdb_unit_store::lineage::lineage;
 
         let buffers = self.databases.opener().buffers();
         let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
@@ -267,8 +267,8 @@ impl Seats {
     pub(crate) async fn birth_began(&self, db: Db) -> Result<bool> {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
-        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await? != rtdb_lineage::lineage::Lineage::default()
-            || rtdb_lineage::birth_records::has_birth(store.as_ref(), db.0).await?
+        Ok(rtdb_unit_store::lineage::lineage(store.as_ref(), db.0).await? != rtdb_unit_store::lineage::Lineage::default()
+            || rtdb_unit_store::birth_records::has_birth(store.as_ref(), db.0).await?
             || rtdb_fold_persisted::durable_roots::open_birth(store.as_ref(), db.0).await?.is_some())
     }
 
@@ -298,7 +298,7 @@ impl Seats {
     pub(crate) async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
-        let manifest = rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?;
+        let manifest = rtdb_unit_store::lineage::lineage(store.as_ref(), db.0).await?;
         Ok(manifest.born_of
             .filter(|parent| birth_step::succeeds_loss(descent_of(&parent.birth)))
             .map(|parent| Db(parent.database)))

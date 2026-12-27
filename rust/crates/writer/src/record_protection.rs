@@ -7,7 +7,7 @@ use rtdb_format::log_record::RecordFacts;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
-use rtdb_lineage::birth_records;
+use rtdb_unit_store::birth_records;
 use rtdb_record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
@@ -97,10 +97,10 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// One of the two votes of a split history, as it is kept.
-fn kept_vote(vote: &logkeeper_contract::SignedPosition) -> rtdb_lineage::lineage::split_history::KeeperVote {
+fn kept_vote(vote: &logkeeper_contract::SignedPosition) -> rtdb_unit_store::lineage::split_history::KeeperVote {
     let mut signed = Vec::new();
     vote.put(&mut signed);
-    rtdb_lineage::lineage::split_history::KeeperVote {
+    rtdb_unit_store::lineage::split_history::KeeperVote {
         keeper: uuid::Uuid::from_u128(vote.keeper.0), store: uuid::Uuid::from_u128(vote.store.0),
         chain: hex(&vote.chain), signed: hex(&signed),
     }
@@ -176,7 +176,7 @@ impl RecordProtection for LogRecordProtection {
     }
 
     async fn split_history(&self, at: Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
-        use rtdb_lineage::lineage::split_history::SplitHistory;
+        use rtdb_unit_store::lineage::split_history::SplitHistory;
 
         let db = self.keys.database();
         let record = SplitHistory {
@@ -421,7 +421,7 @@ mod tests {
         protection.split_history(Lsn(9), &found).await;
         protection.split_history(Lsn(12), &found).await;
 
-        let kept = rtdb_lineage::lineage::split_history::SplitHistory::of(&store, db, Uuid::from_u128(7), 5).await.unwrap().unwrap();
+        let kept = rtdb_unit_store::lineage::split_history::SplitHistory::of(&store, db, Uuid::from_u128(7), 5).await.unwrap().unwrap();
         assert_eq!((kept.beacon, kept.position), (9, 5), "the first evidence stays");
         assert_eq!(kept.votes.each_ref().map(|vote| (vote.keeper.as_u128(), vote.chain.clone())), [(1, "0a".repeat(32)), (2, "0b".repeat(32))]);
         let mut signed = Vec::new();

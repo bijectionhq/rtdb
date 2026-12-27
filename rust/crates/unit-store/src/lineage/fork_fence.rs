@@ -976,7 +976,7 @@ fn hold_gated() -> Anomaly {
 
 /// Deletes a disposed stream's lease alongside its other lineage records.
 pub async fn delete_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Result<()> {
-    rtdb_unit_store::passthrough::delete_missing_ok(store, &lease_key(family, stream)?).await
+    crate::passthrough::delete_missing_ok(store, &lease_key(family, stream)?).await
 }
 
 /// Removes the lease that is stored for `stream`, unless the stream's id is not spent. Answers whether none is left of it.
@@ -989,7 +989,7 @@ async fn release_spent_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> R
 }
 
 async fn retire_slot_leases(
-    store: &UnitStore, family: Uuid, leases: &rtdb_unit_store::passthrough::Passthrough,
+    store: &UnitStore, family: Uuid, leases: &crate::passthrough::Passthrough,
     occupied: &impl Fn() -> Anomaly,
 ) -> Result<()> {
     let mut walk = rtdb_blob::ListingWalk::begin();
@@ -1063,7 +1063,7 @@ mod tests {
 
     #[tokio::test]
     async fn retirement_waits_for_every_hold_instance_waiter_and_lease() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let family = Uuid::from_u128(1);
         let stream = Uuid::from_u128(2);
         let key = slot_key(family).unwrap();
@@ -1093,7 +1093,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lease_opened_after_its_stream_was_disposed_does_not_hold_the_family_secret() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let family = Uuid::from_u128(1);
         let stream = Uuid::from_u128(2);
         let late = FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Opening { sent_through: Lsn(0) } };
@@ -1157,7 +1157,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_hold_whose_timer_fired_before_it_opened_opens_no_fence() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let version = SlotRecord::current(&store, family).await.unwrap().version;
@@ -1176,7 +1176,7 @@ mod tests {
     /// it in at whatever version it reads. Another database of the family is not concerned.
     #[tokio::test]
     async fn an_ended_database_places_nothing_after_its_settlement() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let (ended, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let hold = |issuer, version| ForkFence::hold(ended, issuer, [2; 32], attempt, BTreeSet::new()).timed_over(version);
@@ -1199,7 +1199,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_slot_generation_moves_only_when_its_instance_set_changes() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let hold = ForkFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
@@ -1235,7 +1235,7 @@ mod tests {
     /// admits the next hold.
     #[tokio::test]
     async fn an_issuer_restore_takes_the_hold_party_in_the_queue() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
         let hold = ForkFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
@@ -1259,7 +1259,7 @@ mod tests {
 
     #[tokio::test]
     async fn either_writer_can_expire_an_abandoned_ordinary_head() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         for placed in [false, true] {
             let family = Uuid::from_u128(if placed { 1 } else { 2 });
@@ -1302,7 +1302,7 @@ mod tests {
     /// a non-grant close once granted, and becomes a fresh publication of `v`'s mark in one CAS.
     #[tokio::test]
     async fn a_hold_is_bound_to_its_decision_and_replaced_by_its_publication() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
         let hold = ForkFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());

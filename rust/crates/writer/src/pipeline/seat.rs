@@ -914,8 +914,8 @@ impl SeatLifecycle<'_> {
                 if !preload_own_ledgers {
                     return Ok(false);
                 }
-                let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
-                let chain = rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost);
+                let lost = rtdb_unit_store::lineage::loss_links(store.as_ref(), [db_id]).await?;
+                let chain = rtdb_unit_store::lineage::through_losses(db_id, Vec::new(), &lost);
                 super::erasure::leave_settled_rows(&erasure_reader, store.as_ref(), &chain, cold).await;
                 match erasure_reader.refresh(std::future::ready(Ok(chain)), rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
                     Ok(_) => Ok::<bool, Anomaly>(true),

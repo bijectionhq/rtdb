@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{Disp
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, database_keys::DatabaseKeys};
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_lineage::birth_records;
+use rtdb_unit_store::birth_records;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -75,7 +75,7 @@ impl DatabaseSettings {
             buffer_bytes: sizes.buffer_bytes,
             lineage_secrets,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
-            hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
+            hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound,
             erase_inflight,
@@ -308,7 +308,7 @@ impl DatabaseOpener {
     /// Reads the skew allowance in force and any larger allowance a member's lineage used.
     pub async fn member_read_skew(&self, member: Uuid) -> Result<Option<Duration>> {
         use rtdb_erase_ledger::retirement;
-        use rtdb_lineage::lineage;
+        use rtdb_unit_store::lineage;
 
         let mut skew = self.reclaim.erase_retirement_windows().map(|windows| windows.skew);
         let mut ancestors = Vec::new();
@@ -556,7 +556,7 @@ impl DatabaseOpener {
     /// job at all.
     ///
     /// `child` has no head and maybe no record yet, so its birth asks as `parent`, whose head this pool holds.
-    pub async fn arm_birth_erasures(&self, child: Uuid, parent: Uuid, descent: rtdb_lineage::lineage::Descent) -> Result<()> {
+    pub async fn arm_birth_erasures(&self, child: Uuid, parent: Uuid, descent: rtdb_unit_store::lineage::Descent) -> Result<()> {
         let Some(reporter) = self.due_reporter() else { return Ok(()) };
         for issuer in rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), child, descent).await? {
             let erased = rtdb_erase_ledger::erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?;
@@ -660,10 +660,10 @@ impl DatabaseOpener {
         rtdb_fold_persisted::durable_roots::newest_object(self.store.as_ref(), db).await
     }
 
-    /// The declared losses a lineage seeded with `seeds` crosses, by [`rtdb_lineage::lineage::loss_links`].
+    /// The declared losses a lineage seeded with `seeds` crosses, by [`rtdb_unit_store::lineage::loss_links`].
     #[cfg(test)]
-    pub(crate) async fn loss_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<rtdb_lineage::lineage::LossLinks> {
-        rtdb_lineage::lineage::loss_links(self.store.as_ref(), seeds).await
+    pub(crate) async fn loss_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<rtdb_unit_store::lineage::LossLinks> {
+        rtdb_unit_store::lineage::loss_links(self.store.as_ref(), seeds).await
     }
 }
 

@@ -61,7 +61,7 @@ mod packed_scope {
     use serde::{Deserializer, Serializer, de::{Error, Visitor}};
 
     pub fn serialize<S: Serializer>(scope: &[[u8; 16]], serializer: S) -> Result<S::Ok, S::Error> {
-        if scope.is_empty() || scope.len() > 2 * rtdb_lineage::lineage::MAX_CLOSURE_MEMBERS {
+        if scope.is_empty() || scope.len() > 2 * rtdb_unit_store::lineage::MAX_CLOSURE_MEMBERS {
             return Err(serde::ser::Error::custom("Invalid custody scope length"));
         }
         serializer.serialize_bytes(scope.as_flattened())
@@ -79,7 +79,7 @@ mod packed_scope {
 
             fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Self::Value, E> {
                 let (scope, rest) = bytes.as_chunks::<16>();
-                if !rest.is_empty() || scope.is_empty() || scope.len() > 2 * rtdb_lineage::lineage::MAX_CLOSURE_MEMBERS {
+                if !rest.is_empty() || scope.is_empty() || scope.len() > 2 * rtdb_unit_store::lineage::MAX_CLOSURE_MEMBERS {
                     return Err(E::invalid_length(bytes.len(), &self));
                 }
                 Ok(scope.to_vec())
@@ -1528,7 +1528,7 @@ impl EraseLedger {
         {
             return Ok(None);
         }
-        let descendants = rtdb_lineage::lineage::descendants(&self.store, self.database).await?;
+        let descendants = rtdb_unit_store::lineage::descendants(&self.store, self.database).await?;
         Ok(Some(std::iter::once(self.database).chain(descendants).collect()))
     }
 
@@ -1648,7 +1648,7 @@ impl EraseLedger {
             .ok_or(SealRefusal::InvalidGroup)?;
         let family = FamilyAddress {
             domain: StorageDomain::new(self.domain.as_str()).map_err(SealRefusal::AuthorityUnavailable)?,
-            founder: rtdb_lineage::birth_records::lineage_of(&self.store, self.database)
+            founder: rtdb_unit_store::birth_records::lineage_of(&self.store, self.database)
                 .await.map_err(SealRefusal::AuthorityUnavailable)?,
         };
         heads.prepare_erase_seal(active, &family, material, group, sources, Some(erase)).await
@@ -2930,13 +2930,13 @@ mod tests {
                 EraseLedger::new(Arc::new(reader.clone()), reader, "test".into(), issuer, Some(marks.clone()))
             };
             let history = ObjectKey::new(format!("{}/lineage/{}/history", rtdb_blob::FamilySpace::Register.prefix(), issuer.simple())).unwrap();
-            rtdb_lineage::lineage::hold_disposing_child(&store, issuer, child).await.unwrap();
+            rtdb_unit_store::lineage::hold_disposing_child(&store, issuer, child).await.unwrap();
             let scope = ledger().scope_to_seal(5).await.unwrap().unwrap();
             assert_eq!(scope, [issuer, child]);
             assert_eq!(marks.open(&store, issuer, 5, None).await.unwrap(), Some(1));
             write(&store, "test", issuer, 5, Timestamp(50), Timestamp(90), &[], &[], &[], &[], &scope, None, EraseInflight::DEFAULT)
                 .await.unwrap();
-            rtdb_lineage::lineage::hold_disposing_child(&store, child, later).await.unwrap();
+            rtdb_unit_store::lineage::hold_disposing_child(&store, child, later).await.unwrap();
             let before = probe.reads_under(&history);
             assert!(before > 0);
             assert_eq!(ledger().scope_to_seal(5).await.unwrap(), None);

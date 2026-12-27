@@ -87,7 +87,7 @@ impl LostMark {
 #[cfg(test)]
 #[tokio::test]
 async fn a_lost_mark_is_on_record_with_what_its_writer_made_of_it() {
-    let store = rtdb_unit_store::memory::units();
+    let store = crate::memory::units();
     let database = Uuid::from_u128(1);
     assert_eq!(LostMark::of(&store, database).await.unwrap(), None);
     let undecided = LostMark {

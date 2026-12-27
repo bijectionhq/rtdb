@@ -121,7 +121,7 @@ use futures::{FutureExt, future::BoxFuture};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
-use rtdb_lineage::lineage::fork_fence::FenceGate;
+use rtdb_unit_store::lineage::fork_fence::FenceGate;
 
 use {rtdb_history::SectionFamily, rtdb_frame_evidence::frame_header::FrameCoordinates};
 use rtdb_log::append_capacity::AppendKind;

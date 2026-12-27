@@ -1,27 +1,96 @@
-//! Ownership and retention of shared database snapshots.
-//!
-//! # What a lost record costs
-//!
-//! Four records lead a collection from one database of a family to another: the lineage register of the child, the reference to its
-//! birth catalog under the owner, the entry in the parent's list of children, and the birth record. An absent record isn't one that
-//! nobody needs, so a pass that misses one keeps the files and tells the operator
-//! (`rtdb_erasure_birth_record_lost_total`, which names the child and the record). Known limits, each of two independent losses:
-//!
-//! - The reference and the list entry of one child: a pass over the owner no longer finds the child, and can delete a file that
-//!   the child reads. The metric tells of the first of the two.
-//! - The register and the birth record of one child: a pass over the child takes it for a founder, and can delete a file that the
-//!   owner still names. The metric tells of the first of the two.
-//!
-//! One limit needs a single loss: the register of the successor of an imported database that never flushed. Its birth record reads
-//! like that of an import, which has no parent, so a pass over the successor doesn't find the owner. A pass over the owner still
-//! finds the successor and tells of the loss.
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+//! The parent snapshot of a database, including the cut and catalog it inherited.
 #![forbid(unsafe_code)]
 
-#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+use rtdb_value::timestamp::Timestamp;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-pub mod errors;
-pub mod birth_records;
-pub mod lineage;
+/// How a database was born of its parent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Birth {
+    /// A fork of the parent's publication at position `at`, read as of `as_of` when its cut was a time.
+    Fork { at: u64, as_of: Option<i64> },
+    /// A bitemporal fork of the parent's publication at position `at`, capped at `(valid_time, as_of)`.
+    BitemporalFork { at: u64, as_of: Option<i64>, valid_time: i64 },
+    /// The parent's declared-loss successor.
+    DeclaredLoss,
+}
+
+impl Birth {
+    pub const fn fork(at: u64, as_of: Option<i64>, valid_time: Option<i64>) -> Self {
+        match valid_time {
+            Some(valid_time) => Self::BitemporalFork { at, as_of, valid_time },
+            None => Self::Fork { at, as_of },
+        }
+    }
+
+    pub const fn fork_at(self) -> Option<u64> {
+        match self {
+            Self::Fork { at, .. } | Self::BitemporalFork { at, .. } => Some(at),
+            Self::DeclaredLoss => None,
+        }
+    }
+
+    pub const fn as_of(self) -> Option<i64> {
+        match self {
+            Self::Fork { as_of, .. } | Self::BitemporalFork { as_of, .. } => as_of,
+            Self::DeclaredLoss => None,
+        }
+    }
+
+    pub const fn valid_time(self) -> Option<i64> {
+        match self {
+            Self::BitemporalFork { valid_time, .. } => Some(valid_time),
+            Self::Fork { .. } | Self::DeclaredLoss => None,
+        }
+    }
+}
+
+/// A published root: the owner of its catalog, its log position and the digest of its top page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedRoot {
+    pub owner: Uuid,
+    pub at: u64,
+    pub digest: [u8; 32],
+}
+
+/// Which rows a database had when it was born. An erase of its family judges it by this.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Inherits {
+    /// The recorded birth does not say, so nothing proves the database.
+    #[default]
+    Unstated,
+    /// None: the successor of a lost database that never published a root.
+    Nothing,
+    /// Those of a published root: the one it reads, or the one that its own catalog was projected from.
+    Root(NamedRoot),
+}
+
+/// The roots that a database was born on, kept with its birth after its birth object and its parent are gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BornOn {
+    pub source: Inherits,
+    /// The catalog of another database that the child reads until it publishes a root of its own.
+    pub borrowed: Option<NamedRoot>,
+}
+
+/// The database one was born of, and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Parent {
+    pub database: Uuid,
+    pub birth: Birth,
+    /// The last version inherited from this parent, kept with the birth after either root retires.
+    pub source_through: u64,
+    /// The keeper-witnessed upper bound at birth, where one was recorded.
+    pub t_birth_hi: Option<Timestamp>,
+    pub born_on: BornOn,
+}
+
+impl Parent {
+    /// Whether `other` is the same birth. A retry may witness another time, and it changes nothing else.
+    pub fn is_birth(self, other: Self) -> bool { Self { t_birth_hi: other.t_birth_hi, ..self } == other }
+}

@@ -2,20 +2,20 @@
 //! imported from a lost region. `rtdb_keys::family_secrets` holds the family's secret, and finds the founder here.
 
 use rtdb_reclaim::CondemnedFamily;
-use rtdb_unit_store::unit_store::UnitStore;
+use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use rtdb_unit_store::passthrough::{framed, unframed};
+use crate::passthrough::{framed, unframed};
 use rtdb_recovery_proof::replaced::{
     CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions,
     SignedDestroyedRegion,
 };
 use rtdb_keys::{family_secrets::{Family, FamilyRecords, KeyHomeLineageSecrets}, keyrings::LineageSecrets};
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::passthrough::{Passthrough, Register};
+use crate::passthrough::{Passthrough, Register};
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -316,7 +316,7 @@ pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
         let founder = birth.founder();
         super::lineage::fork_fence::delete_lease(store, founder, database).await?;
     }
-    rtdb_unit_store::passthrough::delete_missing_ok(store, &record_key(database)?).await
+    crate::passthrough::delete_missing_ok(store, &record_key(database)?).await
 }
 
 async fn read_birth(store: &UnitStore, database: Uuid) -> Result<Option<FamilyBirth>> {
@@ -400,12 +400,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_or_substituted_commission_cannot_be_inferred_from_the_mount() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         write_birth(&store, ROOT, ROOT).await.unwrap();
         write_birth(&store, CHILD, ROOT).await.unwrap();
         require_recovery_bucket(&store, CHILD).await.unwrap();
         let record = recovery_record(ROOT).unwrap();
-        rtdb_unit_store::passthrough::delete_missing_ok(&store, record.key()).await.unwrap();
+        crate::passthrough::delete_missing_ok(&store, record.key()).await.unwrap();
         assert!(require_recovery_bucket(&store, CHILD).await.is_err());
         assert!(write_birth(&store, GRANDCHILD, CHILD).await.is_err());
         assert!(write_birth(&store, ROOT, ROOT).await.is_err());
@@ -417,7 +417,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_descendant_of_a_founder_derives_its_secret_and_its_iids() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         write_birth(store.as_ref(), GRANDCHILD, CHILD).await.unwrap();
@@ -430,7 +430,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_descendant_resolves_its_founder_after_an_intermediate_birth_is_gone() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         write_birth(&store, ROOT, ROOT).await.unwrap();
         write_birth(&store, CHILD, ROOT).await.unwrap();
         write_birth(&store, GRANDCHILD, CHILD).await.unwrap();
@@ -441,7 +441,7 @@ mod tests {
     #[tokio::test]
     async fn a_lease_stored_after_the_birth_record_went_does_not_keep_the_family_secret() {
         use crate::lineage::{fork_fence::{FenceLease, FenceLeaseState}, spend};
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         write_birth(&store, ROOT, ROOT).await.unwrap();
         write_birth(&store, CHILD, ROOT).await.unwrap();
         let secrets = secrets(Arc::clone(&store)).await;
@@ -476,7 +476,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_birth_record_without_its_root_role_is_refused() {
-        let store = rtdb_unit_store::memory::units();
+        let store = crate::memory::units();
         record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
         assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT);
         record(OTHER).unwrap().write(&store, framed(2, ROOT.as_bytes())).await.unwrap();
@@ -485,7 +485,7 @@ mod tests {
 
     #[tokio::test]
     async fn two_founders_derive_different_secrets() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), OTHER, OTHER).await.unwrap();
         let secrets = secrets(store).await;
@@ -495,7 +495,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_database_without_a_birth_record_refuses() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         assert_eq!(write_birth(store.as_ref(), CHILD, ROOT).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         let secrets = secrets(store).await;
         for database in [OTHER, CHILD] {
@@ -507,7 +507,7 @@ mod tests {
     /// which the adoption would then refuse for good.
     #[tokio::test]
     async fn an_imported_family_never_makes_a_key_of_its_own() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let secrets = secrets(Arc::clone(&store)).await;
         inherit_birth(store.as_ref(), CHILD, ROOT, &lost_from("east", 1, 17)).await.unwrap();
         assert!(secret(&secrets, CHILD).await.is_err());
@@ -523,7 +523,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_founded_database_derives_its_own_secret_and_refuses_another_family() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let secrets = secrets(Arc::clone(&store)).await;
         assert_eq!(secret(&secrets, OTHER).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         write_birth(&store, OTHER, OTHER).await.unwrap();
@@ -536,7 +536,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_replacement_inherits_a_family_founded_elsewhere_and_roots_it_here() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let east = lost_from("east", 1, 17);
         assert!(inherit_birth(store.as_ref(), CHILD, ROOT, &ReplacedRegions::default()).await.is_err());
         assert_eq!(rejoin_birth(store.as_ref(), CHILD, ROOT).await.unwrap_err().code.name, "rtdb/birth-record",
@@ -561,7 +561,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_member_of_an_imported_family_names_the_region_it_was_taken_from() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let store = store.as_ref();
         let sibling = Uuid::from_u128(5);
                 inherit_birth(store, CHILD, ROOT, &lost_from("east", 1, 17)).await.unwrap();
@@ -575,7 +575,7 @@ mod tests {
 
         write_birth(store, OTHER, OTHER).await.unwrap();
         assert!(replaced_regions(store, OTHER).await.unwrap().is_empty());
-        rtdb_unit_store::passthrough::delete_missing_ok(store, replaced_record(ROOT).unwrap().key()).await.unwrap();
+        crate::passthrough::delete_missing_ok(store, replaced_record(ROOT).unwrap().key()).await.unwrap();
         assert_eq!(replaced_regions(store, CHILD).await.unwrap_err().code.name, "rtdb/birth-record",
             "a replacement whose region is not recorded never reads as a local family");
     }
@@ -593,7 +593,7 @@ mod tests {
             }
         }
 
-        let bare = rtdb_unit_store::memory::units();
+        let bare = crate::memory::units();
         let store = bare.clone().with_statement_roots(Arc::new(SignsAsOne));
         let east = lost_from("east", 1, 17);
         let both = east.followed_by(ReplacedRegion::new("west-cell", Uuid::from_u128(2), "west", Timestamp(30), Timestamp(30)).unwrap()).unwrap();
@@ -627,7 +627,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_database_is_born_into_one_family() {
-        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();

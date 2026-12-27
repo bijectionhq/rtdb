@@ -824,7 +824,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
 #[tokio::test]
 async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
+    use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -852,7 +852,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
 #[tokio::test]
 async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_relatives_left() {
     use rtdb_cell::lifecycle::desk::LostErases;
-    use rtdb_lineage::lineage::{
+    use rtdb_unit_store::lineage::{
         owed_erase::{NamedErase, OwedErase},
         unread::{DisposedUnread, UnreadableProof, UnreadableRange},
     };
@@ -986,7 +986,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     use rtdb_cell::lifecycle::acts::SealOp;
     use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
     use rtdb_format::log_record::scope::FreezeAttempt;
-    use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
+    use rtdb_unit_store::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());

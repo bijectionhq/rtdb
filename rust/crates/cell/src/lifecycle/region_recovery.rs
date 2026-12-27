@@ -15,7 +15,7 @@ use rtdb_dr_recovery::family_head::recovery::{
     RecoveryActivation, RecoveryAuthority, RecoveryRead, RegionalFamilyRead,
     cell::{KeeperClock, WriterAuthority, reader_live},
 };
-use rtdb_lineage::birth_records::RegionDestruction;
+use rtdb_unit_store::birth_records::RegionDestruction;
 use rtdb_value::{
     error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,

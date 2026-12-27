@@ -377,7 +377,7 @@ impl DisposalRunner {
 
 /// Whether `db` is a fork child that ended at `end` without a record or a root of its own.
 async fn unwritten_fork(store: &rtdb_unit_store::unit_store::UnitStore, db: Db, end: u64) -> Result<bool> {
-    let manifest = rtdb_lineage::lineage::lineage(store, db.0).await?;
+    let manifest = rtdb_unit_store::lineage::lineage(store, db.0).await?;
     let forked = manifest.born_of.is_some_and(|parent| parent.birth.fork_at().is_some());
     if !disposal_step::unwritten_fork(forked, end) { return Ok(false); }
     let root = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db.0).await?;

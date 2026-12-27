@@ -38,7 +38,6 @@ logkeeper-effects.workspace = true
 rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
 async-trait.workspace = true

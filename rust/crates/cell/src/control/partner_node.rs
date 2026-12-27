@@ -12,7 +12,7 @@ use partner_node_step as step;
 use async_trait::async_trait;
 use rtdb_identity::NodeIdentity;
 use rtdb_recovery_proof::{CertificateReadRefusal, replaced::SignedDestroyedRegion};
-use rtdb_lineage::birth_records::RegionDestruction;
+use rtdb_unit_store::birth_records::RegionDestruction;
 use rtdb_store::register::RegisterStore;
 
 use crate::lifecycle::region_recovery::{

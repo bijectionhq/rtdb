@@ -106,7 +106,7 @@ rtdb-format.workspace = true
 rtdb-tx.workspace = true
 rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
-rtdb-lineage = { workspace = true, features = ["test-support"] }
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-writer = { workspace = true, features = ["test-support"] }
 rtdb-trust = { workspace = true, features = ["test-support"] }

@@ -44,7 +44,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 | `rtdb_writer::acknowledged::Cut` | Database ID, writer epoch and expected final log position of one append group, checked on acknowledgement. |
 | `rtdb_flight_sql::ticket::Cut` | Sealed ticket's choice of a snapshot token or database visibility times for a query. |
 | `rtdb_catalog::publish::ForkEdge` | Inherited catalog boundary with the predecessor's space, the log position and version of its root, and the evidence digest. |
-| `rtdb_lineage::lineage::ForkEdge` | Per-child lineage manifest entry that pins parent roots for collection while the fork is open. |
+| `rtdb_unit_store::lineage::ForkEdge` | Pins a parent root during publication of a copy-on-write snapshot. |
 | `rtdb_domain::scope::ScopeFilter` | Opaque scopes whose rows a read admits. RTDB compares them and [knows no policy](trust.md#opaque-scope-isolation). |
 | `rtdb_value::key_id::KeyId` | Opaque identity of an erasure unit, which an erase closes. |
 
@@ -316,7 +316,8 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `KeyRetirement::destroy_recovery_generation` is the one destruction that `rtdb-keys` lets it order, and it names a recovery generation alone.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`) and immutable unit publication, unit names, page overlays and object retirement.
-`rtdb-lineage` owns fork-family manifests, birth records and descendant hold fencing.
+`rtdb-lineage` describes the parent database, cut and catalog of a snapshot.
+`rtdb-unit-store` owns the reverse references, birth records and holds that protect shared files and keys during collection.
 It gives the birth records to `rtdb_keys::family_secrets` through the port `FamilyRecords`, and holds no key itself.
 `rtdb-reclaim-ledger` owns durable collection records, staged payload custody, sealed adapter evidence and the held answers: how a read announces, fills and confirms what it records, over the two lease writes of the unit store.
 `rtdb-record-payload` owns the erasable payload of a log frame: its salt and commitment opening, its compression, and its seal as a unit of the database.
@@ -348,8 +349,8 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-unit-store -> rtdb-reclaim` for the verdicts that its object retirement and its publication of a name act on.
 - `rtdb-record-payload -> rtdb-blob`, `rtdb-keys` and `rtdb-unit-store` for the seal and the puncture of a frame payload.
 - `rtdb-token-issuer -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for the key ring of a database and its wrapped token keys, which are objects of the unit store.
-- `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-reclaim`, `rtdb-recovery-proof`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
-- `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
+- `rtdb-unit-store -> rtdb-lineage` for the parent snapshot referenced by a shared catalog.
+- `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log` records positions and settles losses through `rtdb-served`.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-cell-evidence` for keeper destruction evidence.
   It checks key lease margins against the plaintext hold limits in `rtdb-reclaim`.

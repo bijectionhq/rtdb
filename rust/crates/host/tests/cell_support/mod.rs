@@ -929,7 +929,7 @@ impl Cell {
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let lineage_secrets = Arc::new(rtdb_lineage::birth_records::family_secrets(Arc::clone(&store), Arc::clone(keyrings.lineages())));
+        let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::family_secrets(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
@@ -947,7 +947,7 @@ impl Cell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
+            hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
         };
         let (keys, retirement) = keys.with_retirement();
         let collection = Arc::new(rtdb_erasure::DomainCollection::new(

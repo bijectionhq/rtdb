@@ -1,7 +1,7 @@
 //! The founder authority of a family member, whose birth record alone names its founder.
 
 use rtdb_cell_registers::records::ControlRecords;
-use rtdb_lineage::birth_records;
+use rtdb_unit_store::birth_records;
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_unit_store::unit_store::UnitStore;

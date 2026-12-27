@@ -14,7 +14,7 @@ use crate::maintenance::asked_step::{Asker, closes_hold, may_ask};
 use crate::maintenance::database_dues::DatabaseDue;
 use rtdb_value::error::{BusyKind, Kind};
 use rtdb_erasure::progress::EraseProgressRecords;
-use rtdb_lineage::{lineage::fork_fence::ForkFence, birth_records};
+use rtdb_unit_store::{lineage::fork_fence::ForkFence, birth_records};
 
 impl Seats {
     /// Arms in this pool what `from`, the certified pool of the node that asks, asks for. `Ok` says that all of it that is
@@ -99,7 +99,7 @@ impl Seats {
     async fn has_birth(&self, database: Db) -> Result<bool> {
         match birth_records::lineage_of(self.databases.opener().store().as_ref(), database.0).await {
             Ok(_) => Ok(true),
-            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => Ok(false),
+            Err(error) if error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED => Ok(false),
             Err(error) => Err(error),
         }
     }

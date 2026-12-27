@@ -405,7 +405,7 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn lost_erases(&self, db: Db) -> Result<LostErases> {
-        use rtdb_lineage::lineage::{owed_erase::OwedErase, unread::DisposedUnread};
+        use rtdb_unit_store::lineage::{owed_erase::OwedErase, unread::DisposedUnread};
 
         let store = self.seats.opener().store();
         Ok(LostErases {

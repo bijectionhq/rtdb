@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_catalog::page_names::root_ref;
 use rtdb_fold_persisted::{catalog::BoundedCatalog, durable_roots::{self, ColdRoot}, history::StagingPageReader};
 use rtdb_erase_ledger::{erase_ledger, settled::Joined};
-use rtdb_lineage::lineage::{self, Inherits, NamedRoot};
+use rtdb_lineage::{Inherits, NamedRoot};
+use rtdb_unit_store::lineage;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, key_id::KeyId};
 use uuid::Uuid;
@@ -387,7 +388,7 @@ mod tests {
     /// database is gone. The successor and a fork as of a time are judged by the digest of the root that they were born with.
     #[tokio::test]
     async fn a_successor_and_a_capped_fork_are_judged_by_the_root_that_their_registers_name() {
-        use rtdb_lineage::lineage::{Birth, BornOn};
+        use rtdb_lineage::{Birth, BornOn};
 
         let store = rtdb_unit_store::memory::units();
         let on = |owner, at, digest: u8| {
