@@ -90739,6 +90739,7 @@
         "rtdb_sql::bind_step::insert_schema_width_matches": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::insert_values_has_columns": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::ordinal_one_based_to_zero_based": "rust/crates/sql/src/bind_step.rs",
+        "rtdb_sql::bind_step::primary_key_step": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::record_rows_temporal_valid": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::setting_next_parameter_count": "rust/crates/sql/src/bind_step.rs",
         "rtdb_sql::bind_step::setting_value_is_direct": "rust/crates/sql/src/bind_step.rs",
@@ -91375,6 +91376,12 @@
           "find": "    !has_precision || start_is_second || end_is_second\n}",
           "replace": "    !has_precision || start_is_second\n}"
         },
+        "sql_key_ignores_placement": {
+          "function": "rtdb_sql::bind_step::primary_key_step",
+          "file": "rust/crates/sql/src/bind_step.rs",
+          "find": "if !covers_placement { return PrimaryKey::UnkeyedPlacement; }",
+          "replace": "if covers_placement { return PrimaryKey::UnkeyedPlacement; }"
+        },
         "sql_key_uses_placeholder_spelling": {
           "function": "rtdb_sql::expression::expression_step::key_token",
           "file": "rust/crates/sql/src/expression/expression_step.rs",
@@ -91968,8 +91975,8 @@
         "w12_bind_create_col_allows_not_null": {
           "function": "rtdb_sql::bind_step::create_table_column_verdict",
           "file": "rust/crates/sql/src/bind_step.rs",
-          "find": "    if not_null {\n        CreateColumnVerdict::NotNullUnsupported",
-          "replace": "    if not_null {\n        CreateColumnVerdict::Valid"
+          "find": "    if keyed && nullable == Some(true) {\n        CreateColumnVerdict::NullableKey\n    } else if !keyed && nullable == Some(false) {\n        CreateColumnVerdict::NotNullUnsupported",
+          "replace": "    if keyed && nullable == Some(true) {\n        CreateColumnVerdict::NullableKey\n    } else if !keyed && nullable == Some(false) {\n        CreateColumnVerdict::Valid"
         },
         "w12_bind_explain_ignores_analyze": {
           "function": "rtdb_sql::bind_step::explain_is_plan_only",

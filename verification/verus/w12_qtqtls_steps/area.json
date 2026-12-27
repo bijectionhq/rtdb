@@ -76,7 +76,7 @@
     "proof::bind_step::setting_value_is_direct": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::setting_next_parameter_count": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::create_table_column_verdict": "rust/crates/sql/src/bind_step.rs",
-    "proof::bind_step::create_index_prepare_lease_valid": "rust/crates/sql/src/bind_step.rs",
+    "proof::bind_step::primary_key_step": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::vector_index_columns_verdict": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::vector_index_dimensions_valid": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::record_rows_temporal_valid": "rust/crates/sql/src/bind_step.rs",
@@ -1055,8 +1055,8 @@
       "mutate": [
         {
           "file": "rust/crates/sql/src/bind_step.rs",
-          "find": "    if not_null {\n        CreateColumnVerdict::NotNullUnsupported",
-          "replace": "    if not_null {\n        CreateColumnVerdict::Valid"
+          "find": "    if keyed && nullable == Some(true) {\n        CreateColumnVerdict::NullableKey\n    } else if !keyed && nullable == Some(false) {\n        CreateColumnVerdict::NotNullUnsupported",
+          "replace": "    if keyed && nullable == Some(true) {\n        CreateColumnVerdict::NullableKey\n    } else if !keyed && nullable == Some(false) {\n        CreateColumnVerdict::Valid"
         }
       ],
       "expect": [
@@ -1067,19 +1067,19 @@
         }
       ]
     },
-    "w12_bind_prepare_lease_allows_ine": {
-      "defect": "Allows prepare lease with IF NOT EXISTS.",
+    "w12_bind_key_ignores_placement": {
+      "defect": "Accepts a derived key that cannot determine placement.",
       "mutate": [
         {
           "file": "rust/crates/sql/src/bind_step.rs",
-          "find": "    !has_prepare || (!if_not_exists && has_kind)\n}",
-          "replace": "    let _ = if_not_exists; !has_prepare || has_kind\n}"
+          "find": "if !covers_placement { return PrimaryKey::UnkeyedPlacement; }",
+          "replace": "if covers_placement { return PrimaryKey::UnkeyedPlacement; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sql/src/bind_step.rs",
-          "function": "create_index_prepare_lease_valid",
+          "function": "primary_key_step",
           "category": "postcondition not satisfied"
         }
       ]

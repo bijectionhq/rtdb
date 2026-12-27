@@ -282,6 +282,22 @@ fn primary_keys_keep_declaration_order_and_reject_ambiguous_names() {
 }
 
 #[test]
+fn derived_keys_supply_identity_and_determine_placement() {
+    let sql = "CREATE TABLE orders (item BIGINT NOT NULL, tenant TEXT, PRIMARY KEY (tenant, item)) PLACE BY (tenant)";
+    let Statement::Ddl(rtdb_plan::Ddl::CreateTable { primary_key, columns, .. }) =
+        prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement else { panic!("table") };
+    assert_eq!(primary_key, ["tenant", "item"]);
+    assert_eq!(columns.last(), Some(&("_id".into(), LogicalType::Scalar(ScalarType::Utf8))));
+    for sql in [
+        "CREATE TABLE orders (item BIGINT, tenant TEXT, PRIMARY KEY (item)) PLACE BY (tenant)",
+        "CREATE TABLE orders (item BIGINT NULL, PRIMARY KEY (item))",
+        "CREATE TABLE orders (_id TEXT, item BIGINT, PRIMARY KEY (item))",
+    ] {
+        assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_err(), "{sql}");
+    }
+}
+
+#[test]
 fn create_table_places_a_table_by_a_column_or_in_a_locality_group() {
     use rtdb_value::id::PlacementClass;
     let placement = |sql: &str| {

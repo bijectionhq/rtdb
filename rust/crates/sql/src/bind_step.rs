@@ -2,7 +2,7 @@
 //!
 //! Covers transaction-scoped catalog routing, explain plan-only mode, setting
 //! value directness and parameter counting, `CREATE TABLE` column constraint
-//! validation, `CREATE INDEX` lease and vector-column rules, `RECORDS` temporal
+//! validation, primary-key placement, vector-index column rules, `RECORDS` temporal
 //! clause admission, `INSERT` width validation, and 1-based SQL ordinal conversion.
 //!
 //! `verification/verus/w12_qtqtls_steps` mounts this file and `rust/crates/sql` verifies it in place.
@@ -28,6 +28,7 @@ pub(crate) enum CatalogScopeAction {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum CreateColumnVerdict {
     Valid,
+    NullableKey,
     NotNullUnsupported,
     DuplicateColumn,
     InternalColumn,
@@ -93,23 +94,30 @@ pub(crate) fn setting_next_parameter_count(current: usize, param_index: usize) -
     if needed >= current { needed } else { current }
 }
 
-/// Validates a `CREATE TABLE` column's nullability, primary key, uniqueness, and internal-name rules.
-#[cfg_attr(verus_keep_ghost, verus_spec(verdict =>
-    ensures
-        not_null ==> (verdict is NotNullUnsupported),
-        (!not_null && duplicate) ==> (verdict is DuplicateColumn),
-        (!not_null && !duplicate && starts_with_underscore && !is_id)
-            ==> (verdict is InternalColumn),
-        (!not_null && !duplicate && !(starts_with_underscore && !is_id))
-            ==> (verdict is Valid),
+/// A key implies NOT NULL and refuses an explicitly nullable column before checking its name.
+#[cfg_attr(verus_keep_ghost, verus_spec(verdict => ensures
+    verdict == if keyed && nullable == Some(true) {
+        CreateColumnVerdict::NullableKey
+    } else if !keyed && nullable == Some(false) {
+        CreateColumnVerdict::NotNullUnsupported
+    } else if duplicate {
+        CreateColumnVerdict::DuplicateColumn
+    } else if starts_with_underscore && !is_id {
+        CreateColumnVerdict::InternalColumn
+    } else {
+        CreateColumnVerdict::Valid
+    },
 ))]
 pub(crate) fn create_table_column_verdict(
-    not_null: bool,
+    nullable: Option<bool>,
+    keyed: bool,
     is_id: bool,
     duplicate: bool,
     starts_with_underscore: bool,
 ) -> CreateColumnVerdict {
-    if not_null {
+    if keyed && nullable == Some(true) {
+        CreateColumnVerdict::NullableKey
+    } else if !keyed && nullable == Some(false) {
         CreateColumnVerdict::NotNullUnsupported
     } else if duplicate {
         CreateColumnVerdict::DuplicateColumn
@@ -118,6 +126,34 @@ pub(crate) fn create_table_column_verdict(
     } else {
         CreateColumnVerdict::Valid
     }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PrimaryKey<T> {
+    NativeId,
+    Derived(Vec<T>),
+    InvalidColumns,
+    ConflictingId,
+    UnkeyedPlacement,
+}
+
+/// A derived identity keeps every key component in declaration order and determines placement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is NativeId <==> (key@.len() == 0 || (valid && id_only)),
+    out is InvalidColumns <==> (key@.len() > 0 && !valid),
+    out is ConflictingId <==> (key@.len() > 0 && valid && !id_only && declares_id),
+    out is UnkeyedPlacement <==> (key@.len() > 0 && valid && !id_only && !declares_id && !covers_placement),
+    out == PrimaryKey::Derived(key) <==> (key@.len() > 0 && valid && !id_only && !declares_id && covers_placement),
+))]
+pub(crate) fn primary_key_step<T>(
+    key: Vec<T>, valid: bool, id_only: bool, declares_id: bool, covers_placement: bool,
+) -> PrimaryKey<T> {
+    if key.is_empty() { return PrimaryKey::NativeId; }
+    if !valid { return PrimaryKey::InvalidColumns; }
+    if id_only { return PrimaryKey::NativeId; }
+    if declares_id { return PrimaryKey::ConflictingId; }
+    if !covers_placement { return PrimaryKey::UnkeyedPlacement; }
+    PrimaryKey::Derived(key)
 }
 
 /// Validates `CREATE VECTOR INDEX` column count, internal-name rules, and partition-column distinctness.

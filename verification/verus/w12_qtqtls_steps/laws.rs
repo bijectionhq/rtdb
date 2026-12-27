@@ -169,18 +169,22 @@ fn bind_step_invariants_hold(current: usize, param_index: usize, number: usize) 
     assert((fwd is ForwardToDefault) && (oos is EmptyOutOfScope) && plan_only && !analyze && direct);
     let next_p = bind_step::setting_next_parameter_count(current, param_index);
     assert(next_p >= current);
-    let c_nn = bind_step::create_table_column_verdict(true, false, false, false, false);
-    let c_pk = bind_step::create_table_column_verdict(false, true, false, false, false);
-    let c_id = bind_step::create_table_column_verdict(false, true, true, false, true);
-    assert((c_nn is NotNullUnsupported) && (c_pk is PrimaryKeyNotId) && (c_id is Valid));
-    let lease_bad = bind_step::create_index_prepare_lease_valid(true, true, true);
+    let c_nn = bind_step::create_table_column_verdict(Some(false), false, false, false, false);
+    let c_pk = bind_step::create_table_column_verdict(Some(true), true, false, false, false);
+    let c_id = bind_step::create_table_column_verdict(Some(false), true, true, false, true);
+    assert((c_nn is NotNullUnsupported) && (c_pk is NullableKey) && (c_id is Valid));
+    let mut key = Vec::new();
+    key.push(1u8);
+    key.push(0u8);
+    let misplaced = bind_step::primary_key_step(key, true, false, false, false);
+    assert(misplaced is UnkeyedPlacement);
     let v_bad = bind_step::vector_index_columns_verdict(2usize, false, false, false, false);
     let v_dims_zero = bind_step::vector_index_dimensions_valid(0i64);
     let rec_patch = bind_step::record_rows_temporal_valid(true, true, false, false, true);
     let rec_ins = bind_step::record_rows_temporal_valid(false, true, false, false, true);
     let ins_has = bind_step::insert_values_has_columns(0usize);
     let ins_w = bind_step::insert_schema_width_matches(0usize, 5usize);
-    assert(!lease_bad && (v_bad is RequiresSingleColumn) && !v_dims_zero && rec_patch && !rec_ins && !ins_has && ins_w);
+    assert((v_bad is RequiresSingleColumn) && !v_dims_zero && rec_patch && !rec_ins && !ins_has && ins_w);
     if let Some(zero) = bind_step::ordinal_one_based_to_zero_based(number) {
         assert(number >= 1 && zero + 1 == number);
     }

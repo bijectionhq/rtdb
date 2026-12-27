@@ -408,7 +408,6 @@ impl<'input> StatementBinder<'_, 'input> {
                 rtdb_value::key_id::require_application_column(&name)?;
                 let duplicate = !seen.insert(name.clone());
                 let keyed = primary_key.contains(&name);
-                if keyed && col.nullable == Some(true) { return Err(error("A PRIMARY KEY column cannot be nullable")); }
                 validate_create_column(col, &name, duplicate, keyed)?;
                 let ty = col
                     .data_type
@@ -420,20 +419,7 @@ impl<'input> StatementBinder<'_, 'input> {
             })
             .collect::<Result<_>>()?;
         let placement = bind_table_placement(ct.placement.as_ref())?;
-        if !primary_key.is_empty() {
-            if !rtdb_schema_vocab::primary_key::valid(&primary_key, |column| seen.contains(column)) {
-                return Err(error("PRIMARY KEY requires distinct declared columns"));
-            }
-            if primary_key == ["_id"] {
-                primary_key.clear();
-            } else {
-                if seen.contains("_id") { return Err(error("The declared PRIMARY KEY supplies _id")); }
-                if let Some(column) = placement.column() && !primary_key.iter().any(|key| key == column) {
-                    return Err(error("Placement must be determined by the PRIMARY KEY"));
-                }
-                columns.push(("_id".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)));
-            }
-        }
+        let primary_key = bind_primary_key(primary_key, &seen, placement.column(), &mut columns)?;
         Ok(Statement::Ddl(Ddl::CreateTable { table: self.target(&ct.name)?, columns, primary_key, placement }))
     }
 
@@ -895,17 +881,38 @@ pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
 
 fn validate_create_column(col: &ast::ColumnDef, name: &str, duplicate: bool, keyed: bool) -> Result<()> {
     match bind_step::create_table_column_verdict(
-        col.nullable == Some(false) && !keyed,
+        col.nullable,
+        keyed,
         name == "_id",
         duplicate,
         name.starts_with('_'),
     ) {
         bind_step::CreateColumnVerdict::Valid => Ok(()),
+        bind_step::CreateColumnVerdict::NullableKey => Err(error("A PRIMARY KEY column cannot be nullable")),
         bind_step::CreateColumnVerdict::NotNullUnsupported => {
             Err(error("CREATE TABLE does not support NOT NULL column constraints"))
         }
         bind_step::CreateColumnVerdict::DuplicateColumn => Err(error("CREATE TABLE repeats a column")),
         bind_step::CreateColumnVerdict::InternalColumn => Err(error("CREATE TABLE cannot declare internal columns")),
+    }
+}
+
+fn bind_primary_key(
+    key: Vec<String>, declared: &BTreeSet<String>, placement: Option<&str>, columns: &mut Vec<(String, LogicalType)>,
+) -> Result<Vec<String>> {
+    use bind_step::PrimaryKey;
+    let valid = rtdb_schema_vocab::primary_key::valid(&key, |column| declared.contains(column));
+    let id_only = key == ["_id"];
+    let covers = placement.is_none_or(|column| key.iter().any(|name| name == column));
+    match bind_step::primary_key_step(key, valid, id_only, declared.contains("_id"), covers) {
+        PrimaryKey::NativeId => Ok(Vec::new()),
+        PrimaryKey::Derived(key) => {
+            columns.push(("_id".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)));
+            Ok(key)
+        }
+        PrimaryKey::InvalidColumns => Err(error("PRIMARY KEY requires distinct declared columns")),
+        PrimaryKey::ConflictingId => Err(error("The declared PRIMARY KEY supplies _id")),
+        PrimaryKey::UnkeyedPlacement => Err(error("Placement must be determined by the PRIMARY KEY")),
     }
 }
 
