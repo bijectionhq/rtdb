@@ -36772,11 +36772,17 @@ rust/crates/typed-engine/src/read.rs	describe	shell	thin collection traversal sh
 rust/crates/typed-engine/src/read.rs	distance_entries	shell	Batches postings in each ring, hydrates their nominated versions and repeats while the probe widens.
 rust/crates/typed-engine/src/read.rs	enclosing_range	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	evaluate	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-engine/src/read.rs	evaluate_fused	shell	Runs expanded reads with output_limit and assembles fused pages with Query::fuse_rank_bounded.
+rust/crates/typed-engine/src/read.rs	evaluate_item	shell	Routes one query to its spatial or nearest join reader or a single-query page evaluation.
+rust/crates/typed-engine/src/read.rs	evaluate_pages	shell	Dispatches a page batch using page_policy::batch_mode and reports direct read work.
+rust/crates/typed-engine/src/read.rs	evaluate_sequence	shell	Executes dependent queries at one cut, retaining their answers and work in input order.
+rust/crates/typed-engine/src/read.rs	expand_queries	shell	Checks fusion cursors and projections and expands component requests alongside their slot markers.
 rust/crates/typed-engine/src/read.rs	expiry_order	shell	Checks lifetime index eligibility with may_order_expiry before obtaining the admitted expiry range.
 rust/crates/typed-engine/src/read.rs	first_fact	shell	checks a cursor against proved bounds
 rust/crates/typed-engine/src/read.rs	for_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	for_ranges	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	fronts	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-engine/src/read.rs	fusion_generation	shell	Feeds component projection identities and table generations to the cursor digest in request order.
 rust/crates/typed-engine/src/read.rs	generation	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	held_entries	shell	copies the entries of each range and charges them
 rust/crates/typed-engine/src/read.rs	held_key_bytes	shell	sums the bytes of a key by select_step::together
@@ -36799,6 +36805,7 @@ rust/crates/typed-engine/src/read.rs	member_position	shell	finds the declared me
 rust/crates/typed-engine/src/read.rs	membership_columns	shell	looks up the index; member_position, selector_matches and require_membership_table judge the operand
 rust/crates/typed-engine/src/read.rs	membership_dependency	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	membership_valid	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-engine/src/read.rs	merged_reports	shell	Groups component telemetry back into its original query slot with QueryWork::fused.
 rust/crates/typed-engine/src/read.rs	nearest_answer	shell	reads each side at the bound cut, gathers complete right lists and projects the left resume
 rust/crates/typed-engine/src/read.rs	nearest_binding	shell	hashes the request of a nearest join and checks its cursor
 rust/crates/typed-engine/src/read.rs	nearest_generation	shell	hashes the left cursor of a nearest join
@@ -36834,6 +36841,7 @@ rust/crates/typed-engine/src/read.rs	ranked_points	shell	thin forwarding shell d
 rust/crates/typed-engine/src/read.rs	ranked_range_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	reads_point_cells	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	record_refused	shell	Joins the work of the parts of a refused read; reports_parts decides whether it is told.
+rust/crates/typed-engine/src/read.rs	record_sequence_refusal	shell	Records the partial work of a refused item and pads unvisited slots with empty telemetry.
 rust/crates/typed-engine/src/read.rs	record_work	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	recorded_cut	shell	Projects the cut of a recorded ranking boundary.
 rust/crates/typed-engine/src/read.rs	region_batch	shell	Assembles a prefix using batch_has_room, behind_page, region_boundary and the canonical posting and staged-row lookups.

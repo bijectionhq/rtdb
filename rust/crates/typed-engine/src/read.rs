@@ -926,51 +926,90 @@ async fn evaluate_pages<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
-    if queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::NearestJoin { .. })) {
-        // A join's right reads depend on its left page, so each query of the batch is answered in turn at the cut.
-        let mut answers = Vec::with_capacity(queries.len());
-        let mut fuse_inputs = BTreeMap::new();
-        let mut work = Vec::new();
-        for (number, query) in queries.iter().enumerate() {
-            let item_report = ReadReport::from(clock.is_some());
-            let result = if matches!(query.shape, Shape::SpatialJoin { .. }) {
-                join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report, max_page_bytes).await
-            } else if matches!(query.shape, Shape::NearestJoin { .. }) {
-                nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report, max_page_bytes).await
-            } else {
-                Box::pin(evaluate_pages(
-                    captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, &item_report, max_page_bytes,
-                )).await
-            };
-            let result = match result {
-                Ok(result) => result,
-                Err(error) => {
-                    if clock.is_some() {
-                        let partial = item_report.refused();
-                        if partial.is_empty() {
-                            work.push(QueryWork::empty());
-                        } else {
-                            work.extend(partial);
-                        }
-                        work.resize_with(queries.len(), QueryWork::empty);
-                        report.record(&work);
-                    }
-                    return Err(error);
-                }
-            };
-            answers.extend(result.answers);
-            work.extend(result.work);
-            if let Some(inputs) = result.fuse_inputs.into_values().next() { fuse_inputs.insert(number, inputs); }
+    use page_policy::BatchMode;
+    let joins = queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. } | Shape::NearestJoin { .. }));
+    let fusion = queries.iter().any(|query| matches!(query.shape, Shape::Fuse { .. }));
+    match page_policy::batch_mode(joins, fusion) {
+        BatchMode::Sequence => evaluate_sequence(
+            captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, report, max_page_bytes,
+        ).await,
+        BatchMode::Expand => evaluate_fused(
+            captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, report, max_page_bytes,
+        ).await,
+        BatchMode::Direct => {
+            let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
+            let result = answer_at(
+                captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work, |_| max_page_bytes,
+            ).await;
+            report.record(&work);
+            result.map(|answers| ReadResult { answers, fuse_inputs: BTreeMap::new(), work })
         }
-        report.record(&work);
-        return Ok(ReadResult { answers, fuse_inputs, work });
     }
-    if !queries.iter().any(|query| matches!(query.shape, Shape::Fuse { .. })) {
-        let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
-        let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work, |_| max_page_bytes).await;
-        report.record(&work);
-        return result.map(|answers| ReadResult { answers, fuse_inputs: BTreeMap::new(), work });
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn evaluate_item<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
+) -> Result<ReadResult> {
+    if matches!(query.shape, Shape::SpatialJoin { .. }) {
+        join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report, max_page_bytes).await
+    } else if matches!(query.shape, Shape::NearestJoin { .. }) {
+        nearest_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report, max_page_bytes).await
+    } else {
+        Box::pin(evaluate_pages(
+            captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, report, max_page_bytes,
+        )).await
     }
+}
+
+fn record_sequence_refusal(
+    clocked: bool, work: &mut Vec<QueryWork>, item_report: &ReadReport, slots: usize, report: &ReadReport,
+) {
+    if clocked {
+        let partial = item_report.refused();
+        if partial.is_empty() {
+            work.push(QueryWork::empty());
+        } else {
+            work.extend(partial);
+        }
+        work.resize_with(slots, QueryWork::empty);
+        report.record(work);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn evaluate_sequence<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
+) -> Result<ReadResult> {
+    // A join's right reads depend on its left page, so each query of the batch is answered in turn at the cut.
+    let mut answers = Vec::with_capacity(queries.len());
+    let mut fuse_inputs = BTreeMap::new();
+    let mut work = Vec::new();
+    for (number, query) in queries.iter().enumerate() {
+        let item_report = ReadReport::from(clock.is_some());
+        let result = evaluate_item(
+            captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, &item_report, max_page_bytes,
+        ).await;
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => {
+                record_sequence_refusal(clock.is_some(), &mut work, &item_report, queries.len(), report);
+                return Err(error);
+            }
+        };
+        answers.extend(result.answers);
+        work.extend(result.work);
+        if let Some(inputs) = result.fuse_inputs.into_values().next() { fuse_inputs.insert(number, inputs); }
+    }
+    report.record(&work);
+    Ok(ReadResult { answers, fuse_inputs, work })
+}
+
+fn expand_queries(definitions: &BTreeMap<TableName, Defined>, queries: &[Query], cut: Cut) -> Result<(Vec<Query>, Vec<bool>)> {
     let mut expanded = Vec::new();
     let mut component_slots = Vec::new();
     for query in queries {
@@ -989,22 +1028,54 @@ async fn evaluate_pages<S: SectionSource>(
             component_slots.push(false);
         }
     }
-    let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); expanded.len()]);
-    // Each fusion component must rank its full component window before RRF; `max_page_bytes`
-    // bounds the fused output page and every non-fusion query answer below.
-    let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock,
-        &mut work, |slot| page_policy::output_limit(component_slots.get(slot) == Some(&true), max_page_bytes)).await;
+    Ok((expanded, component_slots))
+}
+
+fn merged_reports(queries: &[Query], work: Vec<QueryWork>, clocked: bool) -> Vec<QueryWork> {
     let mut reports = work.into_iter();
     let mut merged_work = Vec::new();
     for query in queries {
         if let Shape::Fuse { components, .. } = &query.shape {
-            if clock.is_some() {
+            if clocked {
                 merged_work.push(QueryWork::fused(reports.by_ref().take(components.len())));
             }
         } else if let Some(report) = reports.next() {
             merged_work.push(report);
         }
     }
+    merged_work
+}
+
+fn fusion_generation<S: SectionSource>(
+    captured: &S, definitions: &BTreeMap<TableName, Defined>, components: &[rtdb_typed_model::query::FuseComponent],
+    scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
+) -> Result<[u8; 32]> {
+    let mut generation = Sha256::new_with_prefix(b"rtdb.typed-fuse.cursor.generation\0")
+        .chain_update(before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
+    for component in components {
+        let name = &component.predicate.table;
+        let table_generation = captured.generation(&name.table_ref());
+        let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+        let key = section_key(&defined.def, component.rank.index(), table_generation)
+            .ok_or_else(|| invalid_predicate("No ranked projection"))?;
+        generation.update(joined(&key.identity, &table_generation.to_be_bytes()));
+    }
+    Ok(generation.finalize().into())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn evaluate_fused<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
+    cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
+) -> Result<ReadResult> {
+    let (expanded, component_slots) = expand_queries(definitions, queries, cut)?;
+    let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); expanded.len()]);
+    // Each fusion component must rank its full component window before RRF; `max_page_bytes`
+    // bounds the fused output page and every non-fusion query answer below.
+    let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock,
+        &mut work, |slot| page_policy::output_limit(component_slots.get(slot) == Some(&true), max_page_bytes)).await;
+    let mut merged_work = merged_reports(queries, work, clock.is_some());
     report.record(&merged_work);
     let mut individual = result?.into_iter();
     let mut answers = Vec::with_capacity(queries.len());
@@ -1015,20 +1086,11 @@ async fn evaluate_pages<S: SectionSource>(
             answers.push(answer);
             continue;
         };
-        let mut generation = Sha256::new_with_prefix(b"rtdb.typed-fuse.cursor.generation\0")
-            .chain_update(before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
-        for component in components {
-            let name = &component.predicate.table;
-            let table_generation = captured.generation(&name.table_ref());
-            let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
-            let key = section_key(&defined.def, component.rank.index(), table_generation)
-                .ok_or_else(|| invalid_predicate("No ranked projection"))?;
-            generation.update(joined(&key.identity, &table_generation.to_be_bytes()));
-        }
+        let generation = fusion_generation(captured, definitions, components, scope, erasures, incarnation)?;
         let inputs: Vec<_> = individual.by_ref().take(components.len()).collect();
         let column = |table: &TableName, index: &str| definitions.get(table).and_then(|defined| vector_column(&defined.def, index));
         let answer = query.fuse_rank_bounded(
-            cut, Some(generation.finalize().into()), column,
+            cut, Some(generation), column,
             inputs.iter().map(|input| &input.answer), max_page_bytes,
             |table, name| definitions.get(table).and_then(|defined| defined.def.column(name)).is_some_and(|field| field.nullable), admission,
         )?;

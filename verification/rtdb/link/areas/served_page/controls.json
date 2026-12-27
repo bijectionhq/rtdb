@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_dependent_join_is_expanded_with_fusion",
+    "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "find": "    !joins && fusion",
+    "replace": "    fusion",
+    "theorem": "link_expand_batch"
+  },
+  {
     "name": "a_single_nomination_is_not_drained",
     "file": "rust/crates/typed-engine/src/read/page_policy.rs",
     "find": "    behind && queued > 0",

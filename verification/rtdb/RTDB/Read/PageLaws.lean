@@ -22,6 +22,13 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+/-- A dependent join requires its left page before its right reads can be planned. -/
+def expandBatch (joins fusion : Bool) : Prop :=
+  joins = false ∧ fusion = true
+
+theorem dependent_batch_not_expanded (fusion : Bool) : ¬ expandBatch true fusion := by
+  simp [expandBatch]
+
 /-- The first head beyond a page still leaves any earlier nominations to be read. -/
 def drainRegion (behind : Bool) (queued : Nat) : Prop :=
   behind = true ∧ queued > 0

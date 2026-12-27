@@ -112,9 +112,45 @@ pub(super) fn region_cell(sought: Option<u64>, posted: u64) -> bool {
     matches!(sought, Some(cell) if cell == posted)
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BatchMode {
+    Sequence,
+    Expand,
+    Direct,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: served_page = RTDB.Read.PageLaws.expandBatch
+pub open spec fn expand_batch(joins: bool, fusion: bool) -> bool {
+    !joins && fusion
+}
+}
+
+/// A join depends on its left page, even when the batch also contains a fusion.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Sequence) == joins,
+    (out is Expand) == expand_batch(joins, fusion),
+    (out is Direct) == (!joins && !fusion),
+))]
+pub(super) fn batch_mode(joins: bool, fusion: bool) -> BatchMode {
+    if joins { BatchMode::Sequence }
+    else if fusion { BatchMode::Expand }
+    else { BatchMode::Direct }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joins_sequence_the_batch_even_alongside_fusion() {
+        assert!(matches!(batch_mode(true, true), BatchMode::Sequence));
+        assert!(matches!(batch_mode(true, false), BatchMode::Sequence));
+        assert!(matches!(batch_mode(false, true), BatchMode::Expand));
+        assert!(matches!(batch_mode(false, false), BatchMode::Direct));
+    }
 
     #[test]
     fn region_drains_earlier_candidates_and_only_scores_the_sought_cell() {

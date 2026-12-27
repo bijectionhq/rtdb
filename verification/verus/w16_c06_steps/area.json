@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_policy::batch_mode": "rust/crates/typed-engine/src/read/page_policy.rs",
     "proof::page_policy::region_cell": "rust/crates/typed-engine/src/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/typed-engine/src/read/page_policy.rs",
     "proof::key_id_step::carried": "rust/crates/value/src/key_id/key_id_step.rs",
@@ -107,6 +108,23 @@
     "proof::page_policy::reads_group_carry": "rust/crates/typed-engine/src/read/page_policy.rs"
   },
   "controls": {
+    "w16_c06_steps_batch_mode": {
+      "defect": "A batch containing a join alone bypasses dependent query execution.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "    if joins { BatchMode::Sequence }",
+          "replace": "    if joins && fusion { BatchMode::Sequence }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "batch_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w16_c06_steps_region_cell": {
       "defect": "An earlier cell is scored again at a later posting.",
       "mutate": [

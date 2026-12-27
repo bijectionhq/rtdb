@@ -134212,6 +134212,7 @@
         "rtdb_typed_engine::read::operator_cases::operator_cases_step::table_modes": "rust/crates/typed-engine/src/read/operator_cases_step.rs",
         "rtdb_typed_engine::read::page_policy::aggregate_stops": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::batch_has_room": "rust/crates/typed-engine/src/read/page_policy.rs",
+        "rtdb_typed_engine::read::page_policy::batch_mode": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::considers_seek": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::empty_replay": "rust/crates/typed-engine/src/read/page_policy.rs",
         "rtdb_typed_engine::read::page_policy::indexed_input": "rust/crates/typed-engine/src/read/page_policy.rs",
@@ -134922,6 +134923,13 @@
           "file": "rust/crates/typed-engine/src/read/page_policy.rs",
           "find": "    held < limit\n",
           "replace": "    held <= limit\n"
+        },
+        "page_policy_batch_mode": {
+          "function": "rtdb_typed_engine::read::page_policy::batch_mode",
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "    if joins { BatchMode::Sequence }",
+          "replace": "    if joins && fusion { BatchMode::Sequence }",
+          "defect": "A batch containing a join alone bypasses dependent query execution."
         },
         "page_policy_considers_seek": {
           "function": "rtdb_typed_engine::read::page_policy::considers_seek",

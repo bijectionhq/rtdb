@@ -9,6 +9,13 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_expand_batch (joins fusion : Bool) :
+    expand_batch joins fusion ↔ PageLaws.expandBatch joins fusion := by
+  cases joins <;> simp [expand_batch, PageLaws.expandBatch]
+
+#print axioms link_expand_batch
+#print axioms PageLaws.dependent_batch_not_expanded
+
 theorem link_drain_region (behind : Bool) (queued : Nat) :
     drain_region behind queued ↔ PageLaws.drainRegion behind queued := by
   rfl
