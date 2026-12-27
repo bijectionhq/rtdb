@@ -38,6 +38,53 @@ pub(crate) fn allowed(start: usize, end: usize, len: usize, depth: usize) -> boo
     start <= end && end <= len && depth <= 64
 }
 
+/// The offset slice includes the boundary after the last row, even for an empty selection.
+#[allow(clippy::indexing_slicing, reason = "Both endpoints exist after the empty check.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> offsets@.len() > 0 && 0 <= offsets@[0] <= offsets@.last(),
+    out matches Some(span) ==> span.start == offsets@[0] && span.end == offsets@.last(),
+))]
+pub(super) fn list_range(offsets: &[i32]) -> Option<std::ops::Range<usize>> {
+    if offsets.is_empty() { return None; }
+    let start = offsets[0];
+    let end = offsets[offsets.len() - 1];
+    if start < 0 || end < start { return None; }
+    Some(start as usize..end as usize)
+}
+
+/// Child slots of a fixed-size list, or bytes of a fixed-width value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> offset + first <= usize::MAX
+        && (offset + first) * width + count * width <= usize::MAX,
+    out matches Some(span) ==> span.start == (offset + first) * width
+        && span.end == span.start + count * width,
+))]
+pub(super) fn fixed_range(offset: usize, first: usize, count: usize, width: usize) -> Option<std::ops::Range<usize>> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((offset + first) * width >= 0) by (nonlinear_arith);
+        assert(count * width >= 0) by (nonlinear_arith);
+    }
+    let row = offset.checked_add(first)?;
+    let start = row.checked_mul(width)?;
+    let length = count.checked_mul(width)?;
+    Some(start..start.checked_add(length)?)
+}
+
+/// Arrow packs booleans least significant bit first. Missing bytes cannot witness zero padding.
+#[allow(clippy::indexing_slicing, reason = "The byte index is checked against the buffer length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> {
+        let bit = offset + row;
+        bit <= usize::MAX && bit / 8 < bytes@.len() && (bytes@[bit / 8] & (1u8 << ((bit % 8) as u8))) == 0
+    },
+))]
+pub(super) fn clear_bit(bytes: &[u8], offset: usize, row: usize) -> bool {
+    let bit = match offset.checked_add(row) { Some(bit) => bit, None => return false };
+    let at = bit / 8;
+    at < bytes.len() && bytes[at] & (1u8 << ((bit % 8) as u8)) == 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!present ==> start == end),
 ))]

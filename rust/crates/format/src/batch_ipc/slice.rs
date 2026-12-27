@@ -60,7 +60,7 @@ fn list(data: &ArrayData, rows: Range<usize>, nulls: Option<&NullBuffer>, builde
         .any(|(valid, pair)| !slice_step::clean_list(valid, pair[0], pair[1]))) {
         return None;
     }
-    let selected = list_range(offsets)?;
+    let selected = slice_step::list_range(offsets)?;
     let child = slice(data.child_data().first()?, selected.clone(), work, depth)?;
     if matches!(data.data_type(), DataType::Map(_, _)) {
         let keys = child.child_data().first()?;
@@ -69,12 +69,6 @@ fn list(data: &ArrayData, rows: Range<usize>, nulls: Option<&NullBuffer>, builde
     }
     let offsets = list_offsets(data, rows.start, offsets, selected.start, work)?;
     build_child(builder.add_buffer(offsets), child)
-}
-
-fn list_range(offsets: &[i32]) -> Option<Range<usize>> {
-    let start = usize::try_from(*offsets.first()?).ok()?;
-    let end = usize::try_from(*offsets.last()?).ok()?;
-    Some(start..end)
 }
 
 fn list_offsets(data: &ArrayData, row: usize, offsets: &[i32], start: usize, work: &mut MemoryReservation) -> Option<Buffer> {
@@ -114,11 +108,10 @@ fn fixed_list(data: &ArrayData, rows: Range<usize>, nulls: Option<&NullBuffer>, 
     builder: ArrayDataBuilder, work: &mut MemoryReservation, depth: usize) -> Option<ArrayData> {
     let (width, nullable) = layout;
     let width = usize::try_from(width).ok()?;
-    let start = data.offset().checked_add(rows.start)?.checked_mul(width)?;
-    let end = start.checked_add(rows.len().checked_mul(width)?)?;
+    let selected = slice_step::fixed_range(data.offset(), rows.start, rows.len(), width)?;
     let child = data.child_data().first()?;
-    if !fixed_padding(nulls, child, start..end, width) { return None; }
-    let child = slice(child, start..end, work, depth)?;
+    if !fixed_padding(nulls, child, selected.clone(), width) { return None; }
+    let child = slice(child, selected, work, depth)?;
     let retained = work.bytes();
     if slice_step::copy_validity(nulls.is_some(), nullable) {
         reserve(work, aligned(slice_step::bitmap_bytes(child.len()))?)?;
@@ -229,15 +222,12 @@ fn empty_value<T: ArrowNativeType + PartialEq>(sliced: &ArrayData) -> bool {
     clean(sliced, |row| offsets.get(row).zip(offsets.get(row + 1)).is_some_and(|(start, end)| start == end))
 }
 
-fn empty_bit(sliced: &ArrayData, row: usize) -> bool {
-    let bit = sliced.offset() + row;
-    sliced.buffers().first().and_then(|bits| bits.get(bit / 8)).is_some_and(|byte| byte & (1 << (bit % 8)) == 0)
-}
-
 fn scalar_padding(sliced: &ArrayData) -> bool {
     match sliced.data_type() {
         DataType::Null => true,
-        DataType::Boolean => clean(sliced, |row| empty_bit(sliced, row)),
+        DataType::Boolean => clean(sliced, |row| {
+            sliced.buffers().first().is_some_and(|bits| slice_step::clear_bit(bits.as_slice(), sliced.offset(), row))
+        }),
         DataType::Utf8 | DataType::Binary => empty_value::<i32>(sliced),
         DataType::LargeUtf8 | DataType::LargeBinary => empty_value::<i64>(sliced),
         DataType::FixedSizeBinary(width) => clean(sliced, |row| empty_slot(sliced, row, *width as usize)),
@@ -266,8 +256,8 @@ fn restore_nulls(sliced: ArrayData, cleaned_nulls: Option<NullBuffer>) -> Option
 }
 
 fn empty_slot(data: &ArrayData, row: usize, width: usize) -> bool {
-    let start = (data.offset() + row) * width;
-    data.buffers().first().and_then(|bytes| bytes.get(start..start + width)).is_some_and(|slot| slot.iter().all(|&byte| byte == 0))
+    data.buffers().first().and_then(|bytes| bytes.get(slice_step::fixed_range(data.offset(), row, 1, width)?))
+        .is_some_and(super::frames::is_zero)
 }
 
 fn reserve(work: &mut MemoryReservation, bytes: usize) -> Option<()> {
@@ -336,7 +326,32 @@ mod tests {
     use rtdb_columnar::copy_selected_cells;
     use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
-    use super::prepare;
+    use super::{prepare, slice_step};
+
+    #[test]
+    fn child_ranges_preserve_offsets_empty_selections_and_exact_ends() {
+        assert_eq!(slice_step::list_range(&[3, 5, 9]), Some(3..9));
+        assert_eq!(slice_step::list_range(&[7]), Some(7..7));
+        assert_eq!(slice_step::list_range(&[]), None);
+        assert_eq!(slice_step::list_range(&[-1, 0]), None);
+        assert_eq!(slice_step::list_range(&[4, 3]), None);
+        assert_eq!(slice_step::fixed_range(2, 1, 3, 4), Some(12..24));
+        assert_eq!(slice_step::fixed_range(2, 1, 3, 0), Some(0..0));
+        assert_eq!(slice_step::fixed_range(usize::MAX, 1, 0, 0), None);
+        assert_eq!(slice_step::fixed_range(usize::MAX, 0, 0, 2), None);
+        assert_eq!(slice_step::fixed_range(0, 0, usize::MAX, 2), None);
+        assert_eq!(slice_step::fixed_range(usize::MAX, 0, 1, 1), None);
+    }
+
+    #[test]
+    fn boolean_padding_checks_the_selected_bit_across_byte_boundaries() {
+        let bytes = [0x80, 0x02];
+        assert!(!slice_step::clear_bit(&bytes, 7, 0));
+        assert!(slice_step::clear_bit(&bytes, 7, 1));
+        assert!(!slice_step::clear_bit(&bytes, 7, 2));
+        assert!(!slice_step::clear_bit(&bytes, 7, 9));
+        assert!(!slice_step::clear_bit(&bytes, usize::MAX, 1));
+    }
 
     fn compare_with_gather(source: &dyn Array, rows: Range<usize>) -> (ArrayRef, Arc<MemoryReservation>) {
         let memory = MemoryBudget::new(1 << 20);

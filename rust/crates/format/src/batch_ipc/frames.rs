@@ -183,7 +183,7 @@ fn number(input: &mut &[u8]) -> Option<u32> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == zero(bytes@)))]
-fn is_zero(bytes: &[u8]) -> bool {
+pub(super) fn is_zero(bytes: &[u8]) -> bool {
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant at <= bytes.len(), zero(bytes@.take(at as int)),

@@ -43950,7 +43950,10 @@
         "rtdb_format::batch_ipc::slice::slice_step::body_with": "rust/crates/format/src/batch_ipc/slice_step.rs",
         "rtdb_format::batch_ipc::slice::slice_step::buffer_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
         "rtdb_format::batch_ipc::slice::slice_step::clean_list": "rust/crates/format/src/batch_ipc/slice_step.rs",
+        "rtdb_format::batch_ipc::slice::slice_step::clear_bit": "rust/crates/format/src/batch_ipc/slice_step.rs",
         "rtdb_format::batch_ipc::slice::slice_step::copy_validity": "rust/crates/format/src/batch_ipc/slice_step.rs",
+        "rtdb_format::batch_ipc::slice::slice_step::fixed_range": "rust/crates/format/src/batch_ipc/slice_step.rs",
+        "rtdb_format::batch_ipc::slice::slice_step::list_range": "rust/crates/format/src/batch_ipc/slice_step.rs",
         "rtdb_format::batch_ipc::slice::slice_step::map_keys": "rust/crates/format/src/batch_ipc/slice_step.rs",
         "rtdb_format::batch_ipc::slice::slice_step::offset_count": "rust/crates/format/src/batch_ipc/slice_step.rs",
         "rtdb_format::batch_ipc::slice::slice_step::payload_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
@@ -47186,6 +47189,24 @@
           "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
           "find": "    has_nulls && !nullable",
           "replace": "    has_nulls && nullable"
+        },
+        "w20_c13_slice_clear_bit_reverses_padding": {
+          "function": "rtdb_format::batch_ipc::slice::slice_step::clear_bit",
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "bytes[at] & (1u8 << ((bit % 8) as u8)) == 0",
+          "replace": "bytes[at] & (1u8 << ((bit % 8) as u8)) != 0"
+        },
+        "w20_c13_slice_fixed_range_loses_offset": {
+          "function": "rtdb_format::batch_ipc::slice::slice_step::fixed_range",
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "let row = offset.checked_add(first)?;",
+          "replace": "let row = first;"
+        },
+        "w20_c13_slice_list_range_drops_tail": {
+          "function": "rtdb_format::batch_ipc::slice::slice_step::list_range",
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "let end = offsets[offsets.len() - 1];",
+          "replace": "let end = offsets[0];"
         },
         "w20_c13_slice_map_keys": {
           "function": "rtdb_format::batch_ipc::slice::slice_step::map_keys",

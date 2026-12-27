@@ -17486,17 +17486,15 @@ rust/crates/format/src/batch_ipc/slice.rs	build_child	shell	passes the child to 
 rust/crates/format/src/batch_ipc/slice.rs	build_union	shell	charges the tables of the Arrow build, builds the union and settles the temporary charge
 rust/crates/format/src/batch_ipc/slice.rs	clean	shell	visits missing values with the type-specific emptiness check
 rust/crates/format/src/batch_ipc/slice.rs	dense_union	shell	reads the tags and offsets of the slice and joins union_legs, union_offsets and build_union under one charge
-rust/crates/format/src/batch_ipc/slice.rs	empty_bit	shell	reads the selected boolean bit from the Arrow buffer
-rust/crates/format/src/batch_ipc/slice.rs	empty_slot	shell	checks the fixed-width buffer region for zero padding
+rust/crates/format/src/batch_ipc/slice.rs	empty_slot	shell	Reads the bytes named by fixed_range from the Arrow value buffer and delegates the padding check to frames::is_zero.
 rust/crates/format/src/batch_ipc/slice.rs	empty_value	shell	reads adjacent Arrow offsets for a null value
 rust/crates/format/src/batch_ipc/slice.rs	encoded	shell	dispatches to run_ends at the physical Arrow integer width
-rust/crates/format/src/batch_ipc/slice.rs	fixed_list	shell	slices the fixed-width range and settles the temporary validity charge from slice_step
+rust/crates/format/src/batch_ipc/slice.rs	fixed_list	shell	Slices the child at fixed_range after checking padding and settles the temporary charge selected by copy_validity.
 rust/crates/format/src/batch_ipc/slice.rs	fixed_padding	shell	visits the child slots of each missing fixed-size list and checks is_padding
 rust/crates/format/src/batch_ipc/slice.rs	ipc_body_bytes	shell	accumulates aligned buffer and child sizes through slice_step
 rust/crates/format/src/batch_ipc/slice.rs	is_padding	shell	reads Arrow nullity or the dense union null tag
 rust/crates/format/src/batch_ipc/slice.rs	list	shell	applies slice_step list and key checks before building the rebased child
 rust/crates/format/src/batch_ipc/slice.rs	list_offsets	shell	borrows zero-based offsets or maps moved_offset over the list
-rust/crates/format/src/batch_ipc/slice.rs	list_range	shell	converts the two Arrow offsets into a child range
 rust/crates/format/src/batch_ipc/slice.rs	nested_nulls	shell	slices Arrow validity and delegates tail cleanup to trim_null_padding
 rust/crates/format/src/batch_ipc/slice.rs	prepare	shell	reserves slice_step scratch and builds the borrowed array with its measured body
 rust/crates/format/src/batch_ipc/slice.rs	rebuild_scalar	shell	rebuilds the Boolean buffer only when bitmap cleanup returns a replacement
@@ -17504,7 +17502,7 @@ rust/crates/format/src/batch_ipc/slice.rs	reserve	shell	maps the memory extensio
 rust/crates/format/src/batch_ipc/slice.rs	restore_nulls	shell	applies the optional replacement validity buffer through Arrow
 rust/crates/format/src/batch_ipc/slice.rs	run_ends	shell	selects physical runs and applies slice_step reuse or run_ends_within rebasing
 rust/crates/format/src/batch_ipc/slice.rs	scalar	shell	passes a clean scalar slice to rebuild_scalar
-rust/crates/format/src/batch_ipc/slice.rs	scalar_padding	shell	dispatches scalar padding checks by Arrow storage type
+rust/crates/format/src/batch_ipc/slice.rs	scalar_padding	shell	Dispatches null padding checks by Arrow storage type to clear_bit, empty_value or empty_slot.
 rust/crates/format/src/batch_ipc/slice.rs	slice	shell	checks slice_step bounds and dispatches to the Arrow layout builder
 rust/crates/format/src/batch_ipc/slice.rs	structure	shell	checks padding and recursively slices each struct child
 rust/crates/format/src/batch_ipc/slice.rs	trim_bitmap_padding	shell	copies the span selected by partial_bitmap_span with the cleaned last byte
