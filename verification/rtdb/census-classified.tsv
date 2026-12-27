@@ -30260,7 +30260,7 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	reconcile_keeper_ind
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	register_keeper_journal	shell	reads the registration or creates it open; a lost create reads the one that won
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	registration	shell	reads the register that must be there
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	release_of	shell	names the segment and the pool of a parsed key, and refuses another kind
-rust/crates/reclaim-ledger/src/collection/keeper_release.rs	release_own_log	shell	hands the installed segments over, then retires the keys
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	release_own_log	shell	Resumes only a matching ended node through terminal_cursor_step, then settles keeper releases before clearing its cursor.
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	release_row_act	shell	carries out the act that release_row_run asks for
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	releases_sealed	shell	compares the registration with Sealed
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	remove_keeper_indexes	shell	removes the pool name before the database name
@@ -30306,8 +30306,9 @@ rust/crates/reclaim-ledger/src/collection/lost_cut.rs	end_at	shell	refuses a los
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	has_lost_cut	shell	reads the record and refuses another loss through is_of
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	is_of	shell	lost_cut_step::{same_loss_name,corroborates} decide
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	lost_cut	shell	reads one record
+rust/crates/reclaim-ledger/src/collection/lost_cut.rs	name_and_release_pins	shell	Uses pin_write_step and attempts a hold release only for an unchanged list or a replacement under the observed tag.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	record_lost_cut	shell	creates the record once and compares an occupied one through is_of
-rust/crates/reclaim-ledger/src/collection/lost_cut.rs	release_lost_pins	shell	names what the lineage still keeps by compare and swap, then releases it
+rust/crates/reclaim-ledger/src/collection/lost_cut.rs	release_lost_pins	shell	Joins the observed requests and retries a lost cut write before deciding the hold release.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	tagged_lost_cut	shell	reads one record with its tag
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	with	shell	joins two sets of ids; lost_cut_step::names_every_pin decides about completeness
 rust/crates/reclaim-ledger/src/collection/opening.rs	opened	shell	Collects the predecessor positions of both floors and the tail and active segments from the same writer opening (shells/registered-retained-roots.json).

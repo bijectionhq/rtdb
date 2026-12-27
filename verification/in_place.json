@@ -91228,6 +91228,7 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::awaits_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::corroborates": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+        "rtdb_reclaim_ledger::collection::lost_cut_step::pin_write_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::names_every_pin": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::object_names::all_may_go": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
@@ -91816,6 +91817,20 @@
           "find": "if rows == links || !overflow { return WindowStep::Complete; }",
           "replace": "if rows >= links || !overflow { return WindowStep::Complete; }",
           "defect": "Accepts unexamined competing names in a later window."
+        },
+        "lost_pins_skip_incomplete": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::pin_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "!same_ids || recorded != complete",
+          "replace": "!same_ids",
+          "defect": "Drops a loss of completeness when all retained ids match."
+        },
+        "lost_pins_skip_new_ids": {
+          "function": "rtdb_reclaim_ledger::collection::lost_cut_step::pin_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "!same_ids || recorded != complete",
+          "replace": "recorded != complete",
+          "defect": "Releases new pins without recording their ids."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

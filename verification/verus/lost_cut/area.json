@@ -11,6 +11,7 @@
     "proof::lost_cut_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::lost_cut_step::corroborates": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::lost_cut_step::awaits_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+    "proof::lost_cut_step::pin_write_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::lost_cut_step::names_every_pin": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
     "proof::laws::an_opening_checks_the_version_beside_the_position": "verification/verus/lost_cut/laws.rs",
     "proof::laws::only_a_loss_waits_and_only_for_its_cut": "verification/verus/lost_cut/laws.rs",

@@ -22,7 +22,7 @@ use bytes::Bytes;
 use logkeeper_contract::Refusal;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
-use rtdb_lineage::lineage::{fork_fence::HoldRuling, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}};
+use rtdb_lineage::lineage::{fork_fence::HoldRuling, unconfirmed_holds::{HoldRelease, SeenHolds, UnconfirmedHolds}};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_unit_store::publication::ending::{self, EndMark};
 use rtdb_value::coord::Version;
@@ -165,15 +165,21 @@ impl CollectionRecords<'_> {
             let seen = UnconfirmedHolds::seen(self.store, database).await?;
             if seen.is_final() { return Ok(()); }
             let Some((cut, tag)) = self.tagged_lost_cut(database).await? else { return Ok(()) };
-            let (kept, readable) = seen.lost_requests();
-            let named = LostCut { pins_lost: cut.pins_lost.with(kept, readable), ..cut.clone() };
-            if named != cut {
-                let key = CollectionKey::LostCut { database }.encode()?;
-                if !matches!(self.store.replace(&key, &tag, named.encode()?).await?, ReplaceOutcome::Replaced(_)) { continue; }
-            }
-            let Some(release) = HoldRelease::decide(seen, HoldRuling::Decided { current: true }) else { return Ok(()) };
-            if UnconfirmedHolds::decide(self.store, release).await? { return Ok(()); }
+            if self.name_and_release_pins(seen, cut, tag).await? { return Ok(()); }
         }
+    }
+
+    async fn name_and_release_pins(&self, seen: SeenHolds, cut: LostCut, tag: Tag) -> Result<bool> {
+        let (kept, readable) = seen.lost_requests();
+        let prior = &cut.pins_lost;
+        let pins = prior.with(kept, readable);
+        if step::pin_write_step(prior.pin_ids == pins.pin_ids, prior.complete, pins.complete) {
+            let key = CollectionKey::LostCut { database: cut.database }.encode()?;
+            let named = LostCut { pins_lost: pins, ..cut };
+            if !matches!(self.store.replace(&key, &tag, named.encode()?).await?, ReplaceOutcome::Replaced(_)) { return Ok(false); }
+        }
+        let Some(release) = HoldRelease::decide(seen, HoldRuling::Decided { current: true }) else { return Ok(true) };
+        UnconfirmedHolds::decide(self.store, release).await
     }
 
     /// Whether `ended` is a declared loss whose cut is not recorded yet. Until then nothing of the database goes. The first

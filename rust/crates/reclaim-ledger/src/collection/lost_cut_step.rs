@@ -56,3 +56,24 @@ pub(super) fn awaits_cut(lost: bool, recorded: bool) -> bool { lost && !recorded
 pub(super) fn names_every_pin(recorded: bool, readable: bool, named: usize, capacity: usize) -> bool {
     recorded && readable && named <= capacity
 }
+
+/// Joining requests can change the completeness of a bounded list even if all retained ids are unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (same_ids && recorded == complete),
+))]
+pub(super) fn pin_write_step(same_ids: bool, recorded: bool, complete: bool) -> bool {
+    !same_ids || recorded != complete
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::pin_write_step;
+
+    #[test]
+    fn unchanged_ids_still_need_a_write_when_the_list_becomes_incomplete() {
+        assert!(pin_write_step(true, true, false));
+        assert!(pin_write_step(false, false, false));
+        assert!(!pin_write_step(true, true, true));
+        assert!(!pin_write_step(true, false, false));
+    }
+}

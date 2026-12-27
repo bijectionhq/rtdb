@@ -595,9 +595,9 @@ impl CollectionRecords<'_> {
         if self.register_keeper_journal(database).await? == Registration::Open {
             let ended = self.take_over_installed(log, ended).await?;
             let scope = KeySweepScope::EndedNode { node: Uuid::from_u128(node.0) };
-            let saved = observed.as_ref().map(|(cursor, _)| cursor).filter(|cursor| cursor.scope == scope);
-            let after = saved.and_then(|cursor| cursor.after).map(|id| SegmentId(id.as_u128()));
-            let prior_work = saved.is_some_and(|cursor| cursor.saw_work);
+            let saved = observed.as_ref().map(|(cursor, _)| (cursor.scope == scope, cursor.after, cursor.saw_work));
+            let (after, prior_work) = super::key_step::terminal_cursor_step(saved);
+            let after = after.map(|id| SegmentId(id.as_u128()));
             let mut attempted = after;
             let progress = log.retire_remaining_keys(&ended, &mut attempted, prior_work).await;
             match progress {
