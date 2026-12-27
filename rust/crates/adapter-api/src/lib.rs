@@ -35,6 +35,9 @@ pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
 
     pub mod tables {
+        #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+        mod causes_w50_step;
+
         include!("data_rules.rs");
         include!("causes.rs");
 

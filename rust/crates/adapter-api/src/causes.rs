@@ -56,11 +56,6 @@ pub mod pool_not_empty {
     pub enum Kind { Unspecified = 0, Route = 1, Attach = 2, Timer = 3, Segments = 4 }
 }
 
-// This file is included directly into v1::tables. Keep the module at its crate path.
-#[path = r"v1/tables/causes_w50_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod causes_w50_step;
-
 // Only the wire has an unspecified class. All other names must match in both directions.
 macro_rules! refusal_class {
     ($value:expr, $from:ident => $to:ident $(, $other:pat => $answer:expr)?) => {
