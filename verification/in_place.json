@@ -123899,6 +123899,7 @@
         "rtdb_writer::pipeline::seat::seat_step::needs_reseal_flags": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::parked_drop_is_current": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+        "rtdb_writer::pipeline::seat::seat_step::reader_head": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
         "rtdb_writer::pipeline::seat::seat_w42_step::settle_suffix": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
         "rtdb_writer::pipeline::seat::tenure_step::fence_sent": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
         "rtdb_writer::pipeline::seat::tenure_step::next_cause": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
@@ -124450,6 +124451,7 @@
         "rtdb_writer::recovery::recovery_step::parked_root_missing": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_step::same_version": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_step::sweeps_covered": "rust/crates/writer/src/recovery/recovery_step.rs",
+        "rtdb_writer::recovery::recovery_step::wake_evidence": "rust/crates/writer/src/recovery/recovery_step.rs",
         "rtdb_writer::recovery::recovery_w33_step::unheld": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
         "rtdb_writer::recovery::recovery_w41_step::proven_root": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
         "rtdb_writer::recovery::recovery_w41_step::walk_refusal": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
@@ -128819,6 +128821,13 @@
           "replace": "    segment && start\n}",
           "defect": "Accept a gap in a page whose keys would be punctured."
         },
+        "writer_reader_head": {
+          "function": "rtdb_writer::pipeline::seat::seat_step::reader_head",
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "Some(true) => ReaderHead::Split,",
+          "replace": "Some(true) => ReaderHead::Gone,",
+          "defect": "Loses the split response on a head with children."
+        },
         "writer_rebase_locally_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::rebase_locally",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
@@ -128978,6 +128987,13 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
           "find": "cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0",
           "replace": "cut.database.same(self.cut.database) && self.cut.version.0 <= cut.version.0"
+        },
+        "writer_wake_evidence": {
+          "function": "rtdb_writer::recovery::recovery_step::wake_evidence",
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "    matches!(verified, Some(true))",
+          "replace": "    verified.is_some()",
+          "defect": "Opens a wake checkpoint whose seal failed verification."
         },
         "writer_wave_capacity_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity",

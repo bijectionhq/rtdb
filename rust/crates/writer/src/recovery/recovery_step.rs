@@ -141,3 +141,9 @@ pub(super) fn checkpoint_named(root: bool, reference: Option<bool>) -> bool {
         None => false,
     }
 }
+
+/// Only a sealed checkpoint yields a verification result.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> verified == Some(true)))]
+pub(super) fn wake_evidence(verified: Option<bool>) -> bool {
+    matches!(verified, Some(true))
+}

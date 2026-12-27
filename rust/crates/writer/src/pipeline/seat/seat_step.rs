@@ -81,3 +81,20 @@ pub fn birth_filter_consistent(has_opening: bool, has_staged: bool) -> bool {
 pub fn empty_birth_needs_put(is_empty_cold: bool, unwritten: bool) -> bool {
     is_empty_cold && unwritten
 }
+
+/// A reader distinguishes a split from all other reasons a database ended.
+#[derive(Clone, Copy)]
+pub(super) enum ReaderHead { Live, Split, Gone }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Live <==> split == None,
+    out is Split <==> split == Some(true),
+    out is Gone <==> split == Some(false),
+))]
+pub(super) fn reader_head(split: Option<bool>) -> ReaderHead {
+    match split {
+        None => ReaderHead::Live,
+        Some(true) => ReaderHead::Split,
+        Some(false) => ReaderHead::Gone,
+    }
+}

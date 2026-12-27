@@ -116,7 +116,8 @@
     "proof::laws::predecessor_through_and_unchanged_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::entry_rows_owed_edep_and_orphan_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::progress_disposal_and_counter_sound": "verification/verus/w10_wte_steps/laws.rs",
-    "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs"
+    "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::seat_step::reader_head": "rust/crates/writer/src/pipeline/seat/seat_step.rs"
   },
   "controls": {
     "tx_home_counter": {
@@ -1679,6 +1680,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
           "function": "interest_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_reader_head": {
+      "defect": "Loses the split response on a head with children.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "Some(true) => ReaderHead::Split,",
+          "replace": "Some(true) => ReaderHead::Gone,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "reader_head",
           "category": "postcondition not satisfied"
         }
       ]

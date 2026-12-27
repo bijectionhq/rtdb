@@ -43776,6 +43776,7 @@ rust/crates/writer/src/pipeline/seat.rs	look	shell	thin seat-lifecycle wrapper d
 rust/crates/writer/src/pipeline/seat.rs	needs_reseal	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	observe_head	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	occupy	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	open_reader	shell	Opens the selected live or parked root, seats the requested walk and hydrates through the bound chosen by resolve_reader_through.
 rust/crates/writer/src/pipeline/seat.rs	open_seat	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	open_terminal_reader	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	open_writer_with_grant	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
@@ -43790,6 +43791,7 @@ rust/crates/writer/src/pipeline/seat.rs	reader_recorded_cut	shell	thin seat-life
 rust/crates/writer/src/pipeline/seat.rs	ready_mut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	reoccupy	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	replace_passed_root	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	require_reader_head	shell	Projects the decoded end into reader_head and maps its verdict to the split or gone anomaly.
 rust/crates/writer/src/pipeline/seat.rs	require_replay_from	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	reseal_forced	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	resolve_reader_through	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
@@ -44777,10 +44779,13 @@ rust/crates/writer/src/recovery.rs	kept	shell	asks the keepers for the last reco
 rust/crates/writer/src/recovery.rs	last	shell	names the last record that Held carries
 rust/crates/writer/src/recovery.rs	look	shell	walks for reading and hands the ends to covers, before_seal and look_through
 rust/crates/writer/src/recovery.rs	lost_walk	shell	one fixed anomaly
+rust/crates/writer/src/recovery.rs	missing_walk_root	shell	Constructs the typed missing root anomaly.
 rust/crates/writer/src/recovery.rs	names	shell	compares the parts of a genesis with an image for names_position, birth_named and checkpoint_named
 rust/crates/writer/src/recovery.rs	newest_rooted	shell	reads back the newest root of the segment and gives each refusal its anomaly
 rust/crates/writer/src/recovery.rs	proven_unless_replaced	shell	recovery_w41_step::proven_root decides; names the refusal of an absent object
+rust/crates/writer/src/recovery.rs	read_walk_root	shell	Reads the checkpoint object and translates an absent parked root only as directed by parked_root_missing.
 rust/crates/writer/src/recovery.rs	require_sealable	shell	gives each verdict of before_seal its anomaly
+rust/crates/writer/src/recovery.rs	require_walk_root	shell	Verifies the checkpoint seal and image and translates wake_evidence, admits_replay, overtaken and known_other refusals.
 rust/crates/writer/src/recovery.rs	reseal	shell	hands the newest published checkpoint to the seal and keeps the capability unless the head moved
 rust/crates/writer/src/recovery.rs	root_damaged	shell	writes the anomaly of a damaged root, or keeps the refusal of another encoder
 rust/crates/writer/src/recovery.rs	segment	shell	names the segment of the writer, or the one that the look holds under this id
@@ -44794,7 +44799,10 @@ rust/crates/writer/src/recovery.rs	walk	shell	passes the call on without a limit
 rust/crates/writer/src/recovery.rs	walk_by	shell	yields under an injected fault and walks in the mode of a writer
 rust/crates/writer/src/recovery.rs	walk_covered_predecessors	shell	drives older_run over its port and gives each refusal its anomaly
 rust/crates/writer/src/recovery.rs	walk_for_read	shell	passes the call on in the mode of a reader
+rust/crates/writer/src/recovery.rs	walk_from	shell	Follows the step selected by next, validates its image, runs the covered sweep for the requested mode and opens the fenced tail.
+rust/crates/writer/src/recovery.rs	walk_older	shell	Reuses a seen predecessor or reads it, routes read errors through walk_refusal and extends the checked fenced tail.
 rust/crates/writer/src/recovery.rs	walk_recorded	shell	passes the call on in the mode of the recorded prefix
+rust/crates/writer/src/recovery.rs	walk_step	shell	Projects the genesis link and listed image into known_other and next.
 rust/crates/writer/src/recovery.rs	walk_through	shell	passes the call on without a look
 rust/crates/writer/src/recovery.rs	walk_through_for_read	shell	passes the call on in the mode of a reader
 rust/crates/writer/src/recovery.rs	walk_through_mode	shell	lists the newest base, walks from it, and reports a damaged root where nothing_stands_in says so

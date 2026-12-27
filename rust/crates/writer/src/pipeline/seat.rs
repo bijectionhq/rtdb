@@ -571,6 +571,16 @@ impl WriterCore {
 }
 
 impl SeatLifecycle<'_> {
+    fn require_reader_head(head: &Versioned<Head>) -> Result<()> {
+        use seat_step::ReaderHead;
+        let end = rtdb_log::ended::head_end(head).map_err(log_anomaly)?;
+        match seat_step::reader_head(end.map(|reason| matches!(reason, rtdb_log::ended::HeadEnd::Split { .. }))) {
+            ReaderHead::Live => Ok(()),
+            ReaderHead::Split => Err(Anomaly::ended()),
+            ReaderHead::Gone => Err(Anomaly::gone("The database has ended")),
+        }
+    }
+
     async fn reader_recorded_cut(log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_log::scoped_head::RecordedCut>> {
         if matches!(head.value, Head::Sealed { .. }) && let Some(registers) = log.scoped_heads() {
             let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
@@ -622,11 +632,7 @@ impl SeatLifecycle<'_> {
         &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
         read_head: ReadHead,
     ) -> Result<()> {
-        match rtdb_log::ended::head_end(&head).map_err(log_anomaly)? {
-            Some(rtdb_log::ended::HeadEnd::Split { .. }) => return Err(Anomaly::ended()),
-            Some(_) => return Err(Anomaly::gone("The database has ended")),
-            None => {}
-        }
+        Self::require_reader_head(&head)?;
         let recorded_cut = Self::reader_recorded_cut(&log, &head).await?;
         let database = &mut *self.database;
         let parked = database.parked_image(&log, &head).await?;

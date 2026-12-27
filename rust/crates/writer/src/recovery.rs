@@ -405,85 +405,109 @@ fn undescribed_predecessor() -> Anomaly {
     Anomaly::from_code(crate::errors::GENESIS_MISSING, "A segment's predecessor has no readable genesis")
 }
 
+fn walk_step(segment: &SegmentRef, newest: Option<&ColdImage>, through: Option<Lsn>) -> Step {
+    let end = segment.genesis.predecessor_end();
+    let predecessor = &segment.genesis.predecessor;
+    let other = recovery_step::known_other(newest.and_then(|image| names(predecessor, image)));
+    let link = match predecessor {
+        Predecessor::Segment { .. } => Link::Segment,
+        Predecessor::Checkpoint(cp) => Link::Parked(cp.through.0),
+        Predecessor::Empty { .. } => Link::Birth,
+    };
+    step::next(end.0, newest.map(|image| image.through.0), link, through.map(|limit| limit.0), other)
+}
+
+fn missing_walk_root() -> Anomaly {
+    Anomaly::from_code(crate::errors::ROOT_MISSING, "The root a genesis continues has no root object")
+}
+
+async fn read_walk_root(log: &DatabaseLog, store: &UnitStore, cp: &Checkpoint, listed: Option<u64>, end: Lsn) -> Result<ColdImage> {
+    match object_at(store, log.database(), cp.through, RootNamed::Cut(&checkpoint_cut(cp))).await {
+        Ok(image) => Ok(image),
+        Err(error) if recovery_step::parked_root_missing(listed, end.0, error.is(&Kind::NotFound(NotFoundKind::MissingObject))) => {
+            Err(missing_walk_root())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn walk_older(
+    log: &DatabaseLog, segment: &SegmentRef, way: Option<&Way>, tail: &mut FencedTail<SegmentRef>,
+) -> Result<SegmentRef> {
+    let predecessor = &segment.genesis.predecessor;
+    let seen = match predecessor {
+        Predecessor::Segment { id, .. } => way.and_then(|way| way.segment(*id)),
+        Predecessor::Checkpoint(_) | Predecessor::Empty { .. } => None,
+    };
+    let older = match seen {
+        Some(older) => older.clone(),
+        None => match log.segments().as_ref().predecessor(segment).await {
+            Ok(Some(older)) => older,
+            Ok(None) => return Err(undescribed_predecessor()),
+            Err(error) => {
+                let failed = unheld(&error) == Unheld::Failed;
+                return Err(recovery_w41_step::walk_refusal(failed, log_anomaly(error), undescribed_predecessor()));
+            }
+        },
+    };
+    let end = check_predecessor(log, segment, &older)?;
+    extend_tail(tail, &older, end)?;
+    Ok(older)
+}
+
+fn require_walk_root(log: &DatabaseLog, segment: &SegmentRef, image: &ColdImage, through: Option<Lsn>) -> Result<()> {
+    let predecessor = &segment.genesis.predecessor;
+    if let Predecessor::Checkpoint(cp) = predecessor {
+        let evidence = match cp.evidence {
+            logkeeper_contract::CheckpointEvidence::Sealed { .. } => Some(cp.verify_evidence(log.verifier.as_ref()).is_ok()),
+            logkeeper_contract::CheckpointEvidence::Committed { .. } => None,
+        };
+        if !recovery_step::wake_evidence(evidence) {
+            return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The wake checkpoint failed verification")));
+        }
+    }
+    check_replay_base(log, image)?;
+    let owner = image.basis.own_checkpoint().map(|cp| (cp.genesis().id(), cp.through));
+    if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {
+        // A successor can publish between the head read and an unbounded listing.
+        if recovery_step::overtaken(through.is_some(), owner.map(|(id, at)| (id == segment.id, at.0)), image.through.0) {
+            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another segment published beyond the observed replay head"));
+        }
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The replay image skips positions outside its segment"));
+    }
+    check_fenced_image(log, &segment.genesis, image)?;
+    if recovery_step::known_other(names(predecessor, image)) {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
+    }
+    Ok(())
+}
+
 /// Walks down from `current` to `newest`, the newest root that a replay can start from. Each step proves that the log
 /// below the walked segments joins them, so an older root answers for a newer one only where no record between is gone.
 async fn walk_from(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode, newest: Option<ColdImage>,
     way: Option<&Way>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    let reads = log.segments().as_ref();
-    let verifier = log.verifier.as_ref();
     let mut tail = FencedTail::below(current.genesis.base.0);
     let mut segment = current.clone();
     let root = loop {
-        let end = segment.genesis.predecessor_end();
-        let predecessor = &segment.genesis.predecessor;
-        let listed = newest.as_ref().map(|image| image.through.0);
-        let other = recovery_step::known_other(newest.as_ref().and_then(|image| names(predecessor, image)));
-        let link = match predecessor {
-            Predecessor::Segment { .. } => Link::Segment,
-            Predecessor::Checkpoint(cp) => Link::Parked(cp.through.0),
-            Predecessor::Empty { .. } => Link::Birth,
-        };
+        let next = walk_step(&segment, newest.as_ref(), through);
         // A database's birth root carries its window, so only its root object, written before its first append, can stand
         // for it.
-        let missing = || Anomaly::from_code(crate::errors::ROOT_MISSING, "The root a genesis continues has no root object");
         let parked;
-        let image = match (step::next(end.0, listed, link, through.map(|limit| limit.0), other), &newest, predecessor) {
+        let image = match (next, &newest, &segment.genesis.predecessor) {
             (Step::Open, Some(image), _) => image,
             (Step::ReadParked, _, Predecessor::Checkpoint(cp)) => {
-                match object_at(store, log.database(), cp.through, RootNamed::Cut(&checkpoint_cut(cp))).await {
-                    Ok(image) => parked = image,
-                    Err(error) if recovery_step::parked_root_missing(listed, end.0, error.is(&Kind::NotFound(NotFoundKind::MissingObject))) => {
-                        return Err(missing());
-                    }
-                    Err(error) => return Err(error),
-                }
+                parked = read_walk_root(log, store, cp, newest.as_ref().map(|root| root.through.0), segment.genesis.predecessor_end()).await?;
                 &parked
             }
             (Step::WalkOlder, ..) => {
-                let seen = match predecessor {
-                    Predecessor::Segment { id, .. } => way.and_then(|way| way.segment(*id)),
-                    _ => None,
-                };
-                let older = match seen {
-                    Some(older) => older.clone(),
-                    None => match reads.predecessor(&segment).await {
-                        Ok(Some(older)) => older,
-                        Ok(None) => return Err(undescribed_predecessor()),
-                        Err(error) => {
-                            let failed = unheld(&error) == Unheld::Failed;
-                            return Err(recovery_w41_step::walk_refusal(failed, log_anomaly(error), undescribed_predecessor()));
-                        }
-                    },
-                };
-                let end = check_predecessor(log, &segment, &older)?;
-                extend_tail(&mut tail, &older, end)?;
-                segment = older;
+                segment = walk_older(log, &segment, way, &mut tail).await?;
                 continue;
             }
-            (Step::Open | Step::ReadParked | Step::Missing, ..) => return Err(missing()),
+            (Step::Open | Step::ReadParked | Step::Missing, ..) => return Err(missing_walk_root()),
         };
-        if let Predecessor::Checkpoint(cp) = predecessor {
-            if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
-                || cp.verify_evidence(verifier).is_err()
-            {
-                return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The wake checkpoint failed verification")));
-            }
-        }
-        check_replay_base(log, image)?;
-        let owner = image.basis.own_checkpoint().map(|cp| (cp.genesis().id(), cp.through));
-        if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {
-            // A successor can publish between the head read and an unbounded listing.
-            if recovery_step::overtaken(through.is_some(), owner.map(|(id, at)| (id == segment.id, at.0)), image.through.0) {
-                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another segment published beyond the observed replay head"));
-            }
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The replay image skips positions outside its segment"));
-        }
-        check_fenced_image(log, &segment.genesis, image)?;
-        if recovery_step::known_other(names(predecessor, image)) {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
-        }
+        require_walk_root(log, &segment, image, through)?;
         if recovery_step::sweeps_covered(mode) {
             walk_covered_predecessors(log, store, &segment, Some(&mut tail)).await?;
         }
