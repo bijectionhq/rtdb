@@ -3891,12 +3891,12 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-scan",
  "rtdb-resolve",
- "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-session",
  "rtdb-sql-indexes",
  "rtdb-tx",
  "rtdb-value",
+ "rtdb-xtql",
  "tracing",
 ]
 
@@ -4001,6 +4001,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-sql",
  "rtdb-value",
+ "rtdb-xtql",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5128,7 +5129,6 @@ dependencies = [
  "rtdb-sql-syntax",
  "rtdb-text",
  "rtdb-value",
- "rtdb-xtql",
  "serde_json",
  "stacker",
 ]
@@ -5446,7 +5446,6 @@ dependencies = [
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
- "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-tx",

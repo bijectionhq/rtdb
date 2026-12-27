@@ -48,7 +48,7 @@ pub use batch::{
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::{Catalog, PreparedStatement};
+use rtdb_plan::{Catalog, EmbeddedLanguage, PreparedStatement};
 use rtdb_value::{error::Result, logical::LogicalType};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,14 +78,15 @@ impl Default for PrepareOptions {
 /// The schema that a write makes its table in where it names none.
 pub fn written_schema(search_path: &[String]) -> &str { search_path.first().map_or("public", String::as_str) }
 
-/// Prepares source under the caller's memory budget.
+/// Prepares source under the caller's memory budget. A query of another language in it is read as `embedded`.
 pub fn prepare_in(
     sql: &str,
+    embedded: &dyn EmbeddedLanguage,
     catalog: &dyn Catalog,
     options: &PrepareOptions,
     memory: &Arc<MemoryBudget>,
 ) -> Result<PreparedStatement> {
-    let mut statements = parse::parse_in(sql, memory)?;
+    let mut statements = parse::parse_in(sql, embedded, memory)?;
     if !sql_step::single_prepared_statement_ok(statements.len()) {
         return Err(rtdb_value::error::Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, "A prepared statement must contain exactly one SQL statement"));
     }
@@ -117,7 +118,7 @@ mod owner_tests {
     fn regexp_replace_binds_as_an_ordinary_call() {
         let sql = "SELECT regexp_replace('abc', 'a', 'x')";
         let memory = MemoryBudget::new(1 << 20);
-        let prepared = prepare_in(sql, &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap();
+        let prepared = prepare_in(sql, &rtdb_xtql::Xtql, &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap();
         let rtdb_plan::Statement::Query(relation) = prepared.statement else {
             panic!("expected query")
         };

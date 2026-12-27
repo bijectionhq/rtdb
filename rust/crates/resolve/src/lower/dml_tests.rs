@@ -62,7 +62,7 @@ fn patch_all_valid_time_is_rejected() {
         assert_eq!(error.code.name, "rtdb.sql/sql-error");
         assert_eq!(error.message.as_deref(), Some("Invalid temporal clause for RECORDS"));
     }
-    assert!(rtdb_sql::parse_in("SELECT * FROM docs FOR ALL VALID_TIME", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
+    assert!(rtdb_sql::parse_in("SELECT * FROM docs FOR ALL VALID_TIME", &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
 }
 
 fn lower_sql(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Lowered> {
@@ -70,7 +70,7 @@ fn lower_sql(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::Pr
 }
 
 fn lower_sql_in(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions, memory: &Arc<MemoryBudget>) -> rtdb_value::error::Result<Lowered> {
-    dml::statement(rtdb_sql::prepare_in(sql, catalog, options, memory)?.statement)
+    dml::statement(rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, memory)?.statement)
 }
 
 /// The catalog the binding tests bind against: `public` tables of four typed columns.

@@ -18,7 +18,7 @@ async fn first(source: &str, arguments: Vec<Value>) -> Result<Value> {
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
     let options = PrepareOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).enumerate().collect(), ..PrepareOptions::default() };
-    let statement = rtdb_sql::prepare_in(source, &context.catalog, &options, &memory)?.statement;
+    let statement = rtdb_sql::prepare_in(source, &rtdb_xtql::Xtql, &context.catalog, &options, &memory)?.statement;
     let Statement::Query(relation) = statement else { panic!("expected query") };
     let mut cursor = PreparedQuery::new(relation)?.execute(context, arguments).await?;
     let batch = cursor.next_batch().await?.unwrap();

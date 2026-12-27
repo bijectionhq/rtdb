@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{QuerySettings, SettingValue, SourceSpan};
+use rtdb_plan::{EmbeddedLanguage, EmbeddedQuery, QuerySettings, SettingValue, SourceSpan};
 use rtdb_sql_syntax::{Lexer, ParseBudget, ParseError, Punct, Span, Token, TokenKind, ast, parse_tokens_statement};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -17,7 +17,7 @@ use crate::syntax_walk::{SyntaxReader, read_statement};
 #[derive(Clone, Debug)]
 pub(crate) struct InlineXtql {
     pub span: Span,
-    pub query: rtdb_xtql::Query,
+    pub query: Arc<dyn EmbeddedQuery>,
     pub parameters: Vec<usize>,
     _metadata: Arc<MemoryReservation>,
 }
@@ -102,14 +102,14 @@ impl<'input> StatementSyntaxBatch<'input> {
         self.statements.iter().map(|statement| statement.syntax.tree.row_use()).fold(RowUse::default(), RowUse::and)
     }
 
-    pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
+    pub fn resolve_in(self, embedded: &dyn EmbeddedLanguage, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
         let _recheck = rtdb_buggify::buggify!("sql.parse.recheck_syntax_budget", 100_000);
         require_syntax_budget(&self.memory, memory)?;
-        self.resolve()
+        self.resolve(embedded)
     }
 
-    fn resolve(self) -> Result<Vec<ParsedStatement<'input>>> {
-        self.into_iter().map(StatementSyntax::resolve).collect()
+    fn resolve(self, embedded: &dyn EmbeddedLanguage) -> Result<Vec<ParsedStatement<'input>>> {
+        self.into_iter().map(|statement| statement.resolve(embedded)).collect()
     }
 }
 
@@ -123,8 +123,8 @@ impl<'input> IntoIterator for StatementSyntaxBatch<'input> {
 }
 
 impl<'input> StatementSyntax<'input> {
-    pub fn resolve(self) -> Result<ParsedStatement<'input>> {
-        self.syntax.resolve(self.memory)
+    pub fn resolve(self, embedded: &dyn EmbeddedLanguage) -> Result<ParsedStatement<'input>> {
+        self.syntax.resolve(embedded, self.memory)
     }
 }
 
@@ -142,13 +142,14 @@ impl<'input> DeferredStatementSyntax<'input> {
         RetainedStatementSyntax { span: self.span, tree: self.tree.with_source(source) }
     }
 
-    pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
-        self.resolve(Arc::clone(memory))
+    pub fn resolve_in(self, embedded: &dyn EmbeddedLanguage, memory: &Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
+        self.resolve(embedded, Arc::clone(memory))
     }
 
-    fn resolve(mut self, memory: Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
+    fn resolve(mut self, embedded: &dyn EmbeddedLanguage, memory: Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
         let mut resolver = OperandResolver {
             source: self.tree.source.input,
+            embedded,
             memory: &memory,
             next_anonymous: 0,
             count: 0,
@@ -464,9 +465,9 @@ fn extract_snapshot_selector(settings: &[ast::Setting]) -> Result<QuerySettings>
     })
 }
 
-/// Parses SQL syntax and charges reached inline XTQL metadata to `memory`.
-pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
-    parse_syntax_in(sql, memory)?.resolve()
+/// Parses SQL syntax, reads each embedded query as `embedded`, and charges its metadata to `memory`.
+pub fn parse_in<'input>(sql: &'input str, embedded: &dyn EmbeddedLanguage, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
+    parse_syntax_in(sql, memory)?.resolve(embedded)
 }
 
 /// Parses the surrounding SQL and carries the caller's budget into `StatementSyntaxBatch::resolve_in`.
@@ -796,6 +797,7 @@ fn assign_optional_slice_simple(
 
 struct OperandResolver<'a> {
     source: &'a str,
+    embedded: &'a dyn EmbeddedLanguage,
     memory: &'a Arc<MemoryBudget>,
     next_anonymous: usize,
     count: usize,
@@ -833,11 +835,8 @@ impl OperandResolver<'_> {
     }
 
     fn resolve_xtql(&mut self, xtql: &ast::EmbeddedXtql) -> Result<()> {
-        let credit = rtdb_budget::credit::Credit::with_chunk(self.memory, 0);
-        let query = rtdb_xtql::read_in(&xtql.text, &credit)
-            .and_then(|form| rtdb_xtql::parse_query_in(&form, self.memory))
-            .map_err(|err| located(err, xtql.literal_span))?;
-        let arity = match &query { rtdb_xtql::Query::Function { parameters, .. } => Some(parameters.len()), _ => None };
+        let query = self.embedded.read(&xtql.text, self.memory).map_err(|err| located(err, xtql.literal_span))?;
+        let arity = query.arity();
         let parameters = self.resolve_xtql_params(xtql, arity)?;
         let parameters = match parse_step::xtql_arity_verdict(arity, parameters.len()) {
             XtqlArityVerdict::NotFunction => Vec::new(),
@@ -852,7 +851,7 @@ impl OperandResolver<'_> {
                 return Err(located(Anomaly::from_code(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {expected} argument(s), got {}", parameters.len())), xtql.span));
             }
         };
-        let bytes = parse_step::xtql_metadata_bytes(std::mem::size_of::<InlineXtql>(), xtql.text.len(), std::mem::size_of_val(parameters.as_slice()));
+        let bytes = parse_step::xtql_metadata_bytes(std::mem::size_of::<InlineXtql>().saturating_add(query.node_bytes()), xtql.text.len(), std::mem::size_of_val(parameters.as_slice()));
         let metadata = self.memory.reserve(bytes).map_err(|error| located(error, xtql.literal_span))?;
         self.inline.push(InlineXtql { span: xtql.span, query, parameters, _metadata: metadata });
         Ok(())

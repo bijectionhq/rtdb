@@ -171,7 +171,7 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
     let memory = node.query_memory();
     let baseline = memory.used_bytes();
     let source = format!("SELECT '{}'; SELECT @", "é".repeat(64));
-    let expected = rtdb_sql::parse_in(&source, &rtdb_budget::memory::MemoryBudget::new(memory.limit_bytes())).unwrap_err();
+    let expected = rtdb_sql::parse_in(&source, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(memory.limit_bytes())).unwrap_err();
     assert_eq!(expected.code.name, "rtdb.sql/sql-error");
 
     let inline = "XTQL ($$(rel [{:v 7}] [v])$$)";

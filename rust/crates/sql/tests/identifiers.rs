@@ -187,7 +187,7 @@ fn delimited_identifier_recognition_uses_the_failing_source_token() {
         ("SELECT \"zip/code", "\"zip/"),
     ] {
         let memory = MemoryBudget::new(64 << 10);
-        let error = rtdb_sql::parse_in(source, &memory).unwrap_err();
+        let error = rtdb_sql::parse_in(source, &rtdb_xtql::Xtql, &memory).unwrap_err();
         let start = source.find(bad).unwrap();
         assert_eq!(error.code.name, "rtdb.sql/sql-error");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
@@ -227,7 +227,7 @@ fn quoted_query_names_and_control_names_retain_doubled_delimiters() {
 }
 
 fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
-    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 
 fn parse_control(source: &str, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<Option<rtdb_plan::ControlStatement>> {
@@ -235,5 +235,5 @@ fn parse_control(source: &str, options: &rtdb_sql::PrepareOptions) -> rtdb_value
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
-    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

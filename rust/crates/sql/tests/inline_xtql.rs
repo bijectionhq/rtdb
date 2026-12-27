@@ -149,10 +149,10 @@ fn surrounding_sql_syntax_precedes_inline_xtql_reader_errors() {
 
     let source = "XTQL $$($$; SELECT 7";
     let mut statements = parse_syntax_in(source, &memory).unwrap().into_iter();
-    let error = statements.next().unwrap().resolve().unwrap_err();
+    let error = statements.next().unwrap().resolve(&rtdb_xtql::Xtql).unwrap_err();
     assert_eq!(error.code.name, "xtql/edn-reader");
     assert_eq!(error.context["position"], serde_json::json!(source.find("$$").unwrap() + 1));
-    assert_eq!(statements.next().unwrap().resolve().unwrap().parameter_count(), 0);
+    assert_eq!(statements.next().unwrap().resolve(&rtdb_xtql::Xtql).unwrap().parameter_count(), 0);
     assert!(memory.peak_bytes() > 0);
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -189,7 +189,7 @@ fn numbered_parameter_values_are_checked_after_sql_grammar() {
     for parameter in ["$0", "$99999999999999999999999999"] {
         let source = format!("SELECT {parameter}");
         let syntax = parse_syntax_in(&source, &memory).unwrap().into_iter().next().unwrap();
-        let error = syntax.resolve().unwrap_err();
+        let error = syntax.resolve(&rtdb_xtql::Xtql).unwrap_err();
         assert_eq!(error.message.as_deref(), Some("SQL parameters use ? or a positive $n index"));
     }
 }
@@ -236,20 +236,20 @@ fn inline_xtql_charges_syntax_before_argument_validation_and_releases_metadata()
     let denied = MemoryBudget::new(0);
 
     let memory = MemoryBudget::new(1 << 20);
-    let error = rtdb_sql::parse_in(&invalid, &memory).unwrap_err();
+    let error = rtdb_sql::parse_in(&invalid, &rtdb_xtql::Xtql, &memory).unwrap_err();
     assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("XTQL arguments must be SQL parameters"));
     assert_eq!(error.context["position"], serde_json::json!(invalid.find('1').unwrap() + 1));
-    assert_eq!(rtdb_sql::prepare_in(&invalid, &context.catalog, &options, &memory).unwrap_err(), error);
+    assert_eq!(rtdb_sql::prepare_in(&invalid, &rtdb_xtql::Xtql, &context.catalog, &options, &memory).unwrap_err(), error);
 
-    let error = rtdb_sql::parse_in(&valid, &denied).unwrap_err();
+    let error = rtdb_sql::parse_in(&valid, &rtdb_xtql::Xtql, &denied).unwrap_err();
     assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
-    assert_eq!(rtdb_sql::parse_in(&invalid, &denied).unwrap_err().code, error.code);
-    assert_eq!(rtdb_sql::prepare_in(&valid, &context.catalog, &options, &denied).unwrap_err(), error);
+    assert_eq!(rtdb_sql::parse_in(&invalid, &rtdb_xtql::Xtql, &denied).unwrap_err().code, error.code);
+    assert_eq!(rtdb_sql::prepare_in(&valid, &rtdb_xtql::Xtql, &context.catalog, &options, &denied).unwrap_err(), error);
     assert_eq!(denied.used_bytes(), 0);
 
     assert_eq!(memory.used_bytes(), 0);
-    let parsed = rtdb_sql::parse_in(&valid, &memory).unwrap();
+    let parsed = rtdb_sql::parse_in(&valid, &rtdb_xtql::Xtql, &memory).unwrap();
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].parameter_count(), 0);
     assert!(memory.used_bytes() > 0);
@@ -258,9 +258,9 @@ fn inline_xtql_charges_syntax_before_argument_validation_and_releases_metadata()
 }
 
 fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
-    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
-    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

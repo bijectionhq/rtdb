@@ -397,8 +397,10 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
 - `rtdb-plan` derives a bound plan's places and claim footprints using Foundation types including `rtdb-value::id::RowKeying`, with `rtdb-keys` used in its tests.
 - `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
-- `rtdb-sql` uses `rtdb-lang` for language definitions, `rtdb-plan` for plan binding and `rtdb-xtql` for embedded queries.
-- `rtdb-xtql` binds EDN forms using `rtdb-lang` and `rtdb-plan`.
+- `rtdb-sql` uses `rtdb-lang` for language definitions and `rtdb-plan` for plan binding.
+  It plans the queries that a statement embeds through the port `rtdb_plan::EmbeddedLanguage`, and only its tests link `rtdb-xtql`.
+- `rtdb-xtql` binds EDN forms using `rtdb-lang` and `rtdb-plan`, and implements that port.
+  `rtdb-session` passes it to the statements it prepares, and `rtdb-engine` passes it to `rtdb-resolve`.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
 - `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-index` for the signed sections that its capture port hands to a plug-in, `rtdb-columnar` for batch access and `rtdb-domain` for the expiry rule.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.

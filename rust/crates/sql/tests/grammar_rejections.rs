@@ -32,7 +32,7 @@ fn numbered_parameter_values_are_checked_after_sql_grammar() {
     for parameter in ["$0", "$99999999999999999999999999"] {
         let source = format!("SELECT {parameter}");
         let syntax = rtdb_sql::parse_syntax_in(&source, &memory).unwrap().into_iter().next().unwrap();
-        let error = syntax.resolve().unwrap_err();
+        let error = syntax.resolve(&rtdb_xtql::Xtql).unwrap_err();
         assert_eq!(error.message.as_deref(), Some("SQL parameters use ? or a positive $n index"));
     }
 }
@@ -51,7 +51,7 @@ fn constructs_outside_the_reference_grammar_report_syntax_errors() {
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
     let memory = MemoryBudget::new(64 << 20);
-    let error = prepare_in("SELECT TRIM(a, 'x') FROM docs", &Fixture, &PrepareOptions::default(), &memory).unwrap_err();
+    let error = prepare_in("SELECT TRIM(a, 'x') FROM docs", &rtdb_xtql::Xtql, &Fixture, &PrepareOptions::default(), &memory).unwrap_err();
     assert_eq!((error.category(), error.code.name), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -488,9 +488,9 @@ fn non_grammar_function_and_aggregate_forms_are_rejected() {
 }
 
 fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
-    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
-    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

@@ -20,7 +20,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
         let context = ResolveContext {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(), embedded: &rtdb_xtql::Xtql, side_indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
         };
@@ -57,7 +57,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
             "xtdb",
             BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(&context.storage), rtdb_query::open_source))])).unwrap();
         let query_context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(101), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &context.cancellation).unwrap();
-        let plan = rtdb_sql::prepare_in("SELECT _id,foo FROM docs ORDER BY _id", &query_context.catalog, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
+        let plan = rtdb_sql::prepare_in("SELECT _id,foo FROM docs ORDER BY _id", &rtdb_xtql::Xtql, &query_context.catalog, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
         let prepared = PreparedQuery::from_prepared(plan, &memory).unwrap();
         let mut cursor = prepared.execute(Arc::clone(&query_context), vec![]).await.unwrap();
         let mut rows = Vec::new();
@@ -96,7 +96,7 @@ async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
     let resolver = Arc::new(SqlResolve::new(ResolveContext {
         database: "xtdb".into(),
         storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
-        memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), embedded: &rtdb_xtql::Xtql, side_indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), execution_observer: None, tracer: None,
     }));
     for (sql, expected) in [
@@ -135,7 +135,7 @@ async fn a_placed_row_removed_and_put_again_is_removed_at_its_place() {
     let resolver = Arc::new(SqlResolve::new(ResolveContext {
         database: "xtdb".into(),
         storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
-        memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), embedded: &rtdb_xtql::Xtql, side_indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), execution_observer: None, tracer: None,
     }));
     let removed = [PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }];

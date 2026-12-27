@@ -112,7 +112,7 @@ USES = {
     'writer': 'maintenance recovery-proof tx',
     'erasure': 'maintenance',
     'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
-    'sql': 'lang plan xtql',
+    'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
     'plan': 'lang',
     'eval': 'lang plan',

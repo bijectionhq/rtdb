@@ -329,7 +329,7 @@ mod tests {
     fn syntax_lru_promotes_hits_and_evicts_least_recently_used_entry() {
         let memory = MemoryBudget::new(4 << 20);
         let retain = |sql: &str| {
-            let mut stmts = rtdb_sql::parse_in(sql, &memory).unwrap();
+            let mut stmts = rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &memory).unwrap();
             Arc::new(stmts.pop().unwrap().retain_read_syntax(&memory).unwrap())
         };
         let mut lru = SyntaxLru::default();

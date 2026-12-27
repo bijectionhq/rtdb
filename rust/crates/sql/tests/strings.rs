@@ -72,35 +72,35 @@ fn character_length_units_preserve_syntax_and_later_binding_errors() {
     for spelling in ["CHAR_LENGTH", "CHARACTER_LENGTH"] {
         for wrong_unit in ["BYTES", "\"OCTETS\"", "$1"] {
             let sql = format!("SELECT {spelling}('x' USING {wrong_unit})");
-            let error = rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
+            let error = rtdb_sql::parse_in(&sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
             assert_eq!(error.code.name, "rtdb.sql/sql-error");
             assert!(error.message.as_deref().is_some_and(|message| message.contains("CHARACTERS or OCTETS")), "{sql}: {error}");
         }
         for name in [format!("pg_catalog.{spelling}"), format!("\"{spelling}\"")] {
             let sql = format!("SELECT {name}('x')");
-            assert!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
+            assert!(rtdb_sql::parse_in(&sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
             let error = prepare(&sql, &context.catalog, &options).unwrap_err();
             assert!(error.message.as_deref().is_some_and(|message| message.contains("Unknown function:")), "{sql}: {error}");
             for units in ["CHARACTERS", "OCTETS"] {
                 let sql = format!("SELECT {name}('x' USING {units})");
-                assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
+                assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
             }
         }
         for argument in ["DISTINCT 'x'", "'x', 'y'", "'x' AS alias", "*"] {
             let sql = format!("SELECT {spelling}({argument} USING OCTETS)");
-            assert!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(), "{sql}");
+            assert!(rtdb_sql::parse_in(&sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(), "{sql}");
         }
         for null_treatment in ["IGNORE NULLS", "RESPECT NULLS"] {
             for unit in ["CHARACTERS", "OCTETS"] {
                 let sql = format!("SELECT {spelling}('x' USING {unit}) {null_treatment}");
-                assert!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(), "{sql}");
+                assert!(rtdb_sql::parse_in(&sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(), "{sql}");
             }
             let sql = format!("SELECT {spelling}('x') {null_treatment}");
             assert!(prepare(&sql, &context.catalog, &options).is_ok(), "{sql}");
         }
         for unit in ["octets", "Characters"] {
             let sql = format!("SELECT {spelling}('x' USING {unit})");
-            assert!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
+            assert!(rtdb_sql::parse_in(&sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
             let error = prepare(&sql, &context.catalog, &options).unwrap_err();
             assert_eq!(error.code.name, "rtdb.sql/illegal-arg");
             assert_eq!(error.message, Some(format!("No matching clause: {unit}")));
@@ -130,13 +130,13 @@ fn position_preserves_unit_spelling_through_binding() {
     }
     for units in ["octets", "Characters"] {
         let sql = format!("SELECT POSITION('a' IN 'ba' USING {units})");
-        assert!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
+        assert!(rtdb_sql::parse_in(&sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
         let error = prepare(&sql, &context.catalog, &options).unwrap_err();
         assert_eq!(error.code.name, "rtdb.sql/illegal-arg");
         assert_eq!(error.message.as_deref(), Some(format!("No matching clause: {units}").as_str()));
     }
     let sql = "SELECT POSITION('a' IN 'ba' USING \"OCTETS\")";
-    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error");
+    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error");
     let nested = "SELECT POSITION(CAST(POSITION('a' IN 'ba' USING Characters) AS TEXT) IN '1' USING octets)";
     let error = prepare(nested, &context.catalog, &options).unwrap_err();
     assert_eq!(error.message.as_deref(), Some("No matching clause: Characters"));
@@ -181,10 +181,11 @@ fn substring_and_overlay_units_require_a_complete_standard_operand_list() {
         "SELECT SUBSTRING('abc' FROM 2 USING other)",
         r#"SELECT OVERLAY('abc' PLACING 'x' FROM 2 USING "OCTETS")"#,
     ] {
-        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
     }
     let parsed = rtdb_sql::parse_in(
         "SELECT SUBSTRING(? FROM ? FOR ? USING OCTETS), OVERLAY(? PLACING ? FROM ? FOR ? USING CHARACTERS)",
+        &rtdb_xtql::Xtql,
         &rtdb_budget::memory::MemoryBudget::new(1 << 24),
     )
     .unwrap();
@@ -214,17 +215,17 @@ fn substring_bare_length_requires_a_separate_operand_after_explicit_from() {
         "SELECT SUBSTR('abc' FROM 2 1)",
         "SELECT OVERLAY('abc' PLACING 'x' FROM 2 1)",
     ] {
-        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
     }
     let parametric = "SELECT HISTOGRAM(0.5, 0.6)(x, y)";
-    assert_eq!(rtdb_sql::parse_in(parametric, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error");
+    assert_eq!(rtdb_sql::parse_in(parametric, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error");
     for sql in [
         "SELECT SUBSTRING('abc' FROM 2 FOR 1)",
         "SELECT SUBSTRING('abc' FROM 2)",
         "SELECT SUBSTRING('abc', 2, 1)",
         "SELECT SUBSTRING('abc' FROM 2 1)",
     ] {
-        assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
+        assert!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
     }
 }
 
@@ -232,9 +233,9 @@ fn substring_bare_length_requires_a_separate_operand_after_explicit_from() {
 fn substring_bare_length_gates_numeric_spelling_before_parsing_the_expression() {
     for length in ["1L", ".1", "1."] {
         let bare = format!("SELECT SUBSTRING('abc' FROM 2 {length})");
-        assert_eq!(rtdb_sql::parse_in(&bare, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{bare}");
+        assert_eq!(rtdb_sql::parse_in(&bare, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{bare}");
         let explicit = format!("SELECT SUBSTRING('abc' FROM 2 FOR {length})");
-        assert!(rtdb_sql::parse_in(&explicit, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{explicit}");
+        assert!(rtdb_sql::parse_in(&explicit, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{explicit}");
     }
 }
 
@@ -271,7 +272,7 @@ fn substring_without_from_requires_a_separate_start_and_excludes_commas() {
         "SELECT SUBSTR('abc' 2)",
         "SELECT OVERLAY('abc' PLACING 'x' 2)",
     ] {
-        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
     }
     for sql in [
         "SELECT SUBSTRING('abc')",
@@ -280,7 +281,7 @@ fn substring_without_from_requires_a_separate_start_and_excludes_commas() {
         "SELECT SUBSTRING('abc' 2 FOR 1)",
         "SELECT SUBSTRING('abc' 2 1)",
     ] {
-        assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
+        assert!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
     }
 }
 
@@ -365,7 +366,7 @@ fn position_retry_exhaustion_is_a_public_sql_error() {
     for _ in 0..16 {
         source = format!("POSITION({source} IN 'x' IN ('x'))");
     }
-    let error = rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
+    let error = rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
     assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert!(error.message.as_deref().is_some_and(|message| message.contains("POSITION cumulative parsing work limit exceeded")), "{error:?}");
 }
@@ -376,7 +377,7 @@ fn position_case_haystack_does_not_retry_its_predicates_as_separators() {
     for _ in 0..16 {
         source = format!("POSITION(CAST({source} AS VARCHAR) IN CASE WHEN 'x' IN ('x') THEN 'x' ELSE 'x' END)");
     }
-    rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
+    rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
 }
 
 #[tokio::test]
@@ -404,7 +405,7 @@ async fn struct_literal_keys_named_like_odbc_escapes_stay_struct_keys() {
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
-    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 
 #[tokio::test]

@@ -132,7 +132,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     let cancellation = CancellationToken::new();
     let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ScopeFilter::scoped(scope), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
     let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
-    let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &memory)?;
+    let prepared = rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, &context.catalog, &PrepareOptions::default(), &memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let footprint = cursor.text_statistics_footprint();
     Ok((cursor, footprint))
@@ -227,7 +227,7 @@ async fn a_new_statement_does_not_inherit_the_previous_text_footprint() -> Resul
     let (ranked, footprint) = open(&history(true)?, [1], "SELECT SEARCH_SCORE(body, 'report') FROM docs", true).await?;
     assert!(footprint.is_some());
     let context = Arc::clone(ranked.context());
-    let prepared = rtdb_sql::prepare_in("SELECT 1", &context.catalog, &PrepareOptions::default(), &context.memory)?;
+    let prepared = rtdb_sql::prepare_in("SELECT 1", &rtdb_xtql::Xtql, &context.catalog, &PrepareOptions::default(), &context.memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, &context.memory)?.execute(context, Vec::new()).await?;
     assert_eq!(cursor.text_statistics_footprint(), None);
     Ok(())
@@ -255,7 +255,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             };
             let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
-            let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
+            let prepared = rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, &catalog, &PrepareOptions::default(), &memory)?;
             let cancellation = CancellationToken::new();
             let settings = ReadSettings::at(SYSTEM, "UTC", rtdb_query::Asker::nobody(), ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
             let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;

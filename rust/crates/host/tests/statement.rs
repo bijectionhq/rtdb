@@ -888,7 +888,7 @@ fn programmatic_preparation_preserves_direct_parser_diagnostics() {
     let memory = MemoryBudget::new(64 << 20);
     let context = context(None, &memory);
     for source in ["SELECT 1 LIMIT ALL", "SELECT 1; SELEC 1", "SELECT 1 +"] {
-        let expected = rtdb_sql::parse_in(source, &memory).unwrap_err();
+        let expected = rtdb_sql::parse_in(source, &rtdb_xtql::Xtql, &memory).unwrap_err();
         assert_eq!(expected.code, SQL_ERROR, "{source}");
         assert!(expected.context.contains_key("span"), "{source}");
         let error = PreparedSql::prepare(source, &context, PrepareOptions::default()).err().unwrap();
@@ -921,7 +921,7 @@ fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
     assert_eq!(source_only.used_bytes(), 0);
 
     let funded = MemoryBudget::new(1 << 20);
-    let expected = rtdb_sql::parse_in(&source, &funded).unwrap_err();
+    let expected = rtdb_sql::parse_in(&source, &rtdb_xtql::Xtql, &funded).unwrap_err();
     assert_eq!(expected.code.name, "rtdb.sql/sql-error");
     assert_eq!(prepare(&context(None, &funded)).err().unwrap(), expected);
     assert!(funded.peak_bytes() > source_bytes);
@@ -976,7 +976,7 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
     let probe = MemoryBudget::new(1 << 20);
     let reached = rebound_context(&probe);
     let rebound_options = PrepareOptions { default_timezone: "America/New_York".into(), ..options };
-    let raw = rtdb_sql::prepare_in(source, &reached.catalog, &rebound_options, &probe).unwrap();
+    let raw = rtdb_sql::prepare_in(source, &rtdb_xtql::Xtql, &reached.catalog, &rebound_options, &probe).unwrap();
     let plan = rtdb_query::PreparedQuery::from_prepared(raw, &probe).unwrap();
     let plan_bytes = probe.used_bytes();
     let schema = plan.result_schema(reached.binding()).unwrap();
@@ -1019,7 +1019,7 @@ fn programmatic_and_postgres_preparation_keep_their_syntax_and_cancellation_orde
     let Err(postgres) = PreparedSql::prepare_typed(malformed, &context, Vec::new(), &[], true)
         else { panic!("typed source error"); };
     assert_eq!(programmatic.code.name, "rtdb/memory-budget-exceeded");
-    assert_eq!(postgres, rtdb_sql::parse_in(malformed, &memory).unwrap_err());
+    assert_eq!(postgres, rtdb_sql::parse_in(malformed, &rtdb_xtql::Xtql, &memory).unwrap_err());
     assert_eq!(postgres.code.name, "rtdb.sql/sql-error");
 
     context.cancellation.cancel();
@@ -1046,7 +1046,7 @@ fn postgres_dml_reuses_the_admitted_syntax_and_retains_the_exact_source() {
     let calls = [r#"(regexp-replace "abc" "a" "x")"#; 32].join(" ");
     let source = format!("-- original source\nINSERT INTO docs (_id, v) SELECT $1, v FROM (XTQL $$(-> (rel [{{}}] []) (return {{:v (coalesce {calls})}}))$$) AS src; ");
     let parse_probe = MemoryBudget::new(1 << 20);
-    let parsed = rtdb_sql::parse_in(&source, &parse_probe).unwrap();
+    let parsed = rtdb_sql::parse_in(&source, &rtdb_xtql::Xtql, &parse_probe).unwrap();
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].kind(), rtdb_sql::StatementKind::Dml);
     let parameter_count = parsed[0].parameter_count();
@@ -1133,7 +1133,7 @@ fn postgres_rejects_foreign_syntax_budget_even_for_empty_input() {
 
     let syntax = rtdb_sql::parse_syntax_in(raw, &origin).unwrap();
     let same_budget = Arc::clone(&origin);
-    let resolved = syntax.resolve_in(&same_budget).unwrap();
+    let resolved = syntax.resolve_in(&rtdb_xtql::Xtql, &same_budget).unwrap();
     assert!(origin.used_bytes() > 0);
     drop(resolved);
     assert_eq!(origin.used_bytes(), 0);

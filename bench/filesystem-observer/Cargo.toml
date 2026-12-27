@@ -15,6 +15,7 @@ sha2 = "0.10"
 rtdb-deploy = { path = "../../rust/crates/deploy" }
 rtdb-sql = { path = "../../rust/crates/sql", features = ["test-support"] }
 rtdb-plan = { path = "../../rust/crates/plan" }
+rtdb-xtql = { path = "../../rust/crates/xtql" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fuser = { version = "=0.16.0", default-features = false, features = ["abi-7-31"] }

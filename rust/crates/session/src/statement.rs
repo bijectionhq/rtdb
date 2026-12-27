@@ -313,7 +313,7 @@ impl PreparedSql {
     ) -> Result<Self> {
         let parse = || {
             let syntax = rtdb_sql::parse_syntax_in(source, context.memory)?;
-            exactly_one_statement(syntax.resolve_in(context.memory)?)
+            exactly_one_statement(syntax.resolve_in(&rtdb_xtql::Xtql, context.memory)?)
         };
         with_read_syntax(source, context, plans, parse, |parsed| {
             Self::prepare_typed_parsed(parsed?, context, search_path, parameter_hints, resolve_result_schema, plans)
@@ -328,7 +328,7 @@ impl PreparedSql {
         resolve_result_schema: bool,
     ) -> Result<Self> {
         let context = context.binding();
-        let parsed = exactly_one_statement(syntax.resolve_in(context.memory)?)?;
+        let parsed = exactly_one_statement(syntax.resolve_in(&rtdb_xtql::Xtql, context.memory)?)?;
         Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, None)
     }
 
@@ -340,7 +340,7 @@ impl PreparedSql {
         resolve_result_schema: bool,
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
-        let parsed = syntax.resolve_in(context.memory)?;
+        let parsed = syntax.resolve_in(&rtdb_xtql::Xtql, context.memory)?;
         let candidate = plans.filter(|plans| plans.can_keep_read_syntax(&parsed)).map(|_| parsed.clone());
         let prepared = Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, plans)?;
         if let (Some(plans), Some(candidate)) = (plans, candidate) {
@@ -1337,12 +1337,12 @@ fn read_setting_param_values(
 }
 
 pub fn prepare_query(source: &str, context: &QueryContext, options: &PrepareOptions) -> Result<PreparedQuery> {
-    let prepared = rtdb_sql::prepare_in(source, &context.catalog, options, &context.memory)?;
+    let prepared = rtdb_sql::prepare_in(source, &rtdb_xtql::Xtql, &context.catalog, options, &context.memory)?;
     PreparedQuery::from_prepared_in(prepared, &context.catalog, &context.memory)
 }
 
 pub(crate) fn one_statement<'input>(source: &'input str, memory: &Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
-    exactly_one_statement(rtdb_sql::parse_in(source, memory)?)
+    exactly_one_statement(rtdb_sql::parse_in(source, &rtdb_xtql::Xtql, memory)?)
 }
 
 /// Statements outside the reference grammar fail there as parse errors rather than as unsupported features.
@@ -2097,7 +2097,7 @@ mod shared_plan_tests {
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let source = "SELECT * FROM (SELECT 1) AS a CROSS JOIN (SELECT 2) AS a";
         let options = PrepareOptions::default();
-        let error = super::shared_plan(source, context.binding(), &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
+        let error = super::shared_plan(source, context.binding(), &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, &rtdb_xtql::Xtql, catalog, &options, budget))
             .err().expect("a binder error must propagate instead of being swallowed and re-planned");
         assert!(!error.is_memory_exhausted());
 

@@ -80,7 +80,7 @@ pub fn validate_workload(bytes: &[u8]) -> Result<Value, Box<dyn std::error::Erro
             }
             Some(_) => false,
             None => {
-                let parsed = rtdb_sql::parse_in(wire, &memory)?;
+                let parsed = rtdb_sql::parse_in(wire, &rtdb_xtql::Xtql, &memory)?;
                 parsed.len() == 1
                     && parsed[0].is_local_workload_statement()
                     && match selected.kind.as_str() {

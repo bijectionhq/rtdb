@@ -206,7 +206,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .ids
             .compile_inline(
                 self.queries.input.memory,
-                &inline.query,
+                inline.query.as_ref(),
                 self.queries.input.catalog,
                 &arguments,
                 &self.queries.input.options.default_timezone,

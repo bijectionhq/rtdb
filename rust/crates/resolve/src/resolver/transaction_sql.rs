@@ -193,7 +193,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let recording = rtdb_plan::RecordingCatalog::new(catalog);
         // Planning into its own scope shows whether the plan retains any memory, which would keep it to this transaction.
         let planning = memory.scope();
-        let lowered = rtdb_sql::prepare_in(sql, &recording, &options, &planning)
+        let lowered = rtdb_sql::prepare_in(sql, self.reads.context.embedded, &recording, &options, &planning)
             .and_then(|prepared| dml::statement(prepared.statement))?;
         let retained_bytes = planning.used_bytes();
         *planned = recording.finish().map(|lookups| PlannedStatement { options, lookups, reads: reads_tables(&lowered), lowered: lowered.clone(), query: None });

@@ -124,7 +124,7 @@ fn malformed_controls_are_rejected_by_the_sql_parser() {
         "CLOSE", "CLOSE one_cursor", "UNLISTEN", "UNLISTEN one_channel", "LISTEN one_channel", "NOTIFY one_channel",
     ] {
         let prepared = format!("PREPARE p AS {source}");
-        assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(rtdb_sql::parse_in(source, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_statement_batch(source, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_statement_batch(&prepared, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_extended_statement(&prepared, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
@@ -143,7 +143,7 @@ fn invalid_control_operands_are_refused_when_the_control_is_lowered() {
         "SET TIMEZONE = ?",
     ] {
         let prepared = format!("PREPARE p AS {source}");
-        assert!(rtdb_sql::parse_in(source, &memory).is_ok(), "{source}");
+        assert!(rtdb_sql::parse_in(source, &rtdb_xtql::Xtql, &memory).is_ok(), "{source}");
         assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_statement_batch(source, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_statement_batch(&prepared, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");

@@ -65,7 +65,7 @@ impl<'a> TransactionReads<'a> {
         if rtdb_effects::buggify!("resolve::delay_claim_read") {
             rtdb_effects::yield_now().await;
         }
-        open_read_query(context, sql, arguments, self.claim_reads.as_deref()).await
+        open_read_query(self.context.embedded, context, sql, arguments, self.claim_reads.as_deref()).await
     }
 
     pub(super) async fn scan_insert_intervals(&self, writes: &TransactionWrites<'_>, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {

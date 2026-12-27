@@ -111,7 +111,7 @@ async fn sql_point_lookup_stays_within_allocation_budgets() {
     // Warmup one query before measuring.
     {
         let sql = "SELECT _id, v FROM items WHERE _id = 0";
-        let parsed = parse_in(sql, &memory).unwrap();
+        let parsed = parse_in(sql, &rtdb_xtql::Xtql, &memory).unwrap();
         let stmt = parsed.into_iter().next().unwrap();
         let prepared_stmt = stmt.bind(&context.catalog, &options).unwrap();
         let query = PreparedQuery::from_prepared_in(prepared_stmt, &context.catalog, &memory).unwrap();
@@ -139,7 +139,7 @@ async fn sql_point_lookup_stays_within_allocation_budgets() {
 
     for sql in &queries {
         let t0 = snap();
-        let parsed = parse_in(sql, &memory).unwrap();
+        let parsed = parse_in(sql, &rtdb_xtql::Xtql, &memory).unwrap();
         let stmt = parsed.into_iter().next().unwrap();
         let t1 = snap();
         let prepared_stmt = stmt.bind(&context.catalog, &options).unwrap();

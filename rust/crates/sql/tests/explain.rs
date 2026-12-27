@@ -139,7 +139,7 @@ fn materialized_cte_rejects_postfix_forms_in_every_lexical_scope() {
         "WITH a AS NOT MATERIALIZED (SELECT 1) SELECT * FROM a",
         "WITH MATERIALIZED a AS (SELECT 1), b AS MATERIALIZED (SELECT 2) SELECT * FROM b",
         "WITH MATERIALIZED a AS (WITH b AS MATERIALIZED (SELECT 1) SELECT * FROM b) SELECT * FROM a",
-    ] { assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}"); }
+    ] { assert_eq!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}"); }
 }
 
 #[tokio::test]
@@ -365,9 +365,9 @@ async fn explain_uri_literals_use_java_ascii_rendering() {
 }
 
 fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {
-    rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
-    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

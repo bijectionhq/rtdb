@@ -96,6 +96,7 @@ pub async fn open_with_memory(
             storage: Arc::clone(input.files.engine_files()),
             memory: input.memory,
             query_options: input.query_options,
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: input.side_indexes,
             cancellation: input.cancellation,
             default_tz: input.default_timezone,

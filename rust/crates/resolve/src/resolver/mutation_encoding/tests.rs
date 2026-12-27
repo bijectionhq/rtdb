@@ -393,6 +393,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -681,6 +682,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
     let resolve = ResolveContext {
         database: "xtdb".into(), storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+        embedded: &rtdb_xtql::Xtql,
         side_indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(),
         execution_observer: None, tracer: None,
@@ -712,7 +714,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
     for statement in statements {
         let context = async || resolve.query_context(tx.reads.read(&tx.writes).unwrap(), system_time, "UTC", None).await.unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let bound = rtdb_sql::prepare_in(statement, &context().await.catalog, &Default::default(), &memory).unwrap().statement;
+        let bound = rtdb_sql::prepare_in(statement, &rtdb_xtql::Xtql, &context().await.catalog, &Default::default(), &memory).unwrap().statement;
         let (input, kind) = match crate::lower::dml::statement(bound).unwrap() {
             crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, kind: crate::lower::dml::RowKind::Put { .. }, .. }) => (input, MutationKind::Put),
             crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, kind: crate::lower::dml::RowKind::Delete, .. }) => (input, MutationKind::Delete),
@@ -751,7 +753,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     let resolve = ResolveContext {
         database: "xtdb".into(),
         storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
-        memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), embedded: &rtdb_xtql::Xtql, side_indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(),
         execution_observer: None, tracer: None,
     };
@@ -787,7 +789,7 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
     let resolve = ResolveContext {
         database: "xtdb".into(),
         storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
-        memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), embedded: &rtdb_xtql::Xtql, side_indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(),
         execution_observer: None, tracer: None,
     };
@@ -824,6 +826,7 @@ async fn an_inserted_sum_with_a_null_leaves_no_addend_in_the_written_bytes() -> 
     let resolve = ResolveContext {
         database: "xtdb".into(), storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+        embedded: &rtdb_xtql::Xtql,
         side_indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(),
         execution_observer: None, tracer: None,
@@ -839,7 +842,7 @@ async fn an_inserted_sum_with_a_null_leaves_no_addend_in_the_written_bytes() -> 
         tx.writes.buffer.put(source.clone(), document, Interval::new(Timestamp(0), Timestamp::MAX)?)?;
     }
     let context = resolve.query_context(tx.reads.read(&tx.writes)?, system_time, "UTC", None).await?;
-    let bound = rtdb_sql::prepare_in("INSERT INTO copies SELECT _id, a + b AS c FROM src", &context.catalog, &Default::default(), &memory)?.statement;
+    let bound = rtdb_sql::prepare_in("INSERT INTO copies SELECT _id, a + b AS c FROM src", &rtdb_xtql::Xtql, &context.catalog, &Default::default(), &memory)?.statement;
     let crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, .. }) = crate::lower::dml::statement(bound)? else {
         panic!("an insert of a query writes its rows")
     };

@@ -4414,6 +4414,7 @@ dependencies = [
  "rtdb-sql-indexes",
  "rtdb-tx",
  "rtdb-value",
+ "rtdb-xtql",
  "tracing",
 ]
 
@@ -4963,6 +4964,7 @@ dependencies = [
  "rtdb-value",
  "rtdb-wire",
  "rtdb-writer",
+ "rtdb-xtql",
  "rustls",
  "serde",
  "serde_json",
@@ -5728,6 +5730,7 @@ dependencies = [
  "rtdb-tx",
  "rtdb-unit-store",
  "rtdb-value",
+ "rtdb-xtql",
  "serde_json",
  "tokio",
  "tokio-util",

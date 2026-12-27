@@ -40,7 +40,7 @@ fn context(effects: &Effects) -> Arc<QueryContext> {
 }
 
 fn sql(source: &str, ctx: &QueryContext) -> Result<PreparedStatement> {
-    rtdb_sql::prepare_in(source, &ctx.catalog, &PrepareOptions::default(), &ctx.memory)
+    rtdb_sql::prepare_in(source, &rtdb_xtql::Xtql, &ctx.catalog, &PrepareOptions::default(), &ctx.memory)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -154,7 +154,7 @@ fn membership_finalizes_parameter_types_separately_for_describe_and_execute() {
                         (Value::I64(1), &Layout::BOOL, Value::Bool(true)),
                         (Value::Null, &supplied_null, Value::Null),
                     ] {
-                        let prepared = rtdb_sql::prepare_in(&source, &ctx.catalog, &options, &ctx.memory).unwrap();
+                        let prepared = rtdb_sql::prepare_in(&source, &rtdb_xtql::Xtql, &ctx.catalog, &options, &ctx.memory).unwrap();
                         let trace = observe(&ctx, prepared, vec![argument], output, &effects).await.unwrap();
                         assert_eq!(&trace.described, described, "{source} {output:?}");
                         assert_eq!(&trace.executing, executing, "{source} {output:?}");

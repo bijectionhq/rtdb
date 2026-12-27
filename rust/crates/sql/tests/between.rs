@@ -52,8 +52,8 @@ fn sql_between_symmetry_and_complex_subject_once_binding() {
 
 #[test]
 fn between_modes_keep_the_common_value_grammar_boundary() {
-    for sql in ["SELECT 1 BETWEEN SYMMETRIC NOT TRUE AND 2","SELECT 1 BETWEEN ASYMMETRIC 0 AND NOT TRUE","SELECT 1 BETWEEN SYMMETRIC ASYMMETRIC 0 AND 2"] { assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(),"{sql}"); }
-    assert!(rtdb_sql::parse_in("SELECT (1 BETWEEN SYMMETRIC 0 AND 2) BETWEEN ASYMMETRIC FALSE AND TRUE", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
+    for sql in ["SELECT 1 BETWEEN SYMMETRIC NOT TRUE AND 2","SELECT 1 BETWEEN ASYMMETRIC 0 AND NOT TRUE","SELECT 1 BETWEEN SYMMETRIC ASYMMETRIC 0 AND 2"] { assert!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(),"{sql}"); }
+    assert!(rtdb_sql::parse_in("SELECT (1 BETWEEN SYMMETRIC 0 AND 2) BETWEEN ASYMMETRIC FALSE AND TRUE", &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
 }
 
 #[tokio::test]
@@ -71,5 +71,5 @@ async fn sql_between_preserves_literal_bounds_after_binding_a_complex_subject() 
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
-    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

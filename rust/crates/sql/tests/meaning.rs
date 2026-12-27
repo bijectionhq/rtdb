@@ -37,7 +37,7 @@ fn cell(value: Value) -> Option<i64> {
 /// The rows of the answer, and the most bytes that the query held in its spill files.
 async fn answer(sql: &str, options: QueryOptions) -> Result<(Vec<Row>, u64)> {
     let context = context(options);
-    let query = PreparedQuery::from_prepared(prepare_in(sql, &context.catalog, &PrepareOptions::default(), &context.memory)?, &context.memory)?;
+    let query = PreparedQuery::from_prepared(prepare_in(sql, &rtdb_xtql::Xtql, &context.catalog, &PrepareOptions::default(), &context.memory)?, &context.memory)?;
     let mut cursor = query.execute(Arc::clone(&context), vec![]).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {

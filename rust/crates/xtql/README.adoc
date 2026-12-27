@@ -22,6 +22,7 @@ XTQL $$(-> (from :people [first_name age]) (where (> age 18)) (order-by first_na
 `compile_in` binds those values against one supplied catalog and produces `rtdb-plan::PreparedStatement`.
 The reader, parser, and compiler are passive.
 Standalone compilation owns a transient column-ID allocator and nested parameter bindings.
+`Xtql` implements `rtdb_plan::EmbeddedLanguage`, the port through which an SQL statement reads and plans an XTQL query without linking this crate.
 Embedded compilation borrows the enclosing SQL preparation's allocators.
 The supplied catalog retains the visibility basis.
 `compile_query_in` binds a parsed query with explicit external parameter positions and advances the caller-owned internal parameter cursor for nested applies.

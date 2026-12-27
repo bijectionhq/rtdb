@@ -49,6 +49,8 @@ pub struct ResolveContext {
     pub storage: Arc<BufferPool>,
     pub memory: Arc<MemoryBudget>,
     pub query_options: QueryOptions,
+    /// The language of the queries that a statement embeds.
+    pub embedded: &'static dyn rtdb_plan::EmbeddedLanguage,
     /// The side-index plug-ins the resolver's statement scans claim through and read.
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
     pub cancellation: CancellationToken,
@@ -80,6 +82,7 @@ impl ResolveContext {
 }
 
 async fn open_read_query(
+    embedded: &dyn rtdb_plan::EmbeddedLanguage,
     context: Arc<QueryContext>,
     sql: &str,
     arguments: Vec<Value>,
@@ -87,7 +90,7 @@ async fn open_read_query(
 ) -> Result<QueryCursor> {
     let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), search_path: vec!["public".into()], default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive };
     let query = {
-        let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &options, &context.memory)?;
+        let prepared = rtdb_sql::prepare_in(sql, embedded, &context.catalog, &options, &context.memory)?;
         PreparedQuery::from_prepared(prepared, &context.memory)?
     };
     if let Some(reads) = claim_reads {
@@ -260,6 +263,7 @@ mod tests {
         let resolve = ResolveContext {
             database: "xtdb".into(), storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -270,7 +274,7 @@ mod tests {
         let baseline = memory.used_bytes();
 
         let malformed = "DELETE FROM docs WHERE @";
-        let lexical_error = rtdb_sql::parse_in(malformed, &memory).unwrap_err().with_context("sql", malformed.into());
+        let lexical_error = rtdb_sql::parse_in(malformed, &rtdb_xtql::Xtql, &memory).unwrap_err().with_context("sql", malformed.into());
         assert_eq!(lexical_error.code.name, "rtdb.sql/sql-error");
         {
             let held = memory.reserve(memory.limit_bytes() - baseline).unwrap();
@@ -286,7 +290,7 @@ mod tests {
         let source = format!("ASSERT TRUE /*{}*/", "x".repeat(4096));
         let probe = MemoryBudget::new(1 << 20);
         let context = resolve.query_context(tx.reads.read(&tx.writes).unwrap(), tx.writes.tx_key().system_time, "UTC", None).await.unwrap();
-        let bound = rtdb_sql::prepare_in(&source, &context.catalog, &Default::default(), &probe).unwrap().statement;
+        let bound = rtdb_sql::prepare_in(&source, &rtdb_xtql::Xtql, &context.catalog, &Default::default(), &probe).unwrap().statement;
         let crate::lower::dml::Lowered::Assert { input, .. } = crate::lower::dml::statement(bound).unwrap() else { panic!("expected ASSERT relation"); };
         assert_eq!(probe.used_bytes(), 0);
         let query = PreparedQuery::new_in(input, &probe).unwrap();
@@ -364,6 +368,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -397,6 +402,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -421,6 +427,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -471,6 +478,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -511,6 +519,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -534,6 +543,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -555,6 +565,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -584,6 +595,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
@@ -607,6 +619,7 @@ mod tests {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            embedded: &rtdb_xtql::Xtql,
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             execution_observer: None, tracer: None,

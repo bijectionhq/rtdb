@@ -198,7 +198,7 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &options, &context.memory)?;
+        let prepared = rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, &context.catalog, &options, &context.memory)?;
         let context = apply_statement_settings(
             context,
             &prepared.settings,

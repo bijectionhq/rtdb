@@ -30,6 +30,7 @@ verus = [
     "rtdb-sql-indexes/verus",
     "rtdb-tx/verus",
     "rtdb-value/verus",
+    "rtdb-xtql/verus",
 ]
 
 [dependencies]
@@ -52,6 +53,7 @@ rtdb-sql-indexes.workspace = true
 rtdb-tx.workspace = true
 rtdb-value.workspace = true
 tracing.workspace = true
+rtdb-xtql.workspace = true
 
 [dev-dependencies]
 rtdb-schema-vocab.workspace = true

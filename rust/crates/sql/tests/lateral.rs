@@ -472,7 +472,7 @@ async fn unnest_selection_preserves_the_three_original_row_and_predicate_placeme
 async fn from_first_filters_and_projections_bind_in_source_order() {
     let sql = "FROM (VALUES (?),(?)) AS t(k) WHERE k > ? SELECT k + ? AS k WHERE k < ? SELECT k * ? AS result";
     let args = [0, 3, 1, 4, 8, 2].into_iter().map(Value::I64).collect();
-    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(), 6);
+    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_xtql::Xtql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap()[0].parameter_count(), 6);
     assert_eq!(query(sql, args).await.unwrap(), vec![vec![Value::I64(14)]]);
     let grouped = "FROM (VALUES (1), (1)) AS t(k) GROUP BY k + ? HAVING COUNT(*) > ? SELECT COUNT(*) + ? AS n";
     let args = [100, 1, 10].into_iter().map(Value::I64).collect();
@@ -552,5 +552,5 @@ async fn unnest_predicate_movement_respects_local_and_captured_column_demand() {
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
-    rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+    rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

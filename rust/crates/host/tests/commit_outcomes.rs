@@ -396,7 +396,7 @@ async fn ids(cell: &HostedCell, now: Timestamp) -> Vec<Value> {
     let read = successor.query().admit(ReadSelector::latest(), now, &cancellation).await.unwrap();
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
-    let prepared = rtdb_sql::prepare_in("SELECT _id FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
+    let prepared = rtdb_sql::prepare_in("SELECT _id FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&cell.memory), now, "UTC", ScopeFilter::Unrestricted, QueryOptions::default(), &cancellation).unwrap();
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut values = Vec::new();
