@@ -35865,13 +35865,6 @@ rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	validate_partner
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	verify_one_partner_prior	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	verify_partner_prior_images	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	visit_resident_rows	shell	Visits the resident entries of each leg with its table in leg order while the fused operator is unpoisoned.
-rust/crates/typed-model/src/operators/maintained/number_sum.rs	extra_bytes	shell	Projects the retained byte count from the active accumulator.
-rust/crates/typed-model/src/operators/maintained/number_sum.rs	linear	shell	Moves out the linear state or restores the decimal state on an incompatible measure.
-rust/crates/typed-model/src/operators/maintained/number_sum.rs	room_for	shell	Dispatches by measure and accumulator, using the admission and growth steps before querying decimal storage.
-rust/crates/typed-model/src/operators/maintained/number_sum.rs	settle	shell	Uses the linear multiset and contributor queries to refuse invalid multiplicity or restore the surviving accumulator.
-rust/crates/typed-model/src/operators/maintained/number_sum.rs	take_decimal	shell	Transfers the decimal accumulator through change_widening and restores nonempty state or a mismatched linear sum.
-rust/crates/typed-model/src/operators/maintained/number_sum.rs	take_double	shell	Takes the linear accumulator, applies add_bits and settles the result.
-rust/crates/typed-model/src/operators/maintained/number_sum.rs	take_integer	shell	Takes the linear accumulator, applies add_integer and settles the result.
 rust/crates/typed-model/src/operators/maintained/ranked_answer/layout.rs	put	shell	writes the parts of a ranked snapshot in their declared order under the contract that Part::put states in the ranked_answer area
 rust/crates/typed-model/src/operators/maintained/ranked_answer/leaf.rs	bits	shell	hands on all 64 bits of the float; the area ranked_answer states what they are
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	add_candidates	shell	notes which leg read each candidate row
@@ -36261,7 +36254,6 @@ rust/crates/typed-model/src/operators/optimizer.rs	admits_ranges	shell	ranges_af
 rust/crates/typed-model/src/operators/optimizer.rs	begin	shell	ceiling decides; sets it on the budget of the read
 rust/crates/typed-model/src/operators/optimizer.rs	default	shell	opens the two fixed allowances
 rust/crates/typed-model/src/operators/optimizer.rs	end	shell	without and ended decide; lifts the cap and gives back what a refused step charged
-rust/crates/typed-model/src/operators/optimizer.rs	over_allowance	shell	puts one fixed error code and its text together
 rust/crates/typed-model/src/operators/optimizer.rs	seek	shell	seek_cost decides
 rust/crates/typed-engine/src/ordered_merge.rs	advance	shell	Pulls the next entry from the selected range and replaces its head only after selection::advance accepts the suffix.
 rust/crates/typed-engine/src/ordered_merge.rs	disordered	shell	Constructs the typed section-corruption anomaly.
@@ -36278,7 +36270,6 @@ rust/crates/typed-engine/src/ordered_merge/steps.rs	ranges	shell	Clones each rem
 rust/crates/typed-engine/src/ordered_merge/steps.rs	reading	shell	Maps the requested direction to ScanDirection and obtains the per-range key budget from share.
 rust/crates/typed-engine/src/page_note.rs	note	shell	Applies the page boundary to group ranges, leaf ranges or ordered runs and builds the recorded footprint.
 rust/crates/typed-model/src/operators/planning.rs	any_candidate_stale	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/operators/planning.rs	batched	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	beside	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	build_order_masks	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	build_static_decision	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
@@ -36333,7 +36324,6 @@ rust/crates/typed-model/src/operators/planning.rs	plan_without_snapshot	shell	th
 rust/crates/typed-model/src/operators/planning.rs	probe_access	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	probe_base_table_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	probe_overhead_milli	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/operators/planning.rs	ran	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	resolve_mean_fanout	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	run	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/operators/planning.rs	run_join_order_dp	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
@@ -38954,36 +38944,6 @@ rust/crates/typed-model/src/count_contributors/row.rs	vector	shell	reads the cou
 rust/crates/typed-model/src/count_contributors/row.rs	write	shell	writes the identity, units and interval before columns and occurrence
 rust/crates/typed-model/src/count_contributors/row.rs	write_columns	shell	counts and writes the same selected columns
 rust/crates/typed-model/src/count_contributors/row.rs	write_occurrence	shell	writes presence flags and optional provenance
-rust/crates/typed-model/src/erase.rs	held_attachments	shell	Adds the unit of the hold to the source_attachments of the image.
-rust/crates/typed-model/src/erase.rs	held_image	shell	Encodes the row behind the name of the image layout.
-rust/crates/typed-model/src/erase.rs	image_encoding	shell	Fixes the byte order and the integer width of an image, and refuses bytes after its end.
-rust/crates/typed-model/src/erase.rs	is_shown_on_a_copy	shell	pass record membership and the tagged suffix width to hold_cover::copy_member under held-copy-subject-erase
-rust/crates/typed-model/src/erase.rs	row_units	shell	Hands on the units of an ordinary row, and shows a held copy under the unit of its hold and the source of its record alone.
-rust/crates/typed-model/src/erase.rs	source_attachments	shell	Keeps each generation of the image as it is, puts the held unit in place of every other unit and adds the source of the record.
-rust/crates/typed-model/src/erase/binding.rs	admits_create	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	admits_proposal	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	anchor	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	attachment_definition	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	attachment_key	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	attachment_row	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	attachment_table	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	binding_identity	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	definition	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	descendant_probe	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	deserialize	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	from_bytes	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	is_live_system_row	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	is_system_table	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	minted_after	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	new	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	new_dated	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	point	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	serialize	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed-model/src/erase/binding.rs	stored_unit	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	system_definition	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	table	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	unit	shell	binding row and identity adapter over binding_step and stored unit decoding
-rust/crates/typed-model/src/erase/binding.rs	witness	shell	dated unit representation and witness adapter over the binding verdicts
 rust/crates/typed-model/src/errors.rs	first_row_exceeds_page	shell	renders the disclosed first-row refusal
 rust/crates/typed-model/src/errors.rs	max_page_bytes	shell	reads the ceiling context as an optional unsigned integer
 rust/crates/typed-model/src/errors.rs	page_refusal	shell	renders the selected message and attaches only the disclosed context entries
@@ -39144,15 +39104,6 @@ rust/crates/typed-model/src/filter/operand.rs	shown	shell	looks up field types o
 rust/crates/typed-model/src/filter/operand.rs	struct_shape	shell	checks supplied fields recursively before testing missing required fields
 rust/crates/typed-model/src/filter/operand.rs	test_requirement	shell	selects the diagnostic text for unsupported tests
 rust/crates/typed-model/src/filter/operand.rs	unmet	shell	maps the first refused conjunct to the selected diagnostic
-rust/crates/typed-model/src/generation_floor.rs	at	shell	projects the published map only while lapse::before holds
-rust/crates/typed-model/src/generation_floor.rs	decode	shell	reads fixed images with row framing and strict key order from generation_floor_step
-rust/crates/typed-model/src/generation_floor.rs	encode	shell	commits the header and the map in key order
-rust/crates/typed-model/src/generation_floor.rs	join	shell	shares an empty predecessor or delegates the pointwise join to held
-rust/crates/typed-model/src/generation_floor.rs	new	shell	builds the publication map using finite_cutoff and fresh_protection
-rust/crates/typed-model/src/generation_floor.rs	of_arm	shell	passes each erase in the arm to held::close_named
-rust/crates/typed-model/src/generation_floor.rs	purged	shell	projects closed generations returned by the floor into purge units
-rust/crates/typed-model/src/generation_floor.rs	raise	shell	copies the shared map only when held::rises calls for a raise
-rust/crates/typed-model/src/generation_floor.rs	require	shell	maps the refusal from held::admit to the mutation and public error
 rust/crates/typed-model/src/index_projection.rs	backfills	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-model/src/index_projection.rs	counts_ended	shell	typed total adapter over projection_step, total_rule and admitted kept totals
 rust/crates/typed-model/src/index_projection.rs	counts_erased	shell	typed total adapter over projection_step, total_rule and admitted kept totals
@@ -39202,7 +39153,6 @@ rust/crates/typed-model/src/instant.rs	extent	shell	reads the bounds of one edit
 rust/crates/typed-model/src/instant.rs	forget	shell	carries out what edit_keeps decides
 rust/crates/typed-model/src/instant.rs	forget_key	shell	clears the key and turns a put into the removal of its instant
 rust/crates/typed-model/src/instant.rs	forget_sample	shell	sets the extent that instant_step::kept_extent gives and clears the key
-rust/crates/typed-model/src/instant.rs	hold_version	shell	copies a sample into the version that a hold keeps
 rust/crates/typed-model/src/instant.rs	into_row	shell	copies a sample into a row; instant_step::next_instant gives the end of its instant
 rust/crates/typed-model/src/instant.rs	is_client_unit	shell	reads the kinds of a unit; instant_step::unit_stands decides
 rust/crates/typed-model/src/instant.rs	lost_key	shell	passes the marks of the edit to instant_step::key_is_lost
@@ -39229,15 +39179,9 @@ rust/crates/typed-model/src/interest.rs	naming	shell	asks filter::places::naming
 rust/crates/typed-model/src/interest.rs	new	shell	builds the predicate and projects its first membership into an indexed selection
 rust/crates/typed-model/src/interest.rs	own_fields	shell	adds the named columns and the fields of the filter
 rust/crates/typed-model/src/interest.rs	predicate	shell	Borrows the indexed predicate or copies the selection fields into an all-valid-time predicate.
-rust/crates/typed-model/src/judge.rs	binding_table_named	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-model/src/judge.rs	bound_table_named	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/judge.rs	end_attachment	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-model/src/judge.rs	from	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/judge.rs	held_copy	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/judge.rs	held_copy_columns	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-model/src/judge.rs	named	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/judge.rs	put_attachment	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/judge.rs	put_live	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-model/src/judge.rs	table	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-model/src/lib.rs	checkpoint_bytes	shell	serializes the recorded state with the checkpoint codec
 rust/crates/typed-model/src/lib.rs	decode	shell	passes checkpoint bytes to the catalog decoder
@@ -39301,7 +39245,6 @@ rust/crates/typed-model/src/model.rs	distinct_names	shell	thin typed-model shell
 rust/crates/typed-model/src/model.rs	eq	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	evolution	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	evolves_to	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	expiry	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fields	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	fits_compound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -39322,7 +39265,6 @@ rust/crates/typed-model/src/model.rs	image_bytes	shell	model_w41_step::row_bytes
 rust/crates/typed-model/src/model.rs	index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	is_null	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	is_partition_column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	is_spatial_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	is_summable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	is_utf8_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -39338,13 +39280,11 @@ rust/crates/typed-model/src/model.rs	order_key	shell	thin typed-model shell dele
 rust/crates/typed-model/src/model.rs	ordered	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	ordered_columns_fit	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	partial_cmp	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	partition_value	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	place	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	plain_components	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	primary_address	shell	Validate the key and append ordered fields to the place and id buffers.
 rust/crates/typed-model/src/model.rs	readable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	retention_hold_definition	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	scope_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	seeded	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	serialize	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -39358,7 +39298,6 @@ rust/crates/typed-model/src/model.rs	valid_time	shell	thin typed-model shell del
 rust/crates/typed-model/src/model.rs	validate	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_column_types	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_columns_and_names	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	validate_domain	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_instant_series	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_primary_key	shell	Check the implicit id or look up distinct, ordered, non-null key columns.
@@ -39787,7 +39726,6 @@ rust/crates/typed-model/src/read/answer_charge.rs	ranked	shell	forwards checked 
 rust/crates/typed-model/src/read/answer_charge.rs	ranked_page	shell	walks the ranked rows and charges each through checked_row_page_bytes
 rust/crates/typed-model/src/read/answer_charge.rs	row_payload	shell	Dispatches row-bearing answers to the ordered, section, ranked, joined or fused charge path.
 rust/crates/typed-model/src/read/answer_charge.rs	rows_payload	shell	Forwards each adapter row image to the page ledger.
-rust/crates/typed-model/src/read/answer_charge.rs	section	shell	passes the section cursor charge from section_bytes to the answer ledger
 rust/crates/typed-model/src/read/answer_charge.rs	section_fragment	shell	Applies the section continuation charge before walking its aggregate.
 rust/crates/typed-model/src/read/answer_charge.rs	summary_payload	shell	Dispatches non-row answers to their checked logical charges.
 rust/crates/typed-model/src/read/answer_charge.rs	vector_report	shell	charges the size of the served vector report through AnswerCharge::hold
@@ -39924,7 +39862,6 @@ rust/crates/typed-model/src/recorded_answer.rs	check	shell	thin recorded-answer 
 rust/crates/typed-model/src/recorded_answer.rs	contains_unit	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	contains_version	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	decode_recorded_body	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	decode_tagged_recorded_body	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	facts	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	from	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	holds	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
@@ -39932,11 +39869,8 @@ rust/crates/typed-model/src/recorded_answer.rs	intersects	shell	thin recorded-an
 rust/crates/typed-model/src/recorded_answer.rs	is_recorded_body	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	open	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	reads	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	reads_held_images	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/recorded_answer.rs	recordable_page	shell	forwards query membership and aggregate pagination to holds
 rust/crates/typed-model/src/recorded_answer.rs	recorded_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	recorded_erasure_for_purge	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	witness_reads_held_images	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-model/src/replication.rs	admit_custody	shell	obtains ancestry for an owned span and maps the custody verdict to the archive refusal
 rust/crates/typed-model/src/replication.rs	advanced	shell	maps the answer of replication_w33_step::advance
 rust/crates/typed-model/src/replication.rs	affected	shell	intersects the closed units with those of the predecessor
@@ -40127,7 +40061,6 @@ rust/crates/typed-model/src/series_resample.rs	too_many	shell	constructs the fix
 rust/crates/typed-model/src/submit.rs	absorb	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	acknowledges_only	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	activate_index_stage	shell	Bind the stage stamp and attempt to a perpetual retry key for one activation.
-rust/crates/typed-model/src/submit.rs	add_binding_tables	shell	names the tables that submit_w29_step::binding_tables decided on
 rust/crates/typed-model/src/submit.rs	add_reclaimed_rows	shell	names each reclaimed row and the end of its generation
 rust/crates/typed-model/src/submit.rs	add_rows	shell	projects the rows that an operation names
 rust/crates/typed-model/src/submit.rs	add_tables	shell	projects the tables that an operation names
@@ -40142,27 +40075,20 @@ rust/crates/typed-model/src/submit.rs	applied	shell	projects the receipt into su
 rust/crates/typed-model/src/submit.rs	asks	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/submit.rs	batch_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	binding_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	binding_refs	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	bound_denial	shell	delegates refusal site attribution to submit_step::denial_branch
 rust/crates/typed-model/src/submit.rs	bound_reclaim	shell	delegates bound reclaim page validation to submit_step::admits_canonical_page
 rust/crates/typed-model/src/submit.rs	bound_seed	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/submit.rs	capture	shell	thin collection traversal shell over bounded entries
-rust/crates/typed-model/src/submit.rs	changed_address	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	covers	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-model/src/submit.rs	decision_records	shell	sums scheduling records via submit_step::decision_record_total
 rust/crates/typed-model/src/submit.rs	defined	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	definition	shell	borrows the definition from the four schema-carrying mutation variants
 rust/crates/typed-model/src/submit.rs	definitions	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	edits_interests	shell	asks for the operations that edit an interest
 rust/crates/typed-model/src/submit.rs	ends	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	erase_requested	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	erased_units	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	erases	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	erases_under_hold	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	evidence_kind	shell	projects the receipt and unrecorded refusal variants for is_applied and prior_use_unknown
 rust/crates/typed-model/src/submit.rs	evolves	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-model/src/submit.rs	expire_index_stage	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-model/src/submit.rs	fence_lineage_matches_writes	shell	delegates lineage check to submit_step::fence_lineage_matches
 rust/crates/typed-model/src/submit.rs	fence_namespace	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	fence_only	shell	delegates fence-only check to submit_step::is_fence_only
@@ -40170,13 +40096,10 @@ rust/crates/typed-model/src/submit.rs	from	shell	thin variant projection or disp
 rust/crates/typed-model/src/submit.rs	from_columns	shell	Build a put from the primary address and wrap column values as terms.
 rust/crates/typed-model/src/submit.rs	has_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	has_issued_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	held_unit	shell	projects the unit of an erase under a hold
 rust/crates/typed-model/src/submit.rs	incompatible_definition	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-model/src/submit.rs	index_activation	shell	Decode a single perpetual activation and pass its stamp match and isolation to admits_stage_expiry.
-rust/crates/typed-model/src/submit.rs	index_stage_expiry	shell	delegates stage expiry check to submit_step::admits_stage_expiry
 rust/crates/typed-model/src/submit.rs	indexed_basis	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	limits	shell	names the envelope with or without an epoch premise
-rust/crates/typed-model/src/submit.rs	live_row	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	maintenance_key	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-model/src/submit.rs	matches_recorded_head	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	named_row	shell	projects the one row that an operation names
@@ -40184,9 +40107,7 @@ rust/crates/typed-model/src/submit.rs	named_table	shell	projects the one table t
 rust/crates/typed-model/src/submit.rs	names	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	names_bound_reclaim	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	names_bound_seed	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	names_event	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	names_index_activation	shell	Look up the activation ordinal through the submission name resolver.
-rust/crates/typed-model/src/submit.rs	names_index_expiry	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	names_sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	needs_actor	shell	delegates actor requirement to submit_step::requires_actor
 rust/crates/typed-model/src/submit.rs	needs_round	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -40195,7 +40116,6 @@ rust/crates/typed-model/src/submit.rs	of	shell	delegates delete valid-time cover
 rust/crates/typed-model/src/submit.rs	overwrite	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/submit.rs	owner_counter_settlement	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	predicate	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	preview_slots	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/submit.rs	prior_use_unknown	shell	passes the receipt tag to submit_step::prior_use_unknown
 rust/crates/typed-model/src/submit.rs	put_units	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	reads_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
@@ -40205,7 +40125,6 @@ rust/crates/typed-model/src/submit.rs	recorded	shell	thin variant projection or 
 rust/crates/typed-model/src/submit.rs	refused	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-model/src/submit.rs	removable	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	reply_cut	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	require_interest_admission	shell	hands the operations of both branches to interest::require_admission
 rust/crates/typed-model/src/submit.rs	resolve_literal_union	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	resolve_literal_unions	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/submit.rs	rests_on	shell	thin variant projection or dispatch shell over typed enum variants
@@ -40222,7 +40141,6 @@ rust/crates/typed-model/src/submit.rs	taken	shell	thin guard or option-projectio
 rust/crates/typed-model/src/submit.rs	untold	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	upkeep	shell	Projects the writer maintenance page tag, if present, without carrying row or stage payloads.
 rust/crates/typed-model/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
-rust/crates/typed-model/src/submit.rs	validate_unit_ids	shell	thin collection traversal shell over bounded entries
 rust/crates/typed-model/src/submit.rs	with_contributors	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit/columnar.rs	arrow_value_at	shell	columnar_step::present decides; hands each type to its own decoder
 rust/crates/typed-model/src/submit/columnar.rs	arrow_value_charged_bytes	shell	hands each type to its own charge
@@ -40279,7 +40197,6 @@ rust/crates/typed-model/src/submit/decision.rs	of	shell	names the class of each 
 rust/crates/typed-model/src/submit/decision/leaf.rs	raised	shell	supplies the nonzero fence value to raised_word
 rust/crates/typed-model/src/submit/envelope.rs	charged_erases	shell	take_edit of the verified envelope_step decides for each edit
 rust/crates/typed-model/src/submit/envelope.rs	charged_recipes	shell	take_guard of the verified envelope_step decides for each guard
-rust/crates/typed-model/src/submit/envelope.rs	edits	shell	leaves out the edits that are observations
 rust/crates/typed-model/src/submit/envelope.rs	guard_charge	shell	gives each form of guard its own charge; take_guard of the verified envelope_step judges it
 rust/crates/typed-model/src/submit/envelope.rs	local_plan	shell	candidate, terminal_fits and what the charged guards and edits leave decide; each step is verified in envelope_step
 rust/crates/typed-model/src/submit/envelope.rs	prepare_local	shell	admission of the verified envelope_step decides
@@ -40296,11 +40213,9 @@ rust/crates/typed-model/src/submit/ordinal.rs	validate	shell	rewrites each submi
 rust/crates/typed-model/src/submit/recorded.rs	commit	shell	hashes the tag, the blinding and the key of a part in one order
 rust/crates/typed-model/src/submit/recorded.rs	denied_units	shell	gathers the units of the arm that a bound denied
 rust/crates/typed-model/src/submit/recorded.rs	eq	shell	keeps the comparison from the optimizer; recorded_step::difference and is_same decide
-rust/crates/typed-model/src/submit/recorded.rs	from	shell	gives each branch the part of its own name
 rust/crates/typed-model/src/submit/recorded.rs	note	shell	adds the effect of one operation to its own list
 rust/crates/typed-model/src/submit/recorded.rs	of	shell	gathers the effects of an arm; recorded_step::named_place refuses a receipt without an edit
 rust/crates/typed-model/src/submit/recorded.rs	of_part	shell	hashes the value of the requester with the tag of the part
-rust/crates/typed-model/src/submit/recorded.rs	raised	shell	raises each floor; GenerationFloors::raise decides
 rust/crates/typed-model/src/submit/recorded.rs	tag	shell	gives each part its own text
 rust/crates/typed-model/src/summary_witness.rs	commit	shell	dispatches to each witness fold and refuses a group patch when contributors differ
 rust/crates/typed-model/src/summary_witness.rs	count_changed	shell	folds covered entries with net_count, accumulates contributor digests and returns count_moved
