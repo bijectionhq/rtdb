@@ -12132,4 +12132,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **build(log): pin Logkeeper 1da2852fb (unverified)**
   The upstream delta from 15fea2145 indexes the server lifecycle theorems, moves GCS generation parsing into the request rules and updates the WAL laws.
   Verify GCS conditional reads and writes with valid and malformed generation selectors.
+  Verify the reserved pool feed field numbers and names, staging and marking prefixes, pool signer encoding and attested unreadability in the corresponding protocol and storage tests.
   The locked builds, targeted regressions and formal checks listed above remain owed for this revision.
