@@ -20731,6 +20731,7 @@
         "rtdb_cell_due::due_runner::director::Director::step": "rust/crates/cell-due/src/due_runner/director.rs",
         "rtdb_cell_due::due_runner::director::Director::told": "rust/crates/cell-due/src/due_runner/director.rs",
         "rtdb_cell_due::due_runner::director::starts": "rust/crates/cell-due/src/due_runner/director.rs",
+        "rtdb_cell_due::due_runner::firing::fired_outcome": "rust/crates/cell-due/src/due_runner/firing.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::clocks_apart": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::is_spent": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::micros_held": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
@@ -20739,6 +20740,7 @@
         "rtdb_cell_due::due_runner::firing::firing_step::refused_as": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::still_counts": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::time_left": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+        "rtdb_cell_due::due_runner::firing::firing_step::warns": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::whole_minutes": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::late::watch_step::advances": "rust/crates/cell-due/src/due_runner/watch_step.rs",
         "rtdb_cell_due::due_runner::late::watch_step::age_at": "rust/crates/cell-due/src/due_runner/watch_step.rs",
@@ -21012,6 +21014,12 @@
           "replace": "    matches!(fired, Fired::NotYet)\n",
           "defect": "Counts a due that moved away as late."
         },
+        "deferred_act_is_discharged": {
+          "function": "rtdb_cell_due::due_runner::firing::fired_outcome",
+          "file": "rust/crates/cell-due/src/due_runner/firing.rs",
+          "find": "FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet,",
+          "replace": "FireOutcome::NotYet | FireOutcome::Deferred => (Fired::Done,"
+        },
         "due_step_armed_named_ignores_id": {
           "function": "rtdb_cell_due::due_queue::due_step::armed_is_named_match",
           "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
@@ -21149,6 +21157,12 @@
           "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
           "find": "Some(false) => TenureNews::Outranked,",
           "replace": "Some(false) => TenureNews::Next,"
+        },
+        "overdue_failure_stays_silent": {
+          "function": "rtdb_cell_due::due_runner::firing::firing_step::warns",
+          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "find": "    escalated || overdue",
+          "replace": "    escalated"
         },
         "published_invitation_ignored": {
           "function": "rtdb_cell_due::pacing::summary_due",

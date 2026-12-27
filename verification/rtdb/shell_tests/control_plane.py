@@ -1599,14 +1599,14 @@ class ControlPlaneShellTests(ShellCase):
              "if held {\n            if let Some(waiting) = timers.retime",
              ("if false {\n            if let Some(waiting) = timers.retime",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
-             "Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, None),",
-             ("Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Here, None),",)),
+             "Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, Ok(())),",
+             ("Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Here, Ok(())),",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
              "DuePlace::Held => return Ok(FireOutcome::NotYet),\n            DuePlace::Elsewhere(pool) => {",
              ("DuePlace::Held => return Ok(FireOutcome::NotYet),\n            DuePlace::Elsewhere(_) if false => {",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
-             "match claim_end(fired, after) {\n            ClaimEnd::Discharge => timers",
-             ("match claim_end(fired, PlaceAfter::Here) {\n            ClaimEnd::Discharge => timers",)),
+             "let end = claim_end(fired, after);",
+             ("let end = claim_end(fired, PlaceAfter::Here);",)),
             ("the admitted route and the head's placement hold due fire outside the current pool",
              "return Ok(if moving { DuePlace::Held } else { DuePlace::Here });", ("return Ok(DuePlace::Here);",)),
             ("the admitted route and the head's placement hold due fire outside the current pool",
@@ -3958,8 +3958,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "due-report", "a due is settled only after its act ran, was superseded or was handed over, and not where its database left the pool while the act ran",
-            "Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, None),",
-            ("Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Here, None),",),
+            "Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, Ok(())),",
+            ("Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Here, Ok(())),",),
         )
 
     def test_pending_decisions_precede_policy_changes(self):

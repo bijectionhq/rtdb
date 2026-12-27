@@ -3935,14 +3935,22 @@ rust/crates/cell-due/src/due_runner/claims.rs	give_back	shell	closes, cancels an
 rust/crates/cell-due/src/due_runner/claims.rs	take	shell	counts the claim before it asks whether the node drains; claims_step::may_claim decides
 rust/crates/cell-due/src/due_runner/firing.rs	act_outcome	shell	owes_rest and refused_as decide; builds the outcome
 rust/crates/cell-due/src/due_runner/firing.rs	after_erase_payload	shell	decodes the payload of an erase follow-up and refuses another subject
+rust/crates/cell-due/src/due_runner/firing.rs	apply_claim_end	shell	Executes the settlement, retiming or retry specified by claim_end on the claimed successor.
+rust/crates/cell-due/src/due_runner/firing.rs	back_off	shell	Retimes the failed claim and records and reports the result using retry_delay, escalated, Told::tells and warns.
 rust/crates/cell-due/src/due_runner/firing.rs	bring_back	shell	the store decides; tells an operator of the wrong clock
+rust/crates/cell-due/src/due_runner/firing.rs	check_payload	shell	Reads the current row or erase payload for the corresponding decoder before the invitation can move.
+rust/crates/cell-due/src/due_runner/firing.rs	claim_and_fire	shell	Keeps the claim token through settlement and passes only the generation returned by the renewing act to finish_claim.
 rust/crates/cell-due/src/due_runner/firing.rs	claim_lease_exhausted	shell	claim_monotonic_exhausted and spent decide
 rust/crates/cell-due/src/due_runner/firing.rs	claim_monotonic_exhausted	shell	is_spent and holder_lease_holds decide
 rust/crates/cell-due/src/due_runner/firing.rs	due_place	shell	asks the executor for the place of a due that moves
 rust/crates/cell-due/src/due_runner/firing.rs	extension_required	shell	words a refusal
+rust/crates/cell-due/src/due_runner/firing.rs	finish_claim	shell	Passes the act and subsequent placement to gives_back, fired_outcome and claim_end, then updates lateness using waits_after_fire.
+rust/crates/cell-due/src/due_runner/firing.rs	fire_in_place	shell	Reads the clocks and placement, brings back early work and parks held work before starting a claim.
 rust/crates/cell-due/src/due_runner/firing.rs	fire_purpose	shell	one act for each state of the head; takes a wake place for each act that wakes
+rust/crates/cell-due/src/due_runner/firing.rs	fire_work	shell	Checks the generation payload before relocation and hands work still in place to the claim path.
 rust/crates/cell-due/src/due_runner/firing.rs	hand_over	shell	arms the due in the pool that holds its database
 rust/crates/cell-due/src/due_runner/firing.rs	malformed	shell	words a refusal
+rust/crates/cell-due/src/due_runner/firing.rs	place_after	shell	When asks_place requests a read, maps the placement to PlaceAfter and preserves a read error for an unsettled claim.
 rust/crates/cell-due/src/due_runner/firing.rs	refusals	shell	still_counts, tries_after and Told::tells decide; keeps the refusals under a lock
 rust/crates/cell-due/src/due_runner/firing.rs	retry_delay	shell	backoff_factor decides; scales the first backoff up to the ceiling
 rust/crates/cell-due/src/due_runner/firing.rs	row_payload	shell	decodes the payload of a row deadline and refuses another subject

@@ -3,6 +3,9 @@
 use std::panic::AssertUnwindSafe;
 
 use super::{*, limits::within_limits};
+use crate::due_queue::Retimed;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
 use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -157,6 +160,15 @@ impl DueRunner {
             rtdb_effects::yield_now().await;
         }
         let timers = self.registers.timers();
+        self.check_payload(work).await?;
+        if split && timers.relocate(work).await? {
+            return Ok(());
+        }
+        self.fire_in_place(work).await
+    }
+
+    async fn check_payload(&self, work: &DueWork) -> Result<()> {
+        let timers = self.registers.timers();
         match work.marker.kind {
             DueKind::RowDeadline => {
                 if let Some(payload) = timers.current_marker_name(work).await? {
@@ -170,9 +182,11 @@ impl DueRunner {
             }
             _ => {}
         }
-        if split && timers.relocate(work).await? {
-            return Ok(());
-        }
+        Ok(())
+    }
+
+    async fn fire_in_place(&self, work: &DueWork) -> Result<()> {
+        let timers = self.registers.timers();
         let read_at = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if self.stands_ahead(work, read_at) { return self.bring_back(work, read_at).await; }
         if !timers.current(work).await? {
@@ -192,6 +206,12 @@ impl DueRunner {
             }
             return Ok(());
         }
+        self.claim_and_fire(work, now, claim_send, claim_boot).await
+    }
+
+    async fn claim_and_fire(&self, work: &DueWork, now: Millis, claim_send: logkeeper_effects::Tick, claim_boot: Option<Duration>) -> Result<()> {
+        let timers = self.registers.timers();
+        let ceiling = self.config.escalation_ceiling;
         if rtdb_buggify::buggify!("cell_due.runner.yield_before_claim", 100_000) {
             rtdb_effects::yield_now().await;
         }
@@ -207,6 +227,42 @@ impl DueRunner {
             return Ok(());
         };
         let claim = crate::due_queue::Retimed { work: held, ..claim };
+        self.finish_claim(work, claim, outcome).await
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 is Done <==> (outcome is Done || outcome is Superseded),
+        out.0 is HandedOver <==> outcome is HandedOver,
+        out.0 is Later <==> outcome is Later,
+        out.0 is NotYet <==> (outcome is NotYet || outcome is Deferred),
+        out.0 is GivenBack <==> outcome is GivenBack,
+        out.0 is Rerouted <==> outcome is Rerouted,
+        out.0 is Failed <==> outcome is Failed,
+        out.0 is NotHandedOver <==> outcome is NotHandedOver,
+        outcome matches FireOutcome::Later { at } ==> out.1 == if at >= now { at } else { now },
+        !(outcome is Later) ==> out.1 == now,
+        outcome matches FireOutcome::Failed { error } ==> out.2 == error,
+        outcome matches FireOutcome::NotHandedOver { error } ==> out.2 == error,
+))]
+fn fired_outcome(outcome: FireOutcome, now: Millis) -> (Fired, Millis, String) {
+    match outcome {
+        FireOutcome::Done | FireOutcome::Superseded => (Fired::Done, now, String::new()),
+        FireOutcome::HandedOver => (Fired::HandedOver, now, String::new()),
+        FireOutcome::Later { at } => (Fired::Later, firing_step::next_fire_at(at, now), String::new()),
+        FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet, now, String::new()),
+        FireOutcome::GivenBack => (Fired::GivenBack, now, String::new()),
+        FireOutcome::Rerouted => (Fired::Rerouted, now, String::new()),
+        FireOutcome::Failed { error } => (Fired::Failed, now, error),
+        FireOutcome::NotHandedOver { error } => (Fired::NotHandedOver, now, error),
+    }
+}
+
+impl DueRunner {
+    async fn finish_claim(&self, work: &DueWork, claim: Retimed, outcome: FireOutcome) -> Result<()> {
+        let ceiling = self.config.escalation_ceiling;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let failed = matches!(&outcome, FireOutcome::Failed { .. } | FireOutcome::NotHandedOver { .. });
         let outcome = if gives_back(self.claims.closed(), failed) { FireOutcome::GivenBack } else { outcome };
@@ -214,27 +270,42 @@ impl DueRunner {
             FireOutcome::NotHandedOver { .. } => Some(crate::due_kind::Told::not_handed_over()),
             _ => work.marker.kind.told(),
         };
-        let (fired, again_at, error) = match outcome {
-            FireOutcome::Done | FireOutcome::Superseded => (Fired::Done, now, String::new()),
-            FireOutcome::HandedOver => (Fired::HandedOver, now, String::new()),
-            FireOutcome::Later { at } => (Fired::Later, firing_step::next_fire_at(at, now), String::new()),
-            FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet, now, String::new()),
-            FireOutcome::GivenBack => (Fired::GivenBack, now, String::new()),
-            FireOutcome::Rerouted => (Fired::Rerouted, now, String::new()),
-            FireOutcome::Failed { error } => (Fired::Failed, now, error),
-            FireOutcome::NotHandedOver { error } => (Fired::NotHandedOver, now, error),
-        };
-        let handover = matches!(fired, Fired::NotHandedOver);
-        let (after, unread) = if asks_place(fired) {
+        let (fired, again_at, error) = fired_outcome(outcome, now);
+        let (after, unread) = self.place_after(work, fired).await;
+        let end = claim_end(fired, after);
+        self.apply_claim_end(work, &claim, end, now, again_at, told, fired, &error).await?;
+        match end {
+            ClaimEnd::Unsettled => return unread,
+            ClaimEnd::Discharge | ClaimEnd::AtTime => self.late.ended(&work.marker),
+            _ => {
+                let waits = claim_step::waits_after_fire(fired, after);
+                self.late.stands(&work.marker, &claim, Some(waits), now, now.saturating_add(millis(ceiling)), &error);
+            }
+        }
+        self.confirm_time(&work.marker).await;
+        Ok(())
+    }
+
+    async fn place_after(&self, work: &DueWork, fired: Fired) -> (PlaceAfter, Result<()>) {
+        if asks_place(fired) {
             match self.due_place(&work.marker).await {
-                Ok(DuePlace::Here) => (PlaceAfter::Here, None),
-                Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, None),
-                Err(error) => (PlaceAfter::Unread, Some(error)),
+                Ok(DuePlace::Here) => (PlaceAfter::Here, Ok(())),
+                Ok(DuePlace::Held | DuePlace::Elsewhere(_)) => (PlaceAfter::Away, Ok(())),
+                Err(error) => (PlaceAfter::Unread, Err(error)),
             }
         } else {
-            (PlaceAfter::Unread, None)
-        };
-        match claim_end(fired, after) {
+            (PlaceAfter::Unread, Ok(()))
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn apply_claim_end(
+        &self, work: &DueWork, claim: &Retimed, end: ClaimEnd, now: Millis, again_at: Millis,
+        told: Option<crate::due_kind::Told>, fired: Fired, error: &str,
+    ) -> Result<()> {
+        let timers = self.registers.timers();
+        let ceiling = self.config.escalation_ceiling;
+        match end {
             ClaimEnd::Discharge => timers.settle(&claim.work, now).await?,
             ClaimEnd::AtTime => {
                 timers.retime_fire(&claim.work, now, again_at, Attempt::Succeeded).await?;
@@ -248,33 +319,32 @@ impl DueRunner {
             ClaimEnd::AfterReview => {
                 timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Wait).await?;
             }
-            ClaimEnd::Unsettled => return unread.map_or(Ok(()), Err),
-            ClaimEnd::BackOff => {
-                let attempts = u32::from(claim.failures) + 1;
-                let delay = self.retry_delay(attempts);
-                let escalated = crate::backoff::escalated(attempts, self.config.max_attempts);
-                let retried = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry { now }).await?;
-                let Failing { before, failing } = retried.as_ref().map_or(Failing { before: 0, failing: 0 }, |retried| retried.failing);
-                // An act can run for an hour, so a due can be overdue after two failures.
-                let overdue = told.is_some_and(|told| told.tells(before, failing));
-                if let Some(retried) = retried {
-                    self.failures.record(work.marker.kind, retried.failures, overdue);
-                }
-                if escalated || overdue {
-                    tracing::warn!(key = %work.marker.key(), kind = work.marker.kind.as_str(), attempts, minutes = failing / 60_000, overdue, handover, code = error.as_str(), "A due item escalated");
-                } else {
-                    tracing::debug!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item backs off");
-                }
-            }
+            ClaimEnd::Unsettled => {}
+            ClaimEnd::BackOff => self.back_off(work, claim, now, told, fired, error).await?,
         }
-        match claim_end(fired, after) {
-            ClaimEnd::Discharge | ClaimEnd::AtTime => self.late.ended(&work.marker),
-            _ => {
-                let waits = claim_step::waits_after_fire(fired, after);
-                self.late.stands(&work.marker, &claim, Some(waits), now, now.saturating_add(millis(ceiling)), &error);
-            }
+        Ok(())
+    }
+
+    async fn back_off(
+        &self, work: &DueWork, claim: &Retimed, now: Millis, told: Option<crate::due_kind::Told>, fired: Fired, error: &str,
+    ) -> Result<()> {
+        let timers = self.registers.timers();
+        let handover = matches!(fired, Fired::NotHandedOver);
+        let attempts = u32::from(claim.failures) + 1;
+        let delay = self.retry_delay(attempts);
+        let escalated = crate::backoff::escalated(attempts, self.config.max_attempts);
+        let retried = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry { now }).await?;
+        let Failing { before, failing } = retried.as_ref().map_or(Failing { before: 0, failing: 0 }, |retried| retried.failing);
+        // An act can run for an hour, so a due can be overdue after two failures.
+        let overdue = told.is_some_and(|told| told.tells(before, failing));
+        if let Some(retried) = retried {
+            self.failures.record(work.marker.kind, retried.failures, overdue);
         }
-        self.confirm_time(&work.marker).await;
+        if firing_step::warns(escalated, overdue) {
+            tracing::warn!(key = %work.marker.key(), kind = work.marker.kind.as_str(), attempts, minutes = failing / 60_000, overdue, handover, code = error, "A due item escalated");
+        } else {
+            tracing::debug!(key = %work.marker.key(), attempts, code = error, "A due item backs off");
+        }
         Ok(())
     }
 

@@ -1420,27 +1420,17 @@ class SystemShellTests(ShellCase):
 
     def test_retired_due_admission_precedes_queue_mutants(self):
         shell = "s3e-typed-refusals"
-        admission = (
-            "        match work.marker.kind {\n"
-            "            DueKind::RowDeadline => {\n"
-            "                if let Some(payload) = timers.current_marker_name(work).await? {\n"
-            "                    row_payload(&work.marker, &payload)?;\n"
-            "                }\n"
-            "            }\n"
-            "            DueKind::AfterErase => {\n"
-            "                if let Some(payload) = timers.current_marker_name(work).await? {\n"
-            "                    after_erase_payload(&work.marker, &payload)?;\n"
-            "                }\n"
-            "            }\n"
-            "            _ => {}\n"
-            "        }\n"
-        )
+        admission = "        self.check_payload(work).await?;\n"
         relocation = "        if split && timers.relocate(work).await? {\n            return Ok(());\n        }\n"
         self.check_rejected_replacements(
             shell, "The runner checks retired payloads for this invitation before relocation or retiming",
             admission + relocation, (relocation, relocation + admission),
         )
         for law, original, mutant in (
+            ("The runner checks retired payloads for this invitation before relocation or retiming",
+             "row_payload(&work.marker, &payload)?;", ""),
+            ("The runner checks retired payloads for this invitation before relocation or retiming",
+             "after_erase_payload(&work.marker, &payload)?;", ""),
             ("Retired erase jobs refuse during queue selection",
              "        if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }\n", ""),
             ("Retired erase jobs refuse during queue selection",
