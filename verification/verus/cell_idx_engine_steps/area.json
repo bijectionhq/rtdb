@@ -62,8 +62,6 @@
     "proof::service_step::relay_witness_forwards": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::service_step::feed_witness_mode": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::service_step::submit_frame_matches_session": "rust/crates/adapter-services/src/data/service/service_step.rs",
-    "proof::service_step::place_census_has_epoch": "rust/crates/adapter-services/src/data/service/service_step.rs",
-    "proof::service_step::dispatch_group_of": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::records_step::next_route_generation": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::inherits_founder_lineage": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::same_provisioned_birth": "rust/crates/cell-registers/src/records/records_step.rs",
@@ -918,23 +916,6 @@
         }
       ]
     },
-    "service_step_place_census_skips_epoch": {
-      "defect": "Place census admits requests lacking a writer epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
-          "find": "{\n    has_writer_epoch\n}",
-          "replace": "{\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
-          "function": "place_census_has_epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "records_step_next_gen_stays_constant": {
       "defect": "Route generation increment fails to advance.",
       "mutate": [
@@ -1356,23 +1337,6 @@
         {
           "file": "verification/verus/cell_idx_engine_steps/laws.rs",
           "function": "peer_witness_delivery",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "dispatch_group_of_confuses_1": {
-      "defect": "`dispatch_group_of` answers `DispatchGroup::LifecycleOps` where it must answer `DispatchGroup::DataOps` for `1`.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
-          "find": "1 => DispatchGroup::DataOps,",
-          "replace": "1 => DispatchGroup::LifecycleOps,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
-          "function": "dispatch_group_of",
           "category": "postcondition not satisfied"
         }
       ]

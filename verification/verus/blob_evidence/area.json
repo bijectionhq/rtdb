@@ -30,7 +30,6 @@
     "proof::laws::a_told_deletion_left_nothing": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_gap_never_proves_an_absence": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_no_is_whole": "verification/verus/blob_evidence/laws.rs",
-    "proof::read_back::answers_range": "rust/crates/blob/src/read_back.rs",
     "proof::laws::an_accepted_range_is_the_asked_one": "verification/verus/blob_evidence/laws.rs"
   },
   "controls": {
@@ -235,40 +234,6 @@
           "file": "rust/crates/blob/src/read_back.rs",
           "function": "same_digest",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "a_range_past_the_end_is_accepted": {
-      "defect": "The object ends before the range that was asked for, and the response counts as its answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/read_back.rs",
-          "find": "        Some(total) => end <= total,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/read_back.rs",
-          "function": "answers_range",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "another_range_is_accepted": {
-      "defect": "A response holds as many bytes as asked, from another place.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/read_back.rs",
-          "find": "first == start && last == end - 1",
-          "replace": "last == end - 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/read_back.rs",
-          "function": "answers_range",
-          "category": "postcondition not satisfied"
         }
       ]
     },

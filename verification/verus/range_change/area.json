@@ -159,40 +159,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "reservation_expires_at_preparation": {
-      "defect": "The reservation expires when preparation starts, losing the five-minute window.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/birth.rs",
-          "find": "if began > i64::MAX - FORK_RESERVATION_MILLIS { i64::MAX } else { began + FORK_RESERVATION_MILLIS }",
-          "replace": "began"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/birth.rs",
-          "function": "reservation_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ordered_fork_without_head": {
-      "defect": "A fork ended before sealing passes with head version zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/birth.rs",
-          "find": "if ended.head_version == 0 { return false; }",
-          "replace": "if false && ended.head_version == 0 { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/birth.rs",
-          "function": "ended_as_ordered",
-          "category": "postcondition not satisfied"
-        }
-      ]
     }
   }
 }

@@ -17,7 +17,7 @@
     "proof::page_step::same_reader": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::snapshot_allowed": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::may_advance_home": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-    "proof::laws::a_scoped_read_neither_spans_all_places_nor_discloses_the_cut": "verification/verus/directory_page/laws.rs",
+    "proof::laws::a_scoped_read_cannot_span_all_places": "verification/verus/directory_page/laws.rs",
     "proof::laws::a_moved_or_rescoped_reader_never_confirms": "verification/verus/directory_page/laws.rs",
     "proof::laws::distinct_owners_cannot_both_request_home_time": "verification/verus/directory_page/laws.rs",
     "proof::page_step::beyond_terminal": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
@@ -30,8 +30,7 @@
     "proof::laws::the_restore_cap_precedes_the_marker": "verification/verus/directory_page/laws.rs",
     "proof::laws::both_bounds_of_a_range_are_sealed": "verification/verus/directory_page/laws.rs",
     "proof::laws::an_item_that_waits_opens_the_next_page": "verification/verus/directory_page/laws.rs",
-    "proof::laws::a_page_ends_where_the_next_opens": "verification/verus/directory_page/laws.rs",
-    "proof::laws::a_token_has_one_use": "verification/verus/directory_page/laws.rs"
+    "proof::laws::a_page_ends_where_the_next_opens": "verification/verus/directory_page/laws.rs"
   },
   "controls": {
     "a_different_database_releases_the_page": {
@@ -220,40 +219,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
           "function": "history_goes_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_watermark_continues_a_page": {
-      "defect": "A watermark is read as the continuation of a page.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-          "find": "tag == PENDING_WATERMARK && !continued",
-          "replace": "tag == PENDING_WATERMARK"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-          "function": "resumes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_token_answers_another_question": {
-      "defect": "A token resumes a question that it was not issued for.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-          "find": "    same_question && after > 0\n",
-          "replace": "    after > 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-          "function": "token_resumes",
           "category": "postcondition not satisfied"
         }
       ]

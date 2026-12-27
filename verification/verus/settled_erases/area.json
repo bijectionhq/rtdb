@@ -1,5 +1,5 @@
 {
-  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. So does one without a head, until it has a head or its disposal is settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers. The marker of a settled erase names the roots that its review read and that the marker before it admits, so one marker speaks for every erase through its own. It speaks of later roots only where each root that it read was admitted and no older upload is open. An opening over a root that the marker admits hides the same as with every row, and it reads each entry that is not settled. A word about one root is none about another. An answer about named rows names the entry that it lacks. That the review read each kept root, that a root published later adds nothing to the roots under it, and that the register was asked after the marker was read, stays with the callers.",
+  "summary": "How far the ledger of a database is settled. A review makes four readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. So does one without a head, until it has a head or its disposal is settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers. The marker of a settled erase names the roots that its review read and that the marker before it admits, so one marker speaks for every erase through its own. It speaks of later roots only where each root that it read was admitted and no older upload is open. An opening over a root that the marker admits hides the same as with every row, and it reads each entry that is not settled. A word about one root is none about another. An answer about named rows names the entry that it lacks. That the review read each kept root, that a root published later adds nothing to the roots under it, and that the register was asked after the marker was read, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/settled.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
@@ -19,14 +19,10 @@
     "proof::window::following": "rust/crates/erase-ledger/src/retirement/window.rs",
     "proof::laws::no_unsettled_erase_lies_below": "verification/verus/settled_erases/laws.rs",
     "proof::laws::raising_never_passes_an_unsettled_erase": "verification/verus/settled_erases/laws.rs",
-    "proof::laws::five_readings_in_their_order_finish_a_review": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::four_readings_in_their_order_finish_a_review": "verification/verus/settled_erases/laws.rs",
     "proof::laws::the_family_is_read_after_the_images": "verification/verus/settled_erases/laws.rs",
     "proof::family::all_answered": "rust/crates/erase-ledger/src/settled/family.rs",
     "proof::family::second_reading": "rust/crates/erase-ledger/src/settled/family.rs",
-    "proof::family::deadline_passes": "rust/crates/erase-ledger/src/settled/family.rs",
-    "proof::laws::removal_requires_a_complete_deadline_read": "verification/verus/settled_erases/laws.rs",
-    "proof::laws::an_entry_waits_for_a_database_without_a_head": "verification/verus/settled_erases/laws.rs",
-    "proof::laws::a_member_that_never_gets_a_head_ends": "verification/verus/settled_erases/laws.rs",
     "proof::laws::the_record_rises_once_each_fork_that_joined_was_read_or_ended": "verification/verus/settled_erases/laws.rs",
     "proof::laws::a_fork_that_was_not_asked_keeps_the_times_of_the_entry": "verification/verus/settled_erases/laws.rs",
     "proof::page::judged": "rust/crates/erase-ledger/src/settled/page.rs",
@@ -54,70 +50,19 @@
     "proof::laws::a_word_about_one_root_does_not_serve_another": "verification/verus/settled_erases/laws.rs"
   },
   "controls": {
-    "record_evidence_is_used_for_retirement": {
-      "defect": "A settled marker permits removing the last source of a member's deadline history.",
-      "mutate": [
-        {
-          "file": "verification/verus/settled_erases/laws.rs",
-          "find": "let retirement = deadline_passes(said, true) && second_reading(late, true);",
-          "replace": "let retirement = deadline_passes(said, false) && second_reading(late, false);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/settled_erases/laws.rs",
-          "function": "removal_requires_a_complete_deadline_read",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "the_family_is_read_before_the_images": {
       "defect": "The family is read before the images, so a fork born in between is found by neither.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/settled/order.rs",
-          "find": "let turn = match step { Step::Receipt => 0, Step::Sources => 1, Step::Deadlines => 2, Step::Images => 3, Step::Family => 4 };",
-          "replace": "let turn = match step { Step::Receipt => 0, Step::Sources => 1, Step::Deadlines => 2, Step::Images => 4, Step::Family => 3 };"
+          "find": "Step::Images => 2, Step::Family => 3 };",
+          "replace": "Step::Images => 3, Step::Family => 2 };"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/settled/order.rs",
           "function": "passed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_database_without_a_head_counts_as_free": {
-      "defect": "A database that is being born says no for the deadlines that it may be born with, so the times of the entry are forgotten too early.",
-      "mutate": [
-        {
-          "file": "rust/crates/erase-ledger/src/settled/family.rs",
-          "find": "Some(NamedDeadlines::NotKnown) => !forgets_times,",
-          "replace": "Some(NamedDeadlines::NotKnown) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erase-ledger/src/settled/family.rs",
-          "function": "deadline_passes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_ended_database_still_waits": {
-      "defect": "A birth that failed holds the entry also after its disposal is settled, so for ever.",
-      "mutate": [
-        {
-          "file": "rust/crates/erase-ledger/src/settled/family.rs",
-          "find": "None | Some(NamedDeadlines::Free) => true,",
-          "replace": "None => false,\n        Some(NamedDeadlines::Free) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erase-ledger/src/settled/family.rs",
-          "function": "deadline_passes",
           "category": "postcondition not satisfied"
         }
       ]
@@ -139,13 +84,13 @@
         }
       ]
     },
-    "four_readings_settle": {
+    "three_readings_settle": {
       "defect": "An erase settles before the family is read again.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/settled/order.rs",
-          "find": "if review.steps != 5",
-          "replace": "if review.steps < 4"
+          "find": "if review.steps != 4",
+          "replace": "if review.steps < 3"
         }
       ],
       "expect": [
@@ -591,7 +536,7 @@
       "mutate": [
         {
           "file": "verification/verus/settled_erases/laws.rs",
-          "find": "        review.done() == 5 ==> done(review.at()),\n",
+          "find": "        review.done() == 4 ==> done(review.at()),\n",
           "replace": ""
         }
       ],

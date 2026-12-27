@@ -38,11 +38,6 @@
     "proof::framing::each_push": "rust/crates/value/src/framing.rs",
     "proof::layout::RefusalClass::code": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::put_adds": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_address": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_armed": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_edited": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_deadlines": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_cancelled": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::put_erasures": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::put_fences": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::encoding": "rust/crates/typed-model/src/submit/decision/layout.rs",
@@ -141,40 +136,6 @@
         }
       ]
     },
-    "the_deadlines_are_followed_by_more": {
-      "defect": "Two bytes more follow the deadlines of a decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "find": "many_layout(all(items@, edited_bytes()))); }\n",
-          "replace": "many_layout(all(items@, edited_bytes()))); }\n    to.half(0);\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "function": "put_deadlines",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_cancelled_deadlines_are_followed_by_more": {
-      "defect": "Two bytes more follow the cancelled deadlines of a decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "find": "many_layout(all(items@, cancelled_bytes()))); }\n",
-          "replace": "many_layout(all(items@, cancelled_bytes()))); }\n    to.half(0);\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "function": "put_cancelled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_adds_are_followed_by_more": {
       "defect": "Two bytes more follow the adds of a decision.",
       "mutate": [
@@ -222,23 +183,6 @@
         {
           "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "encoding",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "deadline_unarmed": {
-      "defect": "An edited deadline is committed without the deadline it armed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "find": "            to.tag(1);\n            put_armed(to, armed);",
-          "replace": "            to.tag(1);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "function": "put_edited",
           "category": "assertion failed"
         }
       ]
@@ -342,22 +286,6 @@
           "file": "rust/crates/value/src/framing.rs",
           "function": "into_bytes",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_deadline_address_has_no_schema": {
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "find": "    to.bytes(leaf::text(schema));\n    to.bytes(leaf::text(table));\n    to.bytes(leaf::row_key(bytes));\n",
-          "replace": "    to.bytes(leaf::text(table));\n    to.bytes(leaf::row_key(bytes));\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "function": "put_address",
-          "category": "assertion failed"
         }
       ]
     },

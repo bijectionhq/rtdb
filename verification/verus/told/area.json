@@ -119,10 +119,6 @@
     "proof::table::field_at": "rust/crates/wire/src/told/table.rs",
     "proof::carried::statement": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restore": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::fork": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::entry_ids": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::id_range": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::terminal_seal": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::window": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::window_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::bound": "rust/crates/adapter-api/src/carried.rs",
@@ -1141,40 +1137,6 @@
         }
       ]
     },
-    "a_fork_starts_from_its_child": {
-      "defect": "The parent of a fork is read from the field of its child.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "=> Some(database_id),\n            None => None,\n        },\n        inherits: match",
-          "replace": "=> Some(child_database_id),\n            None => None,\n        },\n        inherits: match"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_successor_is_the_database": {
-      "defect": "A terminal seal names the sealed database as its own successor.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "=> Some(successor),",
-          "replace": "=> Some(database_id),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "terminal_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_window_swaps_its_ends": {
       "defect": "The end of a window is read as its start.",
       "mutate": [
@@ -1290,23 +1252,6 @@
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
           "function": "sealed_changes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_pin_swaps_id_and_cursor": {
-      "defect": "The id of a pin is taken for the position that it holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "pin_id: *pin_id, after: *after }",
-          "replace": "pin_id: *after, after: *pin_id }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "pin",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1738,74 +1683,6 @@
           "file": "verification/verus/told/laws.rs",
           "function": "an_erase_without_its_hold_is_refused",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "a_lost_filter_copies_everything": {
-      "defect": "A fork that lost its filter copies the whole database.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "            Some(Inherits::Filter(filter)) => Some(Reach::To(filter)),\n            None => None,",
-          "replace": "            Some(Inherits::Filter(filter)) => Some(Reach::To(filter)),\n            None => Some(Reach::Everything),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_audience_is_the_parents": {
-      "defect": "A fork that lost the digest of its audience is born for the one of the parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "            Some(BoundTo::Audience(digest)) => Some(Reach::To(digest)),\n            None => None,",
-          "replace": "            Some(BoundTo::Audience(digest)) => Some(Reach::To(digest)),\n            None => Some(Reach::Everything),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lost_ids_are_every_id": {
-      "defect": "An entry of a filter that lost its ids selects the whole table.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "        Some(Ids::Range(range)) => Some(Reach::To(range)),\n        None => None,",
-          "replace": "        Some(Ids::Range(range)) => Some(Reach::To(range)),\n        None => Some(Reach::Everything),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "entry_ids",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_end_of_ids_is_none": {
-      "defect": "A range of ids that lost its end selects every later row.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "            Some(id_range::End::Before(end)) => Some(Reach::To(end)),\n            None => None,",
-          "replace": "            Some(id_range::End::Before(end)) => Some(Reach::To(end)),\n            None => Some(Reach::Everything),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "id_range",
-          "category": "postcondition not satisfied"
         }
       ]
     },

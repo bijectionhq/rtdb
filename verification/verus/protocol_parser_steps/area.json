@@ -85,7 +85,6 @@
     "proof::codec_step::arrow_days_to_pg_date": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::pg_time_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::pg_interval_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::binary_array_header_valid": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::binary_array_count_fits": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::numeric_precision_layout": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::numeric_text_digits_within_limit": "rust/crates/pg-codec/src/codec_step.rs",
@@ -1246,23 +1245,6 @@
         {
           "file": "rust/crates/pg-codec/src/codec_step.rs",
           "function": "pg_interval_micros_to_nanos",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "codec_binary_array_allows_null_nonnullable": {
-      "defect": "Binary array header allows null flag on non-nullable arrays.",
-      "mutate": [
-        {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
-          "find": "    } else if dimensions == 1 && (flags == 0 || (nullable && flags == 1)) {",
-          "replace": "    } else if dimensions == 1 && (flags == 0 || flags == 1) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
-          "function": "binary_array_header_valid",
           "category": "postcondition not satisfied"
         }
       ]

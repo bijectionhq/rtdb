@@ -11,7 +11,6 @@
   ],
   "required_functions": {
     "proof::writer_plan::allows_append_witness": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::writer_plan::skips_deadline_decode": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::next_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -89,23 +88,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
           "function": "allows_append_witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "plain_put_skips_with_head_removals": {
-      "defect": "A staged append with head removals skips deadline decode.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "find": "    facts.no_expiries\n        && facts.no_head_removals\n        && facts.no_interest_edits\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}",
-          "replace": "    facts.no_expiries\n        && facts.no_interest_edits\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "function": "skips_deadline_decode",
           "category": "postcondition not satisfied"
         }
       ]

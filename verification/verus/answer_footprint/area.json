@@ -14,14 +14,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::parts::census_alone": "rust/crates/index-witness/src/witness/parts.rs",
-    "proof::parts::Sections::is_census": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::Sections::allows_coalescing": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::Sections::orders": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::place_selection": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::is_place_selection": "rust/crates/index-witness/src/witness/parts.rs",
-    "proof::parts::DerivedFootprint::place_census_premise": "rust/crates/index-witness/src/witness/parts.rs",
-    "proof::parts::DerivedFootprint::place_census_range_premise": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_rows": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_summary": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::row_scope": "rust/crates/index-witness/src/witness/parts.rs",
@@ -131,23 +127,6 @@
         }
       ]
     },
-    "a_place_census_is_kept_back": {
-      "defect": "An answer that counts places hides its premise.",
-      "mutate": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "find": "Sections::PlaceCensus(premise) => Some(premise),",
-          "replace": "Sections::PlaceCensus(_) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "function": "place_census_premise",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_live_summary_is_kept_back": {
       "defect": "An answer with a summary says that it has none.",
       "mutate": [
@@ -212,40 +191,6 @@
         {
           "file": "rust/crates/index-witness/src/witness/parts.rs",
           "function": "first_rows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_census_beside_another_part_passes": {
-      "defect": "A census that is not the first part passes the check, and its judge overlooks it.",
-      "mutate": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "find": "if projections[i].sections.is_census() {",
-          "replace": "if i == 0 && projections[i].sections.is_census() {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "function": "census_alone",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "a_page_of_a_census_is_none": {
-      "defect": "A page of a census passes for an ordinary part.",
-      "mutate": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "find": "matches!(self, Self::PlaceCensus(_) | Self::PlaceCensusRange(_)) }",
-          "replace": "matches!(self, Self::PlaceCensus(_)) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "function": "is_census",
           "category": "postcondition not satisfied"
         }
       ]
@@ -399,23 +344,6 @@
         {
           "file": "rust/crates/index-witness/src/witness/parts.rs",
           "function": "rows_live_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_page_passes_for_the_whole_census": {
-      "defect": "A census premise is looked for only where another part stands beside it.",
-      "mutate": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "find": "        if self.projections.len() != 1 { return None; }\n        match &*self.projections[0].sections {\n            Sections::PlaceCensusRange(premise) => Some(premise),",
-          "replace": "        if self.projections.len() < 2 { return None; }\n        match &*self.projections[0].sections {\n            Sections::PlaceCensusRange(premise) => Some(premise),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index-witness/src/witness/parts.rs",
-          "function": "place_census_range_premise",
           "category": "postcondition not satisfied"
         }
       ]

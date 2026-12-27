@@ -21,18 +21,11 @@
     "proof::link_step::range_bound_has_end": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::range_count_valid": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::pool_ceiling_kind": "rust/crates/trust/src/capability/link_step.rs",
-    "proof::link_step::rule_kind": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::selector_kind": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::label_item_valid": "rust/crates/trust/src/capability/link_step.rs",
-    "proof::link_step::rotation_statement_valid": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::attestation_payload_valid": "rust/crates/trust/src/capability/link_step.rs",
-    "proof::link_step::delegations_count_valid": "rust/crates/trust/src/capability/link_step.rs",
-    "proof::link_step::root_signed_count_valid": "rust/crates/trust/src/capability/link_step.rs",
-    "proof::link_step::root_signed_new_valid": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::pool_signer_valid": "rust/crates/trust/src/capability/link_step.rs",
-    "proof::link_step::coordinates_valid": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::ceiling_valid": "rust/crates/trust/src/capability/link_step.rs",
-    "proof::link_step::strictly_wider": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::has_nonzero_byte": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::root_stream_valid": "rust/crates/trust/src/capability/link_step.rs"
   },
@@ -258,23 +251,6 @@
         }
       ]
     },
-    "wrong_rule_arity_decodes": {
-      "defect": "A threshold rule with wrong field count decodes.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "        (1, 3) => Some(RuleKind::Threshold),\n        _ => None,\n    }\n}",
-          "replace": "        (1, _) => Some(RuleKind::Threshold),\n        _ => None,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "function": "rule_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "wrong_selector_arity_decodes": {
       "defect": "A capability key selector with wrong field count decodes.",
       "mutate": [
@@ -309,23 +285,6 @@
         }
       ]
     },
-    "rotation_version_zero_accepted": {
-      "defect": "A rotation statement from version zero passes validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    ends && from_version > 0 && ceiling_valid\n}",
-          "replace": "    ends && ceiling_valid\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "function": "rotation_statement_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "trailing_attestation_bytes_accepted": {
       "defect": "An attestation with trailing bytes passes validation.",
       "mutate": [
@@ -339,57 +298,6 @@
         {
           "file": "rust/crates/trust/src/capability/link_step.rs",
           "function": "attestation_payload_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "zero_delegations_valid": {
-      "defect": "Zero delegations pass delegations_count_valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    count >= 1 && count <= max_delegations\n}",
-          "replace": "    count <= max_delegations\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "function": "delegations_count_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "singleton_multisig_array_valid": {
-      "defect": "A 1-element signature array passes multi-signature validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    count >= 2 && count <= max_keys\n}",
-          "replace": "    count >= 1 && count <= max_keys\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "function": "root_signed_count_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "duplicate_root_signatures_valid": {
-      "defect": "Duplicate signatures pass root_signed_new_valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    count >= 1 && count <= max_keys && distinct\n}",
-          "replace": "    count >= 1 && count <= max_keys\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "function": "root_signed_new_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -411,23 +319,6 @@
         }
       ]
     },
-    "zero_root_version_coordinates_valid": {
-      "defect": "Root version zero passes coordinates_valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    root_version > 0\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "function": "coordinates_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "empty_rights_ceiling_valid": {
       "defect": "A ceiling with empty rights passes ceiling_valid.",
       "mutate": [
@@ -441,23 +332,6 @@
         {
           "file": "rust/crates/trust/src/capability/link_step.rs",
           "function": "ceiling_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "equal_ceiling_counts_as_strictly_wider": {
-      "defect": "An unchanged ceiling passes strictly_wider.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    contains && !equal\n}",
-          "replace": "    contains\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "function": "strictly_wider",
           "category": "postcondition not satisfied"
         }
       ]

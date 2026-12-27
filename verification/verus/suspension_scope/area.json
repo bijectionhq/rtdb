@@ -116,23 +116,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "a_paused_page_without_a_receipt": {
-      "defect": "A fork page says that a suspension keeps it complete and names none.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
-          "find": "if receipt { MoreForks::WhileSuspended } else { MoreForks::Open }",
-          "replace": "MoreForks::WhileSuspended"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
-          "function": "more_forks",
-          "category": "postcondition not satisfied"
-        }
-      ]
     }
   }
 }

@@ -12,47 +12,11 @@
   ],
   "required_functions": {
     "proof::told_step::archive_told": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
-    "proof::told_step::dues_told": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
     "proof::told_step::feed_told": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
     "proof::laws::what_nobody_knows_is_no_end": "verification/verus/directory_told/laws.rs",
-    "proof::laws::a_reader_of_some_rows_gets_no_error": "verification/verus/directory_told/laws.rs",
     "proof::laws::only_corruption_is_lost_history": "verification/verus/directory_told/laws.rs"
   },
   "controls": {
-    "a_database_that_nothing_sealed_is_told_as_ended": {
-      "defect": "The deadlines of a database that nothing sealed are told as ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
-          "find": "        Unopened::HoldExpired | Unopened::Disposed => DuesTold::Ended,",
-          "replace": "        Unopened::HoldExpired | Unopened::Disposed | Unopened::NotSealed => DuesTold::Ended,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
-          "function": "dues_told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_reader_of_some_rows_gets_the_error": {
-      "defect": "A reader of some rows gets an error that can name a row.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
-          "find": "        Unopened::Unread if every_row => DuesTold::Error,",
-          "replace": "        Unopened::Unread => DuesTold::Error,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/told_step.rs",
-          "function": "dues_told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_failed_read_is_told_as_a_missing_decision": {
       "defect": "A database that could not be read is told as never sealed.",
       "mutate": [

@@ -59,12 +59,10 @@
     "proof::birth::ForkedBirth::branch": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::database": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::created": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::lineage_policy": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::terms": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::statement": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::audience": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::forked": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::filter_digest": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::ForkPoint::time_micros": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::ForkOrigin::point": "rust/crates/history/src/lineage/birth.rs",
     "proof::laws::an_address_names_one_frame": "verification/verus/signed_header/laws.rs",
@@ -672,23 +670,6 @@
         }
       ]
     },
-    "a_fork_is_a_ledger": {
-      "defect": "A fork passes for a ledger.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "Self::Forked(_) => LineagePolicy::Mutable,",
-          "replace": "Self::Forked(_) => LineagePolicy::Immutable,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "function": "lineage_policy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_import_is_read_back_at_the_lost_database": {
       "defect": "The origin of an import names no surviving cut.",
       "mutate": [
@@ -1008,23 +989,6 @@
         {
           "file": "rust/crates/history/src/lineage/birth.rs",
           "function": "opens_line",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_fork_hides_its_filter": {
-      "defect": "A fork hides its filter.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "Some(point) => point.filter,\n                None => None,",
-          "replace": "Some(_) => None,\n                None => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/lineage/birth.rs",
-          "function": "filter_digest",
           "category": "postcondition not satisfied"
         }
       ]

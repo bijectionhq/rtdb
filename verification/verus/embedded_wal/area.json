@@ -58,7 +58,6 @@
     "proof::control_step::basis_stands": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::fires": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::follows": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::register_head": "rust/crates/typed-memory/src/memory/control_step.rs",

@@ -26,7 +26,6 @@
     "proof::seen::Seen::new": "rust/crates/typed-model/src/seen.rs",
     "proof::seen::Seen::holds": "rust/crates/typed-model/src/seen.rs",
     "proof::seen::Seen::enter": "rust/crates/typed-model/src/seen.rs",
-    "proof::laws::kept_deadline_has_one_first_end": "verification/verus/named_keys/laws.rs",
     "proof::at_order::instants_are_ordered": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
     "proof::scan::At::eq": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
     "proof::scan::At::partial_cmp": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
@@ -41,23 +40,6 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
-    "an_end_can_be_told_twice": {
-      "defect": "Every write ending a deadline is said to tell it even if an earlier write already did.",
-      "mutate": [
-        {
-          "file": "verification/verus/named_keys/laws.rs",
-          "find": "tells(kept, steps[n]) <==> ends_it(steps[n]) && forall|i: int| 0 <= i < n ==> !ends_it(#[trigger] steps[i]),",
-          "replace": "tells(kept, steps[n]) <==> ends_it(steps[n]),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/named_keys/laws.rs",
-          "function": "kept_deadline_has_one_first_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "tables_of_one_schema_are_one": {
       "defect": "Two tables of one schema compare as equal.",
       "mutate": [

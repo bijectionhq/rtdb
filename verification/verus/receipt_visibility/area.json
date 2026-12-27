@@ -172,9 +172,7 @@
     "proof::answer::adapter": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::erasure": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::attached": "rust/crates/tx/src/transact/answer.rs",
-    "proof::answer::cancelled": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::split": "rust/crates/tx/src/transact/answer.rs",
-    "proof::answer::recover_deadlines": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::recover_attachment": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::recover_erasure": "rust/crates/tx/src/transact/answer.rs",
     "proof::answer::no_replay_field": "rust/crates/tx/src/transact/answer.rs",
@@ -204,8 +202,6 @@
     "proof::answer_writer::adapter_size": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::evidence": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::append_adapter": "rust/crates/tx/src/transact/answer_writer.rs",
-    "proof::answer_writer::deadlines_size": "rust/crates/tx/src/transact/answer_writer.rs",
-    "proof::answer_writer::append_deadlines": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::Writer::receipt_len": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::Writer::append": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::Writer::write": "rust/crates/tx/src/transact/answer_writer.rs",
@@ -2181,23 +2177,6 @@
         }
       ]
     },
-    "second_answer": {
-      "defect": "An extra outcome after the cancellation list replaces the original decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/answer.rs",
-          "find": "if !end.is_empty() { return None; }",
-          "replace": "if false { return None; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/answer.rs",
-          "function": "cancelled",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "branch_tag": {
       "defect": "An unexpected origin field is used as the result.",
       "mutate": [
@@ -2676,40 +2655,6 @@
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
           "function": "emit",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "omit_deadline_header": {
-      "defect": "Count only the body of a cancelled deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "find": "total.checked_add(size(rows[i].length())?)?",
-          "replace": "total.checked_add(rows[i].length())?"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "function": "deadlines_size",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "deadline_tag": {
-      "defect": "Write an adapter field for a cancelled deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "find": "header(out, 74, row.length());",
-          "replace": "header(out, 66, row.length());"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "function": "append_deadlines",
-          "category": "assertion failed"
         }
       ]
     },

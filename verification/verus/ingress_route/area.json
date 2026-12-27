@@ -254,23 +254,6 @@
         }
       ]
     },
-    "writer_certificate_read_is_promised_to_read_the_index": {
-      "defect": "The writer promises the index read verb for a recovery certificate request.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "find": "returns writer_read_verb(read)",
-          "replace": "returns Verb::ReadIndex"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "function": "writer_read_verb",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "lost_cross_pool_feature": {
       "defect": "The relay omits the required feature on a call across pools.",
       "mutate": [

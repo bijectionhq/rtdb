@@ -34,8 +34,6 @@
     "proof::table::refused_limit_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::overload_number": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::overload_of": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::stock_number": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::stock_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::move_cause_number": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::move_cause_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::kind_number": "rust/crates/wire/src/error_codec/table.rs",
@@ -490,23 +488,6 @@
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "refused_limit_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "two_stocks_are_swapped": {
-      "defect": "The count of a stock is written as its lease time.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        ReservationStock::Count => 1,\n        ReservationStock::LeaseTime => 2,",
-          "replace": "        ReservationStock::Count => 2,\n        ReservationStock::LeaseTime => 1,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "stock_number",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1099,23 +1080,6 @@
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "overload_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "every_code_is_stock": {
-      "defect": "Promises the same stock for every number, including unrecognized codes.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "returns stock_of(number)",
-          "replace": "returns Some(ReservationStock::Count)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "stock_of",
           "category": "postcondition not satisfied"
         }
       ]

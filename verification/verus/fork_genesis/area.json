@@ -11,13 +11,11 @@
     "proof::fork_genesis::ForkGenesis::catalog": "rust/crates/history/src/lineage/fork_genesis.rs",
     "proof::fork_genesis::ForkGenesis::parent": "rust/crates/history/src/lineage/fork_genesis.rs",
     "proof::fork_genesis::ForkGenesis::selected_version": "rust/crates/history/src/lineage/fork_genesis.rs",
-    "proof::fork_genesis::ForkGenesis::filter": "rust/crates/history/src/lineage/fork_genesis.rs",
     "proof::fork_genesis::ForkGenesis::check": "rust/crates/history/src/lineage/fork_genesis.rs",
     "proof::laws::no_other_time_is_read": "verification/verus/fork_genesis/laws.rs",
     "proof::laws::a_filter_is_shown_where_one_was_signed": "verification/verus/fork_genesis/laws.rs",
     "proof::laws::no_catalog_without_a_signed_cut": "verification/verus/fork_genesis/laws.rs",
-    "proof::laws::the_genesis_names_the_signed_cut": "verification/verus/fork_genesis/laws.rs",
-    "proof::fork_genesis::genesis_section_count_valid": "rust/crates/history/src/lineage/fork_genesis.rs"
+    "proof::laws::the_genesis_names_the_signed_cut": "verification/verus/fork_genesis/laws.rs"
   },
   "controls": {
     "another_cap_passes": {
@@ -156,23 +154,6 @@
         }
       ]
     },
-    "another_filter_is_named": {
-      "defect": "The genesis hides the filter that the parent signed.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
-          "find": "{ self.point.filter }",
-          "replace": "{ None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
-          "function": "filter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "another_birth_is_named": {
       "defect": "The genesis answers with a birth of another child in place of its own.",
       "mutate": [
@@ -203,23 +184,6 @@
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
           "function": "catalog",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "genesis_section_count_ignores_opening": {
-      "defect": "`genesis_section_count_valid` expects 1 section even when an opening is present.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
-          "find": "    let expected: usize = if has_opening { 2 } else { 1 };",
-          "replace": "    let expected: usize = 1;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
-          "function": "genesis_section_count_valid",
           "category": "postcondition not satisfied"
         }
       ]

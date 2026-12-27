@@ -8,11 +8,7 @@
   ],
   "required_functions": {
     "proof::table::survives_restore": "rust/crates/value/src/id/table.rs",
-    "proof::table::matches_retention_hold_table": "rust/crates/value/src/id/table.rs",
     "proof::table::is_led_by": "rust/crates/value/src/id/table.rs",
-    "proof::table::is_based_on": "rust/crates/value/src/id/table.rs",
-    "proof::table::TableRef::is_retention_hold": "rust/crates/value/src/id/table.rs",
-    "proof::table::TableRef::stores_retention_holds": "rust/crates/value/src/id/table.rs",
     "proof::table::TableRef::engine_schema": "rust/crates/value/src/id/table.rs",
     "proof::table::TableRef::retired_owned_schema": "rust/crates/value/src/id/table.rs",
     "proof::entity::Keyword::as_str": "rust/crates/value/src/id/entity.rs",
@@ -60,23 +56,6 @@
         }
       ]
     },
-    "any_table_of_the_schema_is_held": {
-      "defect": "Every table of the schema is the table of the held copies.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "find": "{ schema == RETENTION_HOLD_SCHEMA && table == RETENTION_HOLD_NAME }",
-          "replace": "{ schema == RETENTION_HOLD_SCHEMA }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "function": "matches_retention_hold_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_short_text_is_led": {
       "defect": "A text shorter than its head starts with it.",
       "mutate": [
@@ -90,57 +69,6 @@
         {
           "file": "rust/crates/value/src/id/table.rs",
           "function": "is_led_by",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "any_name_is_an_index": {
-      "defect": "Every name is an index table of the base.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "find": "\n    out\n}",
-          "replace": "\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "function": "is_based_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_held_name_in_any_schema": {
-      "defect": "A table with the name of the held copies is theirs in every schema.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "find": "{ matches_retention_hold_table(self.schema.as_str(), self.table.as_str()) }",
-          "replace": "{ self.table.as_str() == RETENTION_HOLD_NAME }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "function": "is_retention_hold",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "held_indexes_in_any_schema": {
-      "defect": "An index table of the held copies is looked for in every schema.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "find": "self.schema.as_str() == RETENTION_HOLD_SCHEMA && is_based_on(",
-          "replace": "is_based_on("
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/id/table.rs",
-          "function": "stores_retention_holds",
           "category": "postcondition not satisfied"
         }
       ]

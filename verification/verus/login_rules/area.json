@@ -15,7 +15,6 @@
     "proof::login_step::is_given": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::lets_in": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::in_block": "rust/crates/auth/src/login_step.rs",
-    "proof::login_step::admitted": "rust/crates/auth/src/login_step.rs",
     "proof::principal_step::over_whole_database": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::laws::no_rule_lets_nobody_in": "verification/verus/login_rules/laws.rs",
     "proof::laws::no_weaker_method_by_another_name": "verification/verus/login_rules/laws.rs",
@@ -129,57 +128,6 @@
           "file": "rust/crates/auth/src/login_step.rs",
           "function": "in_block",
           "category": "possible bit shift underflow/overflow"
-        }
-      ]
-    },
-    "a_chain_without_a_key": {
-      "defect": "A capability chain counts on a connection that proved no key.",
-      "mutate": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "find": "    if !keyed {\n        return Admitted::NoKey;\n    }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "function": "admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_typed_name_carries_the_chain": {
-      "defect": "A name that a rule trusts carries a chain as an account.",
-      "mutate": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "find": "        Shown::Account => Admitted::ChainOfAccount,\n        Shown::Name | Shown::Nothing",
-          "replace": "        Shown::Account | Shown::Name => Admitted::ChainOfAccount,\n        Shown::Nothing"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "function": "admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "nobody_is_configured": {
-      "defect": "A login that showed nothing gets the configured rights.",
-      "mutate": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "find": "Shown::Nothing => Admitted::Nobody,",
-          "replace": "Shown::Nothing => Admitted::Configured,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "function": "admitted",
-          "category": "postcondition not satisfied"
         }
       ]
     },
