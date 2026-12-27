@@ -1,0 +1,40 @@
+{
+  "summary": "Terminal key sweeps retain prior work across pages and catalog series ranges preserve their half-open bounds.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::root_w43_step::series_bounds": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
+    "proof::laws::adjacent_ranges_partition_the_series": "verification/verus/w43_a10_steps/laws.rs",
+    "proof::database_scope_w43_step::advance": "rust/crates/log/src/database_scope/database_scope_w43_step.rs",
+    "proof::laws::work_survives_a_quiet_page": "verification/verus/w43_a10_steps/laws.rs",
+    "proof::laws::last_requires_a_quiet_prefix": "verification/verus/w43_a10_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a10-series-bounds": {
+      "defect": "Collapses every nonempty series range to its starting page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
+          "find": "    (base + first, base + end)",
+          "replace": "    (base + first, base + first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs",
+          "function": "series_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -5,6 +5,8 @@
 #[path = "spatial_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_w43_step;
 
 use rtdb_geometry::{
     Coords, Geometry, GeometrySpace, GeometryWork, Kind, LARGE, centroid,
@@ -230,10 +232,10 @@ fn definition(id: ScalarId, name: &'static str, params: Params, result: ScalarTy
         names: Nameable::named(name),
         body: Body::Compute(vec![ComputeOverload {
             params,
-            result: match id {
-                ScalarId::StDistance | ScalarId::SpatialDistance | ScalarId::StLength | ScalarId::StArea =>
-                    ResultRule::Fixed(LogicalType::Scalar(result).maybe()),
-                _ => ResultRule::FixedNullable(LogicalType::Scalar(result)),
+            result: if spatial_w43_step::intrinsically_nullable(id) {
+                ResultRule::Fixed(LogicalType::Scalar(result).maybe())
+            } else {
+                ResultRule::FixedNullable(LogicalType::Scalar(result))
             },
             kernel: Kernel::Elementwise(evaluate),
             volatility: Volatility::Immutable,

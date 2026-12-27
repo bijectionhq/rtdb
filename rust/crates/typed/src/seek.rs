@@ -711,6 +711,12 @@ fn indexed(value: &Value) -> Option<WrittenValue> {
     }
 }
 
+fn not_null_column(term: &Filter) -> Option<&str> {
+    let Filter::Not(inner) = term else { return None };
+    let Filter::IsNull(Column::Field(name)) = inner.as_ref() else { return None };
+    Some(name)
+}
+
 /// The window that the comparisons of one column leave ([`window::of`]).
 fn next_range(filter: &Filter, column: &str) -> KeyRange {
     let mut terms: Vec<_> = needs_of(filter, column).filter_map(|needs| {
@@ -723,9 +729,7 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
     }).collect();
     // Null sorts first in the index. Seek past the entire null run for IS NOT NULL,
     // retaining the predicate on the row as for other residual terms.
-    if conjuncts(filter).into_iter().any(|term| matches!(term, Filter::Not(inner)
-        if matches!(inner.as_ref(), Filter::IsNull(Column::Field(name)) if name == column)))
-    {
+    if conjuncts(filter).into_iter().filter_map(not_null_column).any(|name| name == column) {
         terms.push((Compare::Gt.relation(), Scalar::Null));
     }
     window::of(&terms)

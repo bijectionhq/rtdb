@@ -1,0 +1,75 @@
+{
+  "summary": "Instant series catalog header edits, single-record restore and the closing cut of a suspension.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/records.rs",
+    "rust/crates/cell-records/src/standing/mod.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::records_w43_step::header_edit": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::single_record": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+    "proof::standing_w43_step::closing_cut": "rust/crates/cell-records/src/standing/standing_w43_step.rs",
+    "proof::laws::changed_header_has_one_record_iff_written": "verification/verus/w43_a04_steps/laws.rs",
+    "proof::laws::header_excludes_payload": "verification/verus/w43_a04_steps/laws.rs",
+    "proof::laws::parking_keeps_the_closing_cut": "verification/verus/w43_a04_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a04-records-header-edit": {
+      "defect": "Loses a change to the erased table count when both cuts stay fixed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "&& before.floor == after.floor && before.erased == after.erased",
+          "replace": "&& before.floor == after.floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "function": "header_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a04-records-single-record": {
+      "defect": "Treats two edit times as one catalog record.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "| (false, 0, 0, 0, 0, 1)",
+          "replace": "| (false, 0, 0, 0, 0, 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "function": "single_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a04-standing-closing-cut": {
+      "defect": "Drops the original closing fence as soon as the suspension is parked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/standing_w43_step.rs",
+          "find": "ServiceCut::Suspending { cut } => Some(cut),\n        ServiceCut::Suspended { fence } => Some(fence),\n    }",
+          "replace": "ServiceCut::Suspending { cut } => Some(cut),\n        ServiceCut::Suspended { .. } => None,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/standing_w43_step.rs",
+          "function": "closing_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

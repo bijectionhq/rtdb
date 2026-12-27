@@ -13,6 +13,10 @@ pub const EXTENSION_METADATA_KEY: &str = "ARROW:extension:metadata";
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extension_type;
 
+#[path = "extension_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod extension_w43_step;
+
 pub use extension_type::ExtensionType;
 
 impl ExtensionType {
@@ -30,33 +34,12 @@ impl ExtensionType {
 
     /// The sole spelling of each Arrow extension type name.
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Uuid => "arrow.uuid",
-            Self::Keyword => "rtdb.keyword",
-            Self::Uri => "rtdb.uri",
-            Self::Oid => "rtdb.oid",
-            Self::RegClass => "rtdb.regclass",
-            Self::RegProc => "rtdb.regproc",
-            Self::Set => "rtdb.set",
-            Self::TimestampTzRange => "rtdb.tstz-range",
-            Self::Interval => "rtdb.interval",
-        }
+        extension_w43_step::spelling(self)
     }
 
     /// Parses an RTDB or canonical Arrow extension name; legacy `xt/*` and bare names return `None`.
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "arrow.uuid" => Some(Self::Uuid),
-            "rtdb.keyword" => Some(Self::Keyword),
-            "rtdb.uri" => Some(Self::Uri),
-            "rtdb.oid" => Some(Self::Oid),
-            "rtdb.regclass" => Some(Self::RegClass),
-            "rtdb.regproc" => Some(Self::RegProc),
-            "rtdb.set" => Some(Self::Set),
-            "rtdb.tstz-range" => Some(Self::TimestampTzRange),
-            "rtdb.interval" => Some(Self::Interval),
-            _ => None,
-        }
+        extension_w43_step::parse(name)
     }
 }
 

@@ -1,0 +1,89 @@
+{
+  "summary": "Arrow extension names round trip exactly and admit only canonical spellings.",
+  "caller_sources": [
+    "rust/crates/value/src/extension.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::extension_w43_step::parse": "rust/crates/value/src/extension_w43_step.rs",
+    "proof::extension_w43_step::spelling": "rust/crates/value/src/extension_w43_step.rs",
+    "proof::laws::every_type_round_trips": "verification/verus/w43_a05_steps/laws.rs",
+    "proof::laws::every_accepted_name_is_canonical": "verification/verus/w43_a05_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a05-extension-parse": {
+      "defect": "Reads the canonical Arrow UUID name as a URI.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "find": "if name == spelling(ExtensionType::Uuid) { return Some(ExtensionType::Uuid); }",
+          "replace": "if name == spelling(ExtensionType::Uuid) { return Some(ExtensionType::Uri); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "function": "parse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a05-extension-spelling": {
+      "defect": "Writes the bare legacy UUID name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "find": "ExtensionType::Uuid => \"arrow.uuid\",",
+          "replace": "ExtensionType::Uuid => \"uuid\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/extension_w43_step.rs",
+          "function": "spelling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a05-laws-every-type-round-trips": {
+      "defect": "Rejects the name emitted for each type.",
+      "mutate": [
+        {
+          "file": "verification/verus/w43_a05_steps/laws.rs",
+          "find": "ensures recognized(canonical(kind)) == Some(kind),",
+          "replace": "ensures recognized(canonical(kind)) == None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w43_a05_steps/laws.rs",
+          "function": "every_type_round_trips",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a05-laws-every-accepted-name-is-canonical": {
+      "defect": "Claims that an accepted name differs from the name written for its type.",
+      "mutate": [
+        {
+          "file": "verification/verus/w43_a05_steps/laws.rs",
+          "find": "ensures canonical(kind) == name,",
+          "replace": "ensures canonical(kind) != name,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w43_a05_steps/laws.rs",
+          "function": "every_accepted_name_is_canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

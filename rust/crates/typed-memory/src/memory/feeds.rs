@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, num::NonZeroU64};
 
 use rtdb_typed::{
     changes::{
-        ChangeCursor, ChangeGroup, ChangeLimits, Changes, LastRestore, RangeCompleteness, ReceiptedChange,
+        ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, LastRestore, RangeCompleteness, ReceiptedChange,
         assembly::{Refused, Work, intersect_source}, page::{self, InvalidPage}, whole::WholeWindow,
     },
     interest::Selection,
@@ -16,6 +16,10 @@ use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feeds_w43_step;
+
+use feeds_w43_step::Conclusion;
 
 pub enum Source<'a> {
     Rows(Selection),
@@ -112,11 +116,16 @@ impl MemoryDatabase {
             Changes::Page { through, cursor, groups, range_completeness } => {
                 let upper = intersect_source(ceiling, self.head);
                 page::native(database, after, upper, limits, through.basis, *cursor, groups, range_completeness)?;
-                if !self.admits_stamp(*through) { return Err(InvalidPage::Window); }
-                if groups.iter().any(|group| self.retained_stamp(group.at.0).is_none()) { return Err(InvalidPage::Group); }
+                self.require_native_stamps(*through, groups)?;
                 Ok(Some(*through))
             }
         }
+    }
+
+    fn require_native_stamps(&self, through: TimedCut, groups: &[ChangeGroup<ReceiptedChange>]) -> Result<(), InvalidPage> {
+        if !self.admits_stamp(through) { return Err(InvalidPage::Window); }
+        if groups.iter().any(|group| self.retained_stamp(group.at.0).is_none()) { return Err(InvalidPage::Group); }
+        Ok(())
     }
 
     /// Drain incomplete groups before intersecting the registrations' coverage.
@@ -127,122 +136,176 @@ impl MemoryDatabase {
         &self, window: Window<'_>,
         mut project: impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
     ) -> Result<FeedSpan<Delivery<T>>, ReadError<E>> {
-        let Window { after, through, limits, sources, scope, now, mut work } = window;
+        let Window { after, through, ref sources, scope, .. } = window;
         if self.birth.excludes(after.0) || self.birth.excludes(through.0)
             || !feed_step::open_window(after.0, through.0, self.head, sources.len())
         {
             return Err(ReadError::Admission(InvalidPage::Window));
         }
-        let start = ChangeCursor::Commit(after);
         self.require_ordinary_history().map_err(ReadError::Source)?;
         if self.is_feed_expired(after.0) {
             return Ok(FeedSpan::Expired(self.expired_feed(
-                start, scope, rtdb_typed::changes::WhyEnded::Unread { readable: self.retention.floor },
+                ChangeCursor::Commit(after), scope, rtdb_typed::changes::WhyEnded::Unread { readable: self.retention.floor },
             )));
         }
-        let mut merged = WholeWindow::new(through.0, limits);
-        let mut restored = None;
-        let mut ranges = RangeEvidence::default();
-        let mut recheck_at = None::<Timestamp>;
-        let mut ready = None::<(Version, usize)>;
-        let mut ended = None;
+        let mut merge = FeedMerge::new(self, &window);
         for (index, source) in sources.iter().enumerate() {
-            work.charge(0, 1).map_err(ReadError::Work)?;
-            let mut cursor = start;
-            let mut upper = through.0;
-            if let Source::Witness(witness) = source {
-                // A witness with no captured destinations still depends on
-                // the whole interval. A restore can also retire the token.
-                // Establish continuity before treating that as a lapse.
-                match self.admit_feed_span(super::FeedOpening::Live, start, Some(upper), super::CHANGE_WINDOW,
-                    witness.0.rows(), scope).map_err(ReadError::Source)?
-                {
-                    FeedSpan::Expired(feed) => return Ok(FeedSpan::Expired(feed)),
-                    FeedSpan::Restored(marker) => {
-                        if restored.is_some_and(|prior| prior != marker) {
-                            return Err(ReadError::Admission(InvalidPage::Window));
-                        }
-                        restored = Some(marker);
-                        continue;
-                    }
-                    FeedSpan::Covered(end) => upper = end,
-                }
-                match self.witness_verdict(witness, scope, now) {
-                    Err(reason) => {
-                        ended.get_or_insert((index, reason));
-                        continue;
-                    }
-                    Ok(WitnessVerdict::Stable { recheck_at: Some(at) }) => {
-                        recheck_at = Some(recheck_at.map_or(at, |prior| prior.min(at)));
-                    }
-                    Ok(WitnessVerdict::Stable { recheck_at: None }) => {}
-                    Ok(WitnessVerdict::Invalidated(at)) => {
-                        if at.0 <= upper && witness.0.drained(after.0, false, at.0) {
-                            let candidate = (at, index);
-                            ready = Some(ready.map_or(candidate, |prior| prior.min(candidate)));
-                            continue;
-                        }
-                        upper = feed_step::witness_end(after.0, at.0, upper);
-                    }
-                }
-                if witness.0.rows().is_none() {
-                    merged.cover(upper);
-                    continue;
-                }
+            if let Some(feed) = merge.read_source(index, source, &mut project)? {
+                return Ok(FeedSpan::Expired(feed));
             }
-            loop {
-                let answer = match source {
-                    Source::Witness(witness) => self.change_page(cursor, Some(upper), limits,
-                        witness.0.rows(), witness.0.evidence.selection().valid, scope),
-                    Source::Rows(selection) => self.changes(cursor, Some(upper), limits, selection, scope),
-                }.map_err(ReadError::Source)?;
-                self.admit_change_page(self.id, cursor, upper, limits, &answer).map_err(ReadError::Admission)?;
-                match answer {
-                    Changes::Expired(feed) => return Ok(FeedSpan::Expired(feed)),
-                    Changes::Restored { cap, at, cap_time } => {
-                        let marker = LastRestore { cap, at, cap_time };
-                        if restored.is_some_and(|prior| prior != marker) {
-                            return Err(ReadError::Admission(InvalidPage::Window));
-                        }
-                        restored = Some(marker);
-                        break;
-                    }
-                    Changes::Page { through: cut, cursor: next, groups, range_completeness } => {
-                        work.native_page(&groups, &range_completeness, std::mem::size_of::<(NonZeroU64, T)>())
-                            .map_err(ReadError::Work)?;
-                        ranges.bind_ranges(index, range_completeness).map_err(ReadError::Admission)?;
-                        for group in groups.into_iter().take_while(|group| group.at.0 <= upper) {
-                            let stored = self.history.get(&group.at.0).ok_or(ReadError::Admission(InvalidPage::Group))?;
-                            let stamp = self.timed_cut(group.at.0, &stored.state);
-                            for entry in group.events {
-                                let charge = page::change_bytes(&entry.change);
-                                let ordinal = entry.receipt.ordinal;
-                                if let Some(value) = project(index, stamp, entry).map_err(ReadError::Projection)? {
-                                    merged.push(group.at.0, (ordinal, value), charge);
-                                }
-                            }
-                        }
-                        let Some(drain) = merged.page(cut.basis.position(), next.ordinal().is_some(), upper) else { break };
-                        cursor = next;
-                        upper = drain;
-                    }
+        }
+        merge.finish()
+    }
+}
+
+/// Evidence stays private to this read until all registrations have passed the erase check.
+struct FeedMerge<'a, 's, T> {
+    db: &'a MemoryDatabase,
+    window: &'a Window<'s>,
+    work: Work,
+    merged: WholeWindow<(NonZeroU64, T)>,
+    ranges: RangeEvidence,
+    restored: Option<LastRestore>,
+    ended: Option<(usize, Anomaly)>,
+    ready: Option<(u64, usize)>,
+    recheck_at: Option<Timestamp>,
+}
+
+impl<'a, 's, T> FeedMerge<'a, 's, T> {
+    fn new(db: &'a MemoryDatabase, window: &'a Window<'s>) -> Self {
+        Self {
+            db, window, work: window.work, merged: WholeWindow::new(window.through.0, window.limits),
+            ranges: RangeEvidence::default(), restored: None, ended: None, ready: None, recheck_at: None,
+        }
+    }
+
+    fn record_restore(&mut self, marker: LastRestore) -> Result<(), InvalidPage> {
+        if self.restored.is_some_and(|prior| prior != marker) { return Err(InvalidPage::Window); }
+        self.restored = Some(marker);
+        Ok(())
+    }
+
+    fn read_source<E>(
+        &mut self, index: usize, source: &Source<'_>,
+        project: &mut impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
+    ) -> Result<Option<ExpiredFeed>, ReadError<E>> {
+        self.work.charge(0, 1).map_err(ReadError::Work)?;
+        let mut upper = self.window.through.0;
+        if let Source::Witness(witness) = source {
+            // Continuity precedes the verdict even for a witness that captures no rows.
+            let start = ChangeCursor::Commit(self.window.after);
+            match self.db.admit_feed_span(super::FeedOpening::Live, start, Some(upper), super::CHANGE_WINDOW,
+                witness.0.rows(), self.window.scope).map_err(ReadError::Source)?
+            {
+                FeedSpan::Expired(feed) => return Ok(Some(feed)),
+                FeedSpan::Restored(marker) => {
+                    self.record_restore(marker).map_err(ReadError::Admission)?;
+                    return Ok(None);
+                }
+                FeedSpan::Covered(end) => upper = end,
+            }
+            let Some(end) = self.witness_limit(index, witness, upper) else { return Ok(None) };
+            upper = end;
+        }
+        self.drain_pages(index, source, upper, project)
+    }
+
+    fn witness_limit(&mut self, index: usize, witness: &RegisteredWitness, mut upper: u64) -> Option<u64> {
+        let after = self.window.after.0;
+        match self.db.witness_verdict(witness, self.window.scope, self.window.now) {
+            Err(reason) => {
+                self.ended.get_or_insert((index, reason));
+                return None;
+            }
+            Ok(WitnessVerdict::Stable { recheck_at }) => {
+                let earliest = feeds_w43_step::first_recheck(self.recheck_at.map(|t| t.0), recheck_at.map(|t| t.0));
+                self.recheck_at = earliest.map(Timestamp);
+            }
+            Ok(WitnessVerdict::Invalidated(at)) => {
+                let drained = witness.0.drained(after, false, at.0);
+                if let Some(choice) = feeds_w43_step::ready_notice(self.ready, at.0, index, upper, drained) {
+                    self.ready = Some(choice);
+                    return None;
+                }
+                upper = feed_step::witness_end(after, at.0, upper);
+            }
+        }
+        if witness.0.rows().is_none() {
+            self.merged.cover(upper);
+            return None;
+        }
+        Some(upper)
+    }
+
+    fn drain_pages<E>(
+        &mut self, index: usize, source: &Source<'_>, mut upper: u64,
+        project: &mut impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
+    ) -> Result<Option<ExpiredFeed>, ReadError<E>> {
+        let mut cursor = ChangeCursor::Commit(self.window.after);
+        let limits = self.window.limits;
+        let scope = self.window.scope;
+        loop {
+            let answer = match source {
+                Source::Witness(witness) => self.db.change_page(cursor, Some(upper), limits,
+                    witness.0.rows(), witness.0.evidence.selection().valid, scope),
+                Source::Rows(selection) => self.db.changes(cursor, Some(upper), limits, selection, scope),
+            }.map_err(ReadError::Source)?;
+            self.db.admit_change_page(self.db.id, cursor, upper, limits, &answer).map_err(ReadError::Admission)?;
+            match answer {
+                Changes::Expired(feed) => return Ok(Some(feed)),
+                Changes::Restored { cap, at, cap_time } => {
+                    self.record_restore(LastRestore { cap, at, cap_time }).map_err(ReadError::Admission)?;
+                    return Ok(None);
+                }
+                Changes::Page { through: cut, cursor: next, groups, range_completeness } => {
+                    self.work.native_page(&groups, &range_completeness, std::mem::size_of::<(NonZeroU64, T)>())
+                        .map_err(ReadError::Work)?;
+                    self.ranges.bind_ranges(index, range_completeness).map_err(ReadError::Admission)?;
+                    self.project_groups(index, upper, groups, project)?;
+                    let Some(drain) = self.merged.page(cut.basis.position(), next.ordinal().is_some(), upper) else { return Ok(None) };
+                    cursor = next;
+                    upper = drain;
                 }
             }
         }
-        if let Some(marker) = restored { return Ok(FeedSpan::Restored(marker)); }
-        if let Some((source, reason)) = ended { return Err(ReadError::Witness { source, reason }); }
-        if let Some((at, source)) = ready {
-            let observed = self.retained_stamp(at.0).ok_or(ReadError::Admission(InvalidPage::Window))?;
-            return Ok(FeedSpan::Covered(Delivery::Invalidated { source, observed }));
+    }
+
+    fn project_groups<E>(
+        &mut self, index: usize, upper: u64, groups: Vec<ChangeGroup<ReceiptedChange>>,
+        project: &mut impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
+    ) -> Result<(), ReadError<E>> {
+        for group in groups.into_iter().take_while(|group| group.at.0 <= upper) {
+            let stored = self.db.history.get(&group.at.0).ok_or(ReadError::Admission(InvalidPage::Group))?;
+            let stamp = self.db.timed_cut(group.at.0, &stored.state);
+            for entry in group.events {
+                let charge = page::change_bytes(&entry.change);
+                let ordinal = entry.receipt.ordinal;
+                if let Some(value) = project(index, stamp, entry).map_err(ReadError::Projection)? {
+                    self.merged.push(group.at.0, (ordinal, value), charge);
+                }
+            }
         }
-        if merged.through().is_none() { return Err(ReadError::Admission(InvalidPage::Window)); }
-        let (stop, ordered) = merged.finish_receipts(|(ordinal, _)| Some(ordinal));
+        Ok(())
+    }
+
+    fn finish<E>(self) -> Result<FeedSpan<Delivery<T>>, ReadError<E>> {
+        match feeds_w43_step::conclude(self.restored, self.ended, self.ready) {
+            Conclusion::Restored(marker) => return Ok(FeedSpan::Restored(marker)),
+            Conclusion::Ended((source, reason)) => return Err(ReadError::Witness { source, reason }),
+            Conclusion::Notice(at, source) => {
+                let observed = self.db.retained_stamp(at).ok_or(ReadError::Admission(InvalidPage::Window))?;
+                return Ok(FeedSpan::Covered(Delivery::Invalidated { source, observed }));
+            }
+            Conclusion::Page => {}
+        }
+        if self.merged.through().is_none() { return Err(ReadError::Admission(InvalidPage::Window)); }
+        let (stop, ordered) = self.merged.finish_receipts(|(ordinal, _)| Some(ordinal));
         let groups = ordered.into_iter().map(|(at, events)| ChangeGroup {
             at: Version(at), events: events.into_iter().map(|(_, value)| value).collect(),
         }).collect();
-        let ranges = ranges.release_ranges(stop);
-        let through = self.retained_stamp(stop).ok_or(ReadError::Admission(InvalidPage::Window))?;
-        Ok(FeedSpan::Covered(Delivery::Page(Merged { through, groups, ranges, recheck_at })))
+        let ranges = self.ranges.release_ranges(stop);
+        let through = self.db.retained_stamp(stop).ok_or(ReadError::Admission(InvalidPage::Window))?;
+        Ok(FeedSpan::Covered(Delivery::Page(Merged { through, groups, ranges, recheck_at: self.recheck_at })))
     }
 }
 

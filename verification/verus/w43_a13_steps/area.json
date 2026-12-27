@@ -1,0 +1,109 @@
+{
+  "summary": "Definite and writer refusals preserve the evidence of a segment drop, and retirement markers name inclusive window ends.",
+  "caller_sources": [
+    "rust/crates/log/src/refusal.rs",
+    "rust/crates/log/src/recovery_history/segments.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::refusal_w43_step::definite": "rust/crates/log/src/refusal/refusal_w43_step.rs",
+    "proof::refusal_w43_step::writer": "rust/crates/log/src/refusal/refusal_w43_step.rs",
+    "proof::segments_w43_step::prefix_end": "rust/crates/log/src/recovery_history/segments/segments_w43_step.rs",
+    "proof::laws::the_same_judgement_reaches_both_callers": "verification/verus/w43_a13_steps/laws.rs",
+    "proof::laws::a_dropped_segment_is_never_an_outage": "verification/verus/w43_a13_steps/laws.rs",
+    "proof::laws::a_marker_covers_the_last_slot": "verification/verus/w43_a13_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a13-refusal-definite": {
+      "defect": "Treats an unrecorded end as corruption and loses the unknown outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
+          "find": "    match cause {\n        Cause::EndUnrecorded => Definite::EndUnrecorded,",
+          "replace": "    match cause {\n        Cause::EndUnrecorded => Definite::Corrupted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
+          "function": "definite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a13-refusal-writer": {
+      "defect": "Reports a dropped segment as a temporary outage.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
+          "find": "    match cause {\n        Cause::Punctured => Writer::Segment(SegmentReport::Punctured),",
+          "replace": "    match cause {\n        Cause::Punctured => Writer::Unavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
+          "function": "writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a13-laws-the-same-judgement-reaches-both-callers": {
+      "defect": "Conflates retirement before birth with a database that ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/w43_a13_steps/laws.rs",
+          "find": "Writer::Gone(Gone::RetiredUnborn)",
+          "replace": "Writer::Gone(Gone::Ended)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w43_a13_steps/laws.rs",
+          "function": "the_same_judgement_reaches_both_callers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a13-laws-a-dropped-segment-is-never-an-outage": {
+      "defect": "Permits a writer to treat a settled drop as an outage.",
+      "mutate": [
+        {
+          "file": "verification/verus/w43_a13_steps/laws.rs",
+          "find": "Writer::Segment(SegmentReport::Punctured)",
+          "replace": "Writer::Unavailable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w43_a13_steps/laws.rs",
+          "function": "a_dropped_segment_is_never_an_outage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a13-laws-a-marker-covers-the-last-slot": {
+      "defect": "Moves the start of the next window forward by one.",
+      "mutate": [
+        {
+          "file": "verification/verus/w43_a13_steps/laws.rs",
+          "find": "boundary(base, 0, width) + 1",
+          "replace": "boundary(base, 0, width) + 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w43_a13_steps/laws.rs",
+          "function": "a_marker_covers_the_last_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

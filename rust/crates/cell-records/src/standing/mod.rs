@@ -33,6 +33,8 @@ mod parked_step;
 mod standing_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod standing_w43_step;
 
 use bytes::Bytes;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -1153,11 +1155,17 @@ impl Standing {
 
     /// The suspension that closes this database to every commit but an erase, from its decision on, and its cut.
     pub fn closing(&self) -> Option<(&SuspensionId, &SuspensionCut)> {
-        match self {
-            Self::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, .. } =>
-                Some((identity, cut)),
-            Self::Live { service: Service::Serving { .. } | Service::Resuming { .. }, .. } | Self::Ended(_) => None,
-        }
+        use standing_w43_step::ServiceCut;
+
+        standing_w43_step::closing_cut(match self {
+            Self::Live { service: Service::Serving { .. }, .. } => ServiceCut::Serving,
+            Self::Live { service: Service::Suspending { identity, cut, .. }, .. } =>
+                ServiceCut::Suspending { cut: (identity, cut) },
+            Self::Live { service: Service::Suspended { identity, fence, .. }, .. } =>
+                ServiceCut::Suspended { fence: (identity, fence) },
+            Self::Live { service: Service::Resuming { .. }, .. } => ServiceCut::Resuming,
+            Self::Ended(_) => ServiceCut::Ended,
+        })
     }
 
     /// Encodes `Standing` for the head annex's opaque control section.

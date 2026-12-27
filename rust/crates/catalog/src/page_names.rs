@@ -11,6 +11,8 @@ use rtdb_value::{coord::{Lsn, SpaceId}, error::{Anomaly, Result}, object::{Objec
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod address;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_names_w43_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod readback;
 
 /// The key of a catalog page at `path`.
@@ -28,21 +30,25 @@ pub fn is_top(name: &ObjectName) -> bool { readback::top(name.seq) }
 
 /// The object key a leaf, table or fold-metadata page is stored under; a top page's is [`root_key`].
 pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
-    if is_top(name) {
-        return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest"));
-    }
-    object_key(address::key(
-        &name.space.bytes(), name.seq, None, String::with_capacity(address::CHILD_BYTES),
-    ))
+    stored_key(name, None)
 }
 
 /// The object key the top page `root` names is stored under, in the lineage `names` keys.
 pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
-    if !is_top(&root.name) {
-        return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace"));
-    }
+    stored_key(&root.name, Some((names, &root.digest)))
+}
+
+fn stored_key(name: &ObjectName, digest: Option<(&ObjectNameKey, &[u8; 32])>) -> Result<ObjectKey> {
+    use page_names_w43_step::Key;
+
+    let (suffix, capacity) = match page_names_w43_step::select(is_top(name), digest) {
+        Key::Direct => (None, address::CHILD_BYTES),
+        Key::Root((names, digest)) => (Some(names.name(digest)), address::TOP_BYTES),
+        Key::MissingDigest => return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest")),
+        Key::UnexpectedDigest => return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace")),
+    };
     object_key(address::key(
-        &root.name.space.bytes(), root.name.seq, Some(&names.name(&root.digest)), String::with_capacity(address::TOP_BYTES),
+        &name.space.bytes(), name.seq, suffix.as_ref(), String::with_capacity(capacity),
     ))
 }
 
@@ -60,4 +66,22 @@ pub fn database_id(database: uuid::Uuid) -> SpaceId {
 /// The top page address and digest recorded for a database root.
 pub fn root_ref(db_id: uuid::Uuid, through: Lsn, digest: [u8; 32]) -> ObjectRef {
     ObjectRef { name: root_name(database_id(db_id), through), digest }
+}
+
+#[test]
+fn only_top_pages_take_a_digest_at_the_subspace_boundary() {
+    let names = ObjectNameKey::derive(&[7; 32]).unwrap();
+    let space = SpaceId([3; 32]);
+    let mut page = ObjectRef {
+        name: ObjectName { space: space.into(), seq: readback::TOP_PAGE_SEQ - 1 },
+        digest: [5; 32],
+    };
+    assert_eq!(page_key(&page.name).unwrap().as_str().len(), address::CHILD_BYTES);
+    assert_eq!(root_key(&page, &names).unwrap_err().code, crate::errors::ROOT_NAME);
+    page.name.seq = readback::TOP_PAGE_SEQ;
+    assert_eq!(page_key(&page.name).unwrap_err().code, crate::errors::TOP_PAGE_KEY);
+    let key = root_key(&page, &names).unwrap();
+    assert_eq!(key.as_str().len(), address::TOP_BYTES);
+    page.digest[0] ^= 1;
+    assert_ne!(root_key(&page, &names).unwrap(), key);
 }

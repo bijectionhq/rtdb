@@ -29,6 +29,9 @@ use rtdb_index::generation::{router_generations_table, router_models_table};
 #[path = "index_settlement_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_settlement_step;
+#[path = "index_settlement_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_settlement_w43_step;
 use index_settlement_step::{CountFailure, RouterRead};
 
 /// The stored rows from which the SQL text indexes of `table` count `place` at `time`.
@@ -62,11 +65,13 @@ fn write_routers(write: &StagedWrite, histories: &dyn RowHistories, base: &HeadS
 fn routes_sql(write: &StagedWrite, meta: &DbHead) -> bool {
     let time = write.tx_key().system_time.0;
     write.tables().iter().any(|(table, written)| {
-        meta.table(table).is_some_and(|definition| {
-            index_settlement_step::changes_indexes(written.batch().is_some(), definition.dropped)
-                && definition.maintained_sql_indexes(time)
+        let vector = meta.table(table).and_then(|definition| {
+            index_settlement_step::changes_indexes(written.batch().is_some(), definition.dropped).then(|| {
+                definition.maintained_sql_indexes(time)
                     .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND)
-        })
+            })
+        });
+        index_settlement_w43_step::needs_routers(vector)
     })
 }
 

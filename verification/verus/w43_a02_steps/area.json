@@ -1,0 +1,201 @@
+{
+  "summary": "Series radix split positions, child routing, prefix containment and directory continuation.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::series_catalog_w43_step::first_difference": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::split_bit": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::common": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::branch_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::bit": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::split_depth": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::covers": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::valid_branch": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::valid_directory": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::series_catalog_w43_step::extends_directory": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+    "proof::laws::split_above_prior": "verification/verus/w43_a02_steps/laws.rs",
+    "proof::laws::divergent_keys_make_a_branch": "verification/verus/w43_a02_steps/laws.rs",
+    "proof::laws::a_child_cannot_cover_its_parent": "verification/verus/w43_a02_steps/laws.rs",
+    "proof::laws::joined_directory_needs_a_nonempty_successor": "verification/verus/w43_a02_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a02-series-first-difference": {
+      "defect": "Treats unequal digests as identical.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "        if left[at] != right[at] { return Some(at); }\n",
+          "replace": "        if left[at] != right[at] { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "first_difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-split-bit": {
+      "defect": "Rounds a split down to the start of its byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    8 * at as u16 + zeros as u16\n",
+          "replace": "    8 * at as u16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "split_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-common": {
+      "defect": "Forks equal keys at the last bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "        None => 256,\n",
+          "replace": "        None => 255,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "common",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-branch-mask": {
+      "defect": "Numbers branch bits from the low end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    128u8 >> (depth % 8)\n",
+          "replace": "    1u8 << (depth % 8)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "branch_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-bit": {
+      "defect": "Routes a clear bit to the high child.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    depth < 256 && key[(depth / 8) as usize] & branch_mask(depth) != 0\n",
+          "replace": "    depth < 256 && key[(depth / 8) as usize] & branch_mask(depth) == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-split-depth": {
+      "defect": "Splits below the shortest common prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    if shorter < shared { shorter } else { shared }\n",
+          "replace": "    if shorter < shared { shared } else { shorter }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "split_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-covers": {
+      "defect": "Excludes a path from its own interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    depth >= prefix && matches_prefix\n",
+          "replace": "    depth > prefix && matches_prefix\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-valid-branch": {
+      "defect": "Allows a branch at leaf depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    canonical && depth < 256\n",
+          "replace": "    canonical && depth <= 256\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "valid_branch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-valid-directory": {
+      "defect": "Rejects a full directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    count != 0 && pages <= limit\n",
+          "replace": "    count != 0 && pages < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "valid_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a02-series-extends-directory": {
+      "defect": "Appends an empty directory chunk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "find": "    same && held != 0 && held % limit == 0 && next != 0\n",
+          "replace": "    same && held != 0 && held % limit == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs",
+          "function": "extends_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

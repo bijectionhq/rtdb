@@ -1,0 +1,56 @@
+{
+  "summary": "Sealed head reopening and recovery grant containment.",
+  "caller_sources": [
+    "rust/crates/cell/src/pool_feed.rs",
+    "rust/crates/recovery-proof/src/cell.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pool_feed_w43_step::links": "rust/crates/cell/src/pool_feed/pool_feed_w43_step.rs",
+    "proof::cell_w43_step::is_within": "rust/crates/recovery-proof/src/cell/cell_w43_step.rs",
+    "proof::laws::reopening_requires_the_named_evidence": "verification/verus/w43_a08_steps/laws.rs",
+    "proof::laws::grant_and_locator": "verification/verus/w43_a08_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a08-pool-feed-links": {
+      "defect": "Accepts a segment or an absent checkpoint as evidence for reopening a sealed head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/pool_feed_w43_step.rs",
+          "find": "        Opening::Checkpoint(None) | Opening::Segment => false,\n",
+          "replace": "        Opening::Checkpoint(None) | Opening::Segment => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/pool_feed_w43_step.rs",
+          "function": "links",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a08-cell-is-within": {
+      "defect": "Excludes the directory itself from an inclusive grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_w43_step.rs",
+          "find": "    descendant || same\n}\n",
+          "replace": "    descendant\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_w43_step.rs",
+          "function": "is_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

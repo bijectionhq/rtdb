@@ -54,6 +54,8 @@ pub use advance::{IncompleteHistory, SealStep};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_feed_w43_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cursor_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod following;
@@ -1179,14 +1181,18 @@ impl PoolFeedVerifier {
     }
 
     fn links_sealed_to_open(cut: &SealedCut, proof: &DurablePoint, next: &Head) -> std::result::Result<(), IncompleteHistory> {
+        use pool_feed_w43_step::Opening;
+
         let Head::Open { genesis, .. } = next else { return Ok(()); };
-        let linked = match &genesis.predecessor {
-            Predecessor::Empty { opaque_root_digest } =>
-                feed_step::birth_predecessor_matches(matches!(proof, DurablePoint::Empty), *opaque_root_digest == cut.opaque_root_digest),
-            Predecessor::Checkpoint(checkpoint) => proof.checkpoint() == Some(checkpoint.as_ref()),
-            Predecessor::Segment { .. } => false,
+        let opening = match &genesis.predecessor {
+            Predecessor::Empty { opaque_root_digest } => Opening::Birth(feed_step::birth_predecessor_matches(
+                matches!(proof, DurablePoint::Empty), *opaque_root_digest == cut.opaque_root_digest,
+            )),
+            Predecessor::Checkpoint(checkpoint) =>
+                Opening::Checkpoint(proof.checkpoint().map(|held| held == checkpoint.as_ref())),
+            Predecessor::Segment { .. } => Opening::Segment,
         };
-        if linked { Ok(()) } else { Err(IncompleteHistory) }
+        if pool_feed_w43_step::links(opening) { Ok(()) } else { Err(IncompleteHistory) }
     }
 
     fn links_hot_head(

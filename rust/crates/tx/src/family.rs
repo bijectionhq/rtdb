@@ -200,39 +200,92 @@ fn values_of(values: Option<proto::Values>) -> Result<Vec<Value>> {
     required(values, "a list's values")?.values.into_iter().map(|item| value(Some(item))).collect()
 }
 
+// Both directions share the same oneof tags. Each tuple variant supplies the conversion of its payload
+// to the stored type and back. The two matches also require all the named-field variants below.
+macro_rules! value_fields {
+    ($codec:ident, $input:expr, { $($named:tt)* }) => {
+        $codec!($input, { $($named)* },
+            Bool(v) => (*v, v),
+            I8(v) => (i32::from(*v), narrow(family_step::i8_of(v), "i8")?),
+            I16(v) => (i32::from(*v), narrow(family_step::i16_of(v), "i16")?),
+            I32(v) => (*v, v),
+            I64(v) => (*v, v),
+            U8(v) => (u32::from(*v), narrow(family_step::u8_of(v), "u8")?),
+            U16(v) => (u32::from(*v), narrow(family_step::u16_of(v), "u16")?),
+            U32(v) => (*v, v),
+            U64(v) => (*v, v),
+            F16(v) => (u32::from(*v), narrow(family_step::u16_of(v), "f16")?),
+            F32(v) => (v.to_bits(), f32::from_bits(v)),
+            F64(v) => (v.to_bits(), f64::from_bits(v)),
+            Utf8(v) => (v.clone(), v),
+            Binary(v) => (v.clone(), v),
+            FixedSizeBinary(v) => (v.clone(), v),
+            Decimal(v) => (decimal_message(v), decimal_of(v)?),
+            Date(v) => (date_message(v), date_of(v)?),
+            DateDay(v) => (*v, v),
+            DateMilli(v) => (*v, v),
+            IntervalYearMonth(v) => (*v, v),
+            Keyword(v) => (v.as_str().to_owned(), Keyword::from_name(v)),
+            Uuid(v) => (v.to_vec(), array(v, "uuid")?),
+            Uri(v) => (v.clone(), v),
+            Oid(v) => (*v, v),
+            RegClass(v) => (*v, v),
+            RegProc(v) => (*v, v),
+            List(v) => (values(v.iter()), ListValue::from(values_of(Some(v))?)),
+            Set(v) => (values(v.iter()), values_of(Some(v))?),
+            FixedSizeList(v) => (values(v.iter()), ListValue::from(values_of(Some(v))?)),
+            TimestampTzRange(v) => (proto::TimestampTzRange { lower: Some(v.lower()), upper: Some(v.upper()) }, period_of(v)?),
+            Struct(v) => (fields(v), fields_of(Some(v))?),
+        )
+    };
+}
+
+macro_rules! encode_fields {
+    ($input:expr, { $($named:tt)* }, $($tag:ident($v:ident) => ($write:expr, $read:expr),)*) => {
+        match $input {
+            Value::Undefined => Kind::Undefined(proto::Empty {}),
+            Value::Null => Kind::Null(proto::Empty {}),
+            $(Value::$tag($v) => Kind::$tag($write),)*
+            $($named)*
+        }
+    };
+}
+
+macro_rules! decode_fields {
+    ($input:expr, { $($named:tt)* }, $($tag:ident($v:ident) => ($write:expr, $read:expr),)*) => {
+        match $input {
+            Kind::Undefined(_) => Value::Undefined,
+            Kind::Null(_) => Value::Null,
+            $(Kind::$tag($v) => Value::$tag($read),)*
+            $($named)*
+        }
+    };
+}
+
+fn decimal_message(decimal: &DecimalValue) -> proto::DecimalValue {
+    proto::DecimalValue {
+        unscaled: Some(decimal.unscaled.clone()), precision: Some(decimal.precision), scale: Some(decimal.scale),
+        bit_width: Some(u32::from(decimal.bit_width)),
+    }
+}
+
+fn date_message(date: &CalendarDate) -> proto::DateValue {
+    proto::DateValue {
+        epoch_day: Some(date.date().epoch_day()),
+        unit: Some(family_step::date_code(
+            matches!(date.unit(), DateUnit::Millisecond), proto::DateUnit::Day as i32, proto::DateUnit::Millisecond as i32,
+        )),
+    }
+}
+
+fn month_day_message(months: i32, days: i32, nanoseconds: i64) -> proto::IntervalMonthDayNano {
+    proto::IntervalMonthDayNano { months: Some(months), days: Some(days), nanoseconds: Some(nanoseconds) }
+}
+
 /// `value` as the family carries it: its variant and payload exactly, a float as its bits.
 pub(crate) fn value_of(value: &Value) -> proto::Value {
     use proto::value::Kind;
-    let kind = match value {
-        Value::Undefined => Kind::Undefined(proto::Empty {}),
-        Value::Null => Kind::Null(proto::Empty {}),
-        Value::Bool(value) => Kind::Bool(*value),
-        Value::I8(value) => Kind::I8(i32::from(*value)),
-        Value::I16(value) => Kind::I16(i32::from(*value)),
-        Value::I32(value) => Kind::I32(*value),
-        Value::I64(value) => Kind::I64(*value),
-        Value::U8(value) => Kind::U8(u32::from(*value)),
-        Value::U16(value) => Kind::U16(u32::from(*value)),
-        Value::U32(value) => Kind::U32(*value),
-        Value::U64(value) => Kind::U64(*value),
-        Value::F16(bits) => Kind::F16(u32::from(*bits)),
-        Value::F32(value) => Kind::F32(value.to_bits()),
-        Value::F64(value) => Kind::F64(value.to_bits()),
-        Value::Utf8(value) => Kind::Utf8(value.clone()),
-        Value::Binary(value) => Kind::Binary(value.clone()),
-        Value::FixedSizeBinary(value) => Kind::FixedSizeBinary(value.clone()),
-        Value::Decimal(decimal) => Kind::Decimal(proto::DecimalValue {
-            unscaled: Some(decimal.unscaled.clone()), precision: Some(decimal.precision), scale: Some(decimal.scale),
-            bit_width: Some(u32::from(decimal.bit_width)),
-        }),
-        Value::Date(date) => Kind::Date(proto::DateValue {
-            epoch_day: Some(date.date().epoch_day()),
-            unit: Some(family_step::date_code(
-                matches!(date.unit(), DateUnit::Millisecond), proto::DateUnit::Day as i32, proto::DateUnit::Millisecond as i32,
-            )),
-        }),
-        Value::DateDay(value) => Kind::DateDay(*value),
-        Value::DateMilli(value) => Kind::DateMilli(*value),
+    let kind = value_fields!(encode_fields, value, {
         Value::Time { value, unit, bit_width } => Kind::Time(proto::TimeValue {
             value: Some(*value), unit: Some(time_unit(*unit)), bit_width: Some(u32::from(*bit_width)),
         }),
@@ -240,32 +293,16 @@ pub(crate) fn value_of(value: &Value) -> proto::Value {
             value: Some(*value), unit: Some(time_unit(*unit)), timezone: timezone.clone(),
         }),
         Value::Duration { value, unit } => Kind::Duration(proto::DurationValue { value: Some(*value), unit: Some(time_unit(*unit)) }),
-        Value::IntervalYearMonth(months) => Kind::IntervalYearMonth(*months),
         Value::IntervalDayTime { days, milliseconds } => Kind::IntervalDayTime(proto::IntervalDayTime {
             days: Some(*days), milliseconds: Some(*milliseconds),
         }),
-        Value::IntervalMonthDayNano { months, days, nanoseconds } => Kind::IntervalMonthDayNano(proto::IntervalMonthDayNano {
-            months: Some(*months), days: Some(*days), nanoseconds: Some(*nanoseconds),
-        }),
-        Value::IntervalMonthDayMicro { months, days, nanoseconds } => Kind::IntervalMonthDayMicro(proto::IntervalMonthDayNano {
-            months: Some(*months), days: Some(*days), nanoseconds: Some(*nanoseconds),
-        }),
-        Value::Keyword(keyword) => Kind::Keyword(keyword.as_str().to_owned()),
-        Value::Uuid(value) => Kind::Uuid(value.to_vec()),
-        Value::Uri(value) => Kind::Uri(value.clone()),
-        Value::Oid(value) => Kind::Oid(*value),
-        Value::RegClass(value) => Kind::RegClass(*value),
-        Value::RegProc(value) => Kind::RegProc(*value),
-        Value::List(list) => Kind::List(values(list.iter())),
-        Value::Set(set) => Kind::Set(values(set.iter())),
+        Value::IntervalMonthDayNano { months, days, nanoseconds } => Kind::IntervalMonthDayNano(month_day_message(*months, *days, *nanoseconds)),
+        Value::IntervalMonthDayMicro { months, days, nanoseconds } => Kind::IntervalMonthDayMicro(month_day_message(*months, *days, *nanoseconds)),
         Value::Map { entries, sorted } => Kind::Map(proto::MapValue {
             entries: entries.iter().map(|(key, value)| proto::MapEntry { key: Some(value_of(key)), value: Some(value_of(value)) }).collect(),
             sorted: Some(*sorted),
         }),
-        Value::FixedSizeList(list) => Kind::FixedSizeList(values(list.iter())),
-        Value::TimestampTzRange(period) => Kind::TimestampTzRange(proto::TimestampTzRange { lower: Some(period.lower()), upper: Some(period.upper()) }),
-        Value::Struct(cells) => Kind::Struct(fields(cells)),
-    };
+    });
     proto::Value { kind: Some(kind) }
 }
 
@@ -323,28 +360,8 @@ fn period_of(range: proto::TimestampTzRange) -> Result<Period> {
 /// The value [`value_of`] carried.
 pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
     use proto::value::Kind;
-    Ok(match required(required(value, "a value")?.kind, "a value's kind")? {
-        Kind::Undefined(_) => Value::Undefined,
-        Kind::Null(_) => Value::Null,
-        Kind::Bool(value) => Value::Bool(value),
-        Kind::I8(value) => Value::I8(narrow(family_step::i8_of(value), "i8")?),
-        Kind::I16(value) => Value::I16(narrow(family_step::i16_of(value), "i16")?),
-        Kind::I32(value) => Value::I32(value),
-        Kind::I64(value) => Value::I64(value),
-        Kind::U8(value) => Value::U8(narrow(family_step::u8_of(value), "u8")?),
-        Kind::U16(value) => Value::U16(narrow(family_step::u16_of(value), "u16")?),
-        Kind::U32(value) => Value::U32(value),
-        Kind::U64(value) => Value::U64(value),
-        Kind::F16(bits) => Value::F16(narrow(family_step::u16_of(bits), "f16")?),
-        Kind::F32(bits) => Value::F32(f32::from_bits(bits)),
-        Kind::F64(bits) => Value::F64(f64::from_bits(bits)),
-        Kind::Utf8(value) => Value::Utf8(value),
-        Kind::Binary(value) => Value::Binary(value),
-        Kind::FixedSizeBinary(value) => Value::FixedSizeBinary(value),
-        Kind::Decimal(decimal) => Value::Decimal(decimal_of(decimal)?),
-        Kind::Date(date) => Value::Date(date_of(date)?),
-        Kind::DateDay(value) => Value::DateDay(value),
-        Kind::DateMilli(value) => Value::DateMilli(value),
+    let kind = required(required(value, "a value")?.kind, "a value's kind")?;
+    Ok(value_fields!(decode_fields, kind, {
         Kind::Time(time) => Value::Time {
             value: required(time.value, "a time's value")?, unit: time_unit_of(time.unit)?,
             bit_width: narrow(family_step::u8_of(required(time.bit_width, "a time's bit width")?), "time bit width")?,
@@ -354,7 +371,6 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
         Kind::Duration(duration) => Value::Duration {
             value: required(duration.value, "a duration's value")?, unit: time_unit_of(duration.unit)?,
         },
-        Kind::IntervalYearMonth(months) => Value::IntervalYearMonth(months),
         Kind::IntervalDayTime(interval) => Value::IntervalDayTime {
             days: required(interval.days, "an interval's days")?, milliseconds: required(interval.milliseconds, "an interval's milliseconds")?,
         },
@@ -366,24 +382,13 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
             months: required(interval.months, "an interval's months")?, days: required(interval.days, "an interval's days")?,
             nanoseconds: required(interval.nanoseconds, "an interval's nanoseconds")?,
         },
-        Kind::Keyword(name) => Value::Keyword(Keyword::from_name(name)),
-        Kind::Uuid(value) => Value::Uuid(array(value, "uuid")?),
-        Kind::Uri(value) => Value::Uri(value),
-        Kind::Oid(value) => Value::Oid(value),
-        Kind::RegClass(value) => Value::RegClass(value),
-        Kind::RegProc(value) => Value::RegProc(value),
-        Kind::List(list) => Value::List(ListValue::from(values_of(Some(list))?)),
-        Kind::Set(set) => Value::Set(values_of(Some(set))?),
         Kind::Map(map) => Value::Map {
             entries: map.entries.into_iter()
                 .map(|entry| Ok((self::value(entry.key)?, self::value(entry.value)?)))
                 .collect::<Result<_>>()?,
             sorted: required(map.sorted, "whether a map is sorted")?,
         },
-        Kind::FixedSizeList(list) => Value::FixedSizeList(ListValue::from(values_of(Some(list))?)),
-        Kind::TimestampTzRange(range) => Value::TimestampTzRange(period_of(range)?),
-        Kind::Struct(cells) => Value::Struct(fields_of(Some(cells))?),
-    })
+    }))
 }
 
 pub(crate) fn timestamp_of(time: Option<i64>, name: &str) -> Result<Timestamp> {

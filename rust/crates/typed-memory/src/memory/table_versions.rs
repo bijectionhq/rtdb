@@ -8,6 +8,7 @@
 mod table_versions_step;
 
 use super::*;
+use rtdb_typed::model::TableDef;
 use rtdb_typed::{client_write::keeps_version, erase::binding};
 use rtdb_domain::table_versions::{Entry, ObservedVersions, VersionExpectation, VersionMask, VersionRefusal};
 
@@ -19,21 +20,24 @@ pub(super) fn version_change(writes: &[Write], erases: bool) -> VersionMask {
     let mut mask = VersionMask::default();
     if erases { mask.record(Entry::Closes, false, None); }
     for write in writes {
-        match write {
-            Write::Define { def, .. } => record(&mut mask, Entry::Defines, false, &def.table),
-            Write::Drop(table) => record(&mut mask, Entry::Defines, false, table),
-            Write::Put { table, row } => {
-                let live = binding::is_system_table(table).then(|| binding::is_live_system_row(table, row));
-                record(&mut mask, Entry::Row, memory_step::epoch_gates_erasure(table.is_retention_hold(), live), table);
-            }
-            Write::Delete { table, .. } => record(&mut mask, Entry::Row, gates_erasure(table), table),
-            Write::Erase { table, .. } => record(&mut mask, Entry::Erases, gates_erasure(table), table),
-            Write::InstantSeries(edit) => record(&mut mask, Entry::Row, false, &edit.table),
-            // Expired events that fold into a kept total had each ended with its own time.
-            Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => mask.record(Entry::Keeps, false, None),
-        }
+        record_write(&mut mask, write);
     }
     mask
+}
+
+fn record_write(mask: &mut VersionMask, write: &Write) {
+    match write {
+        Write::Define { def: TableDef { table, .. }, .. } | Write::Drop(table) => record(mask, Entry::Defines, false, table),
+        Write::Put { table, row } => {
+            let live = binding::is_system_table(table).then(|| binding::is_live_system_row(table, row));
+            record(mask, Entry::Row, memory_step::epoch_gates_erasure(table.is_retention_hold(), live), table);
+        }
+        Write::Delete { table, .. } => record(mask, Entry::Row, gates_erasure(table), table),
+        Write::Erase { table, .. } => record(mask, Entry::Erases, gates_erasure(table), table),
+        Write::InstantSeries(edit) => record(mask, Entry::Row, false, &edit.table),
+        // Expired events that fold into a kept total had each ended with its own time.
+        Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => mask.record(Entry::Keeps, false, None),
+    }
 }
 
 /// Records `entry` of `table`, which advances no version of a table that only the database writes.

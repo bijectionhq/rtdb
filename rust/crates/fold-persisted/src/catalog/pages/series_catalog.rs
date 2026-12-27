@@ -13,6 +13,11 @@ use std::ops::Range;
 mod series_catalog_step;
 use series_catalog_step as step;
 
+#[allow(clippy::indexing_slicing, reason = "The radix step proves each digest index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_catalog_w43_step;
+use series_catalog_w43_step as radix;
+
 const WIDTH: usize = 256 << 10;
 const CHUNK: usize = WIDTH - 12;
 const FANOUT: usize = 2048;
@@ -37,25 +42,15 @@ impl Path {
 
     fn child(mut self, right: bool) -> Self {
         if right && let Some(byte) = self.key.get_mut(usize::from(self.depth / 8)) {
-            *byte |= 128 >> (self.depth % 8);
+            *byte |= radix::branch_mask(self.depth);
         }
         self.depth += 1;
         self
     }
 
     fn covers(self, path: Self) -> bool {
-        path.depth >= self.depth && Self::prefix(path.key, self.depth) == self
+        radix::covers(self.depth, path.depth, Self::prefix(path.key, self.depth) == self)
     }
-}
-
-fn bit(key: Digest, depth: u16) -> bool {
-    key.get(usize::from(depth / 8)).is_some_and(|byte| byte & (128 >> (depth % 8)) != 0)
-}
-
-fn common(a: Digest, b: Digest) -> u16 {
-    a.iter().zip(b).enumerate().find_map(|(i, (&x, y))| {
-        (x != y).then(|| (i * 8) as u16 + (x ^ y).leading_zeros() as u16)
-    }).unwrap_or(BITS)
 }
 
 fn value_key(id: Digest) -> Digest {
@@ -80,16 +75,37 @@ impl Node {
         }
     }
 
+    fn valid_shape(&self) -> bool {
+        match self {
+            Self::Branch(path, _) => radix::valid_branch(path.depth, *path == Path::prefix(path.key, path.depth)),
+            Self::Record(chunk) => step::is_filled(chunk.len(), CHUNK),
+            Self::Value(_, _, count, pages) => radix::valid_directory(*count, pages.len(), FANOUT),
+            Self::Parts(parts) => step::needs_level(parts.len()) && parts.len() <= FANOUT,
+        }
+    }
+
+    fn shift_children(&mut self, moved: &BTreeMap<PageRef, PageRef>, shift: &impl Fn(PageRef) -> Result<PageRef>) -> Result<()> {
+        let children: &mut [PageRef] = match self {
+            Self::Branch(_, pair) => pair,
+            Self::Parts(parts) => parts,
+            Self::Value(.., pages) => {
+                for page in pages { *page = shift(*page)?; }
+                return Ok(());
+            }
+            Self::Record(_) => return Ok(()),
+        };
+        for page in children {
+            if shift(*page)? != *page {
+                *page = *moved.get(&*page).ok_or_else(|| corrupt("Missing shifted series child"))?;
+            }
+        }
+        Ok(())
+    }
+
     fn open(page: PageRef, bytes: &[u8]) -> Result<Self> {
         if bytes.len() > WIDTH { return Err(corrupt("Oversized series metadata page")); }
         let node: Self = decode(bytes)?;
-        let valid = match &node {
-            Self::Branch(path, _) => path.depth < BITS && *path == Path::prefix(path.key, path.depth),
-            Self::Record(chunk) => step::is_filled(chunk.len(), CHUNK),
-            Self::Value(_, _, count, pages) => *count != 0 && pages.len() <= FANOUT,
-            Self::Parts(parts) => step::needs_level(parts.len()) && parts.len() <= FANOUT,
-        };
-        if !valid || node.children().iter().any(|child| !rtdb_catalog::page_names::readback::nested(
+        if !node.valid_shape() || node.children().iter().any(|child| !rtdb_catalog::page_names::readback::nested(
             page.name.seq, child.name.space == page.name.space, child.name.seq,
         )) { return Err(corrupt("Invalid series metadata children")); }
         Ok(node)
@@ -153,35 +169,56 @@ impl SeriesCatalog {
         Ok((path, page))
     }
 
-    fn leaf(&mut self, root: &mut RootImage, key: Digest, node: Option<Node>) -> Result<Option<Link>> {
-        let path = Path::leaf(key);
+    fn write_parts(&mut self, root: &mut RootImage, key: Digest, chunks: impl Iterator<Item = Node>) -> Result<Node> {
         let mut parts = Vec::new();
-        let mut part = |node: Node| -> Result<()> {
+        for node in chunks {
             if step::is_full(parts.len(), FANOUT) { return Err(corrupt("Oversized series record")); }
             let depth = BITS + 1 + parts.len() as u16;
             parts.push(self.put(root, Path { key, depth }, &node)?.1);
-            Ok(())
-        };
-        let single = match node {
+        }
+        self.trim_parts(key, parts.len());
+        Ok(Node::Parts(parts))
+    }
+
+    fn overflow(&mut self, root: &mut RootImage, key: Digest, node: Option<Node>) -> Result<Option<Node>> {
+        match node {
             Some(Node::Record(bytes)) if bytes.len() > CHUNK => {
-                for chunk in bytes.chunks(CHUNK) { part(Node::Record(chunk.to_vec()))?; }
-                None
+                let chunks = bytes.chunks(CHUNK).map(|chunk| Node::Record(chunk.to_vec()));
+                self.write_parts(root, key, chunks).map(Some)
             }
             Some(Node::Value(id, length, count, pages)) if pages.len() > FANOUT => {
-                for chunk in pages.chunks(FANOUT) { part(Node::Value(id, length, count, chunk.to_vec()))?; }
-                None
+                let chunks = pages.chunks(FANOUT).map(|chunk| Node::Value(id, length, count, chunk.to_vec()));
+                self.write_parts(root, key, chunks).map(Some)
             }
-            other => other,
-        };
-        let mut tail = Path { key, depth: BITS + 1 + parts.len() as u16 };
+            single => {
+                self.trim_parts(key, 0);
+                Ok(single)
+            }
+        }
+    }
+
+    fn trim_parts(&mut self, key: Digest, kept: usize) {
+        let mut tail = Path { key, depth: BITS + 1 + kept as u16 };
         while let Some(&page) = self.paths.get(&tail) {
             self.forget((tail, page));
             tail.depth += 1;
         }
-        let node = if parts.is_empty() { single } else { Some(Node::Parts(parts)) };
+    }
+
+    fn leaf(&mut self, root: &mut RootImage, key: Digest, node: Option<Node>) -> Result<Option<Link>> {
+        let path = Path::leaf(key);
+        let node = self.overflow(root, key, node)?;
         if let Some(node) = node { return self.put(root, path, &node).map(Some); }
         if let Some(&page) = self.paths.get(&path) { self.forget((path, page)); }
         Ok(None)
+    }
+
+    fn prior_children(&self, path: Path, old: Option<Link>) -> Result<(Option<Link>, Option<Link>)> {
+        match old {
+            Some((prior, _)) if prior == path => Ok((Some(self.child(path.child(false))?), Some(self.child(path.child(true))?))),
+            Some((prior, _)) if radix::bit(&prior.key, path.depth) => Ok((None, old)),
+            Some(_) | None => Ok((old, None)),
+        }
     }
 
     /// Partition the sorted batch once at each fork. A split can be above
@@ -189,22 +226,26 @@ impl SeriesCatalog {
     fn apply(&mut self, root: &mut RootImage, old: Option<Link>, edits: &mut [(Digest, Option<Node>)]) -> Result<Option<Link>> {
         let Some((first, _)) = edits.first() else { return Ok(old) };
         let key = *first;
-        let mut depth = edits.last().map_or(BITS, |(last, _)| common(key, *last));
-        if let Some((path, _)) = old { depth = depth.min(path.depth).min(common(key, path.key)); }
+        let mut depth = edits.last().map_or(BITS, |(last, _)| radix::common(&key, last));
+        if let Some((path, _)) = old {
+            depth = radix::split_depth(depth, path.depth, radix::common(&key, &path.key));
+        }
         if depth == BITS {
             let item = edits.first_mut().ok_or_else(|| corrupt("Missing series edit"))?;
             return self.leaf(root, key, item.1.take());
         }
         let path = Path::prefix(key, depth);
-        let (left, right) = match old {
-            Some((prior, _)) if prior == path => (Some(self.child(path.child(false))?), Some(self.child(path.child(true))?)),
-            Some((prior, _)) if bit(prior.key, depth) => (None, old),
-            _ => (old, None),
-        };
-        let split = edits.partition_point(|(k, _)| !bit(*k, depth));
+        let (left, right) = self.prior_children(path, old)?;
+        let split = edits.partition_point(|(k, _)| !radix::bit(k, depth));
         let (a, b) = edits.split_at_mut(split);
         let a = self.apply(root, left, a)?;
         let b = self.apply(root, right, b)?;
+        self.combine(root, path, old, a, b)
+    }
+
+    fn combine(
+        &mut self, root: &mut RootImage, path: Path, old: Option<Link>, a: Option<Link>, b: Option<Link>,
+    ) -> Result<Option<Link>> {
         if let (Some((_, l)), Some((_, r))) = (a, b) {
             return self.put(root, path, &Node::Branch(path, [l, r])).map(Some);
         }
@@ -243,14 +284,7 @@ impl SeriesCatalog {
                     stack.push((left, path.child(false)));
                     path
                 }
-                Node::Parts(parts) => {
-                    let leaf = reader.join(&parts).await?;
-                    let key = reader.install(leaf, &mut values)?;
-                    for (i, part) in parts.into_iter().enumerate() {
-                        catalog.remember(Path { key, depth: BITS + 1 + i as u16 }, part)?;
-                    }
-                    Path::leaf(key)
-                }
+                Node::Parts(parts) => catalog.install_parts(&mut reader, &mut values, parts).await?,
                 leaf => Path::leaf(reader.install(leaf, &mut values)?),
             };
             if !expected.covers(path) { return Err(corrupt("Misplaced series radix page")); }
@@ -260,6 +294,15 @@ impl SeriesCatalog {
         catalog.index.check_directory(&values)?;
         catalog.index_bytes = catalog.index.catalog_bytes();
         Ok((catalog, values))
+    }
+
+    async fn install_parts(&mut self, reader: &mut Reader<'_>, values: &mut SeriesPages, parts: Vec<PageRef>) -> Result<Path> {
+        let leaf = reader.join(&parts).await?;
+        let key = reader.install(leaf, values)?;
+        for (i, part) in parts.into_iter().enumerate() {
+            self.remember(Path { key, depth: BITS + 1 + i as u16 }, part)?;
+        }
+        Ok(Path::leaf(key))
     }
 
     fn remember(&mut self, path: Path, page: PageRef) -> Result<()> {
@@ -295,18 +338,7 @@ impl SeriesCatalog {
         for (&page, &path) in self.names.range(range) {
             let raw = self.pending.get(&page).ok_or_else(|| corrupt("Unprepared series metadata shift"))?;
             let mut node = Node::open(page, raw)?;
-            let child = |reference: &mut PageRef| -> Result<()> {
-                if shift(*reference)? != *reference {
-                    *reference = *moved.get(&*reference).ok_or_else(|| corrupt("Missing shifted series child"))?;
-                }
-                Ok(())
-            };
-            match &mut node {
-                Node::Branch(_, pair) => for page in pair { child(page)?; },
-                Node::Parts(parts) => for page in parts { child(page)?; },
-                Node::Value(.., pages) => for page in pages { *page = shift(*page)?; },
-                Node::Record(_) => {}
-            }
+            node.shift_children(&moved, &shift)?;
             let bytes = encode(&node)?;
             let new = PageRef { digest: sha256(&bytes), ..shift(page)? };
             moved.insert(page, new);
@@ -394,8 +426,9 @@ impl Reader<'_> {
                     bytes.extend(chunk);
                 }
                 (Node::Value(id, length, count, pages), Node::Value(other, size, refs, chunk))
-                    if (*id, *length, *count) == (other, size, refs) && !pages.is_empty()
-                        && pages.len() % FANOUT == 0 && !chunk.is_empty() =>
+                    if radix::extends_directory(
+                        (*id, *length, *count) == (other, size, refs), pages.len(), chunk.len(), FANOUT,
+                    ) =>
                 {
                     full = step::after_chunk(full, 0, chunk.len(), FANOUT)
                         .ok_or_else(|| corrupt("Short interior value directory"))?;
@@ -406,6 +439,24 @@ impl Reader<'_> {
         }
         Ok(node)
     }
+}
+
+#[test]
+fn every_radix_split_selects_opposite_children() {
+    let zero = [0; 32];
+    assert_eq!(radix::common(&zero, &zero), BITS);
+    for depth in 0..BITS {
+        let mut key = zero;
+        *key.get_mut(usize::from(depth / 8)).unwrap() = 128 >> (depth % 8);
+        let prefix = Path::prefix(key, depth);
+        assert_eq!(radix::common(&zero, &key), depth);
+        assert!(!radix::bit(&zero, depth));
+        assert!(radix::bit(&key, depth));
+        assert!(prefix.child(true).covers(Path::leaf(key)));
+        assert!(!prefix.child(false).covers(Path::leaf(key)));
+        assert!(!prefix.child(true).covers(prefix));
+    }
+    assert!(!radix::bit(&zero, BITS));
 }
 
 #[test]

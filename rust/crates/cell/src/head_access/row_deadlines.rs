@@ -838,18 +838,26 @@ pub(super) async fn row_event_stands(
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
         if key != &row.row_key { continue; }
         let Some(event) = head.visible_event(&row.table, events, current.system_time) else { return Ok(false) };
-        let RowCheck::Typed(scope) = check else { return Ok(true) };
-        let Some(cells) = event.operation.document() else { return Ok(false) };
-        use rtdb_typed::model::{COUNT, EXPIRES, PLACE};
-        use rtdb_value::value::Value;
-        return Ok(scope.is_none_or(|scope| rtdb_database::scope_filter::readable_row_image(head, &row.table, event, scope))
-            && row_deadlines_step::typed_row(
-                matches!(cells.get(COUNT), Some(Value::I64(_))),
-                matches!(cells.get(PLACE), Some(Value::Binary(_))),
-                matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. })),
-            ));
+        return Ok(visible_event_stands(head, row, event, check));
     }
     Ok(false)
+}
+
+fn visible_event_stands(
+    head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress,
+    event: &rtdb_format::event::StoredEvent, check: RowCheck<'_>,
+) -> bool {
+    use rtdb_typed::model::{COUNT, EXPIRES, PLACE};
+    use rtdb_value::value::Value;
+
+    let RowCheck::Typed(scope) = check else { return true };
+    let Some(cells) = event.operation.document() else { return false };
+    scope.is_none_or(|scope| rtdb_database::scope_filter::readable_row_image(head, &row.table, event, scope))
+        && row_deadlines_step::typed_row(
+            matches!(cells.get(COUNT), Some(Value::I64(_))),
+            matches!(cells.get(PLACE), Some(Value::Binary(_))),
+            matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. })),
+        )
 }
 
 /// Whether the deadline `role` of `row` has ended at `seen_at` or at this head, because the row showed an erased version since
@@ -896,14 +904,18 @@ async fn folded_entries(
     let mut entries = Vec::new();
     for (lo, hi) in &ranges {
         for (_, events) in histories.range(&table, lo, hi)? {
-            use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline};
             let Some(event) = head.visible_event(&table, events, head.cut().system_time) else { continue };
-            let Some(cells) = event.operation.document() else { continue };
-            let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
-            entries.push((event.header().into(), decode_folded_row_deadline(bytes)?));
+            if let Some(entry) = folded_entry(event)? { entries.push(entry); }
         }
     }
     Ok(entries)
+}
+
+fn folded_entry(event: &rtdb_format::event::StoredEvent) -> Result<Option<FoldedEntry>> {
+    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline};
+    let Some(cells) = event.operation.document() else { return Ok(None) };
+    let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { return Ok(None) };
+    Ok(Some((event.header().into(), decode_folded_row_deadline(bytes)?)))
 }
 
 /// When the arm that stands for `role` was made, or `None` where none stands.

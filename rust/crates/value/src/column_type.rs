@@ -212,13 +212,16 @@ mod column_type_step;
 #[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_type_w41_step;
+#[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_type_w43_step;
 
 #[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod arrow {
     use arrow_schema::{DataType, Field, IntervalUnit as ArrowInterval, Schema, TimeUnit as ArrowUnit, UnionMode};
 
-    use super::{ColumnKind, ColumnTree, IntervalUnit, TimeUnit, column_type_step, column_type_w41_step};
+    use super::{ColumnKind, ColumnTree, IntervalUnit, TimeUnit, column_type_step, column_type_w41_step, column_type_w43_step};
 
     fn sorted<'a>(metadata: impl IntoIterator<Item = (&'a String, &'a String)>) -> Vec<(&'a [u8], &'a [u8])> {
         let mut pairs: Vec<_> = metadata.into_iter().map(|(key, value)| (key.as_bytes(), value.as_bytes())).collect();
@@ -286,50 +289,107 @@ mod arrow {
     impl ColumnKind {
         /// `None` for a type that no column has.
         pub fn of(data_type: &DataType) -> Option<Self> {
-            Some(match data_type {
-                DataType::Null => Self::Null,
-                DataType::Boolean => Self::Boolean,
-                DataType::Int8 => Self::Int8,
-                DataType::Int16 => Self::Int16,
-                DataType::Int32 => Self::Int32,
-                DataType::Int64 => Self::Int64,
-                DataType::UInt8 => Self::UInt8,
-                DataType::UInt16 => Self::UInt16,
-                DataType::UInt32 => Self::UInt32,
-                DataType::UInt64 => Self::UInt64,
-                DataType::Float16 => Self::Float16,
-                DataType::Float32 => Self::Float32,
-                DataType::Float64 => Self::Float64,
-                DataType::Timestamp(unit, zone) => Self::Timestamp { unit: time_unit(*unit), zoned: zone.is_some() },
-                DataType::Date32 => Self::Date32,
-                DataType::Date64 => Self::Date64,
-                DataType::Time32(unit) => Self::Time32(time_unit(*unit)),
-                DataType::Time64(unit) => Self::Time64(time_unit(*unit)),
-                DataType::Duration(unit) => Self::Duration(time_unit(*unit)),
-                DataType::Interval(unit) => Self::Interval(interval_unit(*unit)),
-                DataType::Binary => Self::Binary,
-                DataType::FixedSizeBinary(width) => Self::FixedSizeBinary(column_type_step::size(*width)?),
-                DataType::LargeBinary => Self::LargeBinary,
-                DataType::BinaryView => Self::BinaryView,
-                DataType::Utf8 => Self::Utf8,
-                DataType::LargeUtf8 => Self::LargeUtf8,
-                DataType::Utf8View => Self::Utf8View,
-                DataType::List(_) => Self::List,
-                DataType::ListView(_) => Self::ListView,
-                DataType::FixedSizeList(_, width) => Self::FixedSizeList(column_type_step::size(*width)?),
-                DataType::LargeList(_) => Self::LargeList,
-                DataType::LargeListView(_) => Self::LargeListView,
-                DataType::Struct(_) => Self::Struct,
-                DataType::Union(_, UnionMode::Sparse) => Self::Union { dense: false },
-                DataType::Union(_, UnionMode::Dense) => Self::Union { dense: true },
-                DataType::Dictionary(key, _) => Self::Dictionary(column_type_step::dictionary_keys(Self::of(key)?)?),
-                DataType::Decimal32(precision, scale) => Self::Decimal32(*precision, *scale),
-                DataType::Decimal64(precision, scale) => Self::Decimal64(*precision, *scale),
-                DataType::Decimal128(precision, scale) => Self::Decimal128(*precision, *scale),
-                DataType::Decimal256(precision, scale) => Self::Decimal256(*precision, *scale),
-                DataType::Map(_, sorted) => Self::Map { sorted: *sorted },
-                DataType::RunEndEncoded(ends, _) => Self::RunEnds(column_type_step::run_ends(Self::of(ends.data_type())?)?),
-            })
+            match data_type {
+                DataType::FixedSizeBinary(width) => Some(Self::FixedSizeBinary(column_type_step::size(*width)?)),
+                DataType::FixedSizeList(_, width) => Some(Self::FixedSizeList(column_type_step::size(*width)?)),
+                DataType::Dictionary(key, _) => column_type_w43_step::dictionary(Self::of(key)?),
+                DataType::RunEndEncoded(ends, _) => column_type_w43_step::runs(Self::of(ends.data_type())?),
+                DataType::List(_) | DataType::ListView(_) | DataType::LargeList(_) | DataType::LargeListView(_)
+                | DataType::Struct(_) | DataType::Union(..) | DataType::Map(..) => Self::nested(data_type),
+                DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+                | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
+                | DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Timestamp(..)
+                | DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_)
+                | DataType::Duration(_) | DataType::Interval(_) | DataType::Binary | DataType::LargeBinary
+                | DataType::BinaryView | DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View
+                | DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..)
+                | DataType::Decimal256(..) => Self::scalar(data_type),
+            }
+        }
+
+        fn scalar(data_type: &DataType) -> Option<Self> {
+            match data_type {
+                DataType::Null => Some(Self::Null),
+                DataType::Boolean => Some(Self::Boolean),
+                DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 => Self::signed_integer(data_type),
+                DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 => Self::unsigned_integer(data_type),
+                DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Decimal32(..)
+                | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) => Self::real_number(data_type),
+                DataType::Timestamp(..) | DataType::Date32 | DataType::Date64 | DataType::Time32(_)
+                | DataType::Time64(_) | DataType::Duration(_) | DataType::Interval(_) => Self::temporal(data_type),
+                _ => Self::bytes(data_type),
+            }
+        }
+
+        fn signed_integer(data_type: &DataType) -> Option<Self> {
+            match data_type {
+                DataType::Int8 => Some(Self::Int8),
+                DataType::Int16 => Some(Self::Int16),
+                DataType::Int32 => Some(Self::Int32),
+                DataType::Int64 => Some(Self::Int64),
+                _ => None,
+            }
+        }
+
+        fn unsigned_integer(data_type: &DataType) -> Option<Self> {
+            match data_type {
+                DataType::UInt8 => Some(Self::UInt8),
+                DataType::UInt16 => Some(Self::UInt16),
+                DataType::UInt32 => Some(Self::UInt32),
+                DataType::UInt64 => Some(Self::UInt64),
+                _ => None,
+            }
+        }
+
+        fn real_number(data_type: &DataType) -> Option<Self> {
+            match data_type {
+                DataType::Float16 => Some(Self::Float16),
+                DataType::Float32 => Some(Self::Float32),
+                DataType::Float64 => Some(Self::Float64),
+                DataType::Decimal32(precision, scale) => Some(Self::Decimal32(*precision, *scale)),
+                DataType::Decimal64(precision, scale) => Some(Self::Decimal64(*precision, *scale)),
+                DataType::Decimal128(precision, scale) => Some(Self::Decimal128(*precision, *scale)),
+                DataType::Decimal256(precision, scale) => Some(Self::Decimal256(*precision, *scale)),
+                _ => None,
+            }
+        }
+
+        fn temporal(data_type: &DataType) -> Option<Self> {
+            match data_type {
+                DataType::Timestamp(unit, zone) => Some(Self::Timestamp { unit: time_unit(*unit), zoned: zone.is_some() }),
+                DataType::Date32 => Some(Self::Date32),
+                DataType::Date64 => Some(Self::Date64),
+                DataType::Time32(unit) => Some(Self::Time32(time_unit(*unit))),
+                DataType::Time64(unit) => Some(Self::Time64(time_unit(*unit))),
+                DataType::Duration(unit) => Some(Self::Duration(time_unit(*unit))),
+                DataType::Interval(unit) => Some(Self::Interval(interval_unit(*unit))),
+                _ => None,
+            }
+        }
+
+        fn bytes(data_type: &DataType) -> Option<Self> {
+            match data_type {
+                DataType::Binary => Some(Self::Binary),
+                DataType::LargeBinary => Some(Self::LargeBinary),
+                DataType::BinaryView => Some(Self::BinaryView),
+                DataType::Utf8 => Some(Self::Utf8),
+                DataType::LargeUtf8 => Some(Self::LargeUtf8),
+                DataType::Utf8View => Some(Self::Utf8View),
+                _ => None,
+            }
+        }
+
+        fn nested(data_type: &DataType) -> Option<Self> {
+            match data_type {
+                DataType::List(_) => Some(Self::List),
+                DataType::ListView(_) => Some(Self::ListView),
+                DataType::LargeList(_) => Some(Self::LargeList),
+                DataType::LargeListView(_) => Some(Self::LargeListView),
+                DataType::Struct(_) => Some(Self::Struct),
+                DataType::Union(_, mode) => Some(Self::Union { dense: *mode == UnionMode::Dense }),
+                DataType::Map(_, sorted) => Some(Self::Map { sorted: *sorted }),
+                _ => None,
+            }
         }
     }
 }
@@ -341,6 +401,23 @@ mod tests {
     use arrow_schema::{DataType, Field};
 
     use super::{ColumnKind, EndWidth, KeyWidth};
+
+    #[test]
+    fn scalar_widths_and_scales_survive_translation() {
+        for (data_type, kind) in [
+            (DataType::Null, ColumnKind::Null),
+            (DataType::Boolean, ColumnKind::Boolean),
+            (DataType::Int64, ColumnKind::Int64),
+            (DataType::UInt8, ColumnKind::UInt8),
+            (DataType::Float16, ColumnKind::Float16),
+            (DataType::Decimal128(18, -2), ColumnKind::Decimal128(18, -2)),
+            (DataType::Date64, ColumnKind::Date64),
+            (DataType::LargeUtf8, ColumnKind::LargeUtf8),
+            (DataType::FixedSizeBinary(0), ColumnKind::FixedSizeBinary(0)),
+        ] {
+            assert_eq!(ColumnKind::of(&data_type), Some(kind));
+        }
+    }
 
     #[test]
     fn a_type_that_no_column_has_is_refused() {

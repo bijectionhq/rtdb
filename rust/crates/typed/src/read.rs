@@ -112,6 +112,8 @@ mod read_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_w42_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_w43_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod select_step;
@@ -443,22 +445,11 @@ pub trait OwnerSectionSource: Sync {
         -> impl Future<Output = Result<Self::Sections>> + Send;
 }
 
-/// The clock for resolving point histories after shadowing, erasure and scope admission.
-#[derive(Clone, Copy)]
-pub enum RowTime {
-    Cut,
-    At(Timestamp),
-    /// Only for system columns of expired, unswept rows.
-    Stored,
-}
+pub use read_w43_step::RowTime;
 
 impl RowTime {
     pub fn live_at(self, cut: Timestamp) -> Option<Timestamp> {
-        match self {
-            Self::Cut => Some(cut),
-            Self::At(at) => Some(at),
-            Self::Stored => None,
-        }
+        read_w43_step::resolve(self, cut)
     }
 }
 
@@ -1362,15 +1353,16 @@ impl SpatialCursors {
     }
 
     /// The cursor of the next page. `stopped` says where this one stopped inside the left page: the next left fact and its
-    /// right cursor. `left_after` is where the left page began, and `left_next` where it ends.
+    /// right cursor. `after` carries the start of the left page and `left_next` its end.
     fn resume(
-        &self, stopped: Option<(usize, Option<crate::query::RankedCursor>)>, left_after: Option<crate::query::RankedCursor>,
+        &self, stopped: Option<(usize, Option<crate::query::RankedCursor>)>, after: Option<&JoinCursor>,
         left_next: Option<crate::query::RankedCursor>,
     ) -> Result<Option<JoinCursor>> {
         let cut = self.cut.basis;
         let mut resume = match read_step::join_resume_mode(stopped.as_ref().map(|(next, _)| *next), self.identities.len()) {
             read_step::JoinResumeMode::WithinLeftPage(next) =>
-                Some(JoinCursor { cut, generation: [0; 32], left: left_after, skip: next as u32, right: stopped.and_then(|(_, r)| r) }),
+                Some(JoinCursor { cut, generation: [0; 32], left: after.and_then(|cursor| cursor.left.clone()),
+                    skip: next as u32, right: stopped.and_then(|(_, r)| r) }),
             // Every left fact of the page is complete: resume after the left page.
             read_step::JoinResumeMode::AfterLeftPage =>
                 left_next.map(|left| JoinCursor { cut, generation: [0; 32], left: Some(left), skip: 0, right: None }),
@@ -1392,6 +1384,17 @@ fn spatial_right_page(side: Option<TypedAnswer>, probe: &Query, cut: Cut, remain
         cursor.ranking = cursor.position.binding(cursor.generation, ranking);
     }
     Ok(page)
+}
+
+fn charge_spatial_pairs(
+    bytes: &mut AnswerCharge, page: &RankedPage<AdapterRow>, remaining: usize, max_page_bytes: Option<u64>,
+) -> Result<usize> {
+    bytes.ranked_page(page);
+    if !bytes.fits() {
+        return Err(crate::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
+    }
+    select_step::pairs_left(remaining, page.rows.len())
+        .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))
 }
 
 /// One spatial join page: its left spatial page, then the right read of each left fact's geometry, at one cut. Each
@@ -1432,12 +1435,7 @@ async fn join_answer<S: SectionSource>(
             }
             None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
         };
-        bytes.ranked_page(&right_page);
-        if !bytes.fits() {
-            return Err(crate::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
-        }
-        remaining = select_step::pairs_left(remaining, right_page.rows.len())
-            .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))?;
+        remaining = charge_spatial_pairs(&mut bytes, &right_page, remaining, max_page_bytes)?;
         let dense = right_page.resume.clone();
         kept.push(((project.apply(row.0), row.1), score));
         pages.push(right_page);
@@ -1450,8 +1448,7 @@ async fn join_answer<S: SectionSource>(
             read_step::JoinProbeStep::Continue => {}
         }
     }
-    let left_after = after.as_ref().and_then(|after| after.left.clone());
-    let resume = cursors.resume(stopped, left_after, page.resume.take())?;
+    let resume = cursors.resume(stopped, after.as_ref(), page.resume.take())?;
     page.rows = kept;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
@@ -2354,26 +2351,36 @@ impl<'a> PageOperator<'a> {
     fn select(
         query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a Posting>,
     ) -> Result<Self> {
-        if matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
-            && !query.reads_expiry()
+        let spatial_shape = matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. });
+        let reads_expiry = query.reads_expiry();
+        if read_w43_step::may_filter_spatial(spatial_shape, reads_expiry)
             && query.predicate.row_filter().is_some_and(Filter::has_spatial)
         {
             return Ok(Self::SpatialFilter);
         }
-        // The lifetime index omits rows without a deadline. A comparison on _expires excludes them.
-        if def.expires && query.orders_by_expiry() && query.staged.is_empty() && unit.is_none()
-            && !query.predicate.has_membership() && query.section_after.is_none()
-            && ordered_rows_admitted(&query.predicate, visibility, access)
-            && let Some((from, to)) = query.predicate.row_filter().and_then(index::expiry_range)
-        {
-            return Ok(Self::Ordered(OrderedQuery::Expiries { from, to }));
+        if let Some(order) = Self::expiry_order(query, def, visibility, access, unit) {
+            return Ok(Self::Ordered(order));
         }
-        if answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry())
+        if answer_step::may_order(unit.is_some(), query.staged.is_empty(), reads_expiry)
             && let Some(ordered) = Self::ordered(query, def, visibility, access)
         {
             return Ok(Self::Ordered(ordered));
         }
         Self::unordered(query, unit)
+    }
+
+    /// The lifetime index omits rows without a deadline. A comparison on _expires excludes them.
+    fn expiry_order(
+        query: &Query, def: &TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&Posting>,
+    ) -> Option<OrderedQuery<'a>> {
+        if !read_w43_step::may_order_expiry(
+            def.expires, query.orders_by_expiry(), query.staged.is_empty(), unit.is_some(),
+            query.predicate.has_membership(), query.section_after.is_some(),
+        ) || !ordered_rows_admitted(&query.predicate, visibility, access) {
+            return None;
+        }
+        let (from, to) = query.predicate.row_filter().and_then(index::expiry_range)?;
+        Some(OrderedQuery::Expiries { from, to })
     }
 
     /// The operator of a read that no ordered index answers.

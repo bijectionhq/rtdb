@@ -3,6 +3,8 @@
 #[path = "operand_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operand_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operand_w43_step;
 
 use std::{borrow::Cow, fmt};
 
@@ -74,7 +76,12 @@ impl Column {
 
 impl Kind {
     pub(crate) fn of_type(ty: &ColumnType) -> Self {
-        match ty {
+        let non_spatial = Self::plain_type(ty).or_else(|| Self::composed_type(ty));
+        operand_w43_step::declared_kind(non_spatial, matches!(ty, ColumnType::Point))
+    }
+
+    fn plain_type(ty: &ColumnType) -> Option<Self> {
+        Some(match ty {
             ColumnType::Bool => Self::Bool,
             ColumnType::Int64 => Self::Int64,
             ColumnType::Float64 => Self::Float64,
@@ -82,13 +89,20 @@ impl Kind {
             ColumnType::Binary => Self::Binary,
             ColumnType::Timestamp => Self::Timestamp,
             ColumnType::Id => Self::Id,
+            ColumnType::Vector { .. } | ColumnType::List(_) | ColumnType::Struct(_) | ColumnType::Decimal { .. }
+            | ColumnType::Point | ColumnType::Geometry => return None,
+        })
+    }
+
+    fn composed_type(ty: &ColumnType) -> Option<Self> {
+        Some(match ty {
             ColumnType::Vector { .. } => Self::Vector,
-            ColumnType::Point => Self::Point,
             ColumnType::List(_) => Self::List,
             ColumnType::Struct(_) => Self::Struct,
             ColumnType::Decimal { .. } => Self::Decimal,
-            ColumnType::Geometry => Self::Geometry,
-        }
+            ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
+            | ColumnType::Timestamp | ColumnType::Id | ColumnType::Point | ColumnType::Geometry => return None,
+        })
     }
 
     /// The kind of `value`; a null has none.
@@ -151,6 +165,13 @@ fn struct_shape(fields: &[crate::model::FieldType], values: &std::collections::B
         .then_some(Fault::MissingField))
 }
 
+fn comparison(ty: &ColumnType, op: Compare, value: &Value) -> Option<Fault> {
+    match op {
+        Compare::Eq | Compare::Ne => operand(ty, value),
+        Compare::Lt | Compare::Le | Compare::Gt | Compare::Ge => kind::ranged(Kind::of_type(ty), Kind::of_value(value)),
+    }
+}
+
 fn contained(ty: &ColumnType, value: &Value) -> Option<Fault> {
     let ColumnType::List(item) = ty else { return Some(Fault::NoList(Kind::of_type(ty))) };
     kind::contained(Kind::of_type(item), Kind::of_value(value)).or_else(|| shape(item, value))
@@ -173,10 +194,7 @@ impl Filter {
     /// as its test is unknown for each row.
     pub(crate) fn mistyped_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
         let (column, fault) = match self {
-            Self::Compare { column, op: Compare::Eq | Compare::Ne, value } =>
-                (column, operand(column.shown(def)?.as_ref(), value)),
-            Self::Compare { column, op: Compare::Lt | Compare::Le | Compare::Gt | Compare::Ge, value } =>
-                (column, kind::ranged(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(value))),
+            Self::Compare { column, op, value } => (column, comparison(column.shown(def)?.as_ref(), *op, value)),
             Self::In { column, values } => {
                 let ty = column.shown(def)?;
                 (column, values.iter().find_map(|value| operand(&ty, value)))
@@ -184,10 +202,8 @@ impl Filter {
             Self::Contains { column, value } => (column, contained(column.shown(def)?.as_ref(), value)),
             Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(prefix))),
             Self::Spatial { column, .. } => {
-                let ty = def.readable_type(column)?;
-                return (!matches!(ty, ColumnType::Point | ColumnType::Geometry)).then(|| MistypedOperand {
-                    column: Column::Field(column.clone()), fault: Fault::NoSpatial(Kind::of_type(ty)),
-                });
+                let fault = operand_w43_step::spatial_fault(Kind::of_type(def.readable_type(column)?))?;
+                return Some(MistypedOperand { column: Column::Field(column.clone()), fault });
             }
             Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
             Self::And(_) | Self::Or(_) | Self::Not(_) | Self::Keyset { .. } => return self.nested_operand(def),

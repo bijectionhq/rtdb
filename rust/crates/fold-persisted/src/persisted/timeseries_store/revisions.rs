@@ -4,6 +4,11 @@
 use imbl::{OrdMap, ordmap::DiffItem};
 use std::{ops::{Index, RangeBounds}, sync::Arc};
 
+#[path = "revisions_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod revisions_w43_step;
+use revisions_w43_step::Rewrite;
+
 #[derive(Clone, Debug)]
 struct Identity(Arc<()>);
 
@@ -89,13 +94,15 @@ impl<K: Ord + Clone, V: Clone> Revisions<K, V> {
     pub(super) fn reuse(&mut self, old: &Self, same: impl Fn(&V, &V) -> bool) {
         let mut revisions = old.clone();
         for key in self.changed(old) {
-            match (self.get(key), old.get(key)) {
-                (Some(new), Some(prior)) if same(new, prior) => {}
-                (Some(_), _) => {
+            let current = self.get(key);
+            let unchanged = current.zip(old.get(key)).is_some_and(|(new, prior)| same(new, prior));
+            match revisions_w43_step::rewrite(current.is_some(), unchanged) {
+                Rewrite::Reuse => {}
+                Rewrite::Replace => {
                     revisions.identities.insert(key.clone(), self.identities.index(key).clone());
                     revisions.payloads.insert(key.clone(), self.payloads.index(key).clone());
                 }
-                (None, _) => revisions.remove(key),
+                Rewrite::Remove => revisions.remove(key),
             }
         }
         *self = revisions;
@@ -191,7 +198,7 @@ impl ErasedTables {
 
     pub(super) fn retire_before(&mut self, floor: u64) {
         while let Some(((at, table), _)) = self.oldest.get_min() {
-            if *at >= floor { break; }
+            if !revisions_w43_step::retire(*at, floor) { break; }
             let table = table.clone();
             let kept = self.get(&table).and_then(|marks| marks.kept(floor, u64::MAX));
             if let Some(marks) = kept { self.insert(table, marks); }

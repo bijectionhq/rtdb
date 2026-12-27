@@ -1,0 +1,73 @@
+{
+  "summary": "Transaction SQL reads, vector router demand and complete CBOR record consumption.",
+  "caller_sources": [
+    "rust/crates/resolve/src/resolver/transaction_sql.rs",
+    "rust/crates/tx/src/index_settlement.rs",
+    "rust/crates/value/src/cbor_record.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::transaction_sql_w43_step::reads_here": "rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs",
+    "proof::index_settlement_w43_step::needs_routers": "rust/crates/tx/src/index_settlement_w43_step.rs",
+    "proof::cbor_record_w43_step::record_end": "rust/crates/value/src/cbor_record_w43_step.rs"
+  },
+  "controls": {
+    "w43-a11-transaction-sql-reads-here": {
+      "defect": "Treats an operator outside the literal set as independent of tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs",
+          "find": "    !matches!(stable, Some(false))\n",
+          "replace": "    matches!(stable, Some(true))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs",
+          "function": "reads_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a11-index-settlement-needs-routers": {
+      "defect": "Loads routers for a table with no applicable index scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_w43_step.rs",
+          "find": "    matches!(vector, Some(true))\n",
+          "replace": "    !matches!(vector, Some(false))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/index_settlement_w43_step.rs",
+          "function": "needs_routers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a11-cbor-record-record-end": {
+      "defect": "Accepts a single trailing byte as the end of the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cbor_record_w43_step.rs",
+          "find": "    if remaining == 0 { return Ok(()); }\n",
+          "replace": "    if remaining <= 1 { return Ok(()); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cbor_record_w43_step.rs",
+          "function": "record_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -25,6 +25,9 @@ fn assert_failed(message: String) -> Anomaly {
 mod sql_argument_table;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transaction_sql_step;
+#[path = "transaction_sql_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_sql_w43_step;
 use transaction_sql_step::{ArgumentCount, CellState, NamedIndex, RecordNulls};
 
 /// A statement and what its session bound it by.
@@ -636,8 +639,13 @@ pub(super) struct PlannedStatement {
 fn reads_tables(lowered: &Lowered) -> bool {
     fn reads(relation: &rtdb_plan::Relation) -> bool {
         use rtdb_plan::RelationNode as N;
-        !matches!(relation.node(), N::Values { .. } | N::LiteralPages { .. } | N::ArrowLiteralPages { .. } | N::Project { .. } | N::Extend { .. } | N::Rename { .. } | N::Filter { .. })
-            || relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_plan::Volatility::Stable)
+        let literal_operator = matches!(relation.node(),
+            N::Values { .. } | N::LiteralPages { .. } | N::ArrowLiteralPages { .. }
+            | N::Project { .. } | N::Extend { .. } | N::Rename { .. } | N::Filter { .. });
+        let stable = literal_operator.then(|| {
+            relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_plan::Volatility::Stable)
+        });
+        transaction_sql_w43_step::reads_here(stable)
             || relation.children().into_iter().any(|child| reads(child))
     }
     match lowered {

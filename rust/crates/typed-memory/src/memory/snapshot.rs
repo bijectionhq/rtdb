@@ -11,6 +11,8 @@ mod snapshot_step;
 mod snapshot_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshot_w32_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod snapshot_w43_step;
 
 use snapshot_step::Closing;
 
@@ -137,12 +139,8 @@ pub(crate) struct FullSnapshotSize {
 type CutIdentity = (Option<std::sync::Weak<Entry>>, std::sync::Weak<Entry>);
 
 fn same_cut(left: &CutIdentity, right: &CutIdentity) -> bool {
-    let same_prior = match (&left.0, &right.0) {
-        (Some(left), Some(right)) => left.ptr_eq(right),
-        (None, None) => true,
-        _ => false,
-    };
-    same_prior && left.1.ptr_eq(&right.1)
+    let prior = left.0.as_ref().zip(right.0.as_ref()).map(|(a, b)| a.ptr_eq(b));
+    snapshot_w43_step::reusable(left.1.ptr_eq(&right.1), left.0.is_none(), right.0.is_none(), prior)
 }
 
 struct Remaining(Option<usize>);

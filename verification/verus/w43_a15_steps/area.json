@@ -1,0 +1,56 @@
+{
+  "summary": "Saturating route reservations and replacement of resident series catalog charges.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::budget_w43_step::revised_total": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::route_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+    "proof::laws::install_manifest": "verification/verus/w43_a15_steps/laws.rs",
+    "proof::laws::replace_routes": "verification/verus/w43_a15_steps/laws.rs",
+    "proof::laws::reject_shortfall": "verification/verus/w43_a15_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a15-revised-total": {
+      "defect": "Accepts a removal larger than the held charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "find": "        None => None,",
+          "replace": "        None => Some(added),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "function": "revised_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a15-route-bytes": {
+      "defect": "Omits the extra route for a resident manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if manifest { entries.saturating_add(1) } else { entries }",
+          "replace": "if manifest { entries } else { entries.saturating_add(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "function": "route_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

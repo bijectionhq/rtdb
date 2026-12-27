@@ -1,0 +1,37 @@
+{
+  "summary": "Only top pages require a digest, and the key selection preserves the supplied root naming inputs.",
+  "caller_sources": [
+    "rust/crates/catalog/src/page_names.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::page_names_w43_step::select": "rust/crates/catalog/src/page_names/page_names_w43_step.rs",
+    "proof::laws::exactly_one_lookup_succeeds": "verification/verus/w43_a20_steps/laws.rs",
+    "proof::laws::distinct_root_inputs_remain_distinct": "verification/verus/w43_a20_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a20-page-key": {
+      "defect": "Allows a direct lookup of a top page without its digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs",
+          "find": "        (true, None) => Key::MissingDigest,",
+          "replace": "        (true, None) => Key::Direct,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

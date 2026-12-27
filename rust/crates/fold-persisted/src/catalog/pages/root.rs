@@ -35,6 +35,8 @@ use super::series_catalog::SeriesCatalog;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_w39_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_w43_step;
 
 const SERIES: &[&str] = &[InstantSeriesManifest::NAME];
 
@@ -868,11 +870,12 @@ impl BoundedCatalog {
     }
 
     fn series_range(&self, start: u64) -> std::ops::Range<PageRef> {
-        let bound = |ordinal: u64| PageRef {
-            name: ObjectName { space: self.root.database_id.into(), seq: rtdb_catalog::page_names::readback::LEAF_PAGE_SEQ + ordinal },
+        let (first, end) = root_w43_step::series_bounds(rtdb_catalog::page_names::readback::LEAF_PAGE_SEQ, start, self.next_page());
+        let bound = |seq| PageRef {
+            name: ObjectName { space: self.root.database_id.into(), seq },
             digest: [0; 32],
         };
-        bound(start)..bound(self.next_page())
+        bound(first)..bound(end)
     }
 
     fn fresh_page(&self, since: &BoundedCatalog, page: &PageRef) -> bool {

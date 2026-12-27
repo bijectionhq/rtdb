@@ -47,6 +47,10 @@ pub use kind::{
 pub use crate::outcome::{OutcomeEffect, Retry};
 use crate::{ending::{Stop, StopReason, WriteState}, outcome::Fate};
 
+#[path = "error_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod error_w43_step;
+
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
 /// The code of the refusal that says the named database or database id no longer exists here: the caller
@@ -127,21 +131,7 @@ impl RouteRefusal {
 impl Overload {
     /// The dimension's error code, `rtdb/overloaded-<dimension>`.
     pub const fn code(self) -> &'static str {
-        match self {
-            Self::AwakeState => "rtdb/overloaded-awake-state",
-            Self::WakesInFlight => "rtdb/overloaded-wakes-in-flight",
-            Self::Forks => "rtdb/overloaded-forks",
-            Self::Connections => "rtdb/overloaded-connections",
-            Self::ShareStreams => "rtdb/overloaded-share-streams",
-            Self::ShareBytes => "rtdb/overloaded-share-bytes",
-            Self::UnpublishedBytes => "rtdb/overloaded-unpublished-bytes",
-            Self::CompactionBacklog => "rtdb/overloaded-compaction-backlog",
-            Self::IoLane => "rtdb/overloaded-io-lane",
-            Self::Erase => "rtdb/overloaded-erase",
-            Self::Pins => "rtdb/overloaded-pins",
-            Self::WatchSessionBytes => "rtdb/overloaded-watch-session-bytes",
-            Self::ChangeFeedBytes => "rtdb/overloaded-change-feed-bytes",
-        }
+        error_w43_step::overload_code(self)
     }
 }
 

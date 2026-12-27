@@ -41,6 +41,10 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purge_w29_step;
 
+#[path = "purge_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod purge_w43_step;
+
 type SeriesKey = (TableName, Vec<u8>, Vec<u8>);
 
 /// The instants of the samples that an erase of `units` reaches in the retained cuts, and of those that stand, by series.
@@ -303,7 +307,7 @@ pub(crate) struct JournalErases {
 
 impl JournalErases {
     pub(crate) fn discarded_since(&self, prior: &Self) -> bool {
-        self.inherited > prior.inherited || self.keyless > prior.keyless
+        purge_w43_step::discarded((self.inherited, self.keyless), (prior.inherited, prior.keyless))
     }
 }
 
@@ -1021,8 +1025,9 @@ impl MemoryDatabase {
                 progress.outstanding = Some(at);
             }
             if let Some(MemberPurge::Settled { work, .. }) = erase.members.get(&own) {
-                if issuer != own { progress.inherited += 1; }
-                if work.names_keys.is_none() { progress.keyless += 1; }
+                let (inherited, keyless) = purge_w43_step::settled_counts(issuer == own, work.names_keys.is_some());
+                progress.inherited += inherited;
+                progress.keyless += keyless;
             }
         }
         progress

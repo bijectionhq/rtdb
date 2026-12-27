@@ -23,6 +23,9 @@ mod refusal_w33_step;
 mod refusal_w35_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal_w43_step;
+use refusal_w43_step::{Cause, Definite, Detail, EvidenceCode, Gone, HeadReport, RequestCode, SegmentReport, Writer};
 use refusal_step::{self as step, Judged, Naming};
 use refusal_w35_step::Ground;
 
@@ -270,47 +273,134 @@ pub fn log_error(error: Refusal) -> Anomaly {
     weighed(proves(&error), error_row(error))
 }
 
+type Observation<'a> = Cause<(&'a str, &'a str), (ObjectOperation, &'a str)>;
+
+/// Each external variant enters one family. Only judgements and denials need their original text.
+fn observation(error: &Refusal) -> Observation<'_> {
+    match error {
+        Refusal::Ended { current } => Cause::Ended(ended_by_split(current)),
+        Refusal::JudgeRefused { code, detail } => Cause::Judge(is_retired_unborn(error), (code, detail)),
+        Refusal::StorageDenied { operation, object } => Cause::Denied((*operation, object)),
+        Refusal::InvalidFence | Refusal::InvalidBasis | Refusal::HeadMoved { .. } | Refusal::TailBeyondRoot { .. }
+        | Refusal::RootBeyondTail { .. } | Refusal::ChainMismatch { .. } | Refusal::EndMismatch { .. }
+        | Refusal::DamagedHead { .. } => head_observation(error),
+        Refusal::NotFenced | Refusal::Needed { .. } | Refusal::Trimmed { .. } | Refusal::Punctured
+        | Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::NotLost | Refusal::UnprovenLoss => history_observation(error),
+        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::Corrupted | Refusal::FormatUnsupported
+        | Refusal::OtherReplication { .. } | Refusal::Equivocated { .. } | Refusal::TooLarge { .. }
+        | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => record_observation(error),
+        Refusal::Busy | Refusal::Full | Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::Lapsed
+        | Refusal::KeyUnavailable | Refusal::Exhausted | Refusal::EndUnrecorded => availability_observation(error),
+        Refusal::WallAhead { .. } | Refusal::Exists | Refusal::Gap { .. } | Refusal::PastEnd { .. }
+        | Refusal::SegmentKeyConflict | Refusal::NotInScope | Refusal::NotWriter | Refusal::NotSilent { .. }
+        | Refusal::Fenced | Refusal::Expired => authority_observation(error),
+    }
+}
+
+fn head_observation(error: &Refusal) -> Observation<'_> {
+    match error {
+        Refusal::HeadMoved { .. } => Cause::HeadMoved,
+        Refusal::TailBeyondRoot { .. } => Cause::TailBeyondRoot,
+        Refusal::RootBeyondTail { .. } => Cause::RootBeyondTail,
+        Refusal::ChainMismatch { .. } => Cause::ChainMismatch,
+        Refusal::EndMismatch { .. } => Cause::EndMismatch,
+        Refusal::DamagedHead { .. } => Cause::DamagedHead,
+        _ => Cause::InvalidFence,
+    }
+}
+
+fn history_observation(error: &Refusal) -> Observation<'_> {
+    match error {
+        Refusal::NotFenced | Refusal::Needed { .. } => Cause::Needed,
+        Refusal::Trimmed { .. } => Cause::Trimmed,
+        Refusal::Punctured => Cause::Punctured,
+        Refusal::CursorExpired { .. } => Cause::CursorExpired,
+        Refusal::NotLost => Cause::NotLost,
+        Refusal::UnprovenLoss => Cause::UnprovenLoss,
+        // A keeper can lack a segment. Only the head register can say that the database is absent.
+        _ => Cause::NotFound,
+    }
+}
+
+fn record_observation(error: &Refusal) -> Observation<'_> {
+    match error {
+        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => Cause::Malformed,
+        Refusal::Corrupted => Cause::Corrupted,
+        Refusal::FormatUnsupported => Cause::FormatUnsupported,
+        Refusal::OtherReplication { .. } => Cause::OtherReplication,
+        Refusal::Equivocated { .. } => Cause::Equivocated,
+        Refusal::TooLarge { .. } => Cause::TooLarge,
+        _ => Cause::Incorrect,
+    }
+}
+
+fn availability_observation(error: &Refusal) -> Observation<'_> {
+    match error {
+        Refusal::Busy => Cause::Busy,
+        Refusal::Full => Cause::Full,
+        Refusal::Unreachable | Refusal::Uncommitted { .. } => Cause::Unreachable,
+        Refusal::Exhausted => Cause::Exhausted,
+        Refusal::EndUnrecorded => Cause::EndUnrecorded,
+        _ => Cause::Unavailable,
+    }
+}
+
+fn authority_observation(error: &Refusal) -> Observation<'_> {
+    match error {
+        Refusal::Exists => Cause::Exists,
+        Refusal::Gap { .. } => Cause::Gap,
+        Refusal::NotInScope => Cause::Scope,
+        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => Cause::NoWriter,
+        _ => Cause::Conflict,
+    }
+}
+
 fn error_row(error: Refusal) -> Anomaly {
-    let code = match &error {
-        Refusal::Ended { current } if ended_by_split(current) => return Anomaly::ended(),
-        Refusal::InvalidFence | Refusal::InvalidBasis => return fence_refused(),
-        Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } => {
-            return Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries"));
-        }
-        _ if is_retired_unborn(&error) => crate::errors::DATABASE_ENDED,
-        Refusal::JudgeRefused { code, detail } => return judge_anomaly(code, detail.clone()),
-        Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::Gap { .. } | Refusal::NotFenced
-        | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
-        Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
-        Refusal::Ended { .. } => crate::errors::DATABASE_ENDED,
-        Refusal::CursorExpired { .. } => crate::errors::CURSOR_EXPIRED,
-        // The keepers answer `NotFound` for a segment they do not hold as well. Only [`no_head`] says that no database is there.
-        Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured => crate::errors::REFUSED_NOT_FOUND,
-        Refusal::NotInScope => crate::errors::LOG_SCOPE,
-        Refusal::StorageDenied { operation, object } => return storage_denied(*operation, object.clone()),
-        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => {
-            crate::errors::REFUSED_FORBIDDEN
-        }
-        Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => crate::errors::REFUSED_INCORRECT,
-        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::errors::LOG_MALFORMED_REQUEST,
-        Refusal::Corrupted => {
-            return Anomaly::from_code(REFUSED_FAULT, unverified("Corrupted: a record of the log or its evidence did not verify"));
-        }
-        Refusal::FormatUnsupported => crate::errors::LOG_FORMAT,
-        Refusal::DamagedHead { .. } => crate::errors::HEAD_DAMAGED,
-        Refusal::OtherReplication { .. } => rtdb_frame_evidence::errors::REPLICATION_DIFFERS,
-        Refusal::ChainMismatch { .. } | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
-        Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
-        // The end of the claim's segment is gone from the installed history. Nobody can say whether the append was admitted.
-        Refusal::EndUnrecorded => return Anomaly::from_code(
+    match refusal_w43_step::definite(observation(&error)) {
+        Definite::Detail(detail) => detailed_anomaly(detail),
+        Definite::Unsettled => Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries")),
+        Definite::Denied((operation, object)) => storage_denied(operation, object.to_owned()),
+        Definite::Corrupted => Anomaly::from_code(REFUSED_FAULT, unverified("Corrupted: a record of the log or its evidence did not verify")),
+        Definite::EndUnrecorded => Anomaly::from_code(
             crate::errors::LOG_END_UNRECORDED,
             "The installed history no longer records the segment end. Resolve the append from its application receipt",
         ).with_prior_use_unknown(),
-        // The writer sent nothing and keeps its segment. `Writer::ready` asks the key home again.
-        Refusal::KeyUnavailable => crate::errors::REFUSED_UNAVAILABLE,
-        Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::Lapsed => crate::errors::REFUSED_UNAVAILABLE,
-    };
-    Anomaly::from_code(code, format!("{error:?}"))
+        Definite::Request(code) => Anomaly::from_code(request_code(code), format!("{error:?}")),
+        Definite::Evidence(code) => Anomaly::from_code(evidence_code(code), format!("{error:?}")),
+    }
+}
+
+fn request_code(code: RequestCode) -> Code {
+    match code {
+        RequestCode::Conflict => REFUSED_CONFLICT,
+        RequestCode::Busy => REFUSED_BUSY,
+        RequestCode::Ended => crate::errors::DATABASE_ENDED,
+        RequestCode::CursorExpired => crate::errors::CURSOR_EXPIRED,
+        RequestCode::NotFound => REFUSED_NOT_FOUND,
+        RequestCode::Scope => LOG_SCOPE,
+        RequestCode::Forbidden => REFUSED_FORBIDDEN,
+        RequestCode::Incorrect => REFUSED_INCORRECT,
+    }
+}
+
+fn evidence_code(code: EvidenceCode) -> Code {
+    match code {
+        EvidenceCode::Malformed => LOG_MALFORMED_REQUEST,
+        EvidenceCode::Format => crate::errors::LOG_FORMAT,
+        EvidenceCode::DamagedHead => crate::errors::HEAD_DAMAGED,
+        EvidenceCode::Replication => rtdb_frame_evidence::errors::REPLICATION_DIFFERS,
+        EvidenceCode::Fault => REFUSED_FAULT,
+        EvidenceCode::Exhausted => crate::errors::LOG_EXHAUSTED,
+        EvidenceCode::Unavailable => REFUSED_UNAVAILABLE,
+    }
+}
+
+fn detailed_anomaly(detail: Detail<(&str, &str)>) -> Anomaly {
+    match detail {
+        Detail::Split => Anomaly::ended(),
+        Detail::Fence => fence_refused(),
+        Detail::Judge((code, message)) => judge_anomaly(code, message.to_owned()),
+    }
 }
 
 /// A write's failure: a definite refusal as [`log_error`] maps it, or an outcome nobody settled, which the caller resolves
@@ -358,47 +448,52 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
 }
 
 fn anomaly_row(error: Refusal) -> Anomaly {
-    if is_retired_unborn(&error) {
-        return Anomaly::gone("The database reservation was permanently retired before birth");
+    match refusal_w43_step::writer(observation(&error)) {
+        Writer::Log => crate::log_error(error),
+        Writer::Detail(detail) => detailed_anomaly(detail),
+        Writer::Gone(end) => gone_anomaly(end),
+        Writer::NoWriter => no_writer(),
+        Writer::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
+        Writer::Unavailable => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer"),
+        Writer::Head(report) => head_anomaly(report),
+        Writer::Segment(report) => segment_anomaly(report),
     }
-    match error {
-        Refusal::HeadMoved { .. } => Anomaly::from_code(crate::errors::HEAD_MOVED, "The head moved since it was read"),
-        Refusal::TailBeyondRoot { .. } => Anomaly::from_code(crate::errors::TAIL_BEYOND_ROOT, "The log recovered records past the root"),
-        Refusal::RootBeyondTail { .. } => Anomaly::from_code(crate::errors::ROOT_BEYOND_TAIL, "A root claims positions the log does not hold"),
-        Refusal::ChainMismatch { .. } => Anomaly::from_code(crate::errors::CHAIN_MISMATCH, "A park names a log chain digest other than the one its fence recovered"),
-        Refusal::WallAhead { .. } | Refusal::PastEnd { .. } => crate::log_error(error),
-        Refusal::EndMismatch { .. } => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
-        Refusal::InvalidFence | Refusal::InvalidBasis => fence_refused(),
-        Refusal::DamagedHead { .. } | Refusal::OtherReplication { .. } => crate::log_error(error),
-        Refusal::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
-        Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
-        Refusal::NotInScope | Refusal::StorageDenied { .. } => crate::log_error(error),
-        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::log_error(error),
-        Refusal::UnprovenLoss => Anomaly::from_code(crate::errors::UNPROVEN_LOSS, "A declared loss needs evidence naming a lost quorum"),
-        Refusal::Ended { current } if ended_by_split(&current) => Anomaly::ended(),
-        Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
-        Refusal::NotFound => crate::log_error(error),
-        Refusal::Exists => Anomaly::from_code(crate::errors::DATABASE_EXISTS, "The database already has a head"),
-        Refusal::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
-        Refusal::Equivocated { .. } => Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED, "An append's seal equivocates with one the keepers hold under the writer's key"),
-        Refusal::Exhausted => crate::segment_log::log_exhausted(),
-        Refusal::Corrupted => Anomaly::from_code(crate::errors::LOG_FORMAT, unverified("The log served a value that this build cannot read or verify")),
+}
+
+fn gone_anomaly(end: Gone) -> Anomaly {
+    match end {
+        Gone::Ended => Anomaly::gone("The database has ended"),
+        Gone::RetiredUnborn => Anomaly::gone("The database reservation was permanently retired before birth"),
+    }
+}
+
+fn head_anomaly(report: HeadReport) -> Anomaly {
+    match report {
+        HeadReport::Moved => Anomaly::from_code(crate::errors::HEAD_MOVED, "The head moved since it was read"),
+        HeadReport::TailBeyondRoot => Anomaly::from_code(crate::errors::TAIL_BEYOND_ROOT, "The log recovered records past the root"),
+        HeadReport::RootBeyondTail => Anomaly::from_code(crate::errors::ROOT_BEYOND_TAIL, "A root claims positions the log does not hold"),
+        HeadReport::ChainMismatch => Anomaly::from_code(crate::errors::CHAIN_MISMATCH, "A park names a log chain digest other than the one its fence recovered"),
+        HeadReport::EndMismatch => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
+        HeadReport::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
+        HeadReport::UnprovenLoss => Anomaly::from_code(crate::errors::UNPROVEN_LOSS, "A declared loss needs evidence naming a lost quorum"),
+        HeadReport::Exists => Anomaly::from_code(crate::errors::DATABASE_EXISTS, "The database already has a head"),
+    }
+}
+
+fn segment_anomaly(report: SegmentReport) -> Anomaly {
+    match report {
+        SegmentReport::Equivocated => Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED, "An append's seal equivocates with one the keepers hold under the writer's key"),
+        SegmentReport::Exhausted => crate::segment_log::log_exhausted(),
+        SegmentReport::Corrupted => Anomaly::from_code(crate::errors::LOG_FORMAT, unverified("The log served a value that this build cannot read or verify")),
         // Logkeeper answers this for a keeper's `QuietTooLong` as well, and gives no reason.
-        Refusal::FormatUnsupported => Anomaly::from_code(crate::errors::LOG_FORMAT,
+        SegmentReport::FormatUnsupported => Anomaly::from_code(crate::errors::LOG_FORMAT,
             "A build does not support the log's format, or this node's keepers.quietMs is above the keepers' quiet_ms. \
              To raise the window, change the keepers of all zones first, then the nodes"),
-        Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::from_code(crate::errors::SEGMENT_NEEDED, "The database still needs the segment"),
-        Refusal::Trimmed { .. } => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
+        SegmentReport::Needed => Anomaly::from_code(crate::errors::SEGMENT_NEEDED, "The database still needs the segment"),
+        SegmentReport::Trimmed => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
         // A decided drop, never an outage: its records are in the root that covered the drop.
-        Refusal::Punctured => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The segment was dropped; its records are in the root that covered the drop"),
-        Refusal::CursorExpired { .. } => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
-        Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey | Refusal::EndUnrecorded
-        | Refusal::Lapsed | Refusal::KeyUnavailable => crate::log_error(error),
-        Refusal::JudgeRefused { code, detail } => judge_anomaly(&code, detail),
-        Refusal::Gap { .. } | Refusal::Full | Refusal::TooLarge { .. } | Refusal::Unreachable
-        | Refusal::Uncommitted { .. } => {
-            Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer")
-        }
+        SegmentReport::Punctured => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The segment was dropped; its records are in the root that covered the drop"),
+        SegmentReport::CursorExpired => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
     }
 }
 

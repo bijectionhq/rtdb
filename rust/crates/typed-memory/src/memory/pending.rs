@@ -21,6 +21,10 @@ use super::{MemoryDatabase, Result, Table, erasure_fingerprint};
 mod pending_step;
 use pending_step as step;
 
+#[path = "pending_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pending_w43_step;
+
 /// A live watermark advances only past disclosed keys. A later firing behind
 /// the frontier is seen on the next pass from the beginning.
 #[derive(Debug)]
@@ -120,12 +124,12 @@ impl PendingRead<'_> {
         let next = next_watermark(db, self.context, self.limit, through, &mut dues)?;
         let last_restore = step::disclosed(raw, db.restore_history().next_back());
         let inherited_restore = step::disclosed(raw, db.inherited_restore()).map(RestoreLink::span);
-        let terminal = raw && self.terminal.is_some();
-        let position = through.basis.position();
+        let (terminal, restores) = pending_w43_step::page_flags(
+            raw, self.terminal.is_some(), last_restore.is_some(), inherited_restore.is_some(),
+        );
+        let inherited = pending_w43_step::inherited_frame(raw, through.basis.position(), db.birth_position());
         let cut = PendingCut::classify(
-            step::disclosed(raw, Some(through)), |cut| cut.basis.position(),
-            raw && position != 0 && position <= db.birth_position(), terminal,
-            last_restore.is_some() || inherited_restore.is_some(), !dues.is_empty(),
+            step::disclosed(raw, Some(through)), |cut| cut.basis.position(), inherited, terminal, restores, !dues.is_empty(),
         ).ok_or_else(|| invalid("Inconsistent pending deadline evidence"))?;
         Ok(PendingOutcome::Page(PendingPage { cut, terminal, last_restore, inherited_restore, dues, next }))
     }

@@ -390,6 +390,16 @@ impl OrderedPartitionHead {
         resolve_window(&mut part).await
     }
 
+    async fn prefetch_step(&mut self) -> Result<()> {
+        if open_step::prefetch(self.stream_exhausted, self.buffered.is_some()) {
+            match self.stream.next().await.transpose()? {
+                Some(next) => self.buffered = Some(next),
+                None => self.stream_exhausted = true,
+            }
+        }
+        Ok(())
+    }
+
     async fn read_window(&mut self) -> Result<Option<(OrderBound, BTreeSet<Iid>)>> {
         let mut window = BTreeSet::new();
         let mut window_bound: Option<OrderBound> = None;
@@ -414,12 +424,7 @@ impl OrderedPartitionHead {
                 Some(OrderedStep::Frontier(_)) => continue,
             };
         }
-        if open_step::prefetch(self.stream_exhausted, self.buffered.is_some()) {
-            match self.stream.next().await.transpose()? {
-                Some(next) => self.buffered = Some(next),
-                None => self.stream_exhausted = true,
-            }
-        }
+        self.prefetch_step().await?;
         Ok(window_bound.map(|bound| (bound, window)))
     }
 }

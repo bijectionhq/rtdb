@@ -21,6 +21,8 @@
 //!   integer division in RTDB does.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tuple_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tuple_expr_w43_step;
 
 mod alike;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -393,17 +395,7 @@ pub fn same_value_domain(left: &Value, right: &Value) -> bool {
 
 impl Kind {
     pub fn of_value(value: &Value) -> Self {
-        match value {
-            Value::Null => Self::Null,
-            Value::Bool(_) => Self::Bool,
-            Value::Int64(_) | Value::Decimal { .. } => Self::Exact,
-            Value::Float64(_) => Self::Float,
-            Value::Utf8(_) => Self::Utf8,
-            Value::Binary(_) => Self::Binary,
-            Value::Timestamp(_) => Self::Timestamp,
-            Value::Id(_) => Self::Id,
-            Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_) => Self::Open,
-        }
+        tuple_expr_w43_step::value_kind(value)
     }
 
     /// What a column of the type can hold, or [`Kind::Open`] where the type is not known.
@@ -557,27 +549,38 @@ fn eval_apply<'v, C>(
             eval_comparison(op, args, read),
         ScalarOp::And | ScalarOp::Or => eval_connective(op, args, read),
         ScalarOp::Not => eval_not(args, read),
-        ScalarOp::IsNull => {
-            let [arg] = args else {
-                return Err(ScalarError::Invalid("IsNull expects 1 operand".into()));
-            };
-            Ok(Value::Bool(arg.eval(read)?.is_null()))
-        }
-        ScalarOp::Lowercase | ScalarOp::CharacterLength => {
-            let [arg] = args else {
-                return Err(ScalarError::Invalid("A text operation expects one operand".into()));
-            };
-            match arg.eval(read)? {
-                Value::Null => Ok(Value::Null),
-                Value::Utf8(text) if op == ScalarOp::Lowercase => Ok(Value::Utf8(text.to_lowercase())),
-                Value::Utf8(text) => i64::try_from(text.chars().count()).map(Value::Int64)
-                    .map_err(|_| ScalarError::OutOfRange("Character count exceeds Int64".into())),
-                _ => Err(ScalarError::Invalid("Expected a text operand".into())),
-            }
-        }
+        ScalarOp::IsNull => eval_is_null(args, read),
+        ScalarOp::Lowercase | ScalarOp::CharacterLength => eval_text(op, args, read),
         ScalarOp::Coalesce => eval_coalesce(args, read),
         ScalarOp::Add | ScalarOp::Subtract | ScalarOp::Multiply | ScalarOp::Divide | ScalarOp::AddMicros =>
             eval_numeric(op, args, read),
+    }
+}
+
+fn eval_is_null<'v, C>(
+    args: &[ScalarExpr<C>],
+    read: &impl Fn(&C) -> &'v Value,
+) -> Result<Value, ScalarError> {
+    let [arg] = args else {
+        return Err(ScalarError::Invalid("IsNull expects 1 operand".into()));
+    };
+    Ok(Value::Bool(arg.eval(read)?.is_null()))
+}
+
+fn eval_text<'v, C>(
+    op: ScalarOp,
+    args: &[ScalarExpr<C>],
+    read: &impl Fn(&C) -> &'v Value,
+) -> Result<Value, ScalarError> {
+    let [arg] = args else {
+        return Err(ScalarError::Invalid("A text operation expects one operand".into()));
+    };
+    match arg.eval(read)? {
+        Value::Null => Ok(Value::Null),
+        Value::Utf8(text) if op == ScalarOp::Lowercase => Ok(Value::Utf8(text.to_lowercase())),
+        Value::Utf8(text) => i64::try_from(text.chars().count()).map(Value::Int64)
+            .map_err(|_| ScalarError::OutOfRange("Character count exceeds Int64".into())),
+        _ => Err(ScalarError::Invalid("Expected a text operand".into())),
     }
 }
 
@@ -668,6 +671,10 @@ fn eval_numeric<'v, C>(
     if !tuple_step::operands_present(a.is_null(), b.is_null()) {
         return Ok(Value::Null);
     }
+    eval_numeric_pair(op, a, b)
+}
+
+fn eval_numeric_pair(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarError> {
     match op {
         ScalarOp::Add => eval_arithmetic(Arithmetic::Add, a, b),
         ScalarOp::Subtract => eval_arithmetic(Arithmetic::Subtract, a, b),

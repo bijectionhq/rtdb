@@ -12,6 +12,10 @@ use crate::history::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_step;
 
+#[path = "section_sizes_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_sizes_w43_step;
+
 pub use section_step::{RootPage, RootSection};
 
 impl RootPage {
@@ -80,7 +84,9 @@ impl SectionSizes {
     }
 
     pub(super) fn with_series(mut self, bytes: usize) -> Self {
-        if bytes != 0 { self.0.insert(RootSection::InstantSeries, bytes); }
+        if let Some(reserved) = section_sizes_w43_step::series_bytes(bytes) {
+            self.0.insert(RootSection::InstantSeries, reserved);
+        }
         self
     }
 

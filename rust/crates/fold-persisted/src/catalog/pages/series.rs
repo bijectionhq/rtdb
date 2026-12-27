@@ -8,6 +8,10 @@ use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_w43_step;
+
+use series_w43_step::Revision;
 
 #[derive(Clone, Debug)]
 struct Segment {
@@ -47,7 +51,9 @@ impl SeriesPages {
             _ => {}
         }
         let count = usize::try_from(count).map_err(|_| corrupt("Oversized series occurrence count"))?;
-        if count == 0 || self.entries.contains_key(&id) { return Err(corrupt("Repeated or unreferenced series value")); }
+        if !series_w43_step::may_install(count, self.entries.contains_key(&id)) {
+            return Err(corrupt("Repeated or unreferenced series value"));
+        }
         self.insert(id, Segment { length, count, pages: pages.into() });
         Ok(())
     }
@@ -79,17 +85,20 @@ impl SeriesPages {
 
     pub(super) fn changes<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (PageRef, bool)> + 'a {
         use imbl::ordmap::DiffItem;
-        self.parts.diff(&next.parts).filter_map(|change| match change {
-            DiffItem::Add(page, _) => Some((*page, true)),
-            DiffItem::Remove(page, _) => Some((*page, false)),
-            DiffItem::Update { .. } => None,
+        self.parts.diff(&next.parts).filter_map(|change| {
+            let (page, before, after) = match change {
+                DiffItem::Add(page, _) => (page, false, true),
+                DiffItem::Remove(page, _) => (page, true, false),
+                DiffItem::Update { new: (page, _), .. } => (page, true, true),
+            };
+            series_w43_step::page_change(before, after).map(|added| (*page, added))
         })
     }
 
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ { self.parts.keys().copied() }
 
     pub(crate) fn matches(&self, id: &Digest, len: u64, count: usize) -> bool {
-        self.entries.get(id).is_some_and(|s| s.length == len && s.count == count)
+        self.entries.get(id).is_some_and(|s| series_w43_step::entry_matches(s.length, s.count, len, count))
     }
 
     pub(crate) fn contains(&self, id: &Digest, len: u64) -> bool {
@@ -175,36 +184,50 @@ impl SeriesPages {
         let mut next = self.clone();
         let mut dirty = Vec::new();
         for (id, change) in values {
-            let old = self.entries.get(&id);
-            if old.is_some_and(|s| s.length != change.length) { return Err(corrupt("Series value length changed")); }
-            let held = old.map_or(0, |s| s.count);
-            let count = series_w40_step::occurrences(held, change.removed, change.added)
-                .ok_or_else(|| corrupt("Invalid series occurrence delta"))?;
-            if count == held { continue; }
-            dirty.push(id);
-            if count == 0 {
-                let segment = next.entries.remove(&id).ok_or_else(|| corrupt("Missing retired series value"))?;
-                for page in segment.pages.iter() { next.parts.remove(page); }
-                next.pending.remove(&id);
-            } else if let Some(segment) = next.entries.get_mut(&id) {
-                segment.count = count;
-            } else {
-                let (pages, source) = if let Some(data) = change.payload {
-                    let pages = data.chunks(Self::WIDTH).map(|part| root.name_bytes(part))
-                        .collect::<std::result::Result<Vec<_>, _>>()?;
-                    (pages, Source::Prepared(data))
-                } else {
-                    let held = inherited.entries.get(&id).filter(|s| s.length == change.length)
-                        .ok_or_else(|| corrupt("A fork lost a series value"))?;
-                    let pages = held.pages.iter().map(|page| root.rename(page.digest))
-                        .collect::<std::result::Result<Vec<_>, _>>()?;
-                    (pages, Source::Import(inherited.clone()))
-                };
-                if !pages.is_empty() { next.pending.insert(id, Arc::new(source)); }
-                next.insert(id, Segment { length: change.length, count, pages: pages.into() });
+            match self.revision_for(&id, &change)? {
+                Revision::Unchanged => continue,
+                Revision::Retire => {
+                    let segment = next.entries.remove(&id).ok_or_else(|| corrupt("Missing retired series value"))?;
+                    for page in segment.pages.iter() { next.parts.remove(page); }
+                    next.pending.remove(&id);
+                }
+                Revision::Store(count) => {
+                    if let Some(segment) = next.entries.get_mut(&id) {
+                        segment.count = count;
+                    } else {
+                        next.add_value(root, inherited, id, change, count)?;
+                    }
+                }
             }
+            dirty.push(id);
         }
         Ok((next, dirty))
+    }
+
+    fn revision_for(&self, id: &Digest, change: &ValueDelta) -> Result<Revision> {
+        let old = self.entries.get(id);
+        if old.is_some_and(|s| s.length != change.length) { return Err(corrupt("Series value length changed")); }
+        let held = old.map_or(0, |s| s.count);
+        let count = series_w40_step::occurrences(held, change.removed, change.added)
+            .ok_or_else(|| corrupt("Invalid series occurrence delta"))?;
+        Ok(series_w43_step::revision(held, count))
+    }
+
+    fn add_value(&mut self, root: &mut RootImage, inherited: &Self, id: Digest, change: ValueDelta, count: usize) -> Result<()> {
+        let (pages, source) = if let Some(data) = change.payload {
+            let pages = data.chunks(Self::WIDTH).map(|part| root.name_bytes(part))
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            (pages, Source::Prepared(data))
+        } else {
+            let held = inherited.entries.get(&id).filter(|s| s.length == change.length)
+                .ok_or_else(|| corrupt("A fork lost a series value"))?;
+            let pages = held.pages.iter().map(|page| root.rename(page.digest))
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            (pages, Source::Import(inherited.clone()))
+        };
+        if !pages.is_empty() { self.pending.insert(id, Arc::new(source)); }
+        self.insert(id, Segment { length: change.length, count, pages: pages.into() });
+        Ok(())
     }
 
     pub(super) async fn prepared(&self, range: std::ops::Range<PageRef>) -> Result<Self> {

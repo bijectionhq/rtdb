@@ -5,6 +5,10 @@ use crate::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Resu
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parameter_step;
 
+#[path = "client_input_w43_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod client_input_w43_step;
+
 /// Refuses a parameter of an SQL or XTQL statement that holds an unsigned integer above the largest signed integer of its
 /// width.
 pub fn validate_client_parameters(parameters: &[Value]) -> Result<()> {
@@ -20,7 +24,7 @@ impl Refused {
     pub fn at(&self, place: &str) -> Anomaly {
         Anomaly::from_code(self.why.code(), match self.entering {
             Entering::Unsigned { value, width } => {
-                let bits = match width { Width::W8 => 8, Width::W16 => 16, Width::W32 => 32, Width::W64 => 64 };
+                let bits = client_input_w43_step::unsigned_bits(width);
                 format!("{place} holds {value}, which is above the largest signed integer of {bits} bits")
             }
             Entering::Integer { value, .. } => format!("{place} holds {value}, which its type cannot hold"),

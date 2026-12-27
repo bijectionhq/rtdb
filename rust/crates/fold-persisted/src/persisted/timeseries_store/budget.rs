@@ -7,11 +7,10 @@ use rtdb_value::error::{Anomaly, Result};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod budget_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod budget_w43_step;
 use budget_step::{directory_bytes, is_projected, total};
-
-// A radix leaf introduces at most one fork. Both directions of the
-// prefix/name index reserve room for partially filled persistent map nodes.
-pub(super) const ROUTE: usize = 2 * 2 * 3 * 112;
+use budget_w43_step::{ROUTE, revised_total, route_bytes};
 
 fn named(lengths: &[usize]) -> usize {
     total(root_charge(RootPart::NamedEntry), lengths)
@@ -46,7 +45,7 @@ fn table_bytes(table: &TableRef) -> usize {
 
 fn series_bytes(key: &InstantSeriesKey, store: &PersistedTimeSeriesStore) -> usize {
     let name = named(&[key.table.schema.len(), key.table.table.len(), key.place.len(), key.series_id.len()]);
-    store.reserved_bytes(name, store.blocks().len().saturating_mul(ROUTE))
+    store.reserved_bytes(name, route_bytes(store.blocks().len(), false))
 }
 
 impl InstantSeriesManifest {
@@ -84,7 +83,7 @@ impl InstantSeriesManifest {
 
     fn fixed_bytes(&self) -> usize {
         let header = root_charge(RootPart::Manifest { times: self.edit_times.len() });
-        let routes = self.edit_times.len().saturating_add(usize::from(!self.is_empty())).saturating_mul(ROUTE);
+        let routes = route_bytes(self.edit_times.len(), !self.is_empty());
         root_add(routes, root_add(header, self.feed_bytes))
     }
 
@@ -102,9 +101,7 @@ impl InstantSeriesManifest {
         tables.chain(series).chain(marks).fold(self.fixed_bytes(), root_add)
     }
 
-    /// Same price as a full recount. An absent catalog has no resident header.
-    pub(crate) fn revised_bytes(&self, old: &Self, held: usize) -> Result<usize> {
-        if self.is_empty() { return Ok(0); }
+    fn manifest_and_table_changes(&self, old: &Self) -> (usize, usize) {
         let mut removed = if old.is_empty() { 0 } else { old.fixed_bytes() };
         let mut added = self.fixed_bytes();
         for table in super::records::changed(&old.registered_tables, &self.registered_tables) {
@@ -115,12 +112,18 @@ impl InstantSeriesManifest {
             removed = root_add(removed, old.mark_bytes(table));
             added = root_add(added, self.mark_bytes(table));
         }
+        (removed, added)
+    }
+
+    /// Same price as a full recount. An absent catalog has no resident header.
+    pub(crate) fn revised_bytes(&self, old: &Self, held: usize) -> Result<usize> {
+        if self.is_empty() { return Ok(0); }
+        let (mut removed, mut added) = self.manifest_and_table_changes(old);
         for key in self.series.changed(&old.series) {
             if let Some(store) = old.series.get(key) { removed = root_add(removed, series_bytes(key, store)); }
             if let Some(store) = self.series.get(key) { added = root_add(added, series_bytes(key, store)); }
         }
-        let kept = held.checked_sub(removed).ok_or_else(|| super::invalid("Inconsistent series byte delta"))?;
-        Ok(root_add(kept, added))
+        revised_total(held, removed, added).ok_or_else(|| super::invalid("Inconsistent series byte delta"))
     }
 
     /// The candidate already includes the entire atomic decision and any erasures.

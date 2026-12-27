@@ -1,0 +1,55 @@
+{
+  "summary": "Disclosure of inherited frames, terminal cuts and restore evidence on pending deadline pages.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/pending.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pending_w43_step::inherited_frame": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+    "proof::pending_w43_step::page_flags": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+    "proof::laws::restricted_page": "verification/verus/w43_a07_steps/laws.rs",
+    "proof::laws::restored_birth": "verification/verus/w43_a07_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a07-pending-inherited-frame": {
+      "defect": "Treats the birth frame as local.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+          "find": "    raw && position != 0 && position <= birth\n",
+          "replace": "    raw && position != 0 && position < birth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+          "function": "inherited_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a07-pending-page-flags": {
+      "defect": "Drops a restore that is only present in the inherited history.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+          "find": "    (raw && ended, raw && (local || inherited))\n",
+          "replace": "    (raw && ended, raw && local)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+          "function": "page_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

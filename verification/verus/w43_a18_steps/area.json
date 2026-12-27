@@ -1,0 +1,75 @@
+{
+  "summary": "AWS requests use their declared rights and Arrow dictionary keys and run ends retain their exact integer widths.",
+  "caller_sources": [
+    "rust/crates/iam/src/acts.rs",
+    "rust/crates/value/src/column_type.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::acts::Act::right": "rust/crates/iam/src/acts/acts_w43_step.rs",
+    "proof::column_type_w43_step::dictionary": "rust/crates/value/src/column_type/column_type_w43_step.rs",
+    "proof::column_type_w43_step::runs": "rust/crates/value/src/column_type/column_type_w43_step.rs",
+    "proof::laws::multipart_writes_need_the_create_right": "verification/verus/w43_a18_steps/laws.rs",
+    "proof::laws::run_ends_are_dictionary_keys": "verification/verus/w43_a18_steps/laws.rs",
+    "proof::laws::unsigned_keys_cannot_end_runs": "verification/verus/w43_a18_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a18-iam-right": {
+      "defect": "Confuses deletion of one version with ordinary object deletion.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/acts/acts_w43_step.rs",
+          "find": "Self::DeleteObjectVersion => \"s3:DeleteObjectVersion\",",
+          "replace": "Self::DeleteObjectVersion => \"s3:DeleteObject\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/acts/acts_w43_step.rs",
+          "function": "right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a18-value-dictionary": {
+      "defect": "Treats every dictionary key as a signed byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_w43_step.rs",
+          "find": "Some(ColumnKind::Dictionary(column_type_step::dictionary_keys(key)?))",
+          "replace": "Some(ColumnKind::Dictionary(column_type_step::dictionary_keys(ColumnKind::Int8)?))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_w43_step.rs",
+          "function": "dictionary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a18-value-runs": {
+      "defect": "Replaces every run end with a 32-bit index.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_w43_step.rs",
+          "find": "Some(ColumnKind::RunEnds(column_type_step::run_ends(end)?))",
+          "replace": "Some(ColumnKind::RunEnds(column_type_step::run_ends(ColumnKind::Int32)?))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_w43_step.rs",
+          "function": "runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

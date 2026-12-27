@@ -55,6 +55,8 @@ pub(crate) mod query_step;
 mod query_w35_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod query_w43_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod names;
@@ -418,8 +420,9 @@ impl Query {
     }
 
     pub(crate) fn orders_by_expiry(&self) -> bool {
-        matches!(&self.shape, Shape::Rows { order, .. }
-            if matches!(order.as_slice(), [OrderKey { column: crate::filter::Column::Expires, descending: false }]))
+        let Shape::Rows { order, .. } = &self.shape else { return false };
+        let Some(first) = order.first() else { return false };
+        query_w43_step::expiry_order(order.len(), matches!(&first.column, crate::filter::Column::Expires), first.descending)
     }
 
     pub fn is_describe(&self) -> bool { matches!(self.shape, Shape::Describe) }

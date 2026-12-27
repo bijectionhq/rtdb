@@ -10,6 +10,8 @@ use sha2::{Digest as _, Sha256};
 mod values_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod values_w42_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod values_w43_step;
 
 type Directory = BTreeMap<[u8; 32], ValueDelta>;
 
@@ -24,7 +26,7 @@ pub(crate) struct ValueDelta {
 
 fn occurrence(values: &mut Directory, (id, length): ([u8; 32], u64)) -> Result<&mut ValueDelta> {
     let entry = values.entry(id).or_insert(ValueDelta { length, added: 0, removed: 0, payload: None });
-    if entry.length != length { return Err(invalid("Inconsistent series value lengths")); }
+    if !values_w43_step::same_length(entry.length, length) { return Err(invalid("Inconsistent series value lengths")); }
     Ok(entry)
 }
 
@@ -196,9 +198,7 @@ impl InstantSeriesManifest {
         Ok(PersistedTimeSeriesStore { blocks: store.blocks.with_entries(blocks), inline, ..store.clone() })
     }
 
-    /// The cold path independently counts every slot, including masked slots,
-    /// and every put, including superseded puts without a corresponding slot.
-    pub(crate) fn check_directory(&self, pages: &crate::catalog::SeriesPages) -> Result<()> {
+    fn named_values(&self) -> Result<Directory> {
         let mut named = Directory::new();
         for edit in self.events.values().flat_map(Revisions::values) {
             if let Op::Put(sample) = &edit.op { occurrence(&mut named, reference(&sample.value)?)?.added += 1; }
@@ -210,6 +210,13 @@ impl InstantSeriesManifest {
                 }
             }
         }
+        Ok(named)
+    }
+
+    /// The cold path independently counts every slot, including masked slots,
+    /// and every put, including superseded puts without a corresponding slot.
+    pub(crate) fn check_directory(&self, pages: &crate::catalog::SeriesPages) -> Result<()> {
+        let named = self.named_values()?;
         for (id, value) in &named {
             if !pages.matches(id, value.length, value.added) { return Err(invalid("Series value occurrence count mismatch")); }
         }

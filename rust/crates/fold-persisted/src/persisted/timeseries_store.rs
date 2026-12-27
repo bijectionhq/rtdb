@@ -74,6 +74,8 @@ use standing_slot::standing;
 pub(crate) mod store_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeseries_store_w39_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod timeseries_store_w43_step;
 use timeseries_store_w39_step as packing_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -434,12 +436,13 @@ impl PersistedTimeSeriesStore {
     }
 
     fn reuse_blocks(&mut self, old: &Self) {
-        self.blocks.entries.reuse(&old.blocks.entries, |a, b| a.block_id == b.block_id && a.retractions == b.retractions);
+        self.blocks.entries.reuse(&old.blocks.entries, |a, b| {
+            timeseries_store_w43_step::reusable(a.block_id == b.block_id, || a.retractions == b.retractions)
+        });
         self.inline.reuse(&old.inline, |a, b| a == b);
     }
 
-    /// The manifest admits the cut before changing any series.
-    fn rewind(&mut self, cut: Version, through: u64) {
+    fn truncate_blocks(&mut self, cut: Version) {
         while self.blocks.last().is_some_and(|entry| entry.created_at > cut) {
             if let Some(entry) = self.blocks.pop() { self.inline.remove(&entry.created_at); }
         }
@@ -449,6 +452,11 @@ impl PersistedTimeSeriesStore {
             chain.truncate(chain.partition_point(|(block, _)| *block < self.blocks.len()));
             !chain.is_empty()
         });
+    }
+
+    /// The manifest admits the cut before changing any series.
+    fn rewind(&mut self, cut: Version, through: u64) {
+        self.truncate_blocks(cut);
         for (index, entry) in self.blocks.clone().iter().enumerate() {
             if entry.last_change() > cut && let Some(entry) = self.blocks.get_mut(index) { entry.rewind(cut); }
         }
@@ -956,13 +964,17 @@ impl InstantSeriesManifest {
         while let Some((key, _)) = self.edit_times.get_max().copied().filter(|((_, at), _)| *at > cut) {
             self.edit_times.remove(&key);
         }
+        self.rewind_series(cut);
+        Ok(())
+    }
+
+    fn rewind_series(&mut self, cut: Version) {
         for (key, old) in self.series.clone().iter() {
             let mut store = old.clone();
             store.rewind(cut, self.value_through);
             if store.is_empty() { self.series.remove(key); }
             else if store != *old { self.series.insert(key.clone(), store); }
         }
-        Ok(())
     }
 
     /// The history without what no cut at or above the read floor needs, or none where it holds nothing of that. The newest

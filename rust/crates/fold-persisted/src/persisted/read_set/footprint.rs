@@ -315,6 +315,27 @@ impl ForwardEvents {
         }
     }
 
+    fn from_staged(
+        table: &TableRef, selection: &EventSelection, staged: &[&StagedWrite], erasures: &rtdb_fold_core::erasure::LineageErasures,
+    ) -> Result<Option<Self>> {
+        let mut held = Self::none_of(table, selection);
+        for write in staged {
+            let Some(written) = write.tables().get(table) else { continue };
+            let Some(batch) = written.batch() else { return Ok(None) };
+            for (row, header) in batch.headers().iter().enumerate() {
+                if !selection.contains(header.iid) { continue; }
+                let event = batch.view().read_event_with_put_columns(row, None)?;
+                if let Some(event) = masked_stored_event(erasures, table, event) {
+                    match &mut held {
+                        Self::Points(points) => rtdb_value::rows::push_under(points, event.iid, event),
+                        Self::Shared(all) => all.push(event),
+                    }
+                }
+            }
+        }
+        Ok(Some(held))
+    }
+
     /// The versions of one entity. They stay, since the set may hold several reads of the entity.
     fn of(&self, iid: Iid) -> Vec<StoredEvent> {
         match self {
@@ -526,105 +547,92 @@ impl ReadSet {
         &mut self, touched: BTreeSet<ReadKey>, staged: &[&StagedWrite], at: Cut,
         erasures: &rtdb_fold_core::erasure::LineageErasures, admission: &mut Admission,
     ) -> Result<BTreeSet<ReadKey>> {
-        if staged.iter().any(|write| !write.index_changes().is_empty() || write.renews_tables()) {
+        if staged.iter().any(|write| changes_everything(write)) {
             return Ok(touched);
         }
-        let mut events = BTreeMap::new();
+        let mut events = WrittenEvents::new();
         for (table, selection) in self.event_selection(&touched) {
-            let mut held = Some(ForwardEvents::none_of(&table, &selection));
-            for write in staged {
-                let Some(written) = write.tables().get(&table) else { continue };
-                let (Some(batch), Some(kept)) = (written.batch(), held.as_mut()) else {
-                    held = None;
-                    break;
-                };
-                for (row, header) in batch.headers().iter().enumerate() {
-                    if !selection.contains(header.iid) { continue; }
-                    if let Some(event) = masked_stored_event(erasures, &table, batch.view().read_event_with_put_columns(row, None)?) {
-                        match kept {
-                            ForwardEvents::Points(points) => rtdb_value::rows::push_under(points, event.iid, event),
-                            ForwardEvents::Shared(all) => all.push(event),
-                        }
-                    }
-                }
-            }
+            let held = ForwardEvents::from_staged(&table, &selection, staged, erasures)?;
             events.insert(table, held);
         }
         let mut charge = Charge { admission, bytes: 0 };
         let mut residual = BTreeSet::new();
         for key in touched {
-            match &key {
-                ReadKey::Point { table, iid } => {
-                    let (Some(Some(written)), Some(history)) = (events.get_mut(table), self.points.get_mut(&(table.clone(), *iid))) else {
-                        residual.insert(key);
-                        continue;
-                    };
-                    match written {
-                        ForwardEvents::Points(points) => {
-                            if let Some(mut rows) = points.remove(iid) {
-                                for event in &rows { charge.event(event)?; }
-                                history.append(&mut rows);
-                            }
-                        }
-                        ForwardEvents::Shared(all) => {
-                            for event in all.iter().filter(|event| event.iid == *iid) {
-                                charge.event(event)?;
-                                history.push(event.clone());
-                            }
-                        }
-                    }
-                    newest_first(history);
-                }
-                ReadKey::Believed { table, iid, .. } => {
-                    if !self.forward_believed(table, *iid, &events, &mut charge)? { residual.insert(key); }
-                }
-                ReadKey::Since { table, iid, since } => {
-                    if !self.forward_since(table, *iid, *since, &events, &mut charge)? { residual.insert(key); }
-                }
-                ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } => {
-                    let is_seek = matches!(&key, ReadKey::Seek { .. });
-                    let entries = if is_seek { &mut self.seeks } else { &mut self.ranges };
-                    let (Some(Some(ForwardEvents::Shared(written))), Some(entries)) = (events.get(table), entries.get_mut(&(table.clone(), lo.clone(), hi.clone()))) else {
-                        residual.insert(key);
-                        continue;
-                    };
-                    let seek = is_seek.then(|| SeekVersions::decided_on(table, at.system_time));
-                    if !bring_forward_range(entries, written, (&self.points, &self.aside), table, lo, hi, seek, &mut charge)? {
-                        residual.insert(key);
-                    }
-                }
-                ReadKey::Receipt { anchor, namespace, key: receipt_key } => {
-                    let (Some(Some(ForwardEvents::Shared(written))), Some(receipt)) =
-                        (events.get(&receipts_table()), self.receipts.get_mut(&(*anchor, *namespace, receipt_key.clone())))
-                    else {
-                        residual.insert(key);
-                        continue;
-                    };
-                    for event in written.iter().filter(|event| event.iid == receipt.iid) {
-                        charge.event(event)?;
-                        receipt.events.push(event.clone());
-                    }
-                    newest_first(&mut receipt.events);
-                    receipt.at = at.system_time;
-                }
-                ReadKey::BatchTime { pos } => {
-                    if !self.forward_batch_time(*pos, staged) { residual.insert(key); }
-                }
-                // What they left out may count after the write.
-                ReadKey::Carriers(_) | ReadKey::Shown(_) | ReadKey::Keys { .. } => {
-                    residual.insert(key);
-                }
-                // A write may add a segment or a file: the section is read again at the new head.
-                ReadKey::Count { .. } => {
-                    residual.insert(key);
-                }
-                ReadKey::Coverage { .. } => {
-                    residual.insert(key);
-                }
+            if !self.forward_key(&key, &mut events, staged, at, &mut charge)? {
+                residual.insert(key);
             }
         }
         self.account.charge(charge.bytes);
         Ok(residual)
+    }
+
+    fn forward_key(
+        &mut self, key: &ReadKey, events: &mut WrittenEvents, staged: &[&StagedWrite], at: Cut, charge: &mut Charge<'_>,
+    ) -> Result<bool> {
+        match key {
+            ReadKey::Point { table, iid } => self.forward_point(table, *iid, events, charge),
+            ReadKey::Believed { table, iid, .. } => self.forward_believed(table, *iid, events, charge),
+            ReadKey::Since { table, iid, since } => self.forward_since(table, *iid, *since, events, charge),
+            ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } => {
+                self.forward_span(table, lo, hi, matches!(key, ReadKey::Seek { .. }), events, at, charge)
+            }
+            ReadKey::Receipt { anchor, namespace, key } => self.forward_receipt((*anchor, *namespace, key.clone()), events, at, charge),
+            ReadKey::BatchTime { pos } => Ok(self.forward_batch_time(*pos, staged)),
+            // A write can add a row, segment or file absent from the prefetched evidence.
+            ReadKey::Carriers(_) | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } => Ok(false),
+        }
+    }
+
+    fn forward_point(&mut self, table: &TableRef, iid: Iid, events: &mut WrittenEvents, charge: &mut Charge<'_>) -> Result<bool> {
+        let (Some(Some(written)), Some(history)) = (events.get_mut(table), self.points.get_mut(&(table.clone(), iid))) else {
+            return Ok(false);
+        };
+        match written {
+            ForwardEvents::Points(points) => {
+                if let Some(mut rows) = points.remove(&iid) {
+                    charge_all(&rows, charge)?;
+                    history.append(&mut rows);
+                }
+            }
+            ForwardEvents::Shared(all) => {
+                for event in all.iter().filter(|event| event.iid == iid) {
+                    charge.event(event)?;
+                    history.push(event.clone());
+                }
+            }
+        }
+        newest_first(history);
+        Ok(true)
+    }
+
+    fn forward_span(
+        &mut self, table: &TableRef, lo: &[u8], hi: &[u8], is_seek: bool, events: &WrittenEvents, at: Cut, charge: &mut Charge<'_>,
+    ) -> Result<bool> {
+        let entries = if is_seek { &mut self.seeks } else { &mut self.ranges };
+        let (Some(Some(ForwardEvents::Shared(written))), Some(entries)) =
+            (events.get(table), entries.get_mut(&(table.clone(), lo.to_vec(), hi.to_vec())))
+        else {
+            return Ok(false);
+        };
+        let seek = is_seek.then(|| SeekVersions::decided_on(table, at.system_time));
+        bring_forward_range(entries, written, (&self.points, &self.aside), table, lo, hi, seek, charge)
+    }
+
+    fn forward_receipt(
+        &mut self, key: slot::Slot<rtdb_value::id::Place>, events: &WrittenEvents, at: Cut, charge: &mut Charge<'_>,
+    ) -> Result<bool> {
+        let (Some(Some(ForwardEvents::Shared(written))), Some(receipt)) =
+            (events.get(&receipts_table()), self.receipts.get_mut(&key))
+        else {
+            return Ok(false);
+        };
+        for event in written.iter().filter(|event| event.iid == receipt.iid) {
+            charge.event(event)?;
+            receipt.events.push(event.clone());
+        }
+        newest_first(&mut receipt.events);
+        receipt.at = at.system_time;
+        Ok(true)
     }
 
     /// Brings the believed versions of one row forward. `false` leaves them to a read at the new head.

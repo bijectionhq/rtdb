@@ -1,0 +1,112 @@
+{
+  "summary": "Series directory admission, page membership, occurrence revisions and reuse of encoded snapshot sizes.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages/series.rs",
+    "rust/crates/typed-memory/src/memory/snapshot.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::series_w43_step::may_install": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+    "proof::series_w43_step::page_change": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+    "proof::series_w43_step::entry_matches": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+    "proof::series_w43_step::revision": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+    "proof::snapshot_w43_step::reusable": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs",
+    "proof::laws::first_occurrence": "verification/verus/w43_a09_steps/laws.rs",
+    "proof::laws::last_occurrence": "verification/verus/w43_a09_steps/laws.rs",
+    "proof::laws::edit_becomes_full": "verification/verus/w43_a09_steps/laws.rs",
+    "proof::laws::edits_need_the_same_basis": "verification/verus/w43_a09_steps/laws.rs"
+  },
+  "controls": {
+    "w43-a09-series-may-install": {
+      "defect": "Accepts a repeated digest when it has a positive occurrence count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "find": "count != 0 && !occupied",
+          "replace": "count != 0 || !occupied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "function": "may_install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a09-series-page-change": {
+      "defect": "Removes a newly published page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "find": "if !before { Some(true) }",
+          "replace": "if !before { Some(false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "function": "page_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a09-series-entry-matches": {
+      "defect": "Accepts the wrong count when the length matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "find": "    length == wanted && count == occurrences",
+          "replace": "    length == wanted || count == occurrences"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "function": "entry_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a09-series-revision": {
+      "defect": "Marks an unchanged count dirty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "find": "if count == held { return Revision::Unchanged; }",
+          "replace": "if count == held { return Revision::Store(count); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "function": "revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w43-a09-snapshot-reusable": {
+      "defect": "Reuses an edit size after the predecessor changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs",
+          "find": "Some(equal) => equal,",
+          "replace": "Some(equal) => !equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs",
+          "function": "reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

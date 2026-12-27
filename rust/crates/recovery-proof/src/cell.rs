@@ -24,6 +24,8 @@ use crate::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod cell_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell_w43_step;
 use cell_step as step;
 
 const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v5\0";
@@ -161,10 +163,11 @@ impl CellManifest {
         let scope = database.object_prefix()?;
         let locator = checked_name(&database.certificate_locator, "Invalid database recovery certificate locator")?;
         let regions = database.bucket.regional_keys.each_ref().map(|key| key.region.as_str());
+        let whole = scope == prefix;
         let place = step::Place {
-            under: is_within(scope, prefix),
-            whole: scope == prefix,
-            locator_under: is_within(locator, scope),
+            under: cell_w43_step::is_within(whole, below(scope, prefix)),
+            whole,
+            locator_under: cell_w43_step::is_within(locator == scope, below(locator, scope)),
             source_served: regions.contains(&self.source_region.as_str()),
             partner_served: regions.contains(&self.partner_region.as_str()),
         };
@@ -274,10 +277,6 @@ impl CellBarrier {
 
 pub fn park_prefix(cell_prefix: &str) -> String {
     format!("{cell_prefix}/park")
-}
-
-fn is_within(path: &str, directory: &str) -> bool {
-    path == directory || below(path, directory)
 }
 
 fn literal_prefix(prefix: &str) -> bool {
