@@ -472,6 +472,12 @@ theorem link_posting_relative (issuer below : Bool) :
 
 #print axioms link_posting_relative
 
+theorem link_warn_custody (late waiting released : Bool) :
+    warn_custody late waiting released ↔ Review.WarnCustody late waiting released := by
+  cases late <;> cases waiting <;> cases released <;> simp [warn_custody, Review.WarnCustody]
+
+#print axioms link_warn_custody
+
 theorem link_attach_overlay (pages : Nat) :
     attach_overlay pages ↔ Review.AttachOverlay pages := by
   unfold attach_overlay Review.AttachOverlay

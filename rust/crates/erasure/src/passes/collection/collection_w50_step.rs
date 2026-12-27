@@ -91,7 +91,21 @@ pub(super) fn log_complete(prepared: bool, gone: bool) -> bool {
 }
 
 /// A blocked withdrawal warrants an alert only if an urgent erase has superseded objects waiting.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !late || !waiting || released))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(!late || !waiting || released)))]
+// lean-link: erase_review = RTDB.Erase.Review.WarnCustody
 pub(super) fn warn_custody(late: bool, waiting: bool, released: bool) -> bool {
     late && waiting && !released
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_late_erase_waiting_for_custody_warns() {
+        assert!(warn_custody(true, true, false));
+        assert!(!warn_custody(false, true, false));
+        assert!(!warn_custody(true, false, false));
+        assert!(!warn_custody(true, true, true));
+    }
 }

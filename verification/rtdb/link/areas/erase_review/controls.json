@@ -462,6 +462,13 @@
     "theorem": "link_posting_relative"
   },
   {
+    "name": "warns_after_custody_release",
+    "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "find": "ensures out == !(!late || !waiting || released)",
+    "replace": "ensures out == !(!late || !waiting)",
+    "theorem": "link_warn_custody"
+  },
+  {
     "name": "drops_single_page_overlay",
     "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "find": "ensures out == (pages > 0)",
