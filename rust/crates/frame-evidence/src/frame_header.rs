@@ -2,15 +2,12 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
 use std::collections::BTreeMap;
 use rtdb_history::lineage::Birth;
 use rtdb_history::fork_scope::ForkScopeFilter;
-use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 /// Aligned header fields supplied by the appender before committing to the payload.
 pub enum HeaderInput<'a> {
@@ -114,36 +111,10 @@ pub use header::{ContinuingHeader, ContinuingTime, ExtensionBytes, FrameHeader, 
 pub use local::{LOCAL_CELL, LocalHeader, LocalPlace, is_local_cell};
 pub(crate) use placement::open_receipt;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::VERSION_UNMAPPED)))]
-fn unmapped_version() -> Anomaly {
-    Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position's version is outside the version range")
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::VERSION_UNMAPPED)))]
-fn unaligned_cut() -> Anomaly {
-    Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "The predecessor cut is outside the aligned frame offset range")
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::VERSION_UNMAPPED)))]
-fn unheld_version() -> Anomaly {
-    Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream")
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::SHARD_FRAME_UNSUPPORTED)))]
-fn unsupported_stream(at: FrameCoordinates) -> Anomaly {
-    Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(
-        "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
-        at.stream.ordinal(), at.ordinal, at.offset,
-    ))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::STREAM_MISALIGNED)))]
-fn misaligned(at: Lsn, version: Version, offset: i64) -> Anomaly {
-    Anomaly::from_code(crate::errors::STREAM_MISALIGNED, format!(
-        "The record at log position {} holds version {}, not the one at the stream's offset {offset}",
-        at.0, version.0,
-    ))
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal;
+use refusal::{malformed, misaligned, unaligned_cut, unheld_version, unmapped_version, unsupported_stream};
+pub use refusal::extension_unsupported;
 
 const PLAIN_HEADER: &[u8] = b"rtdb/plain-header/v1\0";
 const PLAIN_COMMIT: &[u8] = b"rtdb/plain-commit/v1\0";
@@ -408,22 +379,12 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     hash.finalize().into()
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::FRAME_HEADER)))]
-fn malformed() -> Anomaly {
-    Anomaly::from_code(crate::errors::FRAME_HEADER, "Invalid committed frame header")
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::FRAME_EXTENSION_UNSUPPORTED)))]
-pub fn extension_unsupported() -> Anomaly {
-    Anomaly::from_code(crate::errors::FRAME_EXTENSION_UNSUPPORTED, "The frame requires an installed extension")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_history::lineage::{FilterDigest, ForkBirthProof, ForkOrigin, ForkPoint, ForkedBirth, LossStart, fork_filter_digest, fork_filter_salt};
     use super::layout::{CONTINUING, CONTROL_MARK, CONTROL_XACT, GENESIS, HEADER_VERSION, OFFSET, PLACED_CONTINUING};
-    use rtdb_value::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
+    use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch};
     use uuid::Uuid;
 
     fn created() -> Birth {

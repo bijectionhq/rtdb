@@ -29,16 +29,45 @@ pub mod coord {
 }
 pub use line::Lsn;
 
+// The image proof observes which code was passed to Anomaly::from_code.
+// Cargo Verus checks these same constructors against the full anomaly contract.
+pub mod errors {
+    use vstd::prelude::*;
+    verus! {
+        pub enum Code { Extension, Header, Shard, Misaligned, Unmapped }
+    }
+    pub use Code::{
+        Extension as FRAME_EXTENSION_UNSUPPORTED, Header as FRAME_HEADER, Shard as SHARD_FRAME_UNSUPPORTED,
+        Misaligned as STREAM_MISALIGNED, Unmapped as VERSION_UNMAPPED,
+    };
+}
+
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/refusal.rs"]
+mod refusal;
+use refusal::{malformed, misaligned, unaligned_cut, unheld_version, unmapped_version, unsupported_stream};
+pub use refusal::extension_unsupported;
+
 /// What the header carries and no checked function looks into, and the refusals, whose words nobody reads here. The codec of
 /// an idle Beacon's rounds promises nothing, so nothing is proved of them.
 mod carried {
     use std::collections::BTreeMap;
 
-    use crate::{coordinates::FrameCoordinates, line::{Lsn, Version}, proto_field::FieldError};
+    use crate::{errors::Code, malformed, proto_field::FieldError};
     use vstd::prelude::*;
 
     verus! {
-    pub struct Anomaly(pub Vec<u8>);
+    pub struct Anomaly(pub Option<Code>);
+
+    impl Anomaly {
+        pub open spec fn raised_by(self, code: Code) -> bool { self.0 == Some(code) }
+
+        pub fn from_code<T>(code: Code, _message: T) -> (out: Self)
+            ensures out.raised_by(code),
+        {
+            Self(Some(code))
+        }
+    }
+
     pub struct IdleRound(pub Vec<u8>);
     pub struct SegmentHeader(pub Vec<u8>);
 
@@ -82,18 +111,11 @@ mod carried {
         Err(malformed())
     }
 
-    pub fn malformed() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn extension_unsupported() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unmapped_version() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unaligned_cut() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unheld_version() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unsupported_stream(_at: FrameCoordinates) -> Anomaly { Anomaly(Vec::new()) }
-    pub fn misaligned(_at: Lsn, _version: Version, _offset: i64) -> Anomaly { Anomaly(Vec::new()) }
-    pub fn own_history() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unknown_lineage_policy() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unset_statement() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unread_birth(_error: FieldError) -> Anomaly { Anomaly(Vec::new()) }
+    pub fn own_history() -> Anomaly { Anomaly(None) }
+    pub fn unfit_import() -> Anomaly { Anomaly(None) }
+    pub fn unknown_lineage_policy() -> Anomaly { Anomaly(None) }
+    pub fn unset_statement() -> Anomaly { Anomaly(None) }
+    pub fn unread_birth(_error: FieldError) -> Anomaly { Anomaly(None) }
 
     pub const MAX_CLOCK_BOUND_US: u64 = 600_000_000;
     pub const MAX_CLOCK_RATE_PPM: u32 = 5_000;
@@ -104,8 +126,7 @@ mod carried {
 }
 pub use carried::{ClusterId, ClockBounds, SegmentHeader, SegmentId};
 use carried::{
-    CONTINUING_FRAME_HEADER_MAX_BYTES, extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import,
-    unheld_version, unknown_lineage_policy, unmapped_version, unread_birth, unset_statement, unsupported_stream,
+    CONTINUING_FRAME_HEADER_MAX_BYTES, own_history, unfit_import, unknown_lineage_policy, unread_birth, unset_statement,
 };
 pub mod error {
     pub use crate::carried::Anomaly;

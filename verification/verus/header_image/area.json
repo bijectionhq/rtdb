@@ -16,6 +16,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::refusal::unaligned_cut": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+    "proof::refusal::malformed": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+    "proof::refusal::misaligned": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+    "proof::refusal::unheld_version": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+    "proof::refusal::unmapped_version": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+    "proof::refusal::extension_unsupported": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+    "proof::refusal::unsupported_stream": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
     "proof::layout::front_binds": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::places_bind": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::layout::one_sheet": "rust/crates/frame-evidence/src/frame_header/layout.rs",
@@ -50,6 +57,125 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "a_cut_past_the_range_is_a_malformed_header": {
+      "defect": "A cut past the range is a malformed header.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "VERSION_UNMAPPED, \"The predecessor cut",
+          "replace": "FRAME_HEADER, \"The predecessor cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "function": "unaligned_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_malformed_header_is_an_unmapped_version": {
+      "defect": "A malformed header is an unmapped version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "FRAME_HEADER, \"Invalid committed",
+          "replace": "VERSION_UNMAPPED, \"Invalid committed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "function": "malformed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_misaligned_record_is_a_malformed_header": {
+      "defect": "A misaligned record is a malformed header.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "STREAM_MISALIGNED, format!(",
+          "replace": "FRAME_HEADER, format!("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "function": "misaligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_of_no_record_is_a_malformed_header": {
+      "defect": "A version of no record is a malformed header.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "VERSION_UNMAPPED, \"A version names",
+          "replace": "FRAME_HEADER, \"A version names"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "function": "unheld_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_past_the_range_is_a_malformed_header": {
+      "defect": "A version past the range is a malformed header.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "VERSION_UNMAPPED, \"A log position",
+          "replace": "FRAME_HEADER, \"A log position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "function": "unmapped_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_extension_is_a_malformed_header": {
+      "defect": "An extension is a malformed header.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "FRAME_EXTENSION_UNSUPPORTED, \"The frame requires",
+          "replace": "FRAME_HEADER, \"The frame requires"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "function": "extension_unsupported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_stream_is_a_malformed_header": {
+      "defect": "Another stream is a malformed header.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(",
+          "replace": "Anomaly::from_code(crate::errors::FRAME_HEADER, format!("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "function": "unsupported_stream",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_extension_is_kept_without_its_bytes": {
       "defect": "A header that cannot be read is kept without its bytes.",
       "mutate": [

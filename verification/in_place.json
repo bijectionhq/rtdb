@@ -56178,7 +56178,6 @@
         "rtdb_frame_evidence::frame_header::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::streams_have_their_numbers": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::decision_kind::DecisionKind::stands_at": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
-        "rtdb_frame_evidence::frame_header::extension_unsupported": "rust/crates/frame-evidence/src/frame_header.rs",
         "rtdb_frame_evidence::frame_header::header::ContinuingHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::ContinuingHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::ContinuingHeader::idle_only_commitment": "rust/crates/frame-evidence/src/frame_header/header.rs",
@@ -56265,11 +56264,16 @@
         "rtdb_frame_evidence::frame_header::local::LocalPlace::tag": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::distance": "rust/crates/frame-evidence/src/frame_header/local.rs",
         "rtdb_frame_evidence::frame_header::local::read": "rust/crates/frame-evidence/src/frame_header/local.rs",
-        "rtdb_frame_evidence::frame_header::malformed": "rust/crates/frame-evidence/src/frame_header.rs",
-        "rtdb_frame_evidence::frame_header::misaligned": "rust/crates/frame-evidence/src/frame_header.rs",
         "rtdb_frame_evidence::frame_header::placement::open_receipt": "rust/crates/frame-evidence/src/frame_header/placement.rs",
         "rtdb_frame_evidence::frame_header::placement::origin": "rust/crates/frame-evidence/src/frame_header/placement.rs",
         "rtdb_frame_evidence::frame_header::placement::position": "rust/crates/frame-evidence/src/frame_header/placement.rs",
+        "rtdb_frame_evidence::frame_header::refusal::extension_unsupported": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+        "rtdb_frame_evidence::frame_header::refusal::malformed": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+        "rtdb_frame_evidence::frame_header::refusal::misaligned": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+        "rtdb_frame_evidence::frame_header::refusal::unaligned_cut": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+        "rtdb_frame_evidence::frame_header::refusal::unheld_version": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+        "rtdb_frame_evidence::frame_header::refusal::unmapped_version": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+        "rtdb_frame_evidence::frame_header::refusal::unsupported_stream": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
         "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::backlink": "rust/crates/frame-evidence/src/frame_header/restored.rs",
         "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::link": "rust/crates/frame-evidence/src/frame_header/restored.rs",
         "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::predecessor": "rust/crates/frame-evidence/src/frame_header/restored.rs",
@@ -56283,10 +56287,6 @@
         "rtdb_frame_evidence::frame_header::restored_opening_step::opening_bytes": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
         "rtdb_frame_evidence::frame_header::restored_opening_step::opening_len": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
         "rtdb_frame_evidence::frame_header::restored_opening_step::salt_of": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
-        "rtdb_frame_evidence::frame_header::unaligned_cut": "rust/crates/frame-evidence/src/frame_header.rs",
-        "rtdb_frame_evidence::frame_header::unheld_version": "rust/crates/frame-evidence/src/frame_header.rs",
-        "rtdb_frame_evidence::frame_header::unmapped_version": "rust/crates/frame-evidence/src/frame_header.rs",
-        "rtdb_frame_evidence::frame_header::unsupported_stream": "rust/crates/frame-evidence/src/frame_header.rs",
         "rtdb_frame_evidence::frame_header::version_line::alignment": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
         "rtdb_frame_evidence::frame_header::version_line::earlier_cut": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
         "rtdb_frame_evidence::frame_header::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
@@ -56354,13 +56354,12 @@
       ],
       "in_part": [
         "rust/crates/frame-evidence/src/certificate.rs",
-        "rust/crates/frame-evidence/src/frame_header.rs",
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
         "a-cut-past-the-range-is-a-malformed-header": {
-          "function": "rtdb_frame_evidence::frame_header::unaligned_cut",
-          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "function": "rtdb_frame_evidence::frame_header::refusal::unaligned_cut",
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
           "find": "VERSION_UNMAPPED, \"The predecessor cut",
           "replace": "FRAME_HEADER, \"The predecessor cut"
         },
@@ -56377,14 +56376,14 @@
           "replace": "        None => Some(Standing::SignedOnly),\n        Some(_)"
         },
         "a-malformed-header-is-an-unmapped-version": {
-          "function": "rtdb_frame_evidence::frame_header::malformed",
-          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "function": "rtdb_frame_evidence::frame_header::refusal::malformed",
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
           "find": "FRAME_HEADER, \"Invalid committed",
           "replace": "VERSION_UNMAPPED, \"Invalid committed"
         },
         "a-misaligned-record-is-a-malformed-header": {
-          "function": "rtdb_frame_evidence::frame_header::misaligned",
-          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "function": "rtdb_frame_evidence::frame_header::refusal::misaligned",
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
           "find": "STREAM_MISALIGNED, format!(",
           "replace": "FRAME_HEADER, format!("
         },
@@ -56395,14 +56394,14 @@
           "replace": "databases && signed"
         },
         "a-version-of-no-record-is-a-malformed-header": {
-          "function": "rtdb_frame_evidence::frame_header::unheld_version",
-          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "function": "rtdb_frame_evidence::frame_header::refusal::unheld_version",
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
           "find": "VERSION_UNMAPPED, \"A version names",
           "replace": "FRAME_HEADER, \"A version names"
         },
         "a-version-past-the-range-is-a-malformed-header": {
-          "function": "rtdb_frame_evidence::frame_header::unmapped_version",
-          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "function": "rtdb_frame_evidence::frame_header::refusal::unmapped_version",
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
           "find": "VERSION_UNMAPPED, \"A log position",
           "replace": "FRAME_HEADER, \"A log position"
         },
@@ -56437,16 +56436,10 @@
           "replace": "Self::SignedOnly => true"
         },
         "an-extension-is-a-malformed-header": {
-          "function": "rtdb_frame_evidence::frame_header::extension_unsupported",
-          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "function": "rtdb_frame_evidence::frame_header::refusal::extension_unsupported",
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
           "find": "FRAME_EXTENSION_UNSUPPORTED, \"The frame requires",
           "replace": "FRAME_HEADER, \"The frame requires"
-        },
-        "another_stream_is_an_invalid_birth": {
-          "function": "rtdb_frame_evidence::frame_header::unsupported_stream",
-          "file": "rust/crates/frame-evidence/src/frame_header.rs",
-          "find": "Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(",
-          "replace": "Anomaly::from_code(crate::errors::INVALID_BIRTH, format!("
         },
         "bare_fence_binds_head": {
           "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::head_matches",
@@ -57071,6 +57064,12 @@
           "find": "    high as usize * 256 + low as usize\n",
           "replace": "    low as usize\n",
           "defect": "Reads only the last byte of a length."
+        },
+        "another_stream_is_a_malformed_header": {
+          "function": "rtdb_frame_evidence::frame_header::refusal::unsupported_stream",
+          "file": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
+          "find": "Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(",
+          "replace": "Anomaly::from_code(crate::errors::FRAME_HEADER, format!("
         }
       }
     },

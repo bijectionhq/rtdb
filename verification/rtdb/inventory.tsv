@@ -4746,6 +4746,7 @@ rust/crates/frame-evidence/src/frame_header/opening.rs	header_image	verus	keep	r
 rust/crates/frame-evidence/src/frame_header/placement.rs	codec	verus	keep	r-w2-fold	Canonical writer receipt membership and exact check arguments (open_receipt, writer_receipt)	design	active
 rust/crates/frame-evidence/src/frame_header/placement.rs	fold	verus	keep	r-w2-fold	Physical path bijection, singleton birth at base, matching child and valid fresh creation (signed_member, birth_identity)	design	active
 rust/crates/frame-evidence/src/frame_header/plain_commitment.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and frame_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
+rust/crates/frame-evidence/src/frame_header/refusal.rs	header_image	verus	keep	r-w1-core	Frame header and version line failures select the declared anomaly code	design	active
 rust/crates/frame-evidence/src/frame_header/restored.rs	receipt_lifetime	verus	keep	r-w1-log-link	Opened restore fields preserve the physical slot, time, name and unresolved caps [N-T, A9]	design	active
 rust/crates/frame-evidence/src/frame_header/restored.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
 rust/crates/frame-evidence/src/frame_header/restored.rs	restore_spans	verus	keep	r-w1-core	Restore control fields project the predecessor and the signed physical position [N-T, A9]	design	active
