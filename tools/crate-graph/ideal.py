@@ -32,7 +32,7 @@ BANDS = {
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs identity-aws s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory host iam',
-    'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
+    'Artifacts': 'acceptance cli conformance ffi identity-issuer sim testkit',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
@@ -311,7 +311,7 @@ QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone
 # these crates, on the caller's side of the boundary, are all that links it. Storage, servers and process roots do not, through
 # any crate between.
 CUSTODY = 'rtdb-derivation'
-CUSTODY_CONSUMERS = {f'rtdb-{name}' for name in ('client', 'client-api', 'conformance', 'embedded', 'ffi', 'sim', 'typed-memory')}
+CUSTODY_CONSUMERS = {f'rtdb-{name}' for name in ('client', 'client-api', 'conformance', 'embedded', 'ffi', 'sim', 'testkit', 'typed-memory')}
 CUSTODY_REASON = 'The custody of derived copies belongs to the consumer, and no server or storage crate links it.'
 
 
@@ -352,6 +352,8 @@ def permits(src_crate, dst_crate, kind):
         return target in PASSIVE or dst in FFI_USES
     if src == 'cli' and kind != 'dev':
         return dst in CLI_USES
+    if src == 'testkit':
+        return kind == 'normal' and dst in {'auth', 'cell-registers', 'client', 'effects', 'host', 'log', 'net'}
     if src == 'sim' and kind != 'dev':
         return dst in SIM_USES
     if dst in EXCLUSIVE:

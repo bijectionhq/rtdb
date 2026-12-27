@@ -479,7 +479,16 @@ The log runs on one thread, and its waits end when nothing else is left to run, 
 A crash goes through the disk: what was not synced may be lost, torn or reordered.
 Expiry, deadlines and checkpoints run only in `SimDatabase::tend`, as they do in a host of the embedded database.
 
-It is one database without a cell. Placement, pools, failover, a keeper quorum and `rtdb.data.v1` are not in it, and a test of those still needs the cluster simulation of `rtdb-host`.
+## Simulating a hosted cell
+
+A hosted test links `rtdb-testkit` and `rtdb-client`.
+Call `rtdb_testkit::run` from a synchronous test with a seed, a nonzero node count and an async closure.
+The harness starts Control, a pool of serving nodes and six simulated keepers, waits for placement capacity and drains the hosts after the scenario.
+Each endpoint supplies an `AdminClient` and opens a `HostedDatabase` with the simulated account and its evidence authority.
+The clients use gRPC on a private memory network and authenticate by password.
+A test can sever, delay and heal one client link, stop or restart a keeper, crash its unsynced tail, or fail disk writes.
+The paused runtime advances the client, node and keeper clocks together.
+See `rust/crates/testkit/tests/hosted.rs` for a two-node example.
 
 ## What may depend on what
 
@@ -492,8 +501,7 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 
 ## What is still open
 
-- The installation adapter uses the shared channels, database session, queue, feed windows and reply decoders.
-  It supplies the authority and signature policy and owns the tenant-specific operations beyond `Database`.
+- Installation adapters that used the private session and channel types must switch to the hosted SDK.
 - Bijection does not use `HostedDatabase` yet. Its adapter has to name features in the place of a set of builds before it meets a cell of this build.
 - No `VerifiedCut`, `CommitReceipt`, purge receipt or lineage of the client is tested against signed replies. The verifier under each is, except for lineages of forks.
 - Bijection still judges evidence through `rtdb-history` and `rtdb-identity`. It can leave both once it uses `rtdb_client::evidence`.
@@ -502,6 +510,5 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 - The kept commits of a selection are bounded by their number and not by their bytes.
 - An embedded database shares no feed among its followers.
 - Bijection does not use the archive facade or `rtdb-sim` yet, and still pins `rtdb-derivation` and `rtdb-history`.
-- No facade simulates a cell with several nodes. `rtdb-host` is still the only way to one.
 - `ArchiveHandle` does not end a copy that was never published, and does not maintain a population.
 - No test runs both implementations through one suite against a cell. The hosted one is tested only in its parts.

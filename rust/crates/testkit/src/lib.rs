@@ -1,0 +1,214 @@
+//! In-process hosted RTDB on a seeded virtual clock.
+//!
+//! Call [`run`] from a synchronous test. The scenario and all drivers run inside the same paused runtime.
+//! Each endpoint owns a separate client link into one shared pool. The addresses exist only on its memory network.
+#![forbid(unsafe_code)]
+
+use std::{net::{Ipv4Addr, SocketAddr}, num::NonZeroU16, sync::Arc, time::Duration};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use logkeeper_effects::Skew;
+use rtdb_auth::{AuthConfig, ROOT_USERNAME, Secret};
+use rtdb_client::{
+    AdminClient, CellName, CellTrustAnchors, Connections, Effects, FixedCredentials, HandleEvidence, HostedConfig,
+    HostedDatabase, Origin, OwnerId, PoolName,
+    admin::{AdminConfig, CreateDatabase, Login}, api::{Anomaly, DatabaseId},
+};
+use rtdb_effects::deterministic::{Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter, StreamFault};
+use rtdb_host::{
+    assemble::assemble, errors::{INVALID_NODE_CONFIG, NOT_SERVED}, handle::HostHandle,
+    memory::{MEMORY_CELL, MemoryMedia}, spec::{LocalListener, Role},
+};
+use rtdb_log::memory::{KeeperMedia, SimDiskFaults};
+use rtdb_net::faulty::Faulty;
+
+const POOL: &str = "pool-a";
+const PASSWORD: &str = "in-process-test";
+const WITHIN: Duration = Duration::from_secs(30);
+
+type Result<T> = std::result::Result<T, Anomaly>;
+
+fn unavailable(message: &str) -> Anomaly { Anomaly::from_code(NOT_SERVED, message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(INVALID_NODE_CONFIG, message) }
+
+/// A client of one serving node, with the time and credentials of this simulation.
+pub struct Endpoint {
+    connections: Arc<Connections>,
+    entry: PoolName,
+    login: Login,
+    evidence: HandleEvidence,
+    consultation: Consultation,
+    client: ProcessIdentity,
+}
+
+impl Endpoint {
+    pub fn connections(&self) -> Arc<Connections> { self.connections.clone() }
+    pub fn evidence(&self) -> &HandleEvidence { &self.evidence }
+
+    pub fn admin(&self) -> AdminClient {
+        AdminClient::new(self.connections(), AdminConfig {
+            login: Some(self.login.clone()), entry: self.entry.clone(), patience: WITHIN,
+        })
+    }
+
+    pub fn database(&self, id: DatabaseId, name: &str) -> HostedDatabase {
+        HostedDatabase::new(self.connections(), HostedConfig {
+            id, name: name.to_owned(), binding: Default::default(), requires: Default::default(),
+            credentials: Arc::new(FixedCredentials(None)), patience: WITHIN, evidence: Some(self.evidence.clone()),
+        }).with_login(self.login.clone())
+    }
+
+    pub async fn create(&self, order: &CreateDatabase) -> Result<HostedDatabase> {
+        self.admin().create_database(order).await?;
+        Ok(self.database(order.database, &order.name))
+    }
+
+    fn filter(&self) -> SiteFilter {
+        SiteFilter { process: Some(self.client.clone()), ..SiteFilter::any() }
+    }
+
+    /// Interrupts both open streams and subsequent attempts to connect.
+    pub fn disconnect(&self) { self.consultation.partition_stream(self.filter(), StreamFault::Sever); }
+    pub fn delay(&self, by: Duration) { self.consultation.partition_stream(self.filter(), StreamFault::Delay(by)); }
+    pub fn heal(&self) -> bool { self.consultation.heal_stream(&self.filter()) }
+}
+
+pub struct Cluster {
+    media: MemoryMedia,
+    endpoints: Vec<Endpoint>,
+}
+
+impl Cluster {
+    pub fn endpoints(&self) -> &[Endpoint] { &self.endpoints }
+    pub fn keeper_count(&self) -> usize { self.media.keepers().members().len() }
+
+    fn keeper(&self, index: usize) -> Result<logkeeper_contract::KeeperId> {
+        self.media.keepers().members().get(index).map(|m| m.keeper).ok_or_else(|| invalid("Unknown keeper index"))
+    }
+
+    pub fn stop_keeper(&self, index: usize) -> Result<bool> {
+        Ok(self.media.keepers().stop(self.keeper(index)?))
+    }
+
+    pub fn restart_keeper(&self, index: usize) -> Result<()> {
+        self.media.keepers().start(self.keeper(index)?, KeeperMedia::Retained, Skew::NONE)
+    }
+
+    /// Restart immediately after losing the unsynced tail, returning the discarded byte count.
+    pub fn crash_keeper(&self, index: usize) -> Result<usize> {
+        self.media.keepers().crash_unfsynced(self.keeper(index)?, Skew::NONE)
+    }
+
+    pub fn fail_disk_writes(&self, enabled: bool) {
+        self.media.keepers().set_disk_faults(SimDiskFaults {
+            enabled, fail_before_write_ppm: 1_000_000, ..SimDiskFaults::calm()
+        });
+    }
+
+    /// Yield to the same virtual clock as the client retries, node leases and keeper timers.
+    pub async fn sleep(&self, duration: Duration) { tokio::time::sleep(duration).await; }
+}
+
+struct Process {
+    host: HostHandle,
+    driver: tokio::task::JoinHandle<Result<()>>,
+    _cache: Option<tempfile::TempDir>,
+}
+
+impl Process {
+    async fn serving(&self) -> Result<()> {
+        tokio::time::timeout(WITHIN, self.host.lifecycle().serving()).await
+            .map_err(|_| unavailable("Host startup timed out"))??;
+        Ok(())
+    }
+
+    async fn drain(&mut self) -> Result<()> {
+        self.host.shutdown();
+        tokio::time::timeout(WITHIN, &mut self.driver).await
+            .map_err(|_| unavailable("Host shutdown timed out"))?
+            .map_err(|e| unavailable(&e.to_string()))?
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if !self.driver.is_finished() {
+            self.host.kill();
+            self.driver.abort();
+        }
+    }
+}
+
+fn anchors(media: &MemoryMedia) -> Result<CellTrustAnchors> {
+    let encoded = STANDARD.encode(media.client_root().as_ref());
+    let mut pem = b"-----BEGIN CERTIFICATE-----\n".to_vec();
+    for line in encoded.as_bytes().chunks(64) {
+        pem.extend_from_slice(line);
+        pem.push(b'\n');
+    }
+    pem.extend_from_slice(b"-----END CERTIFICATE-----\n");
+    CellTrustAnchors::from_pem(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, &pem)
+}
+
+/// Run one scenario on a fresh cell. The runtime belongs to this call, so do not nest it inside Tokio.
+pub fn run<T>(
+    seed: u64, nodes: NonZeroU16, scenario: impl AsyncFnOnce(&Cluster) -> Result<T>,
+) -> Result<T> {
+    let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty())?;
+    let effects = runtime.effects();
+    let consultation = runtime.consultation();
+    runtime.block_on(async move {
+        let media = MemoryMedia::simulated(effects.clone(), logkeeper_contract::ClockBounds::DEFAULT)?;
+        let anchors = anchors(&media)?;
+        let mut spec = media.embedded_control_spec();
+        let Role::Control(settings) = &mut spec.role else { return Err(invalid("Expected Control")) };
+        let auth = AuthConfig::SingleRootUser { password: Secret::new(PASSWORD) };
+        settings.configured_access = auth.clone();
+        let (host, driver) = assemble(spec, media.control_providers().await?).await?;
+        let mut control = Process { host, driver: tokio::spawn(driver.run()), _cache: None };
+        let mut processes = Vec::new();
+        for index in 0..nodes.get() {
+            let cache = tempfile::tempdir().map_err(|e| unavailable(&e.to_string()))?;
+            let mut spec = media.embedded_node_spec(cache.path(), 512 << 20, std::time::UNIX_EPOCH)?;
+            let Role::Node(node) = &mut spec.role else { return Err(invalid("Expected serving node")) };
+            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, index + 1));
+            node.local = Some(LocalListener::new(None, Some(address))?);
+            node.configuration.grpc = Some(rtdb_host::config::GrpcSettings { flight_sql: None, ..Default::default() });
+            node.configuration.auth = auth.clone();
+            node.pool_class = Some(rtdb_cell_registers::pool_class::PoolClass::parse("data")?);
+            let (host, driver) = assemble(spec, media.providers(POOL).await?).await?;
+            processes.push((address, Process { host, driver: tokio::spawn(driver.run()), _cache: Some(cache) }));
+        }
+        control.serving().await?;
+        let mut endpoints = Vec::new();
+        for (address, process) in &processes {
+            process.serving().await?;
+            let pool = process.host.pool().ok_or_else(|| unavailable("Node has no pool"))?;
+            tokio::time::timeout(WITHIN, control.host.wait_for_pool_capacity(pool, &**effects.wall())).await
+                .map_err(|_| unavailable("No placement capacity"))?;
+            let server = process.host.server().ok_or_else(|| unavailable("Missing client service"))?;
+            let principal = server.authenticator().verify_password(ROOT_USERNAME, PASSWORD).await?;
+            let owner = OwnerId::from_digest(principal.receipt_namespace().into_bytes());
+            let client = ProcessIdentity::new(format!("client-{address}"));
+            let network = Arc::new(Faulty::new(media.network(), consultation.clone(), client.clone()));
+            let origin = Origin::loopback(network, *address)?;
+            let connections = Arc::new(Connections::new(&origin, Effects {
+                clock: effects.monotonic().clone(), entropy: effects.entropy().clone(),
+            }));
+            endpoints.push(Endpoint {
+                connections, entry: PoolName::try_from(POOL.to_owned())?, login: Login::password(ROOT_USERNAME, PASSWORD)?,
+                evidence: HandleEvidence { anchors: anchors.clone(), owner }, client, consultation: consultation.clone(),
+            });
+        }
+        let mut cluster = Cluster { media, endpoints };
+        let result = scenario(&cluster).await;
+        for endpoint in cluster.endpoints() { endpoint.heal(); }
+        cluster.endpoints.clear();
+        cluster.fail_disk_writes(false);
+        let drained = async {
+            for (_, process) in &mut processes { process.drain().await?; }
+            control.drain().await
+        }.await;
+        result.and_then(|value| drained.map(|()| value))
+    })
+}

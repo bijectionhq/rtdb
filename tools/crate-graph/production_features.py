@@ -40,9 +40,9 @@ SIM_FEATURES = frozenset({
     "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "dst-fast-crypto", "sancov",
     "test-support", "test-fixtures", "test-util", "testing", "test-key",
 })
-TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-conformance", "rtdb-sim"})
+TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-conformance", "rtdb-sim", "rtdb-testkit"})
 # The crates that a bare `cargo build` leaves out: their normal or test dependencies enable simulation features.
-HARNESSES = frozenset({"rtdb-acceptance", "rtdb-conformance", "rtdb-sim"})
+HARNESSES = frozenset({"rtdb-acceptance", "rtdb-conformance", "rtdb-sim", "rtdb-testkit"})
 # Memory media hold an ephemeral in-process database: the embedding library may carry them, the `rtdb` binary may not.
 EMBEDDING_FREE = frozenset({"rtdb-cli"})
 EMBEDDING_ONLY = frozenset({("rtdb-host", "memory"), ("rtdb-log", "memory")})

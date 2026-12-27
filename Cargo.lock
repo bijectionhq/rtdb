@@ -6430,6 +6430,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-testkit"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bijection-effects",
+ "logkeeper-contract",
+ "rtdb-auth",
+ "rtdb-cell-registers",
+ "rtdb-client",
+ "rtdb-effects",
+ "rtdb-host",
+ "rtdb-log",
+ "rtdb-net",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "rtdb-text"
 version = "0.1.0"
 dependencies = [

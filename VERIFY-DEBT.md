@@ -11799,3 +11799,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-client assignment`, `cargo test --locked -p rtdb-client grants`, `cargo test --locked -p rtdb-client hedge`, `cargo test --locked -p rtdb-client interests`, `cargo test --locked -p rtdb-adapter-api evidence`, `cargo test --locked -p rtdb-client-api schema` and `cargo test --locked -p rtdb-embedded --test session`.
   Exercise TLS operator rotation, assignment retries and expiry, copy consent, replay and loss, pool routing, Arrow reads and change registration from a consumer using only SDK types.
   Qualify the submission race under cancellation and ambiguous outcomes and recheck client and adapter verification coverage.
+
+- feat(testkit): run a seeded hosted cell through SDK endpoints (unverified)
+  Run `cargo test --locked -p rtdb-testkit --test hosted` and `python3 tools/crate-graph/ideal.py`.
+  Verify the lockfile and production feature isolation, replay the same seed twice and compare observations, then exercise disk failures, client delays, keeper crashes and early scenario exits.
+  Confirm an external suite can create and read a database and verify receipts with only the testkit and client as RTDB dependencies.

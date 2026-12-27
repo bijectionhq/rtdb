@@ -676,8 +676,8 @@ The host registers those measurements with the telemetry provider.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
   Only `rtdb-log/memory` and tests pull the keeper implementation into the hosted log crate for an in-process keeper set.
   Virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind `sim` for deterministic simulation and tests.
-  No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance` or `rtdb-sim`.
-  A bare `cargo build` at the root leaves out `rtdb-acceptance`, `rtdb-conformance` and `rtdb-sim` (`default-members`), whose dependencies would turn these features on for every crate that they share.
+  No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance`, `rtdb-testkit` or `rtdb-sim`.
+  A bare `cargo build` at the root leaves out `rtdb-acceptance`, `rtdb-conformance` and the two simulation harnesses `rtdb-sim` and `rtdb-testkit` (`default-members`), whose dependencies would turn these features on for every crate that they share.
   `rtdb-embedded` declares `sim` and `test-support` for the tests of its consumers, and `tools/crate-graph/production_features.py` checks that nothing else in it reaches them.
   Of the two process roots `rtdb` and `rtdb-ffi`, only `rtdb-ffi` may depend on `rtdb-embedded` and `rtdb-typed-memory`.
 - `rtdb-host::meters` registers with `rtdb-telemetry` what the crates that the process assembles count of themselves.
@@ -688,7 +688,7 @@ The host registers those measurements with the telemetry provider.
 
 ## 15. Artifacts
 
-**Crates.** `rtdb-acceptance`, `rtdb-cli` (the `rtdb` binary), `rtdb-conformance`, `rtdb-ffi`, `rtdb-identity-issuer`, `rtdb-sim`.
+**Crates.** `rtdb-acceptance`, `rtdb-cli` (the `rtdb` binary), `rtdb-conformance`, `rtdb-ffi`, `rtdb-identity-issuer`, `rtdb-sim`, `rtdb-testkit`.
 
 **Owns.** What is shipped or run: binaries, the C library, and the harnesses that other repositories and the acceptance suite drive.
 
@@ -698,6 +698,8 @@ The host registers those measurements with the telemetry provider.
   Its durable database is one directory over `rtdb-embedded`, with typed writes, queries and settlement.
   Its ephemeral database is one `rtdb-engine-memory` database, which belongs to no cell, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
+- `rtdb-testkit` runs an in-process hosted cell on a seeded runtime for external deterministic tests.
+  It exports client endpoints and fault controls while the host owns Control, serving nodes, the gRPC adapter and simulated Logkeeper stores.
 - `rtdb-sim` is what another repository tests against: one embedded database on a virtual clock, a simulated disk and a link that loses calls, all of them decided by one seed, behind `rtdb-client-api` ([client.md](client.md#the-simulated-database)). No production build links it.
   Its library links no server. Its tests host the cluster simulation, a world of the engine `dst-engine` that `sim_tree` and `stack dst run rtdb-cluster` search, over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`).
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
@@ -708,6 +710,7 @@ The host registers those measurements with the telemetry provider.
 
 - The bench workspace’s `rtdb-filesystem-observer` uses `rtdb-deploy-config` to read the locations of local media.
 - `rtdb-cli` and `rtdb-deploy` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
+- `rtdb-testkit` takes only `rtdb-auth`, `rtdb-cell-registers`, `rtdb-client`, `rtdb-effects`, `rtdb-host`, `rtdb-log` and `rtdb-net` in this workspace.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed-model` and `rtdb-value`, and Logkeeper's simulated disk.
 - `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
@@ -858,7 +861,7 @@ The crates below may link it through those two.
 No other crate may link it in production over any path, so neither a storage crate nor a server or the `rtdb` binary has custody code in it.
 No entry under [Known violations](#known-violations) can exempt one.
 
-**Consumer crates.** `rtdb-client`, `rtdb-client-api`, `rtdb-conformance`, `rtdb-embedded`, `rtdb-ffi`, `rtdb-sim`, `rtdb-typed-memory`.
+**Consumer crates.** `rtdb-client`, `rtdb-client-api`, `rtdb-conformance`, `rtdb-embedded`, `rtdb-ffi`, `rtdb-sim`, `rtdb-testkit`, `rtdb-typed-memory`.
 
 ## Logkeeper quarantine
 

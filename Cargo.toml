@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["rust/crates/*"]
-# What a bare `cargo build` selects: all but the harnesses (`rtdb-acceptance`, `rtdb-conformance`, `rtdb-sim`), whose
+# What a bare `cargo build` selects: all but the harnesses (`rtdb-acceptance`, `rtdb-conformance`, `rtdb-sim`, `rtdb-testkit`), whose
 # dependencies turn simulation features on. `tools/crate-graph/production_features.py` checks the list.
 default-members = [
     "rust/crates/adapter-api",
@@ -279,6 +279,7 @@ rtdb-head-look = { path = "rust/crates/head-look" }
 rtdb-database = { path = "rust/crates/database" }
 rtdb-embedded = { path = "rust/crates/embedded" }
 rtdb-sim = { path = "rust/crates/sim" }
+rtdb-testkit = { path = "rust/crates/testkit" }
 rtdb-derivation = { path = "rust/crates/derivation" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
