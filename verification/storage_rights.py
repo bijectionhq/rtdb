@@ -402,7 +402,7 @@ def places(source, pool):
         "KeeperHints": [(log_registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
         "KeeperDirectories": [(log_registers, f"dir/cell-a/main/app/{name}") for name in ("head", "v/1")],
         "PoolNames": [(registers, "registers/rtdb/pool/")],
-        "PoolBindings": [(registers, "registers/rtdb/pool/app/pool-create/rtdb-cell/pool-domain/domain")],
+        "PoolBindings": [(registers, "registers/rtdb/pool/app/pool-create/rtdb-identity/pool-domain/domain")],
     }
 
 

@@ -20,13 +20,15 @@ use logkeeper_contract::{
     ParkedEvidence, ReleaseAnswer, SegmentHeader, SegmentId, SegmentRef, SignedDrop, Versioned,
 };
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId, Scope}};
-use rtdb_store::register::{Cell, Observed, RegisterKey};
-use serde::{Deserialize, Serialize};
+use rtdb_store::register::{Cell, Observed};
+use rtdb_cell_evidence::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT};
+#[cfg(test)]
+use rtdb_cell_evidence::destruction_family::keeper_destruction_family;
 use uuid::Uuid;
 
 use crate::log_address::{self, log_ref};
 
-use super::{DatabaseLog, DepartingKeeper, DepartureCursor, PoolLog, keeper_destruction_family, keeper_release_step as step, release_step};
+use super::{DatabaseLog, DepartingKeeper, DepartureCursor, PoolLog, keeper_release_step as step, release_step};
 
 /// RTDB's deadline for a read-only absence probe. Logkeeper times each drop and fence itself.
 const ABSENCE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -60,24 +62,6 @@ impl SegmentKeepers {
     pub(super) fn named(log: &LogRef, segment: SegmentId, members: &[Member], issued_by_ms: u64) -> ReadResult<Self> {
         let db = log_address::database(log).map_err(|_| Refusal::Corrupted)?;
         Ok(Self { db, segment, members: members.to_vec(), issued_by_ms })
-    }
-}
-
-/// The operator's create-only register payload. A proposed write alone proves nothing.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DestroyedKeeperStore {
-    pub keeper: Uuid,
-    pub store: Uuid,
-    /// How the operator knows, for the audit.
-    pub statement: String,
-}
-
-pub const MAX_DESTROYED_STORE_STATEMENT: usize = 1024;
-
-impl DestroyedKeeperStore {
-    pub fn key(cell: &Cell, keeper: Uuid, store: Uuid) -> rtdb_value::error::Result<RegisterKey> {
-        keeper_destruction_family().key(cell.as_str(), &[&keeper.simple().to_string(), &store.simple().to_string()])
     }
 }
 

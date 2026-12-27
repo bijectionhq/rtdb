@@ -121,14 +121,10 @@ impl fmt::Display for Owner {
 }
 
 /// Declares the crate name as the durable owner segment for a register family.
-/// Use `persisted` to retain the deployed segment when the declaration moves to another crate.
 #[macro_export]
 macro_rules! register_owner {
     () => {
         $crate::register::Owner::__from_macro_segment(env!("CARGO_PKG_NAME"))
-    };
-    (persisted $segment:literal) => {
-        $crate::register::Owner::__from_macro_segment($segment)
     };
 }
 
@@ -1435,7 +1431,7 @@ impl RemovableRoot {
 /// ```
 /// use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
 /// const KEPT: RegisterFamily = RegisterFamily::new(
-///     GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(persisted "doc"), "slot", 1,
+///     GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "slot", 1,
 /// );
 /// let _ = rtdb_store::removable_family!(KEPT);
 /// ```
@@ -1443,7 +1439,7 @@ impl RemovableRoot {
 /// ```compile_fail,E0080
 /// use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
 /// const KEPT: RegisterFamily = RegisterFamily::new(
-///     GrantClass::PoolMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(persisted "doc"), "slot", 1,
+///     GrantClass::PoolMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(), "slot", 1,
 /// );
 /// let _ = rtdb_store::removable_family!(KEPT);
 /// ```

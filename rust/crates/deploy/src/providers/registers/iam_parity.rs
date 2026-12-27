@@ -117,8 +117,8 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
         let statement = control.iter().find(|statement| statement["Sid"] == sid).unwrap();
         assert_eq!(statement["Resource"], serde_json::json!([key]));
     }
-    list_family.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/name-index/"));
-    list_namespace.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/name-index/ns/"));
+    list_family.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell-records/name-index/"));
+    list_namespace.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell-records/name-index/ns/"));
     head_create.assert_object("PUT", LOG, &head);
     assert_eq!(head_create.headers["if-none-match"], "*");
     assert!(!head_create.headers.contains_key("if-match"));

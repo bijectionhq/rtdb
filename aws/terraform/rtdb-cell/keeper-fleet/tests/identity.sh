@@ -55,7 +55,7 @@ printf '%s\n' '{
   "pool_bindings_bucket": "registers",
   "scopes": ["main"],
   "pool_register_prefix": "registers/rtdb/pool/",
-  "pool_binding_suffix": "/pool-create/rtdb-cell/pool-domain/domain"
+  "pool_binding_suffix": "/pool-create/rtdb-identity/pool-domain/domain"
 }' > "$scratch/registry.json"
 
 aws() {

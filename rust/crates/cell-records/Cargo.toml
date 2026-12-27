@@ -29,6 +29,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-evidence.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 async-trait.workspace = true

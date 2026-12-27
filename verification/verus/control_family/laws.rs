@@ -59,9 +59,9 @@ pub fn a_declaration_reads_back(declared: RegisterFamily) {
 
 /// An owner's key segment is the one that it was made of.
 pub fn an_owner_keeps_its_segment() {
-    let owner = crate::family::Owner::__from_macro_segment("rtdb-cell");
+    let owner = crate::family::Owner::__from_macro_segment("rtdb-cell-records");
     let word = owner.as_str();
-    assert(word@ == "rtdb-cell"@);
+    assert(word@ == "rtdb-cell-records"@);
 }
 
 }

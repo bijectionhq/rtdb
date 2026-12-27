@@ -54,7 +54,7 @@
         "aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl"
       ],
       "require": {
-        "the mounted policy denies removal of the exact cut family without exception": "\\{\"Sid\": \"DenyAuthorityCutRemoval\", \"Effect\": \"Deny\", \"Principal\": \"\\*\", \"Action\": \\[\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"\\], \"Resource\": \\$\\{jsonencode\\(\\[\"\\$\\{registers\\}/registers/rtdb/cell/\\$\\{cell\\}/cell-control/rtdb-cell/authority-cut/\\*\"\\]\\)\\}\\}"
+        "the mounted policy denies removal of the exact cut family without exception": "\\{\"Sid\": \"DenyAuthorityCutRemoval\", \"Effect\": \"Deny\", \"Principal\": \"\\*\", \"Action\": \\[\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"\\], \"Resource\": \\$\\{jsonencode\\(\\[\"\\$\\{registers\\}/registers/rtdb/cell/\\$\\{cell\\}/cell-control/rtdb-cell-records/authority-cut/\\*\"\\]\\)\\}\\}"
       }
     },
     {

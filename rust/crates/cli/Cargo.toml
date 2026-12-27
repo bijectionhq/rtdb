@@ -27,6 +27,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-evidence.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects.workspace = true
 rtdb-value.workspace = true

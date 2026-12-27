@@ -74098,7 +74098,7 @@
     },
     "rust/crates/log": {
       "areas_only": [
-        "rust/crates/log/src/database_scope/destruction_family.rs"
+        "rust/crates/cell-evidence/src/destruction_family.rs"
       ],
       "in_part": [
         "rust/crates/log/src/staged.rs"

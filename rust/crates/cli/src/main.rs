@@ -403,7 +403,7 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
 
 /// `destroyed-keeper-store`: records an operator's statement that one keeper's store no longer exists.
 async fn destroyed_keeper_store(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let destroyed = operator::DestroyedKeeperStore {
+    let destroyed = rtdb_cell_evidence::DestroyedKeeperStore {
         keeper: arguments.required("keeper")?.parse().map_err(|_| usage("--keeper must be a UUID".into()))?,
         store: arguments.required("store")?.parse().map_err(|_| usage("--store must be a UUID".into()))?,
         statement: arguments.required("statement")?.to_owned(),

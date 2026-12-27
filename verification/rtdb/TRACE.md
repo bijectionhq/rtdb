@@ -989,7 +989,7 @@ The table says what is registered. A run record says what passed.
 | [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
 | [`conformance_vectors`](../verus/conformance_vectors/area.json) | 17 | 19 | `rust/crates/conformance/src/vectors/builders.rs` |
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 57 | `rust/crates/domain/src/liveness.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/typed/src/count_contributors/cursor.rs`, `rust/crates/typed/src/count_contributors/frame.rs`, `rust/crates/typed/src/expiry.rs`, `rust/crates/typed/src/primary_order.rs` |
-| [`control_family`](../verus/control_family/area.json) | 22 | 18 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/log/src/database_scope/destruction_family.rs`, `rust/crates/store/src/register/family.rs` |
+| [`control_family`](../verus/control_family/area.json) | 22 | 18 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/cell-evidence/src/destruction_family.rs`, `rust/crates/store/src/register/family.rs` |
 | [`control_heard`](../verus/control_heard/area.json) | 3 | 3 | `rust/crates/cell/src/peer/heard_step.rs` |
 | [`control_order`](../verus/control_order/area.json) | 8 | 10 | `rust/crates/tx/src/follower/step.rs`, `rust/crates/tx/src/replay/control_order.rs` |
 | [`control_settlement`](../verus/control_settlement/area.json) | 3 | 2 | `rust/crates/cell-records/src/settlement.rs` |

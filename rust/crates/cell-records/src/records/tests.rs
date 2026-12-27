@@ -145,11 +145,12 @@ fn a_receipt_of_one_log_keeps_its_bytes_without_the_fields_of_a_restore_of_shard
 
 
 #[test]
-fn every_control_family_has_unique_name_and_rtdb_cell_owner() {
+fn every_control_family_has_unique_name_and_declaring_crate_owner() {
     let mut names = BTreeSet::new();
     for family in ControlFamily::ALL {
         let decl = family.declaration();
-        assert_eq!(decl.owner().as_str(), "rtdb-cell");
+        let owner = if matches!(family, ControlFamily::DestroyedKeeperStore) { "rtdb-cell-evidence" } else { env!("CARGO_PKG_NAME") };
+        assert_eq!(decl.owner().as_str(), owner);
         assert!(names.insert(decl.family()), "duplicate family name {}", decl.family());
         let key = family.key("scope-1", &["item"]).unwrap();
         assert!(key.as_str().starts_with("rtdb/"));
@@ -160,14 +161,14 @@ fn every_control_family_has_unique_name_and_rtdb_cell_owner() {
 fn routes_are_control_owned_and_name_binding_is_cell_create_only() {
     let binding = ControlFamily::NameBinding.declaration();
     assert_eq!((binding.scope_kind(), binding.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly));
-    assert!(ControlFamily::NameBinding.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/rtdb-cell/"));
+    assert!(ControlFamily::NameBinding.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/rtdb-cell-records/"));
 
     for family in [ControlFamily::Route, ControlFamily::RouteName, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
         ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference]
     {
         let decl = family.declaration();
         assert_eq!((decl.scope_kind(), decl.grant_class()), (ScopeKind::Cell, GrantClass::CellAdmin));
-        assert!(family.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-admin/rtdb-cell/"));
+        assert!(family.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-admin/rtdb-cell-records/"));
     }
 
     let cell_only = ControlFamily::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "probe", 1);
@@ -188,7 +189,7 @@ fn membership_history_shares_one_write_discipline_and_keeps_each_retention_prefi
         let family = ControlFamily::MembershipHistory(record);
         assert_eq!(family.declaration().grant_class(), GrantClass::PoolMutable);
         assert_eq!(family.declaration().write_discipline(), WriteDiscipline::CreateThenDelete);
-        assert_eq!(family.key("p1", &["probe"]).unwrap().as_str(), format!("rtdb/pool/p1/pool-mutable/rtdb-cell/{name}/probe"));
+        assert_eq!(family.key("p1", &["probe"]).unwrap().as_str(), format!("rtdb/pool/p1/pool-mutable/rtdb-cell-records/{name}/probe"));
     }
 }
 

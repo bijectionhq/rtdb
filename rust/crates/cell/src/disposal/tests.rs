@@ -372,7 +372,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
 
     let db_str = db.to_string();
     let has_family = |set: &BTreeSet<String>, family: rtdb_cell_records::records::ControlFamily, needle: &str| {
-        let marker = format!("/rtdb-cell/{}/", family.declaration().family());
+        let marker = format!("/{}/{}/", family.declaration().owner(), family.declaration().family());
         set.iter().any(|key| key.contains(&marker) && key.contains(needle))
     };
     for family in rtdb_cell_records::records::ControlFamily::ALL {

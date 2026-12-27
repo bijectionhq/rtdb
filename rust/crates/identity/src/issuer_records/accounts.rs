@@ -15,7 +15,7 @@ use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccount
 pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
     GrantClass::CellAdmin,
     WriteDiscipline::Cas,
-    rtdb_store::register_owner!(persisted "rtdb-identity"),
+    rtdb_store::register_owner!(),
     // The durable family name is part of every account's register key.
     "member-account",
     1,

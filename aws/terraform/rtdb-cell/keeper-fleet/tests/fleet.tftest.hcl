@@ -59,8 +59,8 @@ variables {
   pool_bindings = {
     bucket = "rtdb-registers"
     prefix = "registers/rtdb/pool/"
-    suffix = "/pool-create/rtdb-cell/pool-domain/domain"
-    policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ReadKeeperPoolBindings\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::rtdb-registers/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain\"]}]}"
+    suffix = "/pool-create/rtdb-identity/pool-domain/domain"
+    policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ReadKeeperPoolBindings\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::rtdb-registers/registers/rtdb/pool/*/pool-create/rtdb-identity/pool-domain/domain\"]}]}"
   }
   key_buckets               = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1", scopes = ["main"] }
   issuer = {

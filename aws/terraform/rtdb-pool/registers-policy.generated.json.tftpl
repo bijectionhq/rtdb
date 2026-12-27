@@ -29,7 +29,7 @@
     {"Sid": "WorkerPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*"])}},
     {"Sid": "WorkerRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}},
     {"Sid": "WorkerBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/pool/${pool}/self/*"])}}}},
-    {"Sid": "WorkerReadPoolDomain", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${registers}/registers/rtdb/pool/${pool}/pool-create/rtdb-cell/pool-domain/domain"], ["${registers}/registers/rtdb/domain/${domain}/domain-mutable/rtdb-cell/domain-media/names"]))}}
+    {"Sid": "WorkerReadPoolDomain", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${registers}/registers/rtdb/pool/${pool}/pool-create/rtdb-identity/pool-domain/domain"], ["${registers}/registers/rtdb/domain/${domain}/domain-mutable/rtdb-identity/domain-media/names"]))}}
   ],
   "follower": [
     {"Sid": "FollowerPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*"])}},

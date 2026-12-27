@@ -170,7 +170,7 @@ fn a_node_writes_cell_create_only_with_if_none_match() {
 
 #[test]
 fn no_other_node_statement_allows_a_write_or_delete_over_cell_create() {
-    let probe = format!("{REGISTERS}/registers/rtdb/cell/c1/cell-create/rtdb-cell/name-binding/00/probe");
+    let probe = format!("{REGISTERS}/registers/rtdb/cell/c1/cell-create/rtdb-cell-records/name-binding/00/probe");
     for statement in section(Some("p1"), "node") {
         if statement["Sid"] == "NodeCellCreateWrite" || statement["Effect"] != "Allow" {
             continue;
@@ -456,7 +456,7 @@ fn a_worker_reads_its_own_pools_binding_and_control_lists_the_pools() {
         assert_eq!(s3_allowed(&worker, "s3:GetObject", &binding, &context), allowed, "{pool}");
         assert!(!s3_allowed(&worker, "s3:PutObject", &binding, &[("s3:if-none-match", "*"), ("aws:SecureTransport", "true")]));
     }
-    let media = format!("{REGISTERS}/registers/rtdb/domain/d1/domain-mutable/rtdb-cell/domain-media/names");
+    let media = format!("{REGISTERS}/registers/rtdb/domain/d1/domain-mutable/rtdb-identity/domain-media/names");
     assert!(s3_allowed(&worker, "s3:GetObject", &media, &context));
     let pools = [("aws:SecureTransport", "true"), ("s3:prefix", "registers/rtdb/pool/")];
     assert!(s3_allowed(&section(None, "control"), "s3:ListBucket", REGISTERS, &pools));
@@ -465,7 +465,7 @@ fn a_worker_reads_its_own_pools_binding_and_control_lists_the_pools() {
 
 #[test]
 fn a_worker_writes_membership_only_in_its_pool() {
-    let member = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell/member/n1");
+    let member = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell-records/member/n1");
     let other_pool = member.replace("/p1/", "/p2/");
     let mut policy = section(Some("p1"), "worker");
     let profile = statement(&policy, "WorkerRegistersBucketProfile");
@@ -641,7 +641,7 @@ fn the_pool_domain_head_boundary_uses_a_control_owned_create_only_binding() {
     assert_eq!(read["Action"], json!(["s3:GetObject"]));
     assert_eq!(deny_writes["Resource"], bind["Resource"]);
     assert_eq!(deny_swap["Resource"], bind["Resource"]);
-    let media = "/registers/rtdb/domain/d1/domain-mutable/rtdb-cell/domain-media/names";
+    let media = "/registers/rtdb/domain/d1/domain-mutable/rtdb-identity/domain-media/names";
     assert!(strings(&bind["Resource"]).iter().any(|resource| resource.ends_with(media)), "{bind}");
 }
 
@@ -662,15 +662,15 @@ fn pool_members_read_the_control_roster_and_only_their_own_pool_self_owned_membe
         let read = statement(&statements, self_read);
         assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
         let resources = strings(&read["Resource"]);
-        let own = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell/member/n1");
+        let own = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell-records/member/n1");
         assert!(resources.iter().any(|resource| covers(resource, &own)));
         for pool in ["p2", rtdb_identity::CONTROL_POOL] {
-            let other = format!("{REGISTERS}/registers/rtdb/pool/{pool}/self/rtdb-cell/member/n1");
+            let other = format!("{REGISTERS}/registers/rtdb/pool/{pool}/self/rtdb-cell-records/member/n1");
             assert!(!resources.iter().any(|resource| covers(resource, &other)));
         }
 
         let control_pool = rtdb_identity::CONTROL_POOL;
-        let roster = format!("{REGISTERS}/registers/rtdb/pool/{control_pool}/pool-mutable/rtdb-cell/control-members/roster");
+        let roster = format!("{REGISTERS}/registers/rtdb/pool/{control_pool}/pool-mutable/rtdb-cell-records/control-members/roster");
         let read = statement(&statements, mutable_read);
         assert!(strings(&read["Resource"]).iter().any(|resource| covers(resource, &roster)));
     }

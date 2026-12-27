@@ -328,7 +328,7 @@ fn table_rows(table: &TableRef) -> Range<Vec<u8>> {
 /// The pages and roots of every database's index, each sealed by the secret of its database, and that secret, wrapped. Any
 /// node of the cell writes them, because a database's head can be in any of its pools.
 const INDEX_PAGES: RegisterFamily = RegisterFamily::new(
-    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(persisted "rtdb-cell"), "row-deadline-index", 2,
+    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(), "row-deadline-index", 2,
 );
 
 const REMOVABLE: RemovableFamily = rtdb_store::removable_family!(INDEX_PAGES);

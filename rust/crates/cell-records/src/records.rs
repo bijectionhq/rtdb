@@ -100,8 +100,8 @@ mod keeper_release;
 mod key_page;
 use key_page::{Disorder, KeyPage};
 pub use keeper_release::{HeldPoolSegments, PoolSegmentHold};
-use rtdb_log::database_scope::keeper_destruction_family;
-pub use rtdb_log::database_scope::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT};
+use rtdb_cell_evidence::destruction_family::keeper_destruction_family;
+use rtdb_cell_evidence::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exit_limit;
 mod loss;
@@ -166,7 +166,7 @@ pub use names::RoutePublication;
 pub use routes::{AttachRecoveryPage, MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 pub use rtdb_log::ScopeRef;
 
-const OWNER: Owner = rtdb_store::register_owner!(persisted "rtdb-cell");
+const OWNER: Owner = rtdb_store::register_owner!();
 
 /// Byte limit for one register-derived field in a cell directory continuation.
 pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY_BYTES;

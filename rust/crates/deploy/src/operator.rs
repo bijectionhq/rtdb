@@ -29,7 +29,8 @@ use operator_w41_step::{Told, word_of};
 pub use rtdb_adapter_server::admin::root_admin::{OperatorDialer, OperatorRootAdmin};
 pub use rtdb_cell::admin::{PoolPopulation, Reply, Request, RevisionSet};
 pub use rtdb_cell::peer::parse_db_id;
-pub use rtdb_cell_records::records::{DestroyedKeeperStore, StoreAdmissionRecord};
+use rtdb_cell_evidence::DestroyedKeeperStore;
+pub use rtdb_cell_records::records::StoreAdmissionRecord;
 
 /// Dials the operator listeners of a cell with the operator's own identity from `source`, under the anchors at `trust`.
 pub async fn dial(trust: &Path, source: &IdentitySource, environment: &Environment, effects: &Effects) -> Result<OperatorDialer> {

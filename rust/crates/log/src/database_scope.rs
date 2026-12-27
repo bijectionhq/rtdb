@@ -32,8 +32,6 @@ mod change_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_scope_w31_step;
 mod dead_keys;
-mod destruction_family;
-pub use destruction_family::keeper_destruction_family;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_step;
 mod head_acts;
@@ -61,7 +59,7 @@ mod walk_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod whole_chain;
 pub use crate::scoped_head::{DepartingKeeper, DepartureCursor};
-pub use keeper_release::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT, MemberReleased, RecordedStoreDestruction, SegmentKeepers};
+pub use keeper_release::{MemberReleased, RecordedStoreDestruction, SegmentKeepers};
 pub(crate) use keeper_release_step::refuting_keeper;
 use keeper_release::OwnKeepers;
 pub use crate::release_evidence::HistoryGivenUp;

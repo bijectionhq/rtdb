@@ -37,6 +37,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-evidence.workspace = true
 rtdb-aws-dr.workspace = true
 rtdb-telemetry.workspace = true
 logkeeper-effects.workspace = true

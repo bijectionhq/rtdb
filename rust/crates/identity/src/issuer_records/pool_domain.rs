@@ -74,7 +74,7 @@ impl MediaNames {
     pub const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::DomainMutable,
         WriteDiscipline::CreateThenDelete,
-        rtdb_store::register_owner!(persisted "rtdb-cell"),
+        rtdb_store::register_owner!(),
         step::media_family(),
         step::media_format(),
     );
@@ -89,7 +89,7 @@ impl PoolDomainRecord {
     pub const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolCreateOnly,
         WriteDiscipline::CreateThenDelete,
-        rtdb_store::register_owner!(persisted "rtdb-cell"),
+        rtdb_store::register_owner!(),
         step::pool_family(),
         step::pool_format(),
     );
@@ -119,11 +119,11 @@ mod tests {
         );
         assert_eq!(
             PoolDomainRecord::key("orders").unwrap().as_str(),
-            "rtdb/pool/orders/pool-create/rtdb-cell/pool-domain/domain",
+            "rtdb/pool/orders/pool-create/rtdb-identity/pool-domain/domain",
         );
         assert_eq!(
             MediaNames::key(&Domain::new("main")).unwrap().as_str(),
-            "rtdb/domain/main/domain-mutable/rtdb-cell/domain-media/names",
+            "rtdb/domain/main/domain-mutable/rtdb-identity/domain-media/names",
         );
     }
 }

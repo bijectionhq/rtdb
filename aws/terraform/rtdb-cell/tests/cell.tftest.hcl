@@ -1039,9 +1039,9 @@ run "the_cell_composes_logkeeper_by_zone" {
     condition = (
       toset(jsondecode(local.keeper_pool_bindings.policy).Statement[*].Sid) == toset(["FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
       one([for grant in jsondecode(local.keeper_pool_bindings.policy).Statement :
-      grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == ["${local.registers_arn}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"] &&
+      grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == ["${local.registers_arn}/registers/rtdb/pool/*/pool-create/rtdb-identity/pool-domain/domain"] &&
       local.keeper_pool_bindings.prefix == "registers/rtdb/pool/" &&
-      local.keeper_pool_bindings.suffix == "/pool-create/rtdb-cell/pool-domain/domain"
+      local.keeper_pool_bindings.suffix == "/pool-create/rtdb-identity/pool-domain/domain"
     )
     error_message = "The cell gives the fleet's role the reads of its pool bindings and nothing else."
   }
