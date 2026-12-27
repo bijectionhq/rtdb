@@ -14,6 +14,7 @@ pub mod change_positions;
 pub mod commit_proof;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod continuation;
+pub mod decision_log;
 pub mod disposal;
 mod entry;
 pub mod erasure_time;
