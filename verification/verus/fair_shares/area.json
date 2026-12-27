@@ -22,6 +22,8 @@
     "proof::slots::RequestSlots::databases": "rust/crates/budget/src/qos/slots.rs",
     "proof::slots::RequestSlots::take": "rust/crates/budget/src/qos/slots.rs",
     "proof::slots::RequestSlots::give_back": "rust/crates/budget/src/qos/slots.rs",
+    "proof::shares::within_share": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::returned": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::new": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::databases": "rust/crates/budget/src/fair/shares.rs",
     "proof::shares::MemoryShares::share": "rust/crates/budget/src/fair/shares.rs",
@@ -246,8 +248,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/fair/shares.rs",
-          "find": "let within = bytes == 0 || has <= share && bytes <= share - has;",
-          "replace": "let within = bytes == 0 || has <= share;"
+          "find": "if !within_share(has, bytes, share) {",
+          "replace": "if bytes != 0 && has > share {"
         }
       ],
       "expect": [
@@ -280,7 +282,7 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/fair/shares.rs",
-          "find": "        self.taken -= if bytes < has { bytes } else { has };\n",
+          "find": "        self.taken -= returned(has, bytes);\n",
           "replace": ""
         }
       ],

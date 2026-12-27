@@ -20,6 +20,22 @@ use crate::fair_share::{owed, share};
 #[cfg(verus_keep_ghost)]
 use crate::fair_share::{databases_are_keys, lacks, owing, share_of};
 
+/// A zero-byte request needs no spare capacity, even after the share has shrunk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> bytes == 0 || has + bytes <= share,
+))]
+fn within_share(has: u64, bytes: u64, share: u64) -> bool {
+    bytes == 0 || has <= share && bytes <= share - has
+}
+
+/// Returning more than one database holds cannot release another database's bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if bytes < has { bytes } else { has },
+))]
+fn returned(has: u64, bytes: u64) -> u64 {
+    if bytes < has { bytes } else { has }
+}
+
 /// What each open database holds, and how many handles keep it open.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -162,8 +178,7 @@ impl MemoryShares {
         }
         let share = self.share(limit);
         let has = tally::held_at(&self.used, &database);
-        let within = bytes == 0 || has <= share && bytes <= share - has;
-        if !within {
+        if !within_share(has, bytes, share) {
             let owed = owed(&self.handles, &self.used, database, share);
             let free = self.unheld(limit, budget_used);
             if owed > free || bytes > free - owed { return false; }
@@ -194,7 +209,7 @@ impl MemoryShares {
         proof! { a_key_leaves(self.used@, database); }
         let has = tally::held_at(&self.used, &database);
         tally::take(&mut self.used, database, bytes);
-        self.taken -= if bytes < has { bytes } else { has };
+        self.taken -= returned(has, bytes);
     }
 
     /// The most bytes that `database` gets now, as far as this pool and the free part of the shared budget say.
@@ -223,4 +238,15 @@ impl MemoryShares {
         let used = if budget_used > self.taken { budget_used } else { self.taken };
         if used < limit { limit - used } else { 0 }
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_smaller_share_still_accepts_zero_and_returns_only_its_own_bytes() {
+    assert!(within_share(u64::MAX, 0, 0));
+    assert!(!within_share(u64::MAX, 1, u64::MAX));
+    assert!(within_share(3, 5, 8));
+    assert!(!within_share(3, 6, 8));
+    assert_eq!(returned(3, u64::MAX), 3);
+    assert_eq!(returned(3, 2), 2);
 }

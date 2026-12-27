@@ -15,6 +15,9 @@
     "proof::levels::opened_funding": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::depth_under": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::level": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::raise_target": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::grow_lease": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::remaining": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::count": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::take_above": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::give_above": "rust/crates/budget/src/memory/levels.rs",
@@ -61,7 +64,7 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "let left = before - bytes;",
+          "find": "let left = remaining(before, bytes);",
           "replace": "let left = 0usize;"
         }
       ],
@@ -258,8 +261,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "Denied::Full { level, bytes, shown: current }",
-          "replace": "Denied::Full { level, bytes, shown: usize::MAX }"
+          "find": "let next = match raise_target(level, current, bytes) {\n            Ok(next) => next,\n            Err(denied) => return Err(denied),",
+          "replace": "let next = match raise_target(level, current, bytes) {\n            Ok(next) => next,\n            Err(_) => return Err(Denied::Full { level, bytes, shown: usize::MAX }),"
         }
       ],
       "expect": [
@@ -365,8 +368,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "Denied::Full { level, bytes, shown: current }",
-          "replace": "Denied::Full { level, bytes: 0, shown: current }"
+          "find": "let next = match raise_target(level, current, bytes) {\n            Ok(next) => next,\n            Err(denied) => return Err(denied),",
+          "replace": "let next = match raise_target(level, current, bytes) {\n            Ok(next) => next,\n            Err(_) => return Err(Denied::Full { level, bytes: 0, shown: current }),"
         }
       ],
       "expect": [

@@ -495,6 +495,20 @@ pub(super) fn level<C, T, E, L>(up: Up<C, T, E, L>, limit: usize, state: C) -> L
     }
 }
 
+/// A failed limit check reports the exact reading used to decide the exchange.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    shown + bytes <= level.limit ==> out == Ok((shown + bytes) as usize),
+    shown + bytes > level.limit ==> out == Err(Denied::Full { level, bytes, shown }),
+))]
+fn raise_target<C, T, E, L>(
+    level: &Level<C, T, E, L>, shown: usize, bytes: usize,
+) -> Result<usize, Denied<'_, C, T, E, L>> {
+    match admitted(shown, bytes, level.limit) {
+        Some(next) => Ok(next),
+        None => Err(Denied::Full { level, bytes, shown }),
+    }
+}
+
 /// Counts `bytes` at `level` itself where its limit has room.
 /// The first observation can already be stale when the exchange starts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -514,9 +528,9 @@ pub(super) fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         observed + bytes > level.limit ==> current == observed,
     ))]
     loop {
-        let next = match admitted(current, bytes, level.limit) {
-            Some(next) => next,
-            None => return Err(Denied::Full { level, bytes, shown: current }),
+        let next = match raise_target(level, current, bytes) {
+            Ok(next) => next,
+            Err(denied) => return Err(denied),
         };
         match books.raise(level, current, next) {
             Ok(()) => return Ok(()),
@@ -666,7 +680,7 @@ fn give_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E
                 ahead_covers(*level, ended, bytes - repaid);
                 one_step(*level, start, ended, first, own);
             }
-            give_at(parent, books, bytes - repaid);
+            give_at(parent, books, remaining(bytes, repaid));
             #[cfg(verus_keep_ghost)]
             proof! {
                 seen_from_below(*level, *parent, ended, second, books.seen(), ended.held[parent.depth as int] - (bytes - repaid));
@@ -674,6 +688,32 @@ fn give_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E
             }
         }
     }
+}
+
+/// Check the local limit before asking the payer, even when the lease would also overflow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    shown + bytes > level.limit ==> out == Err(Denied::Full { level, bytes, shown }),
+    shown + bytes <= level.limit && before + bytes > usize::MAX ==> out == Err(Denied::TooLarge { level, bytes }),
+    shown + bytes <= level.limit && before + bytes <= usize::MAX ==> out == Ok((before + bytes) as usize),
+    out matches Ok(after) ==> after == before + bytes,
+))]
+fn grow_lease<C, T, E, L>(
+    level: &Level<C, T, E, L>, shown: usize, before: usize, bytes: usize,
+) -> Result<usize, Denied<'_, C, T, E, L>> {
+    if let Err(denied) = raise_target(level, shown, bytes) { return Err(denied); }
+    match before.checked_add(bytes) {
+        Some(after) => Ok(after),
+        None => Err(Denied::TooLarge { level, bytes }),
+    }
+}
+
+/// A return splits the original balance exactly between the released and retained bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires released <= balance,
+    ensures out + released == balance,
+))]
+fn remaining(balance: usize, released: usize) -> usize {
+    balance - released
 }
 
 /// Takes `bytes` of a budget that was paid for before. A settled lease takes them from the payer first.
@@ -711,8 +751,10 @@ fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         return out;
     };
     let shown = books.shown(level);
-    if admitted(shown, bytes, level.limit).is_none() { return Err(Denied::Full { level, bytes, shown }); }
-    let after = match before.checked_add(bytes) { Some(after) => after, None => return Err(Denied::TooLarge { level, bytes }) };
+    let after = match grow_lease(level, shown, before, bytes) {
+        Ok(after) => after,
+        Err(denied) => return Err(denied),
+    };
     let above = take_at(payer, books, bytes);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost asked = books.sheet(); let ghost second = books.seen(); }
@@ -770,7 +812,7 @@ fn shrink<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 ) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
-    let rest = paid_bytes - bytes;
+    let rest = remaining(paid_bytes, bytes);
     books.set_lease(level, paid, bytes);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost leased = books.sheet(); let ghost second = books.seen(); }
@@ -822,7 +864,7 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         // Its own limit answers first, so that an erase that is too large never asks for the turn.
         Up::Beyond(_, _) => {
             let shown = books.shown(level);
-            if admitted(shown, bytes, level.limit).is_none() { return Err(Denied::Full { level, bytes, shown }); }
+            if let Err(denied) = raise_target(level, shown, bytes) { return Err(denied); }
         }
         _ => {}
     }
@@ -890,7 +932,7 @@ pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             at_rest_covers(*level, lowered);
             one_step(*level, start, lowered, first, own - bytes);
         }
-        let left = before - bytes;
+        let left = remaining(before, bytes);
         let Opened::Settled(mut paid) = opened else { return; };
         if left < paid_bytes {
             shrink(level, payer, books, &mut paid, paid_bytes, left);
@@ -1031,4 +1073,15 @@ fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent
         drop((second, third));
         assert_eq!((node.used_bytes(), child.used_bytes()), (0, 0));
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_local_limit_refuses_before_lease_overflow() {
+    let budget = level::<(), (), (), ()>(Up::Root, 10, ());
+    assert!(matches!(grow_lease(&budget, 9, usize::MAX, 2),
+        Err(Denied::Full { bytes: 2, shown: 9, .. })));
+    assert!(matches!(grow_lease(&budget, 8, usize::MAX, 2),
+        Err(Denied::TooLarge { bytes: 2, .. })));
+    assert!(matches!(grow_lease(&budget, 8, 6, 2), Ok(8)));
 }

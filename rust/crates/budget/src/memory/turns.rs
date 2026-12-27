@@ -3,6 +3,9 @@
 
 use std::{collections::VecDeque, future::poll_fn, sync::{Arc, Mutex, MutexGuard}, task::{Poll, Waker}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step;
+
 #[derive(Debug, Default)]
 pub(super) struct Turns(Mutex<Queue>);
 
@@ -22,8 +25,8 @@ impl Turns {
 
     pub(super) fn take(self: &Arc<Self>) -> Option<Arc<Turn>> {
         let mut queue = self.queue();
-        if queue.held || !queue.waiting.is_empty() { return None; }
-        queue.held = true;
+        let empty = queue.waiting.is_empty();
+        if !step::claim(&mut queue.held, empty, None) { return None; }
         Some(Arc::new(Turn(self.clone())))
     }
 
@@ -33,8 +36,8 @@ impl Turns {
             let waker = cx.waker().clone();
             let mut queue = self.queue();
             let place = queue.waiting.iter().position(|(id, _)| Arc::ptr_eq(id, &request.id));
-            if !queue.held && (queue.waiting.is_empty() || place == Some(0)) {
-                queue.held = true;
+            let empty = queue.waiting.is_empty();
+            if step::claim(&mut queue.held, empty, place) {
                 let old = queue.waiting.pop_front();
                 drop(queue);
                 drop(old);
@@ -62,7 +65,7 @@ impl Drop for Request<'_> {
         let mut queue = self.turns.queue();
         let Some(place) = queue.waiting.iter().position(|(id, _)| Arc::ptr_eq(id, &self.id)) else { return };
         let removed = queue.waiting.remove(place);
-        let next = if place == 0 && !queue.held { queue.waiting.front().cloned() } else { None };
+        let next = if step::pass_wake(place, queue.held, queue.waiting.len()) { queue.waiting.front().cloned() } else { None };
         drop(queue);
         drop(removed);
         if let Some((_, waker)) = next { waker.wake(); }
@@ -72,8 +75,8 @@ impl Drop for Request<'_> {
 impl Drop for Turn {
     fn drop(&mut self) {
         let mut queue = self.0.queue();
-        queue.held = false;
-        let next = queue.waiting.front().cloned();
+        let waiting = queue.waiting.len();
+        let next = if step::release(&mut queue.held, waiting) { queue.waiting.front().cloned() } else { None };
         drop(queue);
         if let Some((_, waker)) = next { waker.wake(); }
     }

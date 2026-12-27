@@ -10042,6 +10042,8 @@
         "rtdb_budget::fair::shares::MemoryShares::share_bytes": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair::shares::MemoryShares::take": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair::shares::MemoryShares::unheld": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::returned": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::within_share": "rust/crates/budget/src/fair/shares.rs",
         "rtdb_budget::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
         "rtdb_budget::fair_share::holder_limit": "rust/crates/budget/src/fair_share.rs",
         "rtdb_budget::fair_share::owed": "rust/crates/budget/src/fair_share.rs",
@@ -10074,8 +10076,11 @@
         "rtdb_budget::memory::levels::depth_under": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::give_above": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::give_at": "rust/crates/budget/src/memory/levels.rs",
+        "rtdb_budget::memory::levels::grow_lease": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::level": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::opened_funding": "rust/crates/budget/src/memory/levels.rs",
+        "rtdb_budget::memory::levels::raise_target": "rust/crates/budget/src/memory/levels.rs",
+        "rtdb_budget::memory::levels::remaining": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::settle_at": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::shrink": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::take_above": "rust/crates/budget/src/memory/levels.rs",
@@ -10115,6 +10120,9 @@
         "rtdb_budget::memory::room::Room::trim": "rust/crates/budget/src/memory/room.rs",
         "rtdb_budget::memory::room::grown": "rust/crates/budget/src/memory/room.rs",
         "rtdb_budget::memory::transfer::move_charge": "rust/crates/budget/src/memory/transfer.rs",
+        "rtdb_budget::memory::turns::step::claim": "rust/crates/budget/src/memory/turns/step.rs",
+        "rtdb_budget::memory::turns::step::pass_wake": "rust/crates/budget/src/memory/turns/step.rs",
+        "rtdb_budget::memory::turns::step::release": "rust/crates/budget/src/memory/turns/step.rs",
         "rtdb_budget::paid::paid_step::beyond": "rust/crates/budget/src/paid/paid_step.rs",
         "rtdb_budget::paid::paid_step::exceeds": "rust/crates/budget/src/paid/paid_step.rs",
         "rtdb_budget::paid::paid_step::first_claim": "rust/crates/budget/src/paid/paid_step.rs",
@@ -10335,6 +10343,72 @@
           "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
           "find": "if matches_label(raw, bulk) { Some(TrafficLane::Bulk) }",
           "replace": "if matches_label(raw, bulk) { Some(TrafficLane::Interactive) }"
+        },
+        "counter_cancellation_wakes_out_of_order": {
+          "function": "rtdb_budget::memory::turns::step::pass_wake",
+          "file": "rust/crates/budget/src/memory/turns/step.rs",
+          "find": "place == 0 && !held && remaining != 0",
+          "replace": "!held && remaining != 0"
+        },
+        "counter_growth_bills_local_usage": {
+          "function": "rtdb_budget::memory::levels::grow_lease",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "match before.checked_add(bytes) {",
+          "replace": "match shown.checked_add(bytes) {"
+        },
+        "counter_inspection_reopens_settled_credit": {
+          "function": "rtdb_budget::memory::levels::Funding::inspect",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "if settle { self.settled = true; }",
+          "replace": "self.settled = settle;"
+        },
+        "counter_raise_forgets_prior_usage": {
+          "function": "rtdb_budget::memory::levels::raise_target",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Some(next) => Ok(next),",
+          "replace": "Some(_) => Ok(bytes),"
+        },
+        "counter_release_loses_last_waiter": {
+          "function": "rtdb_budget::memory::turns::step::release",
+          "file": "rust/crates/budget/src/memory/turns/step.rs",
+          "find": "    waiting != 0",
+          "replace": "    waiting > 1"
+        },
+        "counter_resize_settles_credit": {
+          "function": "rtdb_budget::memory::levels::Funding::record",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "{ self.bytes = bytes; }",
+          "replace": "{ self.bytes = bytes; self.settled = true; }"
+        },
+        "counter_return_keeps_released_bytes": {
+          "function": "rtdb_budget::memory::levels::remaining",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "    balance - released\n}",
+          "replace": "    balance\n}"
+        },
+        "counter_share_returned": {
+          "function": "rtdb_budget::fair::shares::returned",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "    if bytes < has { bytes } else { has }",
+          "replace": "    bytes"
+        },
+        "counter_share_within_share": {
+          "function": "rtdb_budget::fair::shares::within_share",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "    bytes == 0 || has <= share && bytes <= share - has",
+          "replace": "    has <= share && bytes <= share - has"
+        },
+        "counter_turn_ignores_owner": {
+          "function": "rtdb_budget::memory::turns::step::claim",
+          "file": "rust/crates/budget/src/memory/turns/step.rs",
+          "find": "if *held { return false; }",
+          "replace": "if *held && !empty { return false; }"
+        },
+        "counter_turn_jumps_queue": {
+          "function": "rtdb_budget::memory::turns::step::claim",
+          "file": "rust/crates/budget/src/memory/turns/step.rs",
+          "find": "if !empty && place != Some(0) { return false; }",
+          "replace": "if !empty && place == Some(1) { return false; }"
         },
         "move_charge_ignores_the_backing_of_the_source": {
           "function": "rtdb_budget::memory::transfer::move_charge",
