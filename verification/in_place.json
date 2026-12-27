@@ -118525,6 +118525,7 @@
         "rtdb_typed_memory::durable::local::family::family_step::member_motion": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::names_scope": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::needs_no_key": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::next_ordinal": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::next_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::owes_turn": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::published_issuer": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -119522,6 +119523,12 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "length >= committed && limit >= length",
           "replace": "limit >= length"
+        },
+        "family_receipt_spends_no_ordinal": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::next_ordinal",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "turns.checked_add(if dated { 3 } else { 2 })",
+          "replace": "turns.checked_add(2)"
         },
         "family_short_sealed_record": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::append_extent",

@@ -187,7 +187,9 @@ impl Journal {
         }
         for previous in head.base..head.sequence {
             let frame = Frame { kind: Kind::Turn, slot: head.slot, sequence: previous + 1, prior };
-            (image, prior) = frame.read(&mut stream, previous - head.base + 2 + u64::from(head.dated), &mut cipher, scope, Some(&image))?;
+            let ordinal = family_step::next_ordinal(head.base, previous, head.dated)
+                .ok_or_else(|| invalid("invalid family turn ordinal"))?;
+            (image, prior) = frame.read(&mut stream, ordinal, &mut cipher, scope, Some(&image))?;
         }
         require!(family_step::replay_complete(stream.limit(), prior == head.tail, image.digest() == head.image),
             "family publication disagrees with marker");
@@ -246,7 +248,8 @@ impl Journal {
                 let mut file = OpenOptions::new().append(true).open(self.directory.root.join(head.slot.name()))?;
                 let tail = Sha256::digest(&bytes).into();
                 // A stationary receipt advances only the segment ordinal.
-                let ordinal = head.sequence - head.base + 2 + u64::from(head.dated);
+                let ordinal = family_step::next_ordinal(head.base, head.sequence, head.dated)
+                    .ok_or_else(|| invalid("invalid family append ordinal"))?;
                 let end = segment::append(&mut file, head.committed, ordinal, Stamp { position: sequence, digest: tail }, &bytes)?;
                 require!(end == committed, "family append outside committed prefix");
                 let next = Head {

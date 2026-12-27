@@ -842,6 +842,37 @@ theorem receipt_barrier {base finalImage : Image} {change : Nat → Edit}
     cases retired <;> cases synced <;> cases atBase <;> cases alreadyDated <;> simp_all
   · contradiction
 
+/-- Physical addresses count the base checkpoint, the optional receipt,
+and every turn. Only turns advance the logical generation. -/
+def nextOrdinal (base prior : Nat) (dated : Bool) : Nat :=
+  prior - base + if dated then 3 else 2
+
+theorem recorded_turn_address (base : Image) (dated : Bool)
+    (committed abandoned : List (Nat → Edit)) :
+    nextOrdinal base.sequence (recover base ((committed ++ abandoned).take committed.length)).sequence dated =
+      committed.length + (if dated then 3 else 2) := by
+  rw [List.take_left, consecutive]
+  simp [nextOrdinal]
+
+theorem stationary_receipt_changes_address {base finalImage : Image} {change : Nat → Edit}
+    {retired synced atBase alreadyDated : Bool}
+    (receipt : date base change retired synced atBase alreadyDated = some finalImage)
+    (future : List (Nat → Edit)) :
+    (recover finalImage future).sequence = (recover base future).sequence ∧
+    nextOrdinal base.sequence (recover finalImage future).sequence true =
+      nextOrdinal base.sequence (recover base future).sequence false + 1 := by
+  have same := (receipt_barrier receipt).2.2.2.2
+  rw [consecutive, consecutive, same]
+  simp [nextOrdinal]
+
+theorem recorded_address_unique {base prior other : Nat} {dated earlier : Bool}
+    : (nextOrdinal base prior dated = nextOrdinal base other earlier ∧ prior = other) ↔
+      (prior = other ∧ dated = earlier) := by
+  cases dated <;> cases earlier <;> simp [nextOrdinal] <;> omega
+
+#print axioms recorded_turn_address
+#print axioms stationary_receipt_changes_address
+#print axioms recorded_address_unique
 #print axioms record_local
 #print axioms intact_record
 #print axioms stale_member

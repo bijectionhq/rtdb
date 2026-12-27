@@ -189,6 +189,19 @@ pub(super) fn record_fits(payload: u64, overhead: u64, room: u64) -> bool {
     overhead <= room && payload <= room - overhead
 }
 
+/// The checkpoint is ordinal one. A stationary receipt follows it at
+/// ordinal two. The next turn follows every committed physical frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (base <= prior && prior as int - base as int
+        + (if dated { 3 } else { 2 }) <= u64::MAX),
+    out matches Some(next) ==> next as int == prior as int - base as int
+        + (if dated { 3 } else { 2 }),
+))]
+pub(super) fn next_ordinal(base: u64, prior: u64, dated: bool) -> Option<u64> {
+    let turns = prior.checked_sub(base)?;
+    turns.checked_add(if dated { 3 } else { 2 })
+}
+
 /// The marker advances by the sealed length and the Logkeeper prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> sealed as nat + 64 <= room as nat && committed as nat + sealed as nat + 64 <= u64::MAX,
@@ -388,6 +401,11 @@ fn a_receipt_spends_suffix_bytes_even_when_no_turn_is_spent() {
     assert!(can_extend(false, 1, 1, 0));
     assert!(!can_extend(true, 1, 1, 0));
     assert!(!can_extend(false, 1, 2, 0));
+    assert_eq!(next_ordinal(12, 12, false), Some(2));
+    assert_eq!(next_ordinal(12, 12, true), Some(3));
+    assert_eq!(next_ordinal(12, 13, true), Some(4));
+    assert_eq!(next_ordinal(12, 11, false), None);
+    assert_eq!(next_ordinal(1, u64::MAX - 1, true), None);
     assert_eq!(suffix_space(20, 19, 30), None);
     assert_eq!(suffix_space(20, 51, 30), None);
     let room = suffix_space(20, 32, 86).unwrap();
