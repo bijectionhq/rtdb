@@ -1761,12 +1761,16 @@ class ProtocolsShellTests(ShellCase):
         for check, mutant in (
             ("seal.checked_batch(segment, key, &verify)", "true"),
             ("seal.in_segment(base, limit, segment, initial)", "seal.span_within(base, limit)"),
-            ("seal, SegmentGenesis::id, chain_base, verify_signature)", "seal, SegmentGenesis::id, |_| [0; 32], verify_signature)"),
         ):
             self.check_rejected_replacements(
                 "seal-evidence", "a verified predecessor seal is signed under its genesis and spans a batch of its segment",
                 check, (mutant,),
             )
+        self.check_rejected_replacements(
+            "seal-evidence", "the predecessor seal uses its genesis identity and chain seed",
+            "Self::verified_by(genesis, seal, SegmentGenesis::id, chain_base, verify_signature)",
+            ("Self::verified_by(genesis, seal, SegmentGenesis::id, |_| [0; 32], verify_signature)",),
+        )
         self.check_rejected_replacements(
             "seal-evidence", "equivocation compares seals of the same segment",
             "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",

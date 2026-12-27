@@ -4,6 +4,8 @@
     "--edition",
     "2024",
     "--no-external-by-default",
+    "--cfg",
+    "packet_cover_model",
     "--triggers-mode",
     "silent"
   ],
@@ -70,10 +72,10 @@
   ],
   "required_functions": {
     "proof::natives::Checkpoint::genesis": "verification/rtdb/dependencies/packet_cover/natives.rs",
-    "proof::path::VerifiedSeal::opens_by": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::verified_by": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::verify": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::opens_by": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
+    "proof::path::VerifiedSeal::for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
+    "proof::path::VerifiedSeal::verified_by": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
+    "proof::path::VerifiedSeal::verify": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
     "proof::selection::unique": "rust/crates/log/src/seat/selection.rs",
@@ -445,14 +447,14 @@
       "defect": "A packet opens a checkpoint without a check.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "find": "Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "function": "for_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +464,14 @@
       "defect": "The batch that a committed checkpoint names is not compared.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "find": "CheckpointEvidence::Committed { batch_seal, .. } => Some(batch_seal),\n            CheckpointEvidence::Sealed { .. } => None,",
           "replace": "CheckpointEvidence::Committed { .. } => None,\n            CheckpointEvidence::Sealed { .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "function": "opens_by",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +481,14 @@
       "defect": "A kept packet is checked against no cutoff, and not against the one of the checkpoint's header.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "find": "segment, header.base, header.last_allowed, &header.segment_key, seal",
           "replace": "segment, header.base, Lsn(u64::MAX), &header.segment_key, seal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "function": "opens_by",
           "category": "postcondition not satisfied"
         }
@@ -496,14 +498,14 @@
       "defect": "A seal is held as verified without a check.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "find": "Self::verified_by(genesis, seal, SegmentGenesis::id, chain_base, verify_signature)",
           "replace": "{ let segment = genesis.id(); Ok(Self { segment, seal: *seal }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "function": "verify",
           "category": "postcondition not satisfied"
         }
@@ -513,14 +515,14 @@
       "defect": "The cutoff of the genesis is taken for its base.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "find": "segment, genesis.base, genesis.last_allowed, &genesis.segment_key, seal",
           "replace": "segment, genesis.last_allowed, genesis.last_allowed, &genesis.segment_key, seal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "function": "verified_by",
           "category": "postcondition not satisfied"
         }
@@ -530,14 +532,14 @@
       "defect": "A seal is checked against no cutoff, and not against the one of its genesis.",
       "mutate": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "find": "segment, genesis.base, genesis.last_allowed, &genesis.segment_key, seal",
           "replace": "segment, genesis.base, Lsn(u64::MAX), &genesis.segment_key, seal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
           "function": "verified_by",
           "category": "postcondition not satisfied"
         }

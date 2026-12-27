@@ -56349,7 +56349,8 @@
       "areas_only": [
         "rust/crates/frame-evidence/src/frame_header/opening.rs",
         "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
-        "rust/crates/frame-evidence/src/frame_header/wire.rs"
+        "rust/crates/frame-evidence/src/frame_header/wire.rs",
+        "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs"
       ],
       "in_part": [
         "rust/crates/frame-evidence/src/certificate.rs",
