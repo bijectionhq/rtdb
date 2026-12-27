@@ -37194,6 +37194,7 @@
         "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::next_look": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
         "rtdb_erasure::passes::collection::withdrawal::falls_under": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::may_need": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+        "rtdb_erasure::passes::collection::withdrawal::needs_points": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::released_by_custody": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::superseded": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
@@ -37424,6 +37425,7 @@
         "rtdb_erasure::passes::erasure::taken_step::clear_to_write": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::may_take": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::needs_evidence": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "rtdb_erasure::passes::erasure::taken_step::posting_relative": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::recheck_postings": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::resolution_left": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::waits_for": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
@@ -37987,6 +37989,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
           "find": "Some(found) => found, None => true",
           "replace": "Some(found) => found, None => false"
+        },
+        "erasure_needs_points": {
+          "function": "rtdb_erasure::passes::collection::withdrawal::needs_points",
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "    !exclusive && history\n",
+          "replace": "    !exclusive || history\n"
+        },
+        "erasure_posting_relative": {
+          "function": "rtdb_erasure::passes::erasure::taken_step::posting_relative",
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "    below && !issuer\n",
+          "replace": "    below || !issuer\n"
         },
         "erasure_visit": {
           "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visit",

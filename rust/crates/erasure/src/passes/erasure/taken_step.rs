@@ -143,6 +143,12 @@ pub(super) fn may_take(members: &[Below]) -> bool {
     true
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!issuer && below)))]
+// lean-link: erase_review = RTDB.Erase.Review.PostingRelative
+pub(super) fn posting_relative(issuer: bool, below: bool) -> bool {
+    below && !issuer
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

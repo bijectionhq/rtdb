@@ -98,13 +98,7 @@ impl Collector {
         let records = EraseProgressRecords::new(store, domain);
         let mut judged = Vec::new();
         for database in plan.scope(erased.issuer).await?.into_iter().filter(|database| *database != erased.issuer) {
-            let settled = CollectionRecords::new(store).disposal_settled(database).await?.is_some();
-            let ended_roots = if !settled && self.ended(database).await? {
-                Some(self.roots_left(database).await?)
-            } else {
-                None
-            };
-            let relative = if relative_gone(settled, ended_roots) {
+            let relative = if self.relative_released(database).await? {
                 Relative::Gone
             } else if let Some(at) = erase_ledger::resolution(store, domain, database, erased.issuer, erased.position).await?.last {
                 let own = erase_ledger::entry(store, domain, database, at).await?;
@@ -120,6 +114,17 @@ impl Collector {
             judged.push(Judged { database: database.as_u128(), relative });
         }
         Ok(judged)
+    }
+
+    async fn relative_released(&self, database: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let settled = CollectionRecords::new(store).disposal_settled(database).await?.is_some();
+        let ended_roots = if !settled && self.ended(database).await? {
+            Some(self.roots_left(database).await?)
+        } else {
+            None
+        };
+        Ok(relative_gone(settled, ended_roots))
     }
 
     fn found_unnamed(&self, erased: &Erased<'_>, unnamed_files: usize) -> Anomaly {

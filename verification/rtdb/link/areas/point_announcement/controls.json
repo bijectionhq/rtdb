@@ -33,5 +33,12 @@
     "find": "        Some(whole) => whole <= at,",
     "replace": "        Some(whole) => at <= whole,",
     "theorem": "link_claims_beside"
+  },
+  {
+    "name": "change_needs_points",
+    "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "find": "ensures out == (history && !exclusive)",
+    "replace": "ensures out == (history)",
+    "theorem": "link_needs_points"
   }
 ]

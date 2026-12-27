@@ -460,5 +460,12 @@
     "find": "        member.disposed || (member.claimed && !member.retired)",
     "replace": "        member.disposed || member.claimed",
     "theorem": "link_dischargeable"
+  },
+  {
+    "name": "change_posting_relative",
+    "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "find": "ensures out == (!issuer && below)",
+    "replace": "ensures out == (below)",
+    "theorem": "link_posting_relative"
   }
 ]

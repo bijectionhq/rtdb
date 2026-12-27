@@ -43,4 +43,10 @@ theorem link_point_holds (named : Option Bool) :
 #print axioms link_answer_covers
 #print axioms link_claims_beside
 
+theorem link_needs_points (history exclusive : Bool) :
+    needs_points history exclusive ↔ RTDB.Reclaim.PointAnnouncement.NeedsPoints history exclusive := by
+  cases history <;> cases exclusive <;> simp [needs_points, RTDB.Reclaim.PointAnnouncement.NeedsPoints]
+
+#print axioms link_needs_points
+
 end RTDB.Link.point_announcement

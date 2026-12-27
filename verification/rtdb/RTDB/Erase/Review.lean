@@ -557,4 +557,7 @@ theorem a_claim_does_not_discharge_a_retired_database : ¬ (⟨true, true, false
   · exact Bool.noConfusion disposed
   · exact Bool.noConfusion live
 
+def PostingRelative (issuer below : Bool) : Prop :=
+  issuer = false ∧ below = true
+
 end RTDB.Erase.Review

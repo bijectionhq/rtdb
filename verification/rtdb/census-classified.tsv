@@ -12282,8 +12282,12 @@ rust/crates/erasure/src/passes/collection/erase_retirement.rs	late_members	shell
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	proven_births	shell	reads the evidence of each erase in order and records the first one whose passes prove a birth by review_step::is_proven
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	retire_erases	shell	runs the review and tells the metrics what review_step::telling says of it; open callee: review_in_order (this file)
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	retirement_waits	shell	reads the waiting entry and warns where the pending retirements call it overdue
-rust/crates/erasure/src/passes/collection/family_points.rs	claimed	shell	Refreshes cached claims via answer_holds and passes each root read or damaged catalog to point_holds, propagating other errors
-rust/crates/erasure/src/passes/collection/family_points.rs	recovery_claims	shell	Lists announcements after the register in descending root order and asks can_claim and whole_root_copy before retaining each arrival
+rust/crates/erasure/src/passes/collection/family_points.rs	claimed	shell	Refreshes claims under answer_holds before reading the cached roots.
+rust/crates/erasure/src/passes/collection/family_points.rs	claimed_by_roots	shell	Feeds catalog answers and cached gaps to point_holds and propagates other failures.
+rust/crates/erasure/src/passes/collection/family_points.rs	outlives_points	shell	Consults needs_points, claimed and withdrawal::step, withdrawing each selected member once before refreshing its claims.
+rust/crates/erasure/src/passes/collection/family_points.rs	point_urgency	shell	Caches the first waits_for_collection answer and reports an urgent point still held by custody.
+rust/crates/erasure/src/passes/collection/family_points.rs	read_announcements	shell	Walks announced roots newest first under can_claim, retaining pending arrivals and the first complete copy.
+rust/crates/erasure/src/passes/collection/family_points.rs	recovery_claims	shell	Reads the register and checks final retirement before looking up announcements.
 rust/crates/erasure/src/passes/collection/family_points.rs	roots	shell	unions arriving roots with the complete point by full root identity
 rust/crates/erasure/src/passes/collection/family_points.rs	whole_root_copy	shell	reads fresh bytes and checks stored identity and recovery history
 rust/crates/erasure/src/passes/collection/family_points.rs	withdraw_member_points	shell	withdraws the uncovered inventory and reports loss of the last complete point
@@ -12486,6 +12490,8 @@ rust/crates/erasure/src/passes/erasure/ended_issuer.rs	end_searches	shell	Reads 
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	erase_among_relatives	shell	reads members, end, mark and lineage of the issuer, any of which ends the visit, and gives the rest to erase_over
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	found_unnamed	shell	Reports the positive count from by_shared_search as an audit incident and a typed refusal
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	nothing_left_of	shell	Gathers the final issuer evidence for issuer_is_over and re-reads the scope after the checked walk for nothing_left
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	relative_released	shell	Supplies settlement and final root observations to relative_gone without opening settled databases.
+rust/crates/erasure/src/passes/erasure/ended_issuer.rs	relatives_searched	shell	Reads the issuer scope and feeds each relative to relative_gone, by_own_entry or by_shared_search, raising reported misses.
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	roots_left	shell	Reads the retained roots and listing for roots_remain and propagates both read failures
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	current_root	shell	Opens the newest catalog before reading the lineage masks and builds the read head with those masks under deadline-copies
 rust/crates/erasure/src/passes/erasure/expiry_names.rs	expiry_table_names	shell	reads an expiry table page by page and asks has_ended_row of the rows that may_reach admits
@@ -12701,10 +12707,16 @@ rust/crates/erasure/src/passes/erasure/plan.rs	unposted_tables	shell	thin erasur
 rust/crates/erasure/src/passes/erasure/plan.rs	unresolved_issuer	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	unseen_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	view_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	fork_edges	shell	Projects declared loss predecessors and non-loss fork attempts from each lineage reading.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	fork_parent	shell	Joins an edge without a rooted child to the parent selected by in_subtree.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	members	shell	Reads edges before the fresh member scope and hands rooted and unborn observations to waiters.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	named	shell	Limits diagnostic output to 32 member identifiers without changing the wait set
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	of	shell	Projects issuer, resolution and part addresses into a set using the same owes_no_resolution decision as the ledger review
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	require_nobody	shell	Reads the current members and maps clear_to_write to success or ERASE_MEMBER_UNRESOLVED
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	rooted	shell	For each posting_relative reads end and unit table evidence and asks needs_evidence before shown.
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	shown	shell	Reads one member image and feeds each named resolution or typed retirement through resolution_left and all_shown, propagating other failures
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	unborn	shell	Resolves pending child identities and reads the restore links of in-scope parents for children absent from the member reading.
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	waiters	shell	Returns the databases selected by waits_for when may_take rejects the complete reading.
 rust/crates/erasure/src/passes/erasure/retractions.rs	add	shell	Folds section and backfill generations through oldest_generation and root caps through newest_cap, deduplicating identical views. ViewVersions appends only nonempty maps to the existential scan.
 rust/crates/erasure/src/passes/erasure/retractions.rs	named_beside	shell	Scans each eligible section and calls section_error for every failed read. The page-successors law binds the KeyPunctured projection and decode failure path
 rust/crates/erasure/src/passes/erasure/retractions.rs	names	shell	Projects the slice and exact IID, time, version and ordinal to starts_at, hidden and means_one_commit with a page-successors control on mark equality

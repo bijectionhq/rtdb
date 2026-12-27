@@ -46,8 +46,16 @@ impl<'a> PostingWait<'a> {
     /// of the parent names, and a fork resolves the erase before it writes a version of its own.
     pub(super) async fn members(&self) -> Result<BTreeSet<Uuid>> {
         if self.erases.is_empty() { return Ok(BTreeSet::new()); }
-        let store = self.collector.storage.store().as_ref();
         let plan = ErasePlan::over(&self.collector.storage);
+        let (replaced, attempts) = self.fork_edges(&plan).await?;
+        let members = plan.members(self.issuer, &plan.scope(self.issuer).await?).await?;
+        let mut standing = self.rooted(&members, &replaced).await?;
+        self.unborn(&members, attempts, &mut standing)?;
+        Ok(Self::waiters(standing))
+    }
+
+    async fn fork_edges(&self, plan: &ErasePlan<'_>) -> Result<(BTreeSet<Uuid>, Vec<(Uuid, String)>)> {
+        let store = self.collector.storage.store().as_ref();
         let (mut replaced, mut attempts) = (BTreeSet::new(), Vec::new());
         for database in plan.scope(self.issuer).await? {
             let recorded = lineage::lineage(store, database).await?;
@@ -55,23 +63,38 @@ impl<'a> PostingWait<'a> {
             replaced.extend(recorded.born_of.filter(|birth| birth.birth == Birth::DeclaredLoss).map(|birth| birth.database));
             attempts.extend(recorded.edges.into_iter().filter(|(_, edge)| !edge.loss).map(|(child, _)| (database, child)));
         }
-        let members = plan.members(self.issuer, &plan.scope(self.issuer).await?).await?;
+        Ok((replaced, attempts))
+    }
+
+    async fn rooted(&self, members: &[Member], replaced: &BTreeSet<Uuid>) -> Result<BTreeMap<Uuid, Below>> {
         let mut standing = BTreeMap::new();
-        for member in members.iter().filter(|member| member.database != self.issuer && in_subtree(self.family, member)) {
+        for member in members.iter().filter(|member| super::taken_step::posting_relative(member.database == self.issuer, in_subtree(self.family, member))) {
             let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;
             let unposted = !member.catalog.table_catalog().tables().keys().any(is_units);
             let resolved = needs_evidence(ended, unposted, member.owing) && self.shown(member).await?;
             standing.insert(member.database, Below::Rooted(Standing { ended, resolved, unposted }));
         }
+        Ok(standing)
+    }
+
+    fn unborn(&self, members: &[Member], attempts: Vec<(Uuid, String)>, standing: &mut BTreeMap<Uuid, Below>) -> Result<()> {
         for (parent, child) in attempts {
             let child = Uuid::parse_str(&child).map_err(|_| super::corrupt("A fork edge names no database"))?;
-            if members.iter().any(|member| member.database == child) { continue; }
-            let Some(parent) = members.iter().find(|member| member.database == parent && in_subtree(self.family, member)) else { continue };
+            let Some(parent) = self.fork_parent(members, parent, child) else { continue };
             let parent_restored = self.collector.storage.open_head(&parent.catalog)?.is_some_and(|image| image.restore_links().next().is_some());
             standing.insert(child, Below::Unborn { parent_restored });
         }
-        if may_take(&standing.values().copied().collect::<Vec<_>>()) { return Ok(BTreeSet::new()); }
-        Ok(standing.into_iter().filter(|(_, member)| waits_for(*member)).map(|(database, _)| database).collect())
+        Ok(())
+    }
+
+    fn fork_parent<'m>(&self, members: &'m [Member], parent: Uuid, child: Uuid) -> Option<&'m Member> {
+        if members.iter().any(|member| member.database == child) { return None; }
+        members.iter().find(|member| member.database == parent && in_subtree(self.family, member))
+    }
+
+    fn waiters(standing: BTreeMap<Uuid, Below>) -> BTreeSet<Uuid> {
+        if may_take(&standing.values().copied().collect::<Vec<_>>()) { return BTreeSet::new(); }
+        standing.into_iter().filter(|(_, member)| waits_for(*member)).map(|(database, _)| database).collect()
     }
 
     /// Whether the newest root of `member` shows each of the erases resolved. An erase leaves the ledger only after every

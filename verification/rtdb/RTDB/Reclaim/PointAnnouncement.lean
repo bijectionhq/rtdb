@@ -187,4 +187,7 @@ theorem listing_before_asking_hides_the_point :
       replaced.newest reread = 0 ∧ replaced.newest asked = 1 :=
   ⟨0, 1, 2, 3, by decide, by decide, by decide, by decide, by decide⟩
 
+def NeedsPoints (history exclusive : Bool) : Prop :=
+  history = true ∧ exclusive = false
+
 end RTDB.Reclaim.PointAnnouncement

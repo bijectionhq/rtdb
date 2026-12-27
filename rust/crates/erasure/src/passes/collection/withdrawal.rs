@@ -75,6 +75,12 @@ pub(super) fn step(late: bool, waits: bool, released: bool, claimed: bool) -> St
     if claimed { Step::Withdraw } else { Step::Collect }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (history && !exclusive)))]
+// lean-link: point_announcement = RTDB.Reclaim.PointAnnouncement.NeedsPoints
+pub(super) fn needs_points(history: bool, exclusive: bool) -> bool {
+    !exclusive && history
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

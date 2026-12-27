@@ -65,7 +65,9 @@ impl Reclamation<'_> {
     ///
     /// Ask this last, because it withdraws the claim where an erase is near its deadline and the custodian let the point go.
     pub(super) async fn outlives_points(&self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<bool> {
-        if !self.storage.store().has_recovery_history() || rtdb_unit_store::unit_name::exclusive_database(key).is_some() {
+        if !super::withdrawal::needs_points(
+            self.storage.store().has_recovery_history(), rtdb_unit_store::unit_name::exclusive_database(key).is_some(),
+        ) {
             return Ok(true);
         }
         // A database that ended is not restored, so its points claim nothing.
@@ -73,14 +75,7 @@ impl Reclamation<'_> {
             .filter_map(|(&member, &newest)| Some((member, newest?))).collect();
         for (member, newest) in members {
             while self.claimed(&mut family.points, &family.probes, (member, newest), key).await? {
-                let late = match family.points.late {
-                    Some(late) => late,
-                    None => {
-                        let waits = Collector::over(self.storage, self.time.clone()).waits_for_collection(db).await?;
-                        if matches!(waits, Some(true)) && !released_by_custody(member.as_u128()) { warn_held(member); }
-                        *family.points.late.insert(waits == Some(true))
-                    }
-                };
+                let late = self.point_urgency(&mut family.points, db, member).await?;
                 // A point is withdrawn once. One that still claims the object after that is left to the next pass.
                 let released = released_by_custody(member.as_u128());
                 if step(late, true, released, true) != Step::Withdraw || !family.points.withdrawn.insert(member) { return Ok(false); }
@@ -91,6 +86,14 @@ impl Reclamation<'_> {
         Ok(true)
     }
 
+    async fn point_urgency(&self, points: &mut FamilyPoints, db: Uuid, member: Uuid) -> Result<bool> {
+        if let Some(late) = points.late { return Ok(late); }
+        let waits = Collector::over(self.storage, self.time.clone()).waits_for_collection(db).await?;
+        let late = waits == Some(true);
+        if late && !released_by_custody(member.as_u128()) { warn_held(member); }
+        Ok(*points.late.insert(late))
+    }
+
     /// Whether a point of `member` claims `key`. `newest` is the newest root of the reading that found no reader of it.
     async fn claimed(
         &self, points: &mut FamilyPoints, probes: &BranchProbes<'_>, (member, newest): (Uuid, RegisteredRoot), key: &ObjectKey,
@@ -99,6 +102,12 @@ impl Reclamation<'_> {
             let claims = self.recovery_claims(member).await?;
             points.claims.insert(member, (claims.newest.map_or(newest, |read| read.max(newest)), claims.roots()));
         }
+        Self::claimed_by_roots(points, probes, member, key).await
+    }
+
+    async fn claimed_by_roots(
+        points: &mut FamilyPoints, probes: &BranchProbes<'_>, member: Uuid, key: &ObjectKey,
+    ) -> Result<bool> {
         for &(at, digest) in points.claims.get(&member).into_iter().flat_map(|(_, roots)| roots) {
             let root = (member, at, digest);
             let named = if points.unread.contains(&root) {
@@ -128,6 +137,12 @@ impl Reclamation<'_> {
         if !store.has_recovery_history() { return Ok(claims); }
         claims.newest = records.read_root_register(db).await?.and_then(|register| register.root_published().max());
         if claims.newest.is_none() || records.has_final_retirement(db).await? { return Ok(claims); }
+        self.read_announcements(db, &mut claims).await?;
+        Ok(claims)
+    }
+
+    async fn read_announcements(&self, db: Uuid, claims: &mut RecoveryClaims) -> Result<()> {
+        let store = self.storage.store();
         let mut roots = Vec::new();
         // Every object that was ever sent has an admission. The copy of a settled one was withdrawn before it settled.
         for key in store.unsettled_names(&durable_roots::roots_prefix_key(db)?).await? {
@@ -144,7 +159,7 @@ impl Reclamation<'_> {
                 None => { claims.arriving.insert(root); }
             }
         }
-        Ok(claims)
+        Ok(())
     }
 
     /// The root object `key` as the recovery history holds it, where it is whole in both regions. It is sent last, so the

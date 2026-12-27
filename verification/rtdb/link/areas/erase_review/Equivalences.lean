@@ -469,4 +469,10 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db â†
 #print axioms link_claim_ready_spec
 #print axioms link_dischargeable
 
+theorem link_posting_relative (issuer below : Bool) :
+    posting_relative issuer below â†” RTDB.Erase.Review.PostingRelative issuer below := by
+  cases issuer <;> cases below <;> simp [posting_relative, RTDB.Erase.Review.PostingRelative]
+
+#print axioms link_posting_relative
+
 end RTDB.Link.erase_review
