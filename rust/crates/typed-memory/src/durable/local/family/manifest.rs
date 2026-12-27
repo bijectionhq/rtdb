@@ -6,6 +6,7 @@ use rtdb_value::{codec::{CanonicalCodec, Committed}, framing::Framing};
 
 use crate::durable::stored::FamilyRecordHeader;
 
+use crate::memory::family::image::SnapshotEntries;
 use super::{FamilySet, FamilyWriters, FamilyMetadata, FamilyState, Id, Members, MemoryDatabase, Opening, Roster, delta, family_step, invalid, journal::IMAGE_LIMIT};
 
 #[path = "manifest_step.rs"]
@@ -143,7 +144,7 @@ impl Image {
         Ok(())
     }
 
-    fn history(&mut self, db: &MemoryDatabase, previous: Option<&Self>) -> io::Result<()> {
+    fn history(&mut self, db: &MemoryDatabase, previous: Option<&Self>, detached: Option<&SnapshotEntries>) -> io::Result<()> {
         let cut = db.cut();
         let id = cut.basis.database_id();
         let floor = db.retained_floor().0;
@@ -152,7 +153,11 @@ impl Image {
         // Only a member in the installed roster has a reusable baseline.
         // An unsuccessful first installation can leave a private candidate
         // with tracked positions but no predecessor in this directory.
-        if previous.is_some_and(|old| old.get(&key(CONTROL, id, 0)).is_some()) {
+        if let Some(entries) = detached {
+            for (at, present) in entries.edits(db) {
+                if present { self.cut(db, at)?; } else { self.edit(key(CUT, id, at), None); }
+            }
+        } else if previous.is_some_and(|old| old.get(&key(CONTROL, id, 0)).is_some()) {
             let dirty = db.journal_edits().map_err(io::Error::other)?
                 .ok_or_else(|| invalid("family member lacks a publication baseline"))?;
             for &at in &dirty { self.cut(db, at)?; }
@@ -168,6 +173,13 @@ impl Image {
 
     pub(super) fn capture<A: FamilyWriters>(
         families: &FamilySet<A>, members: &[&MemoryDatabase], metadata: &FamilyMetadata, previous: Option<&Self>,
+    ) -> io::Result<Self> {
+        Self::capture_members(families, members, metadata, previous, None)
+    }
+
+    pub(super) fn capture_members<A: FamilyWriters>(
+        families: &FamilySet<A>, members: &[&MemoryDatabase], metadata: &FamilyMetadata, previous: Option<&Self>,
+        detached: Option<&BTreeMap<Id, SnapshotEntries>>,
     ) -> io::Result<Self> {
         let keys: Opening = members.iter().map(|db| db.family_opening()).collect();
         require!(family_step::roster_is_whole(members.len(), keys.len(), families.len()), "incomplete family roster");
@@ -187,7 +199,10 @@ impl Image {
             require!(keys.contains_key(&id), "host evidence outside roster");
             image.edit(key(HOST, id, at), update.clone());
         }
-        for db in members { image.history(db, previous)?; }
+        for db in members {
+            let entries = detached.and_then(|prior| prior.get(&db.cut().basis.database_id()));
+            image.history(db, previous, entries)?;
+        }
         // The candidate is complete. Charge its final extent, after
         // tombstones and replacements, before touching the journal.
         image.admit(IMAGE_LIMIT)?;

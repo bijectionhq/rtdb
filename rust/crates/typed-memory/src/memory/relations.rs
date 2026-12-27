@@ -1,0 +1,452 @@
+//! Passive relational reads over one frozen head.
+//! A plan contains only key relationships. Every execution binds fresh places,
+//! literals and projections, never estimates taken from protected rows.
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex, Weak},
+};
+
+use rtdb_typed::{
+    errors::INVALID_PREDICATE,
+    filter::{Filter, Predicate, ValidSelect},
+    model::{Row, TableName},
+    query::{
+        AggregateFold, Answer, GroupFragment, LiveRows, Measure, Projection, Query, Shape,
+        equijoin::{Fold, JoinedRow, KeyEquality, MaterializedRight, Mode, SIDE_LIMIT},
+        join_chain::{self, Relationship, TupleColumn},
+        join_traversal::{JoinConsumer, JoinTraversal, StepPartner, TraversalAction, TraversalPlan, TraversalStepSpec},
+        tuple_expr::ScalarExpr,
+        tuple_predicate::TuplePredicate,
+    },
+    read::Admission,
+    workspace::{Account, Hold, HoldAdmission, checked_add_bytes, checked_fields_bytes, checked_mul_bytes},
+};
+use rtdb_value::{
+    coord::TimedCut,
+    error::{Anomaly, Result},
+    labels::{LabelScope, ReaderScope},
+};
+
+use super::{MemoryDatabase, purge};
+
+fn invalid(detail: &'static str) -> Anomaly {
+    Anomaly::from_code(INVALID_PREDICATE, detail)
+}
+
+/// A key on an earlier relation matched to a field of the next relation.
+/// Ordinal zero is the first source. Right sides receive ordinals one through seven.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Equality {
+    pub left: TupleColumn,
+    pub right: String,
+}
+
+#[derive(Clone)]
+pub struct Plan {
+    keys: Vec<Equality>,
+    order: Vec<usize>,
+}
+
+impl Plan {
+    pub fn new(keys: Vec<Equality>) -> Result<Self> {
+        let edges: Vec<_> =
+            keys.iter().map(|key| Relationship { from: key.left.relation, mode: Mode::Inner, unique: false }).collect();
+        let order = if edges.is_empty() { Vec::new() } else { join_chain::order(&edges)? };
+        Ok(Self { keys, order })
+    }
+
+    pub fn keys(&self) -> &[Equality] {
+        &self.keys
+    }
+}
+
+/// Complete authorized detail materialization, without an externally writable
+/// coverage bit. Only a frozen head in the same erasure family may reuse it.
+pub struct Detail {
+    table: TableName,
+    family: Weak<Mutex<purge::Family>>,
+    epoch: usize,
+    cut: TimedCut,
+    places: BTreeSet<Vec<u8>>,
+    rows: Vec<Row>,
+    _hold: Hold,
+}
+
+pub enum Source<'a> {
+    Table(TableName),
+    /// A scan over the contents of this view, never an assertion of table coverage.
+    View(&'a Detail),
+}
+
+pub struct Scan<'a> {
+    pub source: Source<'a>,
+    pub filter: Option<Filter>,
+    pub columns: BTreeSet<String>,
+}
+
+/// The empty place set explicitly selects no rows. It must never become
+/// the every-place predicate of a raw typed read.
+pub struct Statement<'a> {
+    database: &'a MemoryDatabase,
+    scope: ReaderScope,
+    places: BTreeSet<Vec<u8>>,
+    epoch: usize,
+    account: Account,
+}
+
+impl MemoryDatabase {
+    /// The caller supplies the authorized places. No authority is inferred from a plan or view.
+    pub fn statement(&self, places: BTreeSet<Vec<u8>>, account: Account) -> Statement<'_> {
+        Statement {
+            scope: ReaderScope::scoped(LabelScope { read: places.clone(), write: BTreeSet::new() }),
+            database: self,
+            places,
+            epoch: self.erasures.lock().expect("memory erase ledger").erase_epoch(),
+            account,
+        }
+    }
+}
+
+impl Statement<'_> {
+    fn current(&self) -> Result<()> {
+        if self.database.erasures.lock().expect("memory erase ledger").erase_epoch() != self.epoch {
+            return Err(invalid("Erasure changed during a relational read"));
+        }
+        Ok(())
+    }
+
+    pub async fn detail(self, table: TableName, filter: Option<Filter>) -> Result<Detail> {
+        let mut rows = Vec::new();
+        let mut hold = self.account.empty_hold();
+        self.read(table.clone(), filter, Projection::All, usize::MAX, |page, lease| {
+            hold.try_absorb(lease)?;
+            rows.extend(page);
+            Ok(())
+        })
+        .await?;
+        self.current()?;
+        Ok(Detail {
+            table,
+            family: Arc::downgrade(&self.database.erasures),
+            epoch: self.epoch,
+            cut: self.database.cut(),
+            places: self.places,
+            rows,
+            _hold: hold,
+        })
+    }
+
+    async fn read(
+        &self,
+        table: TableName,
+        filter: Option<Filter>,
+        project: Projection,
+        mut left: usize,
+        mut visit: impl FnMut(Vec<Row>, Hold) -> Result<()>,
+    ) -> Result<()> {
+        if self.places.is_empty() {
+            return Ok(());
+        }
+        let predicate = Predicate {
+            table,
+            places: self.places.clone(),
+            families: BTreeSet::new(),
+            valid: ValidSelect::All,
+            filter,
+        };
+        let cut = self.database.cut();
+        let mut after = None;
+        while left > 0 {
+            let shape = Shape::Rows {
+                project: project.clone(),
+                order: Vec::new(),
+                limit: left.min(SIDE_LIMIT) as u32,
+                after: after.clone(),
+            };
+            let query = Query { predicate: predicate.clone(), shape, staged: Default::default(), section_after: None };
+            let available = self.account.remaining();
+            let page = self
+                .database
+                .read_bounded(
+                    &[query],
+                    Some(cut.basis.position()),
+                    &self.scope,
+                    usize::try_from(available).unwrap_or(usize::MAX),
+                    Some(available),
+                    cut.system_time,
+                    None,
+                )
+                .await
+                .map_err(|refusal| refusal.reason)?;
+            if self.database.admit_read(&page)?.cut() != cut {
+                return Err(invalid("Relational read crossed cuts"));
+            }
+            let answer = page.result.answers.into_iter().next().ok_or_else(|| invalid("Missing row answer"))?;
+            let Answer::Rows { rows: batch, resume } = answer.answer else {
+                return Err(invalid("Expected row page"));
+            };
+            left = left.checked_sub(batch.len()).ok_or_else(|| invalid("Row page exceeded the requested prefix"))?;
+            let mut rows = Vec::new();
+            let mut hold = self.account.empty_hold();
+            for (row, _) in batch {
+                hold.grow(row.held_bytes() as u64)?;
+                rows.push(row);
+            }
+            visit(rows, hold)?;
+            if resume.is_none() {
+                break;
+            }
+            if resume == after {
+                return Err(invalid("Row continuation failed to advance"));
+            }
+            after = resume;
+        }
+        Ok(())
+    }
+
+    async fn input(
+        &self,
+        scan: Scan<'_>,
+        limit: usize,
+        mut visit: impl FnMut(Vec<JoinedRow>, Hold) -> Result<()>,
+    ) -> Result<()> {
+        let Scan { source, filter, columns } = scan;
+        match source {
+            Source::Table(table) => {
+                self.read(table, filter, Projection::Columns(columns), limit, |rows, hold| {
+                    visit(rows.into_iter().map(|row| row.columns).collect(), hold)
+                })
+                .await
+            }
+            Source::View(view) => {
+                if view.cut != self.database.cut()
+                    || view.epoch != self.epoch
+                    || view.places != self.places
+                    || !view.family.ptr_eq(&Arc::downgrade(&self.database.erasures))
+                {
+                    return Err(invalid("A detail view requires its own live cut and authorized places"));
+                }
+                if self.places.is_empty() {
+                    return Ok(());
+                }
+                let definition = self
+                    .database
+                    .state
+                    .definitions
+                    .get(&view.table)
+                    .ok_or_else(|| invalid("Missing detail view definition"))?;
+                if let Some(residual) = &filter {
+                    residual.check(&definition.def).map_err(|_| invalid("Invalid detail view residual"))?;
+                }
+                if columns.iter().any(|name| definition.def.readable_type(name).is_none()) {
+                    return Err(invalid("Invalid detail view projection"));
+                }
+                let mut selected = Vec::new();
+                let mut hold = self.account.empty_hold();
+                for row in view.rows.iter().filter(|row| filter.as_ref().is_none_or(|f| f.matches(row))).take(limit) {
+                    hold.grow(row.held_bytes() as u64)?;
+                    selected.push(
+                        row.columns
+                            .iter()
+                            .filter(|(name, _)| columns.contains(*name))
+                            .map(|(name, v)| (name.clone(), v.clone()))
+                            .collect(),
+                    );
+                    if selected.len() == SIDE_LIMIT {
+                        visit(std::mem::take(&mut selected), hold)?;
+                        hold = self.account.empty_hold();
+                    }
+                }
+                if !selected.is_empty() {
+                    visit(selected, hold)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The prefix applies to a single input in typed id order only.
+    /// Joined fields use the stable ordinals of `join_chain::column`.
+    pub async fn execute(self, plan: &Plan, scans: Vec<Scan<'_>>, prefix: Option<usize>) -> Result<Rows> {
+        let mut result = Rows { rows: Vec::new(), budget: self.account.scoped_admission() };
+        let mut output = Output { right: plan.order.last().map(|i| i + 1), sink: Sink::Rows(&mut result.rows) };
+        self.drive(plan, scans, prefix, &mut output, &mut result.budget).await?;
+        Ok(result)
+    }
+
+    /// Fold across pages and terminal pairs without retaining the joined product.
+    /// Key and measure names follow the same qualification as row results.
+    pub async fn aggregate(
+        self,
+        plan: &Plan,
+        scans: Vec<Scan<'_>>,
+        keys: &[String],
+        measures: &[Measure],
+    ) -> Result<Groups> {
+        let mut budget = self.account.scoped_admission();
+        let mut fold = AggregateFold::new(keys, measures);
+        let mut output = Output { right: plan.order.last().map(|i| i + 1), sink: Sink::Groups(&mut fold) };
+        self.drive(plan, scans, None, &mut output, &mut budget).await?;
+        Ok(Groups { groups: fold.finish_fragment(), _budget: budget })
+    }
+
+    async fn drive(
+        self,
+        plan: &Plan,
+        scans: Vec<Scan<'_>>,
+        prefix: Option<usize>,
+        output: &mut impl JoinConsumer,
+        budget: &mut impl Admission,
+    ) -> Result<()> {
+        if scans.len() != plan.keys.len() + 1 || (prefix.is_some() && !plan.keys.is_empty()) {
+            return Err(invalid("Invalid relational scan count or prefix"));
+        }
+        for (step, key) in plan.keys.iter().enumerate() {
+            if !scans.get(key.left.relation).is_some_and(|s| s.columns.contains(&key.left.field))
+                || !scans.get(step + 1).is_some_and(|s| s.columns.contains(&key.right))
+            {
+                return Err(invalid("The join columns must be projected"));
+            }
+        }
+        let mut scans = scans.into_iter();
+        let base = scans.next().ok_or_else(|| invalid("Missing base relation"))?;
+        let mut right_budget = self.account.scoped_admission();
+        let mut partners = Vec::new();
+        for (scan, key) in scans.zip(&plan.keys) {
+            let mut rows = Vec::new();
+            let mut held = self.account.empty_hold();
+            self.input(scan, usize::MAX, |window, lease| {
+                held.try_absorb(lease)?;
+                rows.extend(window);
+                Ok(())
+            })
+            .await?;
+            partners.push(MaterializedRight::new(
+                rows,
+                &[ScalarExpr::Column(key.right.clone())],
+                &|_| None,
+                KeyEquality::Standard,
+                usize::MAX,
+                &mut right_budget,
+            )?);
+        }
+        let expressions: Vec<_> = plan.keys.iter().map(|key| ScalarExpr::Column(key.left.clone())).collect();
+        let stages = vec![TuplePredicate::All(Vec::new()); expressions.len() + 1];
+        let mut steps = Vec::new();
+        for &step in &plan.order {
+            let key = expressions.get(step).ok_or_else(|| invalid("Missing join column"))?;
+            let partner = partners.get(step).ok_or_else(|| invalid("Missing join partner"))?;
+            steps.push(TraversalStepSpec {
+                step,
+                mode: Mode::Inner,
+                left_exprs: std::slice::from_ref(key),
+                equality: KeyEquality::Standard,
+                require_present: None,
+                on_predicate: None,
+                partner: StepPartner::Materialized(partner),
+            });
+        }
+        let traversal = TraversalPlan { steps, stages: &stages };
+        self.input(base, prefix.unwrap_or(usize::MAX), |window, held| {
+            let mut active =
+                JoinTraversal::<()>::open(window, held, traversal.clone(), &|_| None, self.account.clone())?;
+            loop {
+                match active.advance(output, budget)? {
+                    TraversalAction::Done => break,
+                    TraversalAction::Progress(_) => continue,
+                    TraversalAction::ReadBatch { .. }
+                    | TraversalAction::ReadRun { .. }
+                    | TraversalAction::OverBound => return Err(invalid("Unexpected materialized join action")),
+                }
+            }
+            Ok(())
+        })
+        .await?;
+        self.current()
+    }
+}
+
+fn row_bytes(row: &JoinedRow) -> Result<u64> {
+    checked_add_bytes(size_of::<JoinedRow>() as u64, checked_fields_bytes(row)?)
+}
+
+pub struct Rows {
+    rows: Vec<JoinedRow>,
+    budget: HoldAdmission,
+}
+
+impl Rows {
+    pub fn rows(&self) -> &[JoinedRow] {
+        &self.rows
+    }
+
+    /// Preserve the original funding across host expression filtering.
+    pub fn retain(&mut self, keep: impl FnMut(&JoinedRow) -> bool) {
+        self.rows.retain(keep);
+    }
+
+    pub fn aggregate(mut self, keys: &[String], measures: &[Measure]) -> Result<Groups> {
+        let mut fold = AggregateFold::new(keys, measures);
+        for row in &self.rows {
+            fold.push_repeated(row, LiveRows::ONE, &mut self.budget)?;
+        }
+        Ok(Groups { groups: fold.finish_fragment(), _budget: self.budget })
+    }
+}
+
+pub struct Groups {
+    groups: Vec<GroupFragment>,
+    _budget: HoldAdmission,
+}
+
+impl Groups {
+    pub fn groups(&self) -> &[GroupFragment] {
+        &self.groups
+    }
+}
+
+enum Sink<'a, 'b> {
+    Rows(&'a mut Vec<JoinedRow>),
+    Groups(&'a mut AggregateFold<'b>),
+}
+
+struct Output<'a, 'b> {
+    sink: Sink<'a, 'b>,
+    right: Option<usize>,
+}
+
+impl JoinConsumer for Output<'_, '_> {
+    fn accept(&mut self, left: &JoinedRow, right: Option<&JoinedRow>, budget: &mut impl Admission) -> Result<Fold<()>> {
+        if self.right.is_none()
+            && right.is_none()
+            && let Sink::Groups(fold) = &mut self.sink
+        {
+            fold.push_repeated(left, LiveRows::ONE, budget)?;
+            return Ok(Fold::Folded(()));
+        }
+        let mut bytes = row_bytes(left)?;
+        let partner = match (self.right, right) {
+            (Some(index), Some(row)) => {
+                let prefix = checked_mul_bytes(row.len() as u64, join_chain::column(index, "").len() as u64)?;
+                bytes = checked_add_bytes(bytes, checked_add_bytes(checked_fields_bytes(row)?, prefix)?)?;
+                Some((index, row))
+            }
+            (None, None) => None,
+            _ => return Err(invalid("Missing inner join partner")),
+        };
+        budget.charge(bytes)?;
+        let mut tuple = left.clone();
+        if let Some((index, row)) = partner {
+            tuple.extend(row.iter().map(|(name, value)| (join_chain::column(index, name), value.clone())));
+        }
+        match &mut self.sink {
+            Sink::Rows(rows) => rows.push(tuple),
+            Sink::Groups(fold) => {
+                fold.push_repeated(&tuple, LiveRows::ONE, budget)?;
+                drop(tuple);
+                budget.release(bytes);
+            }
+        }
+        Ok(Fold::Folded(()))
+    }
+}

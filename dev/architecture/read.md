@@ -11,6 +11,21 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Embedded relational statements
+
+[Statement](../../rust/crates/typed-memory/src/memory/relations.rs) owns a passive execution over a borrowed database head with an explicit authorized set of places.
+Its caller binds names, computes authority and chooses which result to present.
+A [join order](../../rust/crates/typed/src/query/join_chain.rs) is reusable because it contains only key relationships, independent of literals and protected statistics.
+The statement admits each typed id-ordered page and uses its remaining operator headroom as the page ceiling.
+A retained detail view carries its original places, erasure family, epoch and cut.
+The caller establishes predicate implication before choosing a filtered view as its source.
+[JoinTraversal](../../rust/crates/typed/src/query/join_traversal.rs) holds the materialized partners and walks bounded base windows.
+Group requests consume terminal pairs directly without retaining the product.
+If the caller has a residual expression, it can first filter funded rows and then use the same aggregate fold.
+A [shared account](../../rust/crates/typed/src/workspace.rs) funds the retained relational state until the answer drops.
+The caller separately funds presentation and materializations retained beyond a statement.
+These results provide no watch observation or replicated certificate.
+
 ## Admission of projected answers
 
 [Series admission](../../rust/crates/typed/src/query/series_admission.rs) shares selection, cursor parsing and the exclusive sample endpoint with execution.

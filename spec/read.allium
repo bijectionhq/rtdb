@@ -1,4 +1,14 @@
 -- allium: 3
+-- An embedded relational statement reads the frozen head under exactly its authorized places.
+-- An empty authorized set returns no rows and never expands to an every-place read.
+-- A detail view is reusable only at its source cut, erasure family and epoch, and identical places.
+-- Every input page admits that cut and an erasure-epoch change refuses the whole statement.
+-- A single-source prefix counts selected rows in typed id order after filtering and before pagination by the caller.
+-- The inner equality plan joins at most seven earlier-to-later edges with SQL null semantics and preserves multiplicity.
+-- Physical order is independent of undisclosed cardinalities.
+-- All retained input pages, joined tuples and aggregate groups share a statement account.
+-- Exhaustion or an incomplete traversal returns no prefix as a complete answer.
+-- Group fragments preserve integer sums across pages and allow the caller to choose overflow presentation.
 -- The same instant-series selector governs execution and admission of the delivered page.
 -- A continuation has one digest, place, series id and instant and agrees with any incoming digest and the final returned sample.
 -- The last representable sample has no finite upper endpoint.
@@ -3131,3 +3141,7 @@ entity ReadWithEpoch {
 -- A deposed writer refuses it. What it had replayed answers only for a cut that the answer names, and a live feed waiting there ends.
 -- Linearizable head reads confirm and capture their head in a single round, bounded reads reuse their admitted head, and delivery family checks verify durable lineage masks without repeating a floor read.
 -- Flushed `sys.definitions` memos and compact `PointDirectory` cache entries bind to live `DecodedLease`s and cache fill generation so key destruction, lease expiry, unit invalidation, or cache clears force re-verification against storage.
+
+-- A memory admission proves coordinate agreement and live token possession at the issuer.
+-- A ready local disk writer may additionally attest that this read names a cut retained on its durable line.
+-- Neither of these local receipts authenticates answer contents or establishes keeper replication.

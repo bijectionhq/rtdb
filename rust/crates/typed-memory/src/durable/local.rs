@@ -117,6 +117,31 @@ enum Storage {
     Durable { journal: DurableSession<File>, directory: Locked },
 }
 
+/// Admission by a ready, locked durable writer. The read can be historical.
+/// This does not certify the returned rows or imply replication.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DurableRead(crate::memory::AdmittedRead);
+
+impl DurableRead {
+    pub fn cut(self) -> TimedCut { self.0.cut() }
+}
+
+/// Neither local form can substitute for a verified replicated certificate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalRead {
+    Memory(crate::memory::AdmittedRead),
+    Durable(DurableRead),
+}
+
+impl LocalRead {
+    pub fn cut(self) -> TimedCut {
+        match self {
+            Self::Memory(read) => read.cut(),
+            Self::Durable(read) => read.cut(),
+        }
+    }
+}
+
 /// An isolated writer. Each durable turn journals only its incremental effects.
 /// Explicit checkpoints keep all retained history and retire the covered WAL.
 /// A failed barrier leaves the outcome uncertain and requires a fresh open.
@@ -200,9 +225,12 @@ impl LocalDatabase {
     }
 
     /// Recheck a read under the live writer, including its private cut token.
-    pub fn admit_read(&self, read: &MemoryRead) -> io::Result<Result<TimedCut, Anomaly>> {
+    pub fn admit_read(&self, read: &MemoryRead) -> io::Result<Result<LocalRead, Anomaly>> {
         self.ready()?;
-        Ok(self.database().admit_read(read))
+        Ok(self.database().admit_read(read).map(|admitted| match &self.storage {
+            Storage::Memory(_) => LocalRead::Memory(admitted),
+            Storage::Durable { .. } => LocalRead::Durable(DurableRead(admitted)),
+        }))
     }
 
     /// Read at a retained cut and keep any recorded answers for later guards.
@@ -943,6 +971,9 @@ mod tests {
             )).is_err());
             drop(writer.end_group()?);
             let page = complete(db.read_with_options(&queries, None, &scope, 1 << 20, inline, Timestamp(2), None))?.unwrap();
+            assert!(matches!(db.admit_read(&page)?.unwrap(), LocalRead::Durable(receipt) if receipt.cut() == page.cut));
+            let detached = db.snapshot()?;
+            assert_eq!(detached.admit_read(&page).unwrap().cut(), page.cut);
             assert!(page.recorded_answers.is_empty());
             assert_eq!(fs::metadata(path.join("wal"))?.len(), 0);
             let page = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2), None))?.unwrap();

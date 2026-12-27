@@ -87,6 +87,16 @@ mod purge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purge_step;
 mod reads;
+
+/// A retained local coordinate authenticated by the issuing memory engine.
+/// Detached snapshots can issue this, never a durable or keeper receipt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AdmittedRead(TimedCut);
+
+impl AdmittedRead {
+    pub fn cut(self) -> TimedCut { self.0 }
+}
+pub mod relations;
 mod points;
 mod retention;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

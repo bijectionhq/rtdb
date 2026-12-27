@@ -8,7 +8,7 @@ use historical_cut_step as step;
 
 use crate::{
     certificate::{Invalid, OpenedFrame},
-    frame_header::{FrameCoordinates, FrameStream},
+    frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderCommitment},
     lineage::{Birth, ForkOrigin, ForkedBirth},
     writer_evidence::{VerifiedBatch, WriterSegment, genesis_chain},
 };
@@ -37,16 +37,81 @@ pub struct Frame<'a> {
     pub siblings: &'a [[u8; 32]],
 }
 
+/// A logical version can differ from its physical slot after an import.
+/// Only a newly issued restore must open the successor's first singleton.
+/// An archived marker may have been resealed in a different batch.
+pub enum ReceiptAt {
+    Version(u64),
+    Position(u64),
+    IssuedRestore(u64),
+}
+
 impl Frame<'_> {
     fn open(&self, scope: Scope<'_>) -> Result<OpenedFrame, Invalid> {
         if !step::frame_in_scope(self.segment.cell() == scope.cell, self.batch.database() == scope.database) {
             return Err(Invalid::Identity);
         }
+        self.placed()
+    }
+
+    fn placed(&self) -> Result<OpenedFrame, Invalid> {
         let opened = self.segment.open_frame(self.batch, self.header, self.record_leaf, self.index, self.siblings)?;
         if !step::stands_in_batch(self.batch.previous_end(), self.index, opened.at, self.batch.end()) {
             return Err(Invalid::Seal);
         }
         Ok(opened)
+    }
+
+    /// The caller admits the writer and its scope. Here the authenticated
+    /// path, logical coordinates and kind of control record must agree.
+    pub fn receipt(&self, requested: ReceiptAt) -> Result<OpenedFrame, Invalid> {
+        let frame = self.placed()?;
+        let singleton = step::is_birth_batch(
+            self.segment.starts_with(self.batch), self.batch.end(), self.segment.first_position(),
+        ) && self.index == 0;
+        let address = frame.header.coordinates().map_err(|_| Invalid::Malformed)?;
+        let restore = match &frame.header {
+            FrameHeader::Genesis { birth, .. } => {
+                if !singleton || birth.database().0 != frame.database || frame.database == [0; 16] {
+                    return Err(Invalid::Identity);
+                }
+                match birth {
+                    Birth::Created { writer_epoch, .. } => {
+                        if !self.segment.is_create() || writer_epoch.0 == 0 || address != FrameCoordinates::default() {
+                            return Err(Invalid::Identity);
+                        }
+                    }
+                    Birth::Forked(_) => {
+                        let fork = recorded_fork(&frame, self.segment.is_create())?;
+                        let parent = match fork.origin() {
+                            ForkOrigin::Branch { from } => from.cut.basis.database_id(),
+                            ForkOrigin::SucceedsLoss { lost, .. } => lost.0,
+                        };
+                        if parent == [0; 16] || parent == frame.database
+                            || fork.point().is_some_and(|point| point.cut.basis.database_id() == frame.database)
+                        {
+                            return Err(Invalid::Identity);
+                        }
+                    }
+                }
+                false
+            }
+            FrameHeader::Continuing(next) => {
+                let restore = matches!(next.commitment, Some(HeaderCommitment::Restore(_)));
+                if restore && (!matches!(next.time, ContinuingTime::Untimed) || address.stream != FrameStream::Home) {
+                    return Err(Invalid::Malformed);
+                }
+                restore
+            }
+            FrameHeader::Extension { .. } => return Err(Invalid::Malformed),
+        };
+        let matches = match requested {
+            ReceiptAt::Version(version) => version > 0 && frame.version == version,
+            ReceiptAt::Position(at) => frame.at == at,
+            ReceiptAt::IssuedRestore(at) => restore && singleton && frame.at == at,
+        };
+        if !matches { return Err(Invalid::Seal); }
+        Ok(frame)
     }
 }
 

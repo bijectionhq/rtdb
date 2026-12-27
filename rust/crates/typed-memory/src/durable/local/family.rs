@@ -34,6 +34,66 @@ type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
 
+/// A passive codec for a registered family inside an authenticated host WAL.
+/// The host owns the append decision, authentication and crash barrier.
+/// Each segment begins with a checkpoint. Later decisions carry just the
+/// native record edits and a commitment to both ends of the transition.
+/// No call here establishes file retirement or writer exclusion.
+#[derive(Default)]
+pub struct ManagedCheckpoint(Option<Detached>);
+
+struct Detached {
+    image: Image,
+    entries: BTreeMap<Id, crate::memory::family::image::SnapshotEntries>,
+}
+
+impl Detached {
+    fn new<'a>(image: Image, members: impl IntoIterator<Item = &'a MemoryDatabase>) -> Self {
+        let entries = members.into_iter().map(|db| {
+            (db.cut().basis.database_id(), crate::memory::family::image::SnapshotEntries::capture(db))
+        }).collect();
+        Self { image, entries }
+    }
+}
+
+impl ManagedCheckpoint {
+    /// Stage against the last committed checkpoint. Install the returned
+    /// successor only when its enclosing record is durable.
+    pub fn stage<'a>(
+        &self, families: &FamilySet<Registered>, members: impl IntoIterator<Item = &'a MemoryDatabase>,
+        projection: Vec<u8>,
+    ) -> io::Result<(Self, Vec<u8>)> {
+        let members: Vec<_> = members.into_iter().collect();
+        let metadata = FamilyMetadata::changes(families, projection, BTreeMap::new());
+        let prior = self.0.as_ref();
+        let image = Image::capture_members(families, &members, &metadata, prior.map(|p| &p.image), prior.map(|p| &p.entries))?;
+        let mut bytes = Vec::new();
+        if let Some(before) = prior { bytes.extend_from_slice(&before.image.digest()); }
+        bytes.extend_from_slice(&image.digest());
+        let records = match prior {
+            Some(before) => image.changes(&before.image),
+            None => image.checkpoint(),
+        };
+        bytes.extend_from_slice(&records);
+        Ok((Self(Some(Detached::new(image, members))), bytes))
+    }
+
+    /// Validate the complete family before releasing the host attachment.
+    pub fn reopen(&self, bytes: &[u8]) -> io::Result<(Self, FamilyState<Registered>)> {
+        let prior = self.0.as_ref().map(|p| &p.image);
+        let bytes = match prior {
+            Some(before) => bytes.strip_prefix(&before.digest()[..]).ok_or_else(|| invalid("wrong family predecessor"))?,
+            None => bytes,
+        };
+        let (expected, records) = bytes.split_first_chunk::<32>().ok_or_else(|| invalid("short family commitment"))?;
+        let image = Image::read(records, prior)?;
+        require!(&image.digest() == expected, "wrong family commitment");
+        let state = image.restore::<Registered>()?;
+        require!(state.timeline.is_empty(), "unexpected detached timeline");
+        Ok((Self(Some(Detached::new(image, state.members.values()))), state))
+    }
+}
+
 /// The installation's current directory and explicit edits to its
 /// per-position evidence. Omitted keys inherit their predecessor. Retiring
 /// a member also retires every host record under that member's identity.
@@ -688,6 +748,24 @@ impl LocalFamily {
 mod tests {
     use crate::memory::family::{Families, ManagedFamilies};
     use super::*;
+
+    #[test]
+    fn detached_records_require_the_correct_family_predecessor() -> io::Result<()> {
+        let mut family = ManagedFamilies::default();
+        let db = MemoryDatabase::create([1; 16], [2; 32]);
+        family.register_root(&db, None).unwrap();
+        let empty = ManagedCheckpoint::default();
+        let (base, first) = empty.stage(&family, [&db], vec![1])?;
+        let (_, edit) = base.stage(&family, [&db], vec![2])?;
+        let (prior, recovered) = empty.reopen(&first)?;
+        assert_eq!(recovered.metadata, vec![1]);
+        let (after, recovered) = prior.reopen(&edit)?;
+        assert_eq!(recovered.metadata, vec![2]);
+        assert!(after.reopen(&edit).is_err());
+        assert!(empty.reopen(&edit).is_err());
+        assert!(prior.reopen(&edit[..edit.len() - 1]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn registered_members_cannot_reopen_or_rebind_as_standalone() -> io::Result<()> {

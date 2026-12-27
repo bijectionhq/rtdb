@@ -16,6 +16,7 @@ mod decided_submits;
 mod erased_everywhere;
 mod keyed_lane_law;
 mod pending_due;
+mod relational_reads;
 mod stepped_pages;
 
 fn complete<F: Future>(future: F) -> F::Output {
@@ -3020,7 +3021,7 @@ fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
     let read = complete(db.read(&[count, query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     assert!(matches!(&read.result.answers[1].answer, Answer::Fused { page, .. } if page.rows.len() == 1));
     assert_eq!(read.evidence, CutEvidence::Embedded { cut: read.cut });
-    assert_eq!(db.admit_read(&read).unwrap(), read.cut);
+    assert_eq!(db.admit_read(&read).unwrap().cut(), read.cut);
     let mut state = ClientState::default();
     let verdict = judge(&read.evidence, [1; 16], read.cut.basis.position(), &Selection::default(), &ReadKind::Head, &mut state, None);
     assert_eq!(verdict, Ok(Verdict::Embedded { cut: read.cut }));

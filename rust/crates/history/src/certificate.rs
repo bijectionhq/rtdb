@@ -1654,6 +1654,12 @@ mod tests {
             let opened = writer.open_frame(&batch, &encoded, leaf, 0, &[]).unwrap();
             assert_eq!((opened.database, opened.at, opened.version), (database, at.0, version));
             assert_eq!(opened.header, frame.opening.header);
+            use crate::historical_cut::{Frame, ReceiptAt};
+            let receipt = Frame { segment: &writer, batch: &batch, header: &encoded, record_leaf: leaf, index: 0, siblings: &[] };
+            assert_eq!(receipt.receipt(ReceiptAt::Version(version)).unwrap(), opened);
+            assert_eq!(receipt.receipt(ReceiptAt::Position(at.0)).unwrap(), opened);
+            assert!(receipt.receipt(ReceiptAt::Version(version - 1)).is_err());
+            assert!(receipt.receipt(ReceiptAt::IssuedRestore(at.0)).is_err());
             assert_eq!(frame.open(), Ok(opened), "both verifiers open the birth record at its own version");
             assert_eq!(single_log(&frame, database, version), Ok(at.0));
             assert_eq!(single_log(&frame, database, version - 1), Err(Invalid::SingleLog));

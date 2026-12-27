@@ -1,4 +1,8 @@
 -- allium: 3
+-- A writer receipt places its authenticated leaf within the signed span and matches the requested version or physical slot.
+-- A birth opens the database's first singleton with ordinary or certified import coordinates.
+-- A new Restore receipt opens an untimed home marker alone at the successor's start.
+-- Historical reads allow a resealed marker and still bind its physical slot.
 -- A pool reader samples before asking for the routes and present state of every database it wants.
 -- Only a selected page continuing the held position may replace it.
 -- An interrupted exchange can resume there, but lost history, expiry or a rejected position requires another sample and baseline.
@@ -37,6 +41,15 @@
 -- Its physical creation version is the newest input version and cannot exceed the raised floor.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
+
+-- A portable sealed-row archive starts with a unique-key base and binds every subsequent decision, including empty commits, in consecutive sequence and nondecreasing recorded time.
+-- Reframing the same sealed edits into complete linked segments preserves the absolute commit digest.
+-- A requested sequence must be retained exactly and a requested time within coverage selects the last tied decision, including across segments and checkpoints.
+-- Replay checks the entire containing segment even for an interior target and exact clone pins bind sequence, time and digest.
+-- A denied overwrite still shadows its predecessor and only the last version of a key can survive the current erasure mask.
+-- Every new base reinstates the exact tip of a nonempty epoch and retirement honors all pinned earlier cuts.
+-- The caller authenticates the index, the erasure mask and the exported stream's completeness and holds the keys.
+-- An archive projection confers no writer authority and cannot replace a typed database's installation evidence.
 
 -- Regrouping the same ordered decoded records preserves material failure and the receipt fold.
 -- Each transaction retains its operation list, including an empty list, while a control contributes no transaction.
@@ -1934,3 +1947,18 @@ invariant AlignedBirth {
 -- Reopening a family restores every surviving direct fork hold at the inherited
 -- cut, preserving the child's later witness. The first terminal cut bounds sealed
 -- reads and later fork selection even if an inherited purge advances the head.
+
+-- A scoped replication history admits only complete owner-authorized committed releases.
+-- Suppressed turns consume no sequence and disclose no cursor movement.
+-- Resumption matches scope, sequence and retained cut exactly.
+-- An ahead, foreign or mismatched retained cursor is refused.
+-- Collection, an explicit checkpoint or retirement requires a fresh authorized baseline for an older cursor.
+-- Retirement drops every retained effect before publishing its new cut.
+-- A complete population may skip intermediate releases only with an exact predecessor and unchanged scope.
+-- Its release sequence strictly advances and its cut cannot regress under the owner-supplied ordering.
+-- A first population has neither an installed head nor a predecessor.
+
+-- A detached registered checkpoint commits the native family roster, control records, exact retained cuts and opaque host projection together.
+-- A later edit requires the previous manifest commitment and the reconstructed successor must match the new commitment.
+-- A missing cut is a deletion, including on replacement with another branch at the same position.
+-- Detached recovery has no authority to fence writers or date a physical retirement.

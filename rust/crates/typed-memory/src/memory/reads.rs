@@ -31,7 +31,7 @@ impl MemoryDatabase {
     /// Local issuance binds the database, position and exact timestamp,
     /// including the placeholder at genesis. This does not sign answer bytes
     /// or establish replicated durability.
-    pub fn admit_read(&self, read: &MemoryRead) -> Result<TimedCut> {
+    pub fn admit_read(&self, read: &MemoryRead) -> Result<AdmittedRead> {
         use rtdb_history::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
         let position = read.cut.basis.position();
         let verdict = judge(&read.evidence, self.id, position, &Selection::default(), &ReadKind::Head,
@@ -40,7 +40,7 @@ impl MemoryDatabase {
         if read.cut != cut || !self.admits_stamp(cut) { return Err(ReadCutToken::invalid()); }
         let time = TokenSealer::new(self.id).open::<ReadCutToken>(position, &self.key, &read.cut_token)?;
         if time.as_slice() != cut.system_time.0.to_be_bytes() { return Err(ReadCutToken::invalid()); }
-        Ok(cut)
+        Ok(AdmittedRead(cut))
     }
 
     /// Plan a bounded multiway join order directly against cut-consistent snapshot

@@ -4,6 +4,21 @@ The [base persisted-family carrier freeze](history-codec-baseline.md) records th
 
 Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
+## Portable row archives
+
+The passive [archive index](../../rust/crates/history/src/archive.rs) binds absolute sequence, time and cut digest, including when a checkpoint repeats its predecessor's cut.
+The [portable archive](../../rust/crates/typed-memory/src/durable/archive.rs) accepts complete sealed rows and ordered changes and reads or writes immutable SHA-256 objects through the caller's media port.
+It writes tagged binary bases and commits with fixed-width little-endian lengths and limits each object to 256 MiB.
+Physical segments use the decision journal with the prior object as seed.
+The logical chain starts at the initial base digest and advances once per ordered commit, independently of physical segmentation.
+Resolve opens at most one segment, including the suffix after an interior cut.
+Replay requires the selected base and all intervening segments, folds overwrites before filtering denied units, and exposes rows only after the caller supplies the current denial predicate.
+A new checkpoint omits denied units while retaining the source cut.
+The caller authenticates the index, publishes candidate changes conditionally, supplies all live pins, and applies clearance and custody at release.
+This is a portable projection of an admitted row stream.
+Its source must provide complete commits and subject assignments.
+Reopening a local database directory still requires its typed recovery records, and a hosted restore still requires its authenticated history.
+
 ## Fenced checkpoints
 
 [VerifiedFence](../../rust/crates/history/src/fence_evidence.rs) binds a canonical sealed checkpoint to the expected database, cut, chain and cell and verifies its quorum under the supplied identities.
@@ -534,3 +549,19 @@ A probe borrows that state exclusively across the caller's route exchange.
 Cancelling the exchange leaves the observations due.
 The caller supplies interests, timing and authorized route reads.
 The server owns the head sweeps and the keeper history, as [Control Plane](control-plane.md) describes.
+
+### Host journals and writer receipts
+
+A host that already owns a single-writer encrypted journal can use `ManagedCheckpoint` for its registered database family.
+The first decision captures a manifest.
+Later decisions encode changed cuts, retire missing cuts and bind host metadata to the same transition.
+The manifest uses the family directory's 128 MiB limit.
+The encoder compares weak references to immutable retained entries, so a detached replacement can change a cut even at the same position.
+The host authenticates the segment and publishes the staged successor after its file barrier.
+Only the directory owner can attest a physical removal.
+
+`historical_cut::Frame::receipt` verifies the position of a writer opening and the placement of singleton births and newly issued restore markers.
+The caller still admits a writer for its cell and applies pool policy.
+A portable archived marker can be resealed.
+A memory read admission proves local coordinates, while a durable local admission additionally requires a ready disk writer.
+Neither is a keeper certificate.

@@ -1,0 +1,334 @@
+//! Passive history index for portable, sealed row archives.
+//! The caller authenticates the index and supplies current erasure evidence.
+//! A cut names one logical version independent of physical segment boundaries.
+use serde::{Deserialize, Serialize};
+
+pub type Digest = [u8; 32];
+pub type RowKey = [u8; 32];
+pub type SubjectId = [u8; 32];
+
+/// A row depends on a single opaque erasure unit. The owner chooses its
+/// policy label and the protected representation of the value.
+#[derive(Eq, PartialEq, Serialize, Deserialize)]
+pub struct Row<L, V> {
+    pub key: RowKey,
+    pub subject_id: SubjectId,
+    pub label: L,
+    pub value: V,
+}
+
+#[derive(Eq, PartialEq, Serialize, Deserialize)]
+pub enum Mutation<R> {
+    Put(R),
+    Delete(RowKey),
+}
+
+#[derive(Eq, PartialEq, Serialize, Deserialize)]
+pub struct Commit<R> {
+    pub timestamp_us: u64,
+    pub commit_seq: u64,
+    pub changes: Vec<Mutation<R>>,
+}
+
+impl<L, V> Commit<Row<L, V>> {
+    pub fn protect<T, P, E>(
+        self,
+        mut seal: impl FnMut(Row<L, V>) -> Result<Option<(T, P)>, E>,
+    ) -> Result<Commit<Row<T, P>>, E> {
+        Ok(Commit {
+            timestamp_us: self.timestamp_us,
+            commit_seq: self.commit_seq,
+            changes: self
+                .changes
+                .into_iter()
+                .map(|edit| edit.protect(&mut seal))
+                .collect::<Result<_, E>>()?,
+        })
+    }
+}
+
+impl<L, V> Mutation<Row<L, V>> {
+    /// An overwrite denied during sealing must shadow the previous row.
+    pub fn protect<T, P, E>(
+        self,
+        seal: impl FnOnce(Row<L, V>) -> Result<Option<(T, P)>, E>,
+    ) -> Result<Mutation<Row<T, P>>, E> {
+        Ok(match self {
+            Self::Delete(key) => Mutation::Delete(key),
+            Self::Put(row) => {
+                let key = row.key;
+                let subject_id = row.subject_id;
+                match seal(row)? {
+                    Some((label, value)) => Mutation::Put(Row {
+                        key,
+                        subject_id,
+                        label,
+                        value,
+                    }),
+                    None => Mutation::Delete(key),
+                }
+            }
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    InvalidHistory,
+    OutsideArchive,
+    Corrupt,
+    Pinned,
+    TooLarge,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "archive refusal {self:?}")
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchivePoint {
+    pub timestamp_us: u64,
+    pub commit_seq: u64,
+    pub cut_digest: Digest,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexEntry {
+    pub point: ArchivePoint,
+    pub first_timestamp_us: u64,
+    pub object_digest: Digest,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum RestoreTarget {
+    TimestampUs(u64),
+    CommitSeq(u64),
+}
+
+impl RestoreTarget {
+    pub fn includes(self, point: ArchivePoint) -> bool {
+        match self {
+            Self::TimestampUs(time) => point.timestamp_us <= time,
+            Self::CommitSeq(seq) => point.commit_seq <= seq,
+        }
+    }
+
+    fn past(self, point: ArchivePoint) -> bool {
+        match self {
+            Self::TimestampUs(time) => time > point.timestamp_us,
+            Self::CommitSeq(seq) => seq > point.commit_seq,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Epoch {
+    previous: Option<Digest>,
+    base: IndexEntry,
+    segments: Vec<IndexEntry>,
+}
+
+impl Epoch {
+    fn tip(&self) -> IndexEntry {
+        self.segments.last().copied().unwrap_or(self.base)
+    }
+
+    fn follows(prior: IndexEntry, entry: IndexEntry) -> bool {
+        entry.point.commit_seq > prior.point.commit_seq
+            && entry.first_timestamp_us >= prior.point.timestamp_us
+            && entry.first_timestamp_us <= entry.point.timestamp_us
+    }
+}
+
+/// A nonempty ordered index. Every checkpoint repeats the exact preceding
+/// cut. Retirement can leave the first checkpoint's predecessor unavailable.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(try_from = "Vec<Epoch>")]
+pub struct ArchiveIndex(Vec<Epoch>);
+
+impl TryFrom<Vec<Epoch>> for ArchiveIndex {
+    type Error = Refusal;
+
+    fn try_from(epochs: Vec<Epoch>) -> Result<Self, Self::Error> {
+        let mut last: Option<&Epoch> = None;
+        for epoch in &epochs {
+            if epoch.base.first_timestamp_us != epoch.base.point.timestamp_us
+                || (epoch.previous.is_none() && epoch.base.point.cut_digest != epoch.base.object_digest)
+                || last.is_some_and(|prior| {
+                    prior.segments.is_empty()
+                        || epoch.previous != Some(prior.tip().object_digest)
+                        || epoch.base.point != prior.tip().point
+                })
+            {
+                return Err(Refusal::Corrupt);
+            }
+            let mut prior = epoch.base;
+            for &entry in &epoch.segments {
+                if !Epoch::follows(prior, entry) {
+                    return Err(Refusal::Corrupt);
+                }
+                prior = entry;
+            }
+            last = Some(epoch);
+        }
+        last.ok_or(Refusal::Corrupt)?;
+        Ok(Self(epochs))
+    }
+}
+
+/// Only the last segment may need a partial opening, even for tied times.
+pub struct Selection<'a> {
+    pub previous: Option<Digest>,
+    pub base: IndexEntry,
+    pub complete: &'a [IndexEntry],
+    pub partial: Option<IndexEntry>,
+}
+
+impl ArchiveIndex {
+    pub fn start(timestamp_us: u64, commit_seq: u64, object_digest: Digest) -> Self {
+        let point = ArchivePoint {
+            timestamp_us,
+            commit_seq,
+            cut_digest: object_digest,
+        };
+        let base = IndexEntry {
+            point,
+            first_timestamp_us: point.timestamp_us,
+            object_digest,
+        };
+        Self(vec![Epoch {
+            previous: None,
+            base,
+            segments: Vec::new(),
+        }])
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = &IndexEntry> {
+        self.0
+            .iter()
+            .flat_map(|epoch| std::iter::once(&epoch.base).chain(epoch.segments.iter()))
+    }
+
+    pub fn tip(&self) -> Result<IndexEntry, Refusal> {
+        self.0.last().map(Epoch::tip).ok_or(Refusal::Corrupt)
+    }
+
+    pub fn append(&mut self, segment: IndexEntry) -> Result<(), Refusal> {
+        let epoch = self.0.last_mut().ok_or(Refusal::Corrupt)?;
+        if !Epoch::follows(epoch.tip(), segment) {
+            return Err(Refusal::InvalidHistory);
+        }
+        epoch.segments.push(segment);
+        Ok(())
+    }
+
+    pub fn checkpoint_tip(&self) -> Result<IndexEntry, Refusal> {
+        self.0
+            .last()
+            .and_then(|epoch| epoch.segments.last())
+            .copied()
+            .ok_or(Refusal::InvalidHistory)
+    }
+
+    pub fn checkpoint(&mut self, prior: IndexEntry, object_digest: Digest) -> Result<IndexEntry, Refusal> {
+        if self.checkpoint_tip()? != prior {
+            return Err(Refusal::InvalidHistory);
+        }
+        let base = IndexEntry {
+            point: prior.point,
+            first_timestamp_us: prior.point.timestamp_us,
+            object_digest,
+        };
+        self.0.push(Epoch {
+            previous: Some(prior.object_digest),
+            base,
+            segments: Vec::new(),
+        });
+        Ok(base)
+    }
+
+    pub fn retire_before<'a>(
+        &mut self,
+        base_seq: u64,
+        mut pins: impl Iterator<Item = &'a ArchivePoint>,
+    ) -> Result<(), Refusal> {
+        if pins.any(|point| point.commit_seq < base_seq) {
+            return Err(Refusal::Pinned);
+        }
+        let at = self
+            .0
+            .iter()
+            .position(|epoch| epoch.base.point.commit_seq == base_seq)
+            .ok_or(Refusal::InvalidHistory)?;
+        self.0.drain(..at);
+        Ok(())
+    }
+
+    pub fn select(&self, target: RestoreTarget) -> Result<Selection<'_>, Refusal> {
+        if target.past(self.tip()?.point) {
+            return Err(Refusal::OutsideArchive);
+        }
+        let count = self.0.partition_point(|epoch| target.includes(epoch.base.point));
+        let epoch = count
+            .checked_sub(1)
+            .and_then(|i| self.0.get(i))
+            .ok_or(Refusal::OutsideArchive)?;
+        let n = epoch.segments.partition_point(|entry| target.includes(entry.point));
+        let (complete, rest) = epoch.segments.split_at_checked(n).ok_or(Refusal::Corrupt)?;
+        let prior = complete.last().copied().unwrap_or(epoch.base);
+        let partial = rest.first().copied().filter(|next| match target {
+            RestoreTarget::TimestampUs(time) => time >= next.first_timestamp_us,
+            RestoreTarget::CommitSeq(seq) => seq > prior.point.commit_seq,
+        });
+        Ok(Selection {
+            previous: epoch.previous,
+            base: epoch.base,
+            complete,
+            partial,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decoding_rejects_empty_unordered_and_unlinked_epochs() -> Result<(), Box<dyn std::error::Error>> {
+        let mut index = ArchiveIndex::start(4, 20, [1; 32]);
+        let entry = IndexEntry {
+            first_timestamp_us: 4,
+            object_digest: [2; 32],
+            point: ArchivePoint {
+                timestamp_us: 5,
+                commit_seq: 22,
+                cut_digest: [3; 32],
+            },
+        };
+        index.append(entry)?;
+        let base = index.checkpoint(entry, [4; 32])?;
+        let bytes = serde_json::to_vec(&index)?;
+        assert_eq!(serde_json::from_slice::<ArchiveIndex>(&bytes)?.tip()?, base);
+        assert!(serde_json::from_str::<ArchiveIndex>("[]").is_err());
+        let mut unlinked = index.clone();
+        unlinked.0.last_mut().ok_or(Refusal::Corrupt)?.previous = None;
+        assert!(serde_json::from_slice::<ArchiveIndex>(&serde_json::to_vec(&unlinked)?).is_err());
+        index
+            .0
+            .first_mut()
+            .ok_or(Refusal::Corrupt)?
+            .segments
+            .first_mut()
+            .ok_or(Refusal::Corrupt)?
+            .first_timestamp_us = 2;
+        assert!(serde_json::from_slice::<ArchiveIndex>(&serde_json::to_vec(&index)?).is_err());
+        Ok(())
+    }
+}

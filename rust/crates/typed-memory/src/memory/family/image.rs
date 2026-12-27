@@ -362,3 +362,23 @@ impl<A: FamilyWriters> FamilySet<A> {
         Ok((index, members))
     }
 }
+
+/// Identity of immutable entries in a detached snapshot. Weak references
+/// cannot keep a retired cut alive or match a reused allocation.
+#[derive(Default)]
+pub(crate) struct SnapshotEntries(BTreeMap<u64, std::sync::Weak<super::super::Entry>>);
+
+impl SnapshotEntries {
+    pub(crate) fn capture(db: &MemoryDatabase) -> Self {
+        Self(db.history.iter().map(|(&at, entry)| (at, std::sync::Arc::downgrade(entry))).collect())
+    }
+
+    pub(crate) fn edits(&self, db: &MemoryDatabase) -> impl Iterator<Item = (u64, bool)> {
+        let retired = self.0.keys().filter(|at| !db.history.contains_key(*at)).map(|&at| (at, false));
+        let changed = db.history.iter().filter_map(|(&at, entry)| {
+            let same = self.0.get(&at).is_some_and(|prior| prior.ptr_eq(&std::sync::Arc::downgrade(entry)));
+            (!same).then_some((at, true))
+        });
+        retired.chain(changed)
+    }
+}
