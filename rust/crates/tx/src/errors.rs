@@ -1,5 +1,8 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod errors_w36_step;
+
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, UnsupportedKind, NotFoundKind};
 
 pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Conflict(ConflictKind::Conflict));
@@ -80,12 +83,9 @@ pub fn staged_binding_closed(location: crate::anchors::StageBindingLocation, uni
 
 /// The binding reference that [`staged_binding_closed`] refused. The refusal of a unit that a row carries names none.
 pub fn staged_binding_location(error: &Anomaly) -> Option<crate::anchors::StageBindingLocation> {
-    error.erased_unit()?;
-    let coordinate = |key| u32::try_from(error.context.get(key)?.as_u64()?).ok();
-    Some(crate::anchors::StageBindingLocation {
-        mutation_ordinal: coordinate("mutation-ordinal")?,
-        binding_ref_index: coordinate("binding-ref-index")?,
-    })
+    let stated = |key| errors_w36_step::ordinal(error.context.get(key)?.as_u64()?);
+    errors_w36_step::reference(error.erased_unit().is_some(), stated("mutation-ordinal"), stated("binding-ref-index"))
+        .map(|(mutation_ordinal, binding_ref_index)| crate::anchors::StageBindingLocation { mutation_ordinal, binding_ref_index })
 }
 /// A submission that yields to an earlier live reservation whose footprint its decision would change (SHARD-v2 R40, K1): it holds
 /// no effect and is ordered after that turn ends or lapses, at the instant its context names. Retryable.

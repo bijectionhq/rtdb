@@ -10,6 +10,9 @@
 
 use logkeeper_contract::{AcceptedPage, BatchSeal, Checkpoint, Digest32, Lsn, PlainBatch, Predecessor, SegmentId, SegmentRef, Tail};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod consumed_w36_step;
+use consumed_w36_step::{Below, below_segment};
 use super::PacketSettlement;
 pub use super::packet_end::{ConsumedTo, ImageEnd};
 use crate::seat::Stand;
@@ -50,19 +53,25 @@ impl ImageEnd {
     }
 }
 
+/// What the genesis of `segment` says stands below it, where `tail` holds the segments the seat rolled through.
+fn stands_on<'a>(segment: &SegmentRef, tail: &'a [SegmentRef]) -> Below<&'a SegmentRef, (SegmentId, Digest32)> {
+    match &segment.genesis.predecessor {
+        Predecessor::Segment { id, base, end, chain, .. } => below_segment(
+            tail.iter().find(|before| super::image_end::follow_empty(base.0, end.0, id.0, before.id.0)), (*id, *chain),
+        ),
+        Predecessor::Checkpoint(checkpoint) => Below::End((checkpoint.genesis().id(), checkpoint.chain)),
+        Predecessor::Empty | Predecessor::Root { .. } => Below::Nothing,
+    }
+}
+
 /// Where the records below a seat's segment end. The empty segments the seat rolled through hold none.
 fn below(stand: &Stand) -> Option<(SegmentId, Digest32)> {
     let mut segment = &stand.segment;
     for _ in 0..=stand.tail.len() {
-        match &segment.genesis.predecessor {
-            Predecessor::Segment { id, base, end, chain, .. } => {
-                match stand.tail.iter().find(|before| super::image_end::follow_empty(base.0, end.0, id.0, before.id.0)) {
-                    Some(before) => segment = before,
-                    None => return Some((*id, *chain)),
-                }
-            }
-            Predecessor::Checkpoint(checkpoint) => return Some((checkpoint.genesis().id(), checkpoint.chain)),
-            Predecessor::Empty | Predecessor::Root { .. } => return None,
+        match stands_on(segment, &stand.tail) {
+            Below::Empty(before) => segment = before,
+            Below::End(end) => return Some(end),
+            Below::Nothing => return None,
         }
     }
     None

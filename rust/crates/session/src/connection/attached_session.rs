@@ -4,6 +4,9 @@ use parking_lot::Mutex;
 use rtdb_value::error::Result;
 use tokio::time::Instant;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod attached_session_step;
+
 /// How long a connection waits for its attachment to reopen.
 pub const REOPEN_WAIT: Duration = Duration::from_secs(10);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
@@ -24,11 +27,8 @@ impl<A, P> AttachedSession<A, P> {
     /// Shares the new attachment across the session once it continues this placement.
     pub fn attachment(&self, current: Option<Arc<A>>, continues: impl FnOnce(&A, &Arc<P>) -> bool) -> Weak<A> {
         let mut attachment = self.attachment.lock();
-        if let Some(current) = current
-            && continues(&current, &self.token)
-        {
-            *attachment = Arc::downgrade(&current);
-        }
+        let continuing = current.filter(|current| continues(current, &self.token));
+        *attachment = attached_session_step::shared(continuing.as_ref().map(Arc::downgrade), attachment.clone());
         attachment.clone()
     }
 

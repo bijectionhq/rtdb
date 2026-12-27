@@ -14,6 +14,9 @@ use rtdb_value::{coord::{SuspensionFence, Version}, error::Result, timestamp::Ti
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod floor_step;
 use floor_step::{fence_retired, fenced_lane, holds_opening, kept_floor, lowest_lane, need_births, past_opening, search_opening, window_lane};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retention_w36_step;
+use retention_w36_step::{FloorTime, floor_time, held_from};
 
 /// The version whose state stands at `moment`, and its recorded time, which the floor is compared with. A moment that a restore
 /// undid shows the state that the restore kept.
@@ -105,11 +108,12 @@ impl RetentionSnapshot {
         Ok(lowest_lane(held, decided.map(|decided| decided.0), &births).map(Version))
     }
 
-    pub(crate) async fn project(
+    /// The first version that stays readable by its time: past the window, unless a live pin or the lane still reads there.
+    async fn readable_from(
         &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
-    ) -> Result<RestorableFloor> {
+    ) -> Result<u64> {
         let head = &self.head;
-        let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
+        let lane_time = lane.map(|(_, time)| Timestamp(held_from(time.map(|time| time.0))));
         let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).chain(lane_time).min();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(through, window, oldest_pin);
@@ -118,6 +122,14 @@ impl RetentionSnapshot {
             first_surviving_version_at_or_after(head, &self.buffers, time).await?
                 .unwrap_or(head.cut().basis.version()).0
         };
+        Ok(readable)
+    }
+
+    /// `readable`, held down by the lane and each live pin, and never below the floor that the owner raised.
+    async fn held_position(
+        &self, readable: u64, witnessed: Option<rtdb_value::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
+    ) -> Result<u64> {
+        let head = &self.head;
         let mut holds: Vec<u64> = lane.map(|(after, _)| after.0).into_iter().collect();
         for (_, pin) in head.meta.live_pins(witnessed) {
             let held = match pin.after {
@@ -127,6 +139,15 @@ impl RetentionSnapshot {
             holds.push(held);
         }
         let position = kept_floor(readable, &holds, head.meta.raised_floor().map(|raised| raised.position));
+        Ok(position)
+    }
+
+    pub(crate) async fn project(
+        &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
+    ) -> Result<RestorableFloor> {
+        let head = &self.head;
+        let readable = self.readable_from(through, window, witnessed, lane).await?;
+        let position = self.held_position(readable, witnessed, lane).await?;
         // The annex records a sealed frame from this database's own log. Imported history has an aligned birth
         // offset even when it has no fork edge. Neither birth carries an Exact frame from this log.
         let inherited = head.meta.inherited_birth_version().map(|version| version.0);
@@ -138,11 +159,10 @@ impl RetentionSnapshot {
         if Version(position) > head_version {
             return Ok(RestorableFloor::default());
         }
-        let recorded = match lane {
-            Some((after, time)) if after == Version(position) => time,
-            _ => self.recorded_time(Version(position)).await?,
+        let time_micros = match floor_time(lane.map(|(after, time)| (after.0, time.map(|time| time.0))), position) {
+            FloorTime::Told(time) => time,
+            FloorTime::Unread => self.recorded_time(Version(position)).await?.map(|time| time.0),
         };
-        let time_micros = recorded.map(|time| time.0);
         Ok(RestorableFloor { position, time_micros })
     }
 }

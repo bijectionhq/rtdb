@@ -70,6 +70,8 @@ mod codec;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection_w35_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_w36_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edit;
@@ -115,23 +117,23 @@ pub fn malformed_retirement() -> Anomaly {
 
 /// Keep the first permanent refusal even when a transient sibling answered earlier.
 fn recovery_error(first: Option<Anomaly>, next: Anomaly) -> Anomaly {
-    match first {
-        Some(error) if keep_first_error(error.retry(), next.retry()) => error,
-        _ => next,
+    let keeps = collection_w36_step::keeps_held(first.as_ref().map(is_final), is_final(&next));
+    collection_w36_step::chosen(first, next, keeps)
+}
+
+/// Whether no retry can pass `error`.
+fn is_final(error: &Anomaly) -> bool { error.retry() == rtdb_value::error::Retry::Never }
+
+fn is_final_drop(error: &DropCoveredError) -> bool {
+    match error {
+        DropCoveredError::Log(error) => is_final(&rtdb_log::segment_log::segment_log_error(error.clone())),
+        DropCoveredError::Evidence(error) => is_final(error),
     }
 }
 
-fn keep_first_error(first: rtdb_value::error::Retry, next: rtdb_value::error::Retry) -> bool {
-    use rtdb_value::error::Retry;
-    first == Retry::Never || next != Retry::Never
-}
-
 fn failed_drop(refusal: DropCoveredError, follow: DropCoveredError) -> DropCoveredError {
-    let retry = |error: &DropCoveredError| match error {
-        DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error.clone()).retry(),
-        DropCoveredError::Evidence(error) => error.retry(),
-    };
-    if keep_first_error(retry(&refusal), retry(&follow)) { refusal } else { follow }
+    let keeps = collection_w36_step::keeps_first(is_final_drop(&refusal), is_final_drop(&follow));
+    collection_w36_step::chosen(Some(refusal), follow, keeps)
 }
 
 fn record_recovery_error(failure: &mut Option<Anomaly>, error: Anomaly) {
@@ -292,14 +294,16 @@ impl CollectionKey {
             .ok_or_else(|| bad_key(key, "missing record name"))
     }
 
+    fn parse_retirement_key(database: Uuid, name: &str, key: &ObjectKey) -> Result<Self> {
+        let (at_seg, root_seg) = name.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
+        let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
+        let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
+        Ok(Self::Retirement { database, identity: (at, root) })
+    }
+
     fn parse_named_key(kind: CollectionKind, database: Uuid, name: &str, key: &ObjectKey) -> Result<Self> {
         match kind {
-            CollectionKind::Retirement => {
-                let (at_seg, root_seg) = name.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
-                let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
-                let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
-                Ok(Self::Retirement { database, identity: (at, root) })
-            }
+            CollectionKind::Retirement => Self::parse_retirement_key(database, name, key),
             CollectionKind::SegmentRetirement => Ok(Self::SegmentRetirement { database, segment: parse_simple_uuid(name).ok_or_else(|| bad_key(key, "invalid segment id"))? }),
             CollectionKind::KeeperJournal => Ok(Self::KeeperJournal { database, segment: parse_simple_uuid(name).ok_or_else(|| bad_key(key, "invalid keeper journal segment"))? }),
             CollectionKind::KeeperRelease => {

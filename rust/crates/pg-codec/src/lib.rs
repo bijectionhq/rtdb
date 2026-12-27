@@ -4,6 +4,8 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod argument_step;
 mod binary;
 mod bind;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -42,7 +44,7 @@ impl EncodedValue {
 pub fn decode(ty: PgType, format: Format, bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<DecodedValue> {
     let reservation = memory.reserve(decode_bound(bytes)?)?;
     let value = read_value(ty, format, bytes)?;
-    if value.retained_bytes()? > reservation.bytes() { return Err(size_error()); }
+    if argument_step::overdrawn(value.retained_bytes()?, reservation.bytes()) { return Err(size_error()); }
     Ok(DecodedValue { value, _reservation: reservation })
 }
 
@@ -66,75 +68,105 @@ fn decode_bound(bytes: &[u8]) -> Result<usize> {
 pub fn decode_argument(
     name: &str, ty: PgType, format: Format, bytes: &[u8], memory: &Arc<MemoryBudget>,
 ) -> Result<(arrow_schema::Field, arrow_array::ArrayRef, Arc<MemoryReservation>)> {
-    use arrow_array::{ArrayRef, BinaryArray, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array, StringArray};
-    use arrow_schema::DataType;
-
-    let mut charge = memory.reserve(decode_bound(bytes)?)?;
-    if let Some((field, array)) = bind::read_scalar(name, ty, format, bytes)? {
-        return Ok((field, array, charge));
-    }
-    match ty {
-        PgType::Numeric => {
-            let value = match format {
-                Format::Text => numeric::parse(std::str::from_utf8(bytes).map_err(invalid)?)?,
-                Format::Binary => binary::read_numeric(bytes)?,
-            };
-            let (field, array) = value.into_arrow(name)?;
-            return Ok((field, array, charge));
-        }
-        PgType::Int4s | PgType::Int8s | PgType::Texts => {
-            let array = match format {
-                Format::Text => text::read_array_argument(ty, std::str::from_utf8(bytes).map_err(invalid)?)?,
-                Format::Binary => binary::read_array_argument(ty, bytes)?,
-            };
-            return Ok((arrow_schema::Field::new(name, array.data_type().clone(), false), array, charge));
-        }
-        _ => {}
-    }
-    let fixed_type = match (format, ty) {
-        (_, PgType::Default | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword) => PgType::Text.logical_type(),
-        (_, PgType::Int2 | PgType::Int4 | PgType::Int8 | PgType::Float4 | PgType::Float8 | PgType::Bool
-            | PgType::Float4s | PgType::Float8s) | (Format::Binary, PgType::Bytes) => ty.logical_type(),
-        _ => None,
-    };
-    let (field, array) = if let Some(logical) = fixed_type {
-        let field = rtdb_columnar::to_field(name, &logical)?;
-        let array: ArrayRef = match (format, ty) {
-            (_, PgType::Float4s | PgType::Float8s) => {
-                let DataType::List(item) = field.data_type() else { return Err(invalid("A float array needs a list layout")) };
-                Arc::new(float_array::read(ty, format, bytes, Arc::clone(item))?)
-            }
-            (Format::Text, _) => {
-                let text = std::str::from_utf8(bytes).map_err(invalid)?;
-                text::read_text_column(if PgType::Text.logical_type().as_ref() == Some(&logical) { 25 } else { ty.descriptor().oid as u32 }, 1, |_| Ok(Some(text)))?
-                    .ok_or_else(|| invalid("A parameter type has no text decoder"))?
-            }
-            (Format::Binary, PgType::Int2) => Arc::new(Int16Array::from(vec![i16::from_be_bytes(fixed_binary(bytes)?)])),
-            (Format::Binary, PgType::Int4) => Arc::new(Int32Array::from(vec![i32::from_be_bytes(fixed_binary(bytes)?)])),
-            (Format::Binary, PgType::Int8) => Arc::new(Int64Array::from(vec![i64::from_be_bytes(fixed_binary(bytes)?)])),
-            (Format::Binary, PgType::Float4) => Arc::new(Float32Array::from(vec![f32::from_be_bytes(fixed_binary(bytes)?)])),
-            (Format::Binary, PgType::Float8) => Arc::new(Float64Array::from(vec![f64::from_be_bytes(fixed_binary(bytes)?)])),
-            (Format::Binary, PgType::Bool) => {
-                let [byte] = fixed_binary::<1>(bytes)?;
-                let value = codec_step::binary_bool_decode(byte).ok_or_else(|| invalid("Invalid binary boolean value"))?;
-                Arc::new(BooleanArray::from(vec![value]))
-            }
-            (Format::Binary, PgType::Bytes) => Arc::new(BinaryArray::from_vec(vec![bytes])),
-            (Format::Binary, _) => Arc::new(StringArray::from(vec![std::str::from_utf8(bytes).map_err(invalid)?])),
-        };
-        (field, array)
-    } else {
-        let value = match format {
-            Format::Text => text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?)?,
-            Format::Binary => binary::read(ty, bytes)?,
-        };
-        if value.retained_bytes()? > charge.bytes() { return Err(size_error()); }
-        let logical = value.logical_type();
-        let values = std::slice::from_ref(&value);
-        let built = rtdb_columnar::build_funded_column(&logical, values, charge.budget())?;
-        (rtdb_columnar::to_field(name, &logical)?, Arc::clone(built.array()))
+    let charge = memory.reserve(decode_bound(bytes)?)?;
+    let (field, array) = match bind::read_scalar(name, ty, format, bytes)? {
+        Some(read) => read,
+        None => read_common(name, ty, format, bytes, &charge)?,
     };
     Ok((field, array, charge))
+}
+
+type Argument = (arrow_schema::Field, arrow_array::ArrayRef);
+
+fn read_common(name: &str, ty: PgType, format: Format, bytes: &[u8], charge: &MemoryReservation) -> Result<Argument> {
+    match argument_step::route(ty) {
+        argument_step::Route::Numeric => read_number(format, bytes)?.into_arrow(name),
+        argument_step::Route::Members => {
+            let array = read_members(ty, format, bytes)?;
+            Ok((arrow_schema::Field::new(name, array.data_type().clone(), false), array))
+        }
+        argument_step::Route::Column => read_column(name, ty, format, bytes, charge),
+    }
+}
+
+fn read_number(format: Format, bytes: &[u8]) -> Result<numeric::Numeric> {
+    match format {
+        Format::Text => numeric::parse(std::str::from_utf8(bytes).map_err(invalid)?),
+        Format::Binary => binary::read_numeric(bytes),
+    }
+}
+
+fn read_members(ty: PgType, format: Format, bytes: &[u8]) -> Result<arrow_array::ArrayRef> {
+    match format {
+        Format::Text => text::read_array_argument(ty, std::str::from_utf8(bytes).map_err(invalid)?),
+        Format::Binary => binary::read_array_argument(ty, bytes),
+    }
+}
+
+fn read_column(name: &str, ty: PgType, format: Format, bytes: &[u8], charge: &MemoryReservation) -> Result<Argument> {
+    let stated = argument_step::column_type(ty, format == Format::Text);
+    match stated.and_then(|stated| stated.logical_type().map(|logical| (stated, logical))) {
+        Some((stated, logical)) => {
+            let field = rtdb_columnar::to_field(name, &logical)?;
+            let array = read_cell(ty, stated, field.data_type(), format, bytes)?;
+            Ok((field, array))
+        }
+        None => build_column(name, ty, format, bytes, charge),
+    }
+}
+
+/// The one row of a column of the type `stated`, laid out as `layout`.
+fn read_cell(
+    ty: PgType, stated: PgType, layout: &arrow_schema::DataType, format: Format, bytes: &[u8],
+) -> Result<arrow_array::ArrayRef> {
+    use argument_step::Cell;
+    use arrow_array::{BinaryArray, StringArray};
+
+    match argument_step::cell_of(ty, format == Format::Text) {
+        Cell::Floats => read_floats(ty, layout, format, bytes),
+        Cell::Text => {
+            let text = std::str::from_utf8(bytes).map_err(invalid)?;
+            text::read_text_column(stated.descriptor().oid as u32, 1, |_| Ok(Some(text)))?
+                .ok_or_else(|| invalid("A parameter type has no text decoder"))
+        }
+        Cell::Fixed(fixed) => read_fixed(fixed, bytes),
+        Cell::Bytes => Ok(Arc::new(BinaryArray::from_vec(vec![bytes]))),
+        Cell::Utf8 => Ok(Arc::new(StringArray::from(vec![std::str::from_utf8(bytes).map_err(invalid)?]))),
+    }
+}
+
+fn read_floats(ty: PgType, layout: &arrow_schema::DataType, format: Format, bytes: &[u8]) -> Result<arrow_array::ArrayRef> {
+    let arrow_schema::DataType::List(item) = layout else { return Err(invalid("A float array needs a list layout")) };
+    Ok(Arc::new(float_array::read(ty, format, bytes, Arc::clone(item))?))
+}
+
+fn read_fixed(fixed: argument_step::Fixed, bytes: &[u8]) -> Result<arrow_array::ArrayRef> {
+    use argument_step::Fixed;
+    use arrow_array::{BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array};
+
+    let array: arrow_array::ArrayRef = match fixed {
+        Fixed::Int2 => Arc::new(Int16Array::from(vec![i16::from_be_bytes(fixed_binary(bytes)?)])),
+        Fixed::Int4 => Arc::new(Int32Array::from(vec![i32::from_be_bytes(fixed_binary(bytes)?)])),
+        Fixed::Int8 => Arc::new(Int64Array::from(vec![i64::from_be_bytes(fixed_binary(bytes)?)])),
+        Fixed::Float4 => Arc::new(Float32Array::from(vec![f32::from_be_bytes(fixed_binary(bytes)?)])),
+        Fixed::Float8 => Arc::new(Float64Array::from(vec![f64::from_be_bytes(fixed_binary(bytes)?)])),
+        Fixed::Bool => Arc::new(BooleanArray::from(vec![read_bool(bytes)?])),
+    };
+    Ok(array)
+}
+
+fn read_bool(bytes: &[u8]) -> Result<bool> {
+    let [byte] = fixed_binary::<1>(bytes)?;
+    codec_step::binary_bool_decode(byte).ok_or_else(|| invalid("Invalid binary boolean value"))
+}
+
+/// The column of a value whose layout only the value itself gives.
+fn build_column(name: &str, ty: PgType, format: Format, bytes: &[u8], charge: &MemoryReservation) -> Result<Argument> {
+    let value = read_value(ty, format, bytes)?;
+    if argument_step::overdrawn(value.retained_bytes()?, charge.bytes()) { return Err(size_error()); }
+    let logical = value.logical_type();
+    let built = rtdb_columnar::build_funded_column(&logical, std::slice::from_ref(&value), charge.budget())?;
+    Ok((rtdb_columnar::to_field(name, &logical)?, Arc::clone(built.array())))
 }
 
 fn array_argument(child: arrow_array::ArrayRef) -> Result<arrow_array::ArrayRef> {

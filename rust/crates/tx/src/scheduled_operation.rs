@@ -2,6 +2,9 @@ use rtdb_value::error::Result;
 
 use crate::values::TxOp;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scheduled_operation_step;
+
 /// A pending write operation that can coalesce consecutive identical parameterized SQL statements.
 pub trait ScheduledWrite: From<TxOp> + Send + Sync + 'static {
     fn operation(&self) -> &TxOp;
@@ -18,7 +21,7 @@ impl ScheduledWrite for TxOp {
     fn append_sql(&mut self, next: Self) -> Result<Option<Self>> {
         match (self, next) {
             (TxOp::Sql { sql, args: Some(target), binding }, TxOp::Sql { sql: next_sql, args: Some(args), binding: next_binding })
-                if *sql == next_sql && *binding == next_binding =>
+                if scheduled_operation_step::joins(*sql == next_sql, *binding == next_binding) =>
             {
                 target.append(args)?;
                 Ok(None)

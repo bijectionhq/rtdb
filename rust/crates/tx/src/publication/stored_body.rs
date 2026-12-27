@@ -10,6 +10,9 @@ use rtdb_value::key_id::KeyId;
 
 use super::{Part, PartError, StageLease};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stored_body_step;
+
 /// A part and the bytes that decode to it. [`StoredPartBody::seal`] is the only maker. A clone shares both.
 #[derive(Clone)]
 pub struct StoredPartBody {
@@ -31,8 +34,9 @@ impl StoredPartBody {
     pub fn seal(mut part: Part) -> Result<Self, PartError> {
         let lease = part.stage_lease.take();
         let bytes = part.encode();
-        if Part::decode(&bytes)? != part { return Err(PartError::InvalidEncoding); }
-        Ok(Self { body: Arc::new(Body { part, bytes }), lease, looked_up: None })
+        let same = Part::decode(&bytes)? == part;
+        let body = stored_body_step::read_back(same, Body { part, bytes }).ok_or(PartError::InvalidEncoding)?;
+        Ok(Self { body: Arc::new(body), lease, looked_up: None })
     }
 
     /// The part, without its lease.

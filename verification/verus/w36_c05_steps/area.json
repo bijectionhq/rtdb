@@ -1,0 +1,188 @@
+{
+  "summary": "Pure decisions for registered retirements, bound parameters, shared attachments and projected floors.",
+  "caller_sources": [
+    "rust/crates/log-release/src/lib.rs",
+    "rust/crates/pg-codec/src/lib.rs",
+    "rust/crates/session/src/connection/attached_session.rs",
+    "rust/crates/writer/src/retention.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::listed_retirement_step::covers": "rust/crates/log-release/src/listed_retirement_step.rs",
+    "proof::argument_step::route": "rust/crates/pg-codec/src/argument_step.rs",
+    "proof::argument_step::column_type": "rust/crates/pg-codec/src/argument_step.rs",
+    "proof::argument_step::fixed_of": "rust/crates/pg-codec/src/argument_step.rs",
+    "proof::argument_step::cell_of": "rust/crates/pg-codec/src/argument_step.rs",
+    "proof::argument_step::overdrawn": "rust/crates/pg-codec/src/argument_step.rs",
+    "proof::attached_session_step::shared": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+    "proof::retention_w36_step::held_from": "rust/crates/writer/src/retention/retention_w36_step.rs",
+    "proof::retention_w36_step::floor_time": "rust/crates/writer/src/retention/retention_w36_step.rs",
+    "proof::laws::a_registration_covers_one_retirement": "verification/verus/w36_c05_steps/laws.rs",
+    "proof::laws::a_fixed_value_keeps_its_type": "verification/verus/w36_c05_steps/laws.rs",
+    "proof::laws::only_text_is_taken_as_text": "verification/verus/w36_c05_steps/laws.rs",
+    "proof::laws::a_session_stays_where_it_went_on": "verification/verus/w36_c05_steps/laws.rs",
+    "proof::laws::an_undated_lane_holds_all_history": "verification/verus/w36_c05_steps/laws.rs",
+    "proof::laws::a_lane_tells_the_time_of_one_floor": "verification/verus/w36_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w36_c05_listed_covers": {
+      "defect": "A key registered under another limit counts as covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/log-release/src/listed_retirement_step.rs",
+          "find": " && registered.barrier == asked.barrier\n        && registered.limit == asked.limit\n",
+          "replace": " && registered.barrier == asked.barrier\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log-release/src/listed_retirement_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_argument_route": {
+      "defect": "An array of texts is laid out as a column of its declared type.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "find": "PgType::Int4s | PgType::Int8s | PgType::Texts => Route::Members",
+          "replace": "PgType::Int4s | PgType::Int8s => Route::Members"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_argument_column_type": {
+      "defect": "The text of a byte string claims a column before it is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "find": "if text { None } else { Some(ty) }",
+          "replace": "if text { Some(ty) } else { Some(ty) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "function": "column_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_argument_fixed_of": {
+      "defect": "An int8 is read at the width of an int4.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "find": "        PgType::Int8 => Some(Fixed::Int8),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}\n\n/// What fills the row",
+          "replace": "        PgType::Int8 => Some(Fixed::Int4),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}\n\n/// What fills the row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "function": "fixed_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_argument_cell_of": {
+      "defect": "A binary byte string is read as text.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "find": "            PgType::Bytes => Cell::Bytes,\n",
+          "replace": "            PgType::Bytes => Cell::Utf8,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "function": "cell_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_argument_overdrawn": {
+      "defect": "A value that fills its reservation is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "find": "    retained > reserved\n}",
+          "replace": "    retained >= reserved\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/argument_step.rs",
+          "function": "overdrawn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_attached_shared": {
+      "defect": "A session keeps an attachment that its placement left.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+          "find": "pub(super) fn shared<T>(continuing: Option<T>, held: T) -> T {\n    match continuing {\n        Some(next) => next,",
+          "replace": "pub(super) fn shared<T>(continuing: Option<T>, held: T) -> T {\n    match continuing {\n        Some(_) => held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+          "function": "shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_retention_held_from": {
+      "defect": "A lane without a time holds nothing before the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "find": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => i64::MIN,",
+          "replace": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "function": "held_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c05_retention_floor_time": {
+      "defect": "The time of a lane above the floor is told as that of the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "find": "if after == position {",
+          "replace": "if after >= position {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "function": "floor_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

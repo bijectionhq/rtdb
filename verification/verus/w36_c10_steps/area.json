@@ -1,0 +1,97 @@
+{
+  "summary": "Pure decisions for the partition date of a file by recency and for the staged objects and refusals of a derived copy.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/compact/route.rs",
+    "rust/crates/typed/src/replication/custody.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::route_step::day_before": "rust/crates/maintenance/src/compact/route/route_step.rs",
+    "proof::route_step::days_to_monday": "rust/crates/maintenance/src/compact/route/route_step.rs",
+    "proof::route_step::first_month": "rust/crates/maintenance/src/compact/route/route_step.rs",
+    "proof::route_step::span_months": "rust/crates/maintenance/src/compact/route/route_step.rs",
+    "proof::custody_w36_step::owes_cleanup": "rust/crates/typed/src/replication/custody/custody_w36_step.rs",
+    "proof::custody_w36_step::first_told": "rust/crates/typed/src/replication/custody/custody_w36_step.rs",
+    "proof::laws::days_follow_the_instants": "verification/verus/w36_c10_steps/laws.rs",
+    "proof::laws::a_week_ends_on_a_monday_after_its_rows": "verification/verus/w36_c10_steps/laws.rs",
+    "proof::laws::a_period_holds_its_month": "verification/verus/w36_c10_steps/laws.rs",
+    "proof::laws::a_moved_destination_owes_an_open_staging_alone": "verification/verus/w36_c10_steps/laws.rs",
+    "proof::laws::a_refusal_is_told_where_there_is_one": "verification/verus/w36_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w36_c10_route_day_before": {
+      "defect": "Gives midnight to the day that it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "find": "/ 86_400_000_000) as i64) - 1\n",
+          "replace": "/ 86_400_000_000) as i64)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "function": "day_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c10_route_days_to_monday": {
+      "defect": "Ends a week on its Sunday.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "find": "    8 - weekday as i64\n",
+          "replace": "    7 - weekday as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "function": "days_to_monday",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c10_route_first_month": {
+      "defect": "Begins the second quarter in May.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "find": "else if month <= 6 { 4 }",
+          "replace": "else if month <= 6 { 5 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "function": "first_month",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w36_c10_route_span_months": {
+      "defect": "Lets a quarter last four months.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "find": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 3,",
+          "replace": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 4,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/route/route_step.rs",
+          "function": "span_months",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

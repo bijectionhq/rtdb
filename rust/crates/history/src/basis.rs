@@ -40,6 +40,7 @@ pub use interval::{RestoreLink, UndoneSpan};
 pub use interval::{clear, covers, wins};
 pub use reverse::{RestoreBoundary, RestoreStep};
 pub use selection::{Selection, before_time_floor};
+use selection::select;
 use time_search::{FirstReached, LastSeen};
 use time_span::first_surviving;
 
@@ -97,7 +98,8 @@ impl History {
     /// Classify before opening coverage. Restore links are newest first.
     /// This also lets a client preserve the exact reason for a failed open.
     pub fn selection(&self, version: Version, restores: &[RestoreLink]) -> Selection {
-        selection::select(self.version_floor, self.head.version(), restores, version)
+        let Self { head, version_floor, .. } = *self;
+        select(version_floor, head.version(), restores, version)
     }
 
     fn select_basis(&self, selector: BasisSelector, restores: &[RestoreLink]) -> Result<Cut> {
@@ -106,7 +108,7 @@ impl History {
             BasisSelector::Exact(version) => version,
         };
         let cut = Cut { version, ..self.head };
-        match self.selection(version, restores) {
+        match select(self.version_floor, self.head.version(), restores, version) {
             Selection::Undone(link) => Err(Anomaly::cut_undone(
                 cut.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
             )),

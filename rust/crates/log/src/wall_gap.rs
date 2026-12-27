@@ -8,6 +8,9 @@ use logkeeper_contract::{OnlineBounds};
 
 use crate::signed_time::witness_step::{self, Lag, Taken, Waited};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod wall_gap_step;
+
 /// The most that a time may lie past the last known instant: the step that a keeper's own clock may take between two
 /// signatures, and that Logkeeper allows between the answers of one round.
 pub(crate) const TIME_LIMIT_US: u64 = logkeeper_contract::MAX_WITNESS_STEP.as_micros() as u64;
@@ -43,10 +46,10 @@ struct Known {
 impl Known {
     /// The time that has passed by `now`, for every rate that this host's clock may run at.
     fn waited(self, now: Duration, rate_ppm: u32) -> Waited {
-        let counted = u64::try_from(now.saturating_sub(self.since).as_micros()).unwrap_or(u64::MAX);
+        let counted = wall_gap_step::counted_us(now.saturating_sub(self.since).as_micros());
         Waited {
-            least: logkeeper_contract::rate_min_elapsed_us(counted, rate_ppm).unwrap_or(0),
-            most: logkeeper_contract::rate_max_elapsed_us(counted, rate_ppm).unwrap_or(u64::MAX),
+            least: wall_gap_step::least_passed(logkeeper_contract::rate_min_elapsed_us(counted, rate_ppm)),
+            most: wall_gap_step::most_passed(logkeeper_contract::rate_max_elapsed_us(counted, rate_ppm)),
         }
     }
 }

@@ -1,0 +1,44 @@
+{
+  "summary": "Pure decisions for the cursor of a closure page, the floor that a refused read reports and the loss of a page of the deadline index.",
+  "caller_sources": [
+    "rust/crates/derivation/src/closure.rs",
+    "rust/crates/reclaim/src/history.rs",
+    "rust/crates/row-deadlines/src/lost_page.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::closure_step::resume_after": "rust/crates/derivation/src/closure/closure_step.rs",
+    "proof::history_step::greatest_refused": "rust/crates/reclaim/src/history_step.rs",
+    "proof::lost_page_step::is_lost": "rust/crates/row-deadlines/src/lost_page_step.rs",
+    "proof::laws::a_page_with_a_rest_loses_no_cursor": "verification/verus/w36_c01_steps/laws.rs",
+    "proof::laws::the_reported_floor_ignores_the_order_of_tables": "verification/verus/w36_c01_steps/laws.rs",
+    "proof::laws::no_refusal_is_forgotten": "verification/verus/w36_c01_steps/laws.rs",
+    "proof::laws::no_floor_refuses_without_a_table": "verification/verus/w36_c01_steps/laws.rs",
+    "proof::laws::one_head_version_loses_the_page": "verification/verus/w36_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w36_c01_history_greatest_refused": {
+      "defect": "Reports a lower floor than the greatest one that refused the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history_step.rs",
+          "find": "if floor <= most =>",
+          "replace": "if most <= floor =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history_step.rs",
+          "function": "greatest_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

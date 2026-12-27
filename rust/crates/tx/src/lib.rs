@@ -40,6 +40,7 @@ pub mod unexplained;
 pub mod values;
 pub mod system_time;
 pub mod time_window;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod valid_time;
 
 pub use values::*;

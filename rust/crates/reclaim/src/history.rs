@@ -11,6 +11,11 @@ use std::collections::BTreeMap;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::{coord::HistoryFloor, id::TableRef, timestamp::Timestamp};
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[path = "history_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_step;
+
 /// Read refusal returned by [`check_history_floor`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -126,16 +131,10 @@ pub fn check_history_floor<'a>(
     };
     let retired = tables
         .filter_map(|table| floors.get(table))
-        .filter(|floor| {
-            below_history_floor(
-                cut,
-                floor.position,
-                cap.map(|time| time.0),
-                floor.system_time.0,
-            )
-        })
-        .map(|floor| floor.position)
-        .max();
+        .fold(None, |held, floor| {
+            let refused = below_history_floor(cut, floor.position, cap.map(|time| time.0), floor.system_time.0);
+            history_step::greatest_refused(held, refused, floor.position)
+        });
     if let Some(floor) = retired {
         return Err(Refusal::BelowFloor { floor });
     }

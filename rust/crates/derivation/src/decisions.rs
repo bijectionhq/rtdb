@@ -5,15 +5,17 @@ use std::io::{self, Read};
 use logkeeper_durable::segment::{self, Stamp, prefix};
 use sha2::{Digest as _, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decisions_step;
+use decisions_step::Link;
+
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
 /// The commitment of the next decided body, independent of file segmentation.
 pub(super) fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
-    let position = prior
-        .position
-        .checked_add(1)
+    let position = decisions_step::next_position(prior.position)
         .ok_or_else(|| invalid("decision overflow"))?;
     let digest = Sha256::new()
         .chain_update(b"rtdb/decisions/v1\0")
@@ -59,17 +61,18 @@ pub(super) fn read<E: From<io::Error>>(
 ) -> Result<Stamp, E> {
     let mut stamp = initial(seed);
     let mut body = Vec::new();
-    while length != 0 {
+    while decisions_step::holds_frame(length) {
         let frame = segment::read(&mut input, length, None, &mut body)?
             .ok_or_else(|| invalid("torn decision segment"))?;
         let next = successor(stamp, &body)?;
-        if frame.sequence != next.position { return Err(invalid("nonconsecutive decision segment").into()); }
-        if next.position != frame.stamp.position || next.digest != frame.stamp.digest {
-            return Err(invalid("divergent durable decision").into());
+        match decisions_step::link(frame.sequence, next.position, frame.stamp.position, next.digest == frame.stamp.digest) {
+            Link::Follows => {}
+            Link::Skips => return Err(invalid("nonconsecutive decision segment").into()),
+            Link::Diverges => return Err(invalid("divergent durable decision").into()),
         }
         apply(stamp, &body)?;
         stamp = next;
-        length = length.checked_sub(frame.bytes).ok_or_else(|| invalid("invalid segment length"))?;
+        length = decisions_step::left_behind(length, frame.bytes).ok_or_else(|| invalid("invalid segment length"))?;
     }
     Ok(stamp)
 }

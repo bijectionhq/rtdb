@@ -19,6 +19,9 @@ use super::{PartitionCounters, ZeroCounts, CorpusDelta, ErasePartition, Partitio
 use crate::epochs_step;
 use rtdb_index::total::{self, Overflow};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod partials_step;
+
 /// One label's exact signed share of a place at one owner.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelPartial {
@@ -38,10 +41,7 @@ impl LabelPartial {
             documents: &mut self.documents, length: &mut self.length,
             frequencies: &mut self.terms, expiries: &mut self.expiries,
         };
-        counters.edit(delta.edits(), ZeroCounts::Remove, |count, change| {
-            let change = i64::try_from(change).map_err(|_| invalid())?;
-            count.checked_add(change).ok_or_else(invalid)
-        })
+        counters.edit(delta.edits(), ZeroCounts::Remove, |count, change| partials_step::moved(count, change).ok_or_else(invalid))
     }
 
 }
@@ -70,14 +70,14 @@ impl OwnerPartial {
 
     /// Refuses a partial folded past `through`, the cut of the head that holds it.
     pub fn validate(&self, through: Version) -> Result<()> {
-        if self.through > through { return Err(invalid()); }
+        if !partials_step::is_within(self.through.0, through.0) { return Err(invalid()); }
         Ok(())
     }
 
     /// This partial as it stood at the restore cap `cap`: its per-row records rewound to `cap`, and its share by label their sum
     /// there. Never a recount of rows: the records are the partial's own.
     pub fn at_restore_cap(&self, cap: Version) -> Result<Self> {
-        if self.through <= cap { return Ok(self.clone()); }
+        if partials_step::is_within(self.through.0, cap.0) { return Ok(self.clone()); }
         let sources = self.sources.rewind(cap);
         let mut labels = BTreeMap::new();
         for (label, delta) in sources.totals() {
@@ -137,7 +137,7 @@ fn label_partial_of_live(
     timeline: Option<&std::sync::Arc<super::ExpiryTimeline>>,
 ) -> Result<LabelPartial> {
     let live = &epochs.live.as_ref().ok_or_else(invalid)?.value;
-    let narrow = |value: i128| i64::try_from(value).map_err(|_| invalid());
+    let narrow = |value: i128| partials_step::narrowed(value).ok_or_else(invalid);
     let mut share = LabelPartial { documents: narrow(live.documents)?, length: narrow(live.length)?, ..LabelPartial::default() };
     for (term, &df) in live.terms.iter() { share.terms.insert(term.clone(), narrow(df)?); }
     if let Some(histogram) = timeline.and_then(|timeline| timeline.live.as_ref()) {
@@ -146,47 +146,55 @@ fn label_partial_of_live(
     Ok(share)
 }
 
+/// The sums of one label over the owners read so far, in a type that no number of owners overflows.
+#[derive(Default)]
+struct Totals {
+    documents: i256,
+    length: i256,
+    frequencies: BTreeMap<Vec<u8>, i256>,
+    expiries: BTreeMap<i64, i256>,
+}
+
+impl Totals {
+    fn absorb(&mut self, share: &LabelPartial) {
+        self.documents += i256::from_i128(i128::from(share.documents));
+        self.length += i256::from_i128(i128::from(share.length));
+        for (term, &count) in &share.terms {
+            *self.frequencies.entry(term.clone()).or_default() += i256::from_i128(i128::from(count));
+        }
+        for (&deadline, &count) in &share.expiries {
+            *self.expiries.entry(deadline).or_default() += i256::from_i128(i128::from(count));
+        }
+    }
+
+    fn finish(self) -> Result<PartitionDelta> {
+        Ok(PartitionDelta {
+            corpus: CorpusDelta {
+                documents: finish_count(self.documents)?, length: finish_count(self.length)?,
+                frequencies: finish_counts(self.frequencies)?,
+            },
+            expiries: finish_counts(self.expiries)?,
+        })
+    }
+}
+
 /// The exact sum of every owner's partial at one pinned cut, by label (SHARD-v2 R57 §3.1, R35).
 /// The complete sum must fit the nonnegative signed-128-bit corpus domain. A zero label is absent.
 pub fn sum_partials<'a>(owners: impl IntoIterator<Item = &'a OwnerPartial>) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
-    #[derive(Default)]
-    struct Totals {
-        documents: i256,
-        length: i256,
-        frequencies: BTreeMap<Vec<u8>, i256>,
-        expiries: BTreeMap<i64, i256>,
-    }
-
     let mut labels = BTreeMap::<TextLabel, Totals>::new();
     for owner in owners {
-        for (label, share) in &owner.labels {
-            let sum = labels.entry(*label).or_default();
-            sum.documents += i256::from_i128(i128::from(share.documents));
-            sum.length += i256::from_i128(i128::from(share.length));
-            for (term, &count) in &share.terms {
-                *sum.frequencies.entry(term.clone()).or_default() += i256::from_i128(i128::from(count));
-            }
-            for (&deadline, &count) in &share.expiries {
-                *sum.expiries.entry(deadline).or_default() += i256::from_i128(i128::from(count));
-            }
-        }
+        for (label, share) in &owner.labels { labels.entry(*label).or_default().absorb(share); }
     }
     let mut result = BTreeMap::new();
     for (label, sum) in labels {
-        let delta = PartitionDelta {
-            corpus: CorpusDelta {
-                documents: finish_count(sum.documents)?, length: finish_count(sum.length)?,
-                frequencies: finish_counts(sum.frequencies)?,
-            },
-            expiries: finish_counts(sum.expiries)?,
-        };
+        let delta = sum.finish()?;
         if delta != PartitionDelta::default() { result.insert(label, delta); }
     }
     Ok(result)
 }
 
 fn finish_count(count: i256) -> Result<i128> {
-    total::observed_sum(count, Overflow::Refuse).filter(|count| *count >= 0).ok_or_else(invalid)
+    partials_step::whole_count(total::observed_sum(count, Overflow::Refuse)).ok_or_else(invalid)
 }
 
 fn finish_counts<K: Ord>(counts: BTreeMap<K, i256>) -> Result<BTreeMap<K, i128>> {

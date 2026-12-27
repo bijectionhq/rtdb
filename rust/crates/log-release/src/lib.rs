@@ -18,6 +18,8 @@ pub mod account;
 mod account_step;
 pub mod ending;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod listed_retirement_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod trim_cut;
 
 pub use account::AccountedHistory;
@@ -70,6 +72,12 @@ pub struct ListedRetirement {
     limit: logkeeper_contract::Lsn,
 }
 
+fn bounds(
+    segment: logkeeper_contract::SegmentId, barrier: logkeeper_contract::Lsn, limit: logkeeper_contract::Lsn,
+) -> listed_retirement_step::Bounds {
+    listed_retirement_step::Bounds { segment: segment.0, barrier: barrier.0, limit: limit.0 }
+}
+
 pub fn listed_retirement(
     db: logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
     barrier: logkeeper_contract::Lsn, limit: logkeeper_contract::Lsn,
@@ -82,6 +90,8 @@ impl ListedRetirement {
         &self, db: &logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
         barrier: logkeeper_contract::Lsn, limit: logkeeper_contract::Lsn,
     ) -> bool {
-        &self.db == db && self.segment == segment && self.barrier == barrier && self.limit == limit
+        listed_retirement_step::covers(
+            &self.db == db, bounds(self.segment, self.barrier, self.limit), bounds(segment, barrier, limit),
+        )
     }
 }

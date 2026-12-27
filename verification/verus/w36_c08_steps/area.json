@@ -1,0 +1,24 @@
+{
+  "summary": "Pure decisions for floor requests and the signer of a pool's observed roots.",
+  "caller_sources": [
+    "rust/crates/trust/src/trust_roots.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::trust_roots_step::raises_floor": "rust/crates/trust/src/trust_roots/trust_roots_step.rs",
+    "proof::trust_roots_step::stating": "rust/crates/trust/src/trust_roots/trust_roots_step.rs",
+    "proof::trust_roots_step::carried": "rust/crates/trust/src/trust_roots/trust_roots_step.rs",
+    "proof::laws::the_act_alone_raises_no_floor": "verification/verus/w36_c08_steps/laws.rs",
+    "proof::laws::a_replaced_signer_states_nothing": "verification/verus/w36_c08_steps/laws.rs",
+    "proof::laws::an_unchanged_slot_keeps_the_statement": "verification/verus/w36_c08_steps/laws.rs",
+    "proof::laws::a_closed_signer_is_never_told_as_none": "verification/verus/w36_c08_steps/laws.rs",
+    "proof::laws::a_closed_signer_stays_closed": "verification/verus/w36_c08_steps/laws.rs"
+  },
+  "controls": {}
+}
