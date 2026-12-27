@@ -95,6 +95,35 @@ proof fn ranges_that_meet_share_no_row(start: int, count: int, more: int, row: i
 {
 }
 
+/// Digits stay digits wherever a text of them is cut.
+proof fn digits_split_at_any_place(bytes: Seq<u8>, at: int)
+    requires 0 <= at <= bytes.len(),
+    ensures
+        calendar_step::digits_only(bytes) <==> (
+            calendar_step::digits_only(bytes.subrange(0, at)) && calendar_step::digits_only(bytes.subrange(at, bytes.len() as int))
+        ),
+{
+    let head = bytes.subrange(0, at);
+    let tail = bytes.subrange(at, bytes.len() as int);
+    if calendar_step::digits_only(bytes) {
+        assert forall|i: int| 0 <= i < head.len() implies calendar_step::digit(#[trigger] head[i]) by {
+            assert(head[i] == bytes[i]);
+        }
+        assert forall|i: int| 0 <= i < tail.len() implies calendar_step::digit(#[trigger] tail[i]) by {
+            assert(tail[i] == bytes[at + i]);
+        }
+    }
+    if calendar_step::digits_only(head) && calendar_step::digits_only(tail) {
+        assert forall|i: int| 0 <= i < bytes.len() implies calendar_step::digit(#[trigger] bytes[i]) by {
+            if i < at {
+                assert(bytes[i] == head[i]);
+            } else {
+                assert(bytes[i] == tail[i - at]);
+            }
+        }
+    }
+}
+
 /// A mask over at least one row is never settled both ways.
 proof fn a_mask_with_rows_settles_one_way(rows: int)
     requires rows > 0,

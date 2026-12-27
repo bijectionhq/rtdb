@@ -10,19 +10,6 @@ use crate::calendar::calendar_step;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// How a year is written.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum YearForm {
-    /// With a minus sign, before the year 0.
-    Negative,
-    /// With four digits and no sign.
-    Plain,
-    /// With a plus sign, since it has more than four digits.
-    Long,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -44,12 +31,6 @@ pub open spec fn on_clock(hour: int, minute: int, second: int, nanos: int) -> bo
 
 }
 
-/// Whether so many nanoseconds are a part of one second.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nanos < 1_000_000_000))]
-pub(super) fn is_within_second(nanos: u32) -> bool {
-    nanos < 1_000_000_000
-}
-
 /// The nanoseconds within a second, as a signed count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => requires nanos < 1_000_000_000, ensures out == nanos))]
 pub(super) fn signed_nanos(nanos: u32) -> i32 {
@@ -60,12 +41,6 @@ pub(super) fn signed_nanos(nanos: u32) -> i32 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => requires 0 <= nanos, ensures out == nanos))]
 pub(super) fn unsigned_nanos(nanos: i32) -> u32 {
     nanos as u32
-}
-
-/// The nanoseconds from the Unix epoch.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == seconds * 1_000_000_000 + nanos))]
-pub(super) fn since_epoch(seconds: i64, nanos: u32) -> i128 {
-    seconds as i128 * 1_000_000_000 + nanos as i128
 }
 
 /// Whether Java's `Instant` holds a second.
@@ -173,7 +148,7 @@ pub(super) fn second_of_day(hour: u32, minute: u32, second: u32) -> u32 {
 })))]
 pub(super) fn clock_second(hour: u32, minute: u32, second: u32, nanos: u32) -> Option<u32> {
     let settled = settled_second(hour, minute, second);
-    if !is_within_second(nanos) || !is_clock(hour, minute, settled, nanos) { return None; }
+    if !calendar_step::within_second(nanos) || !is_clock(hour, minute, settled, nanos) { return None; }
     Some(second_of_day(hour, minute, settled))
 }
 
@@ -224,22 +199,6 @@ pub(super) fn civil_parts(seconds: i64) -> (i64, i64, u32) {
 ))]
 pub(super) fn full_year(year: i32, cycles: i64) -> i64 {
     year as i64 + cycles * 10_000
-}
-
-/// How `ISO_INSTANT` writes a year.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Negative <==> year < 0,
-    out is Plain <==> 0 <= year <= 9999,
-    out is Long <==> year > 9999,
-))]
-pub(super) fn year_form(year: i64) -> YearForm {
-    if year < 0 {
-        YearForm::Negative
-    } else if year > 9999 {
-        YearForm::Long
-    } else {
-        YearForm::Plain
-    }
 }
 
 /// The hour, the minute and the second of a second of the day.

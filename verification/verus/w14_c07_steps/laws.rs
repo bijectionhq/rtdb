@@ -82,34 +82,6 @@ proof fn several_tasks_are_never_one(tasks: usize, most: usize)
 {
 }
 
-proof fn digits_split_at_any_place(bytes: Seq<u8>, at: int)
-    requires 0 <= at <= bytes.len(),
-    ensures
-        sql_time_step::digits_only(bytes) <==> (
-            sql_time_step::digits_only(bytes.subrange(0, at)) && sql_time_step::digits_only(bytes.subrange(at, bytes.len() as int))
-        ),
-{
-    let head = bytes.subrange(0, at);
-    let tail = bytes.subrange(at, bytes.len() as int);
-    if sql_time_step::digits_only(bytes) {
-        assert forall|i: int| 0 <= i < head.len() implies 48 <= #[trigger] head[i] <= 57 by {
-            assert(head[i] == bytes[i]);
-        }
-        assert forall|i: int| 0 <= i < tail.len() implies 48 <= #[trigger] tail[i] <= 57 by {
-            assert(tail[i] == bytes[at + i]);
-        }
-    }
-    if sql_time_step::digits_only(head) && sql_time_step::digits_only(tail) {
-        assert forall|i: int| 0 <= i < bytes.len() implies 48 <= #[trigger] bytes[i] <= 57 by {
-            if i < at {
-                assert(bytes[i] == head[i]);
-            } else {
-                assert(bytes[i] == tail[i - at]);
-            }
-        }
-    }
-}
-
 proof fn stated_limits_keep_their_order(small: int, large: int, limit: int)
     requires small <= large,
     ensures

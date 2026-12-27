@@ -146,7 +146,7 @@ fn written_year(text: &str) -> Option<i32> {
 impl fmt::Display for CivilDate {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (year, month, day) = self.ymd();
-        match calendar_step::form_of(year) {
+        match calendar_step::form_of(i64::from(year)) {
             YearForm::BeforeZero => write!(output, "-{:04}", -i64::from(year))?,
             YearForm::Plain => write!(output, "{year:04}")?,
             YearForm::Extended => write!(output, "+{year}")?,

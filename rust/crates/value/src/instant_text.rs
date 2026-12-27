@@ -1,28 +1,27 @@
 use crate::{error::{Anomaly, Result}, exact_ticks::exact_ticks, logical::TimeUnit, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{calendar::{CivilDate, clock_fraction, two_digits}, zone::FixedOffset};
+use crate::{calendar::{CivilDate, calendar_step::{self, YearForm}, clock_fraction, two_digits}, zone::FixedOffset};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iso_step;
 pub use instant::Instant;
-use iso_step::YearForm;
 
 #[derive(Serialize, Deserialize)]
 struct InstantParts { seconds: i64, nanos: u32 }
 
 impl Instant {
     pub fn new(seconds: i64, nanos: u32) -> Result<Self> {
-        if !iso_step::is_within_second(nanos) {
+        if !calendar_step::within_second(nanos) {
             return Err(Anomaly::from_code(crate::errors::INVALID_INSTANT, "Nanoseconds must be within one second"));
         }
         Ok(Self { seconds, nanos })
     }
     /// This instant as a literal holds it: in microseconds, or in nanoseconds where it names a part of a microsecond.
     pub fn exact_ticks(self) -> Result<(i64, TimeUnit)> {
-        exact_ticks(iso_step::since_epoch(self.seconds, self.nanos)).ok_or_else(|| {
+        exact_ticks(calendar_step::epoch_nanos_at(self.seconds, self.nanos)).ok_or_else(|| {
             Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Instant exceeds the range of a 64-bit timestamp of its precision")
         })
     }
@@ -67,10 +66,10 @@ impl Instant {
         let (cycles, epoch_day, second) = iso_step::civil_parts(self.seconds());
         let (year, month, day) = CivilDate::from_epoch_day(epoch_day)?.ymd();
         let year = iso_step::full_year(year, cycles);
-        let year = match iso_step::year_form(year) {
-            YearForm::Negative => format!("-{:04}", -year),
+        let year = match calendar_step::form_of(year) {
+            YearForm::BeforeZero => format!("-{:04}", -year),
             YearForm::Plain => format!("{year:04}"),
-            YearForm::Long => format!("+{year}"),
+            YearForm::Extended => format!("+{year}"),
         };
         let (hour, minute, second) = iso_step::time_of_day(second);
         let mut text = format!("{year}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}");

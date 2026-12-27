@@ -80,7 +80,6 @@
     "proof::sql_time_step::names_zone": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::misses_zone": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::offset_decides": "rust/crates/value/src/sql_time/sql_time_step.rs",
-    "proof::sql_time_step::unix_nanos": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::date_sized": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::month_index": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::day_possible": "rust/crates/value/src/sql_time/sql_time_step.rs",
@@ -88,7 +87,6 @@
     "proof::sql_time_step::leap_day": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::time_field_sized": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::time_offset_admitted": "rust/crates/value/src/sql_time/sql_time_step.rs",
-    "proof::sql_time_step::all_digits": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::fraction_scale": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::time_in_day": "rust/crates/value/src/sql_time/sql_time_step.rs",
     "proof::process_step::still_serves": "rust/crates/host/src/process/process_step.rs",
@@ -124,7 +122,6 @@
     "proof::laws::join_gains_known_rows_on_one_side_only": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::pages_admitted_in_turn_fit_together": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::several_tasks_are_never_one": "verification/verus/w14_c07_steps/laws.rs",
-    "proof::laws::digits_split_at_any_place": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::stated_limits_keep_their_order": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::right_operand_excludes_its_own_precedence": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::a_plain_axis_is_the_only_one": "verification/verus/w14_c07_steps/laws.rs"
@@ -1184,23 +1181,6 @@
         }
       ]
     },
-    "w14_c07_sql_time_unix_nanos": {
-      "defect": "Drops the billionths behind a whole second.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
-          "find": "    seconds as i128 * 1_000_000_000 + nanos as i128\n}",
-          "replace": "    seconds as i128 * 1_000_000_000\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
-          "function": "unix_nanos",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w14_c07_sql_time_date_sized": {
       "defect": "Reads a day of any number of digits.",
       "mutate": [
@@ -1316,23 +1296,6 @@
         {
           "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
           "function": "time_offset_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c07_sql_time_all_digits": {
-      "defect": "Refuses a text of digits alone.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
-          "find": "        at += 1;\n    }\n    true",
-          "replace": "        at += 1;\n    }\n    false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
-          "function": "all_digits",
           "category": "postcondition not satisfied"
         }
       ]

@@ -13,7 +13,7 @@ use crate::{
     decimal20::{extent, number, spelled},
 };
 use crate::{
-    calendar::{CivilDate, CivilDateTime, two_digits},
+    calendar::{CivilDate, CivilDateTime, calendar_step, two_digits},
     error::{Anomaly, Result},
     instant_text::Instant,
     logical::TimeUnit,
@@ -21,7 +21,6 @@ use crate::{
     zone::{FixedOffset, ZoneId},
 };
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sql_time_step;
 use sql_time_step as step;
@@ -707,7 +706,7 @@ pub fn parse_sql_timestamp_cast(text: &str, zoned: bool) -> Result<i128> {
     }
     if zoned {
         let instant = parsed.instant("UTC")?;
-        return Ok(step::unix_nanos(instant.seconds(), instant.nanos()));
+        return Ok(calendar_step::epoch_nanos_at(instant.seconds(), instant.nanos()));
     }
     let local = if let Some(name) = parsed.zone {
         let instant = parsed.instant("UTC")?;
@@ -791,7 +790,7 @@ fn time_clock(text: &str) -> Result<&str> {
 /// An hour, a minute or a second of a TIME.
 fn time_field(value: Option<&str>) -> Result<u32> {
     let value = value.ok_or_else(invalid)?;
-    if !step::time_field_sized(value.len()) || !step::all_digits(value.as_bytes()) {
+    if !step::time_field_sized(value.len()) || !calendar_step::all_digits(value.as_bytes()) {
         return Err(invalid());
     }
     value.parse().map_err(|_| invalid())
@@ -799,7 +798,7 @@ fn time_field(value: Option<&str>) -> Result<u32> {
 
 /// The billionths that a fraction writes. One of more than nine digits counts for none.
 fn fraction_nanos(fraction: &str) -> Result<i64> {
-    if fraction.is_empty() || !step::all_digits(fraction.as_bytes()) {
+    if fraction.is_empty() || !calendar_step::all_digits(fraction.as_bytes()) {
         return Err(invalid());
     }
     let value = fraction.parse::<i64>().map_err(|_| invalid())?;

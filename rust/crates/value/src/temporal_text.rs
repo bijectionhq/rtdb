@@ -13,7 +13,7 @@ use crate::{
 };
 
 const NANOS_PER_SECOND: i128 = 1_000_000_000;
-const NANOS_PER_DAY: i128 = 86_400_000_000_000;
+const NANOS_PER_DAY: i128 = crate::calendar::NANOS_PER_DAY as i128;
 
 /// Explicit text dialect for rendering temporal values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

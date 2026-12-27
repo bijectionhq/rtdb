@@ -32,10 +32,8 @@
     "proof::procedure_step::table_place": "rust/crates/typed/src/procedure_step.rs",
     "proof::procedure_step::is_enabled": "rust/crates/typed/src/procedure_step.rs",
     "proof::procedure_step::admits_amount": "rust/crates/typed/src/procedure_step.rs",
-    "proof::iso_step::is_within_second": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::signed_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::unsigned_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::since_epoch": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::is_supported": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::has_date_widths": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::admits_sign": "rust/crates/value/src/instant_text/iso_step.rs",
@@ -50,7 +48,6 @@
     "proof::iso_step::in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::civil_parts": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::full_year": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::year_form": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::time_of_day": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::shown_fraction": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::rewind_step::ends_rewind": "rust/crates/log/src/parked_root/rewind_step.rs",
@@ -351,23 +348,6 @@
         }
       ]
     },
-    "w22_c03_iso_is_within_second": {
-      "defect": "Takes a whole second for a part of one.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "find": "    nanos < 1_000_000_000\n",
-          "replace": "    nanos <= 1_000_000_000\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "function": "is_within_second",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c03_iso_signed_nanos": {
       "defect": "Drops the nanoseconds of an instant.",
       "mutate": [
@@ -398,23 +378,6 @@
         {
           "file": "rust/crates/value/src/instant_text/iso_step.rs",
           "function": "unsigned_nanos",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c03_iso_since_epoch": {
-      "defect": "Drops the nanoseconds within the second.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "find": "    seconds as i128 * 1_000_000_000 + nanos as i128\n",
-          "replace": "    seconds as i128 * 1_000_000_000\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "function": "since_epoch",
           "category": "postcondition not satisfied"
         }
       ]
@@ -629,23 +592,6 @@
         {
           "file": "rust/crates/value/src/instant_text/iso_step.rs",
           "function": "full_year",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c03_iso_year_form": {
-      "defect": "Writes a year of five digits without a sign.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "find": "        YearForm::Long\n",
-          "replace": "        YearForm::Plain\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "function": "year_form",
           "category": "postcondition not satisfied"
         }
       ]

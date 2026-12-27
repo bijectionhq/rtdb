@@ -87,6 +87,7 @@
     "proof::laws::a_clock_is_read_back": "verification/verus/w17_c08_steps/laws.rs",
     "proof::laws::a_digit_more_is_a_place_more": "verification/verus/w17_c08_steps/laws.rs",
     "proof::laws::ranges_that_meet_share_no_row": "verification/verus/w17_c08_steps/laws.rs",
+    "proof::laws::digits_split_at_any_place": "verification/verus/w17_c08_steps/laws.rs",
     "proof::laws::a_mask_with_rows_settles_one_way": "verification/verus/w17_c08_steps/laws.rs",
     "proof::laws::a_null_document_hides_a_refusal": "verification/verus/w17_c08_steps/laws.rs",
     "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"

@@ -16,7 +16,7 @@ pub(super) enum Sign {
 
 /// How a year is written.
 #[derive(Clone, Copy)]
-pub(super) enum YearForm {
+pub(crate) enum YearForm {
     /// A minus, and at least four digits.
     BeforeZero,
     /// Four digits.
@@ -195,12 +195,13 @@ pub(super) fn signed_year(sign: Sign, number: u64) -> Option<i32> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is BeforeZero <==> year < 0,
-        out is Plain <==> 0 <= year && year < tens(4),
+        out is Plain <==> 0 <= year <= 9_999,
+        out is Extended <==> year > 9_999,
 ))]
-pub(super) fn form_of(year: i32) -> YearForm {
+pub(crate) fn form_of(year: i64) -> YearForm {
     if year < 0 {
         YearForm::BeforeZero
-    } else if year > 9999 {
+    } else if year > 9_999 {
         YearForm::Extended
     } else {
         YearForm::Plain
@@ -266,7 +267,7 @@ pub(super) fn clock_nanos(hour: u32, minute: u32, second: u32, nanos: u64) -> u6
 
 /// Whether a count of nanoseconds stays below one second.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> nanos >= 1_000_000_000))]
-pub(super) fn within_second(nanos: u32) -> bool {
+pub(crate) fn within_second(nanos: u32) -> bool {
     nanos < 1_000_000_000
 }
 
@@ -305,6 +306,6 @@ pub(super) fn epoch_second_at(day: i64, second: u32) -> i64 {
 
 /// The nanoseconds from the Unix epoch to a nanosecond of `second`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == second * 1_000_000_000 + nano))]
-pub(super) fn epoch_nanos_at(second: i64, nano: u32) -> i128 {
+pub(crate) fn epoch_nanos_at(second: i64, nano: u32) -> i128 {
     second as i128 * 1_000_000_000 + nano as i128
 }

@@ -2692,7 +2692,7 @@ rust/crates/host/tests/session_serving.rs	rust/crates/host	test	188	0	0	0	0	0	0	
 rust/crates/host/tests/shared_memory.rs	rust/crates/host	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/host/tests/side_index_restart.rs	rust/crates/host	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/host/tests/sim.rs	rust/crates/host	test	55	0	0	0	0	0	0	0	55	0	0	0	-
-rust/crates/host/tests/sim_model.rs	rust/crates/host	test	107	0	0	0	0	0	0	0	107	0	0	0	-
+rust/crates/host/tests/sim_model.rs	rust/crates/host	test	106	0	0	0	0	0	0	0	106	0	0	0	-
 rust/crates/host/tests/sim_wire.rs	rust/crates/host	test	63	0	0	0	0	0	0	0	63	0	0	0	-
 rust/crates/host/tests/spatial_writes.rs	rust/crates/host	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/host/tests/spill_limit.rs	rust/crates/host	test	3	0	0	0	0	0	0	0	3	0	0	0	-
@@ -5201,7 +5201,7 @@ rust/crates/value/src/index_key/span.rs	rust/crates/value	kernel+test	8	2	4	0	0	
 rust/crates/value/src/index_key/value.rs	rust/crates/value	kernel	5	2	1	0	0	0	0	0	0	2	3	0	key_reading;w20_c16_steps
 rust/crates/value/src/instant_text.rs	rust/crates/value	kernel	13	0	0	2	0	0	0	11	0	0	0	0	-
 rust/crates/value/src/instant_text/instant.rs	rust/crates/value	kernel	5	5	0	0	0	0	0	0	0	0	5	0	decimal_coefficient;equal_keys;interval_order;order_key;session_values;settled_keys;time_order;w25_c10_steps
-rust/crates/value/src/instant_text/iso_step.rs	rust/crates/value	kernel	22	21	0	0	0	0	0	0	0	1	21	0	w22_c03_steps
+rust/crates/value/src/instant_text/iso_step.rs	rust/crates/value	kernel	18	18	0	0	0	0	0	0	0	0	18	0	w22_c03_steps
 rust/crates/value/src/interval_step.rs	rust/crates/value	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/value/src/junction.rs	rust/crates/value	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/value/src/key_range.rs	rust/crates/value	kernel+test	17	0	6	5	0	0	0	3	3	0	6	0	-
@@ -5291,7 +5291,7 @@ rust/crates/value/src/slice_bound.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0
 rust/crates/value/src/span_walk.rs	rust/crates/value	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	pack_walk;whole_walk
 rust/crates/value/src/spatial_geometry.rs	rust/crates/value	kernel+test	5	0	0	0	0	3	0	0	1	1	0	0	-
 rust/crates/value/src/sql_time.rs	rust/crates/value	kernel	34	0	0	1	0	11	0	21	0	1	0	0	-
-rust/crates/value/src/sql_time/sql_time_step.rs	rust/crates/value	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w14_c07_steps
+rust/crates/value/src/sql_time/sql_time_step.rs	rust/crates/value	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w14_c07_steps
 rust/crates/value/src/stated.rs	rust/crates/value	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	stated_length
 rust/crates/value/src/stretch.rs	rust/crates/value	kernel+test	13	9	0	0	0	0	0	0	4	0	9	0	feed_watch;numbers;shipped_copy;w23_c18_steps
 rust/crates/value/src/submessage.rs	rust/crates/value	kernel+test	6	0	4	0	0	0	0	0	2	0	4	0	-

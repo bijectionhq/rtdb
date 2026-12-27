@@ -128598,15 +128598,12 @@
         "rtdb_value::instant_text::iso_step::is_clock": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::is_numeric_offset": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::is_supported": "rust/crates/value/src/instant_text/iso_step.rs",
-        "rtdb_value::instant_text::iso_step::is_within_second": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::second_of_day": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::settled_second": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::shown_fraction": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::signed_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
-        "rtdb_value::instant_text::iso_step::since_epoch": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::time_of_day": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::unsigned_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
-        "rtdb_value::instant_text::iso_step::year_form": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::year_in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::interval_step::admit_fragment": "rust/crates/value/src/interval_step.rs",
         "rtdb_value::interval_step::intersect": "rust/crates/value/src/interval_step.rs",
@@ -129114,7 +129111,6 @@
         "rtdb_value::sql_time::one_pair": "rust/crates/value/src/sql_time.rs",
         "rtdb_value::sql_time::optional_pair": "rust/crates/value/src/sql_time.rs",
         "rtdb_value::sql_time::same_offset": "rust/crates/value/src/sql_time.rs",
-        "rtdb_value::sql_time::sql_time_step::all_digits": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_step::date_sized": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_step::day_exists": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_step::day_possible": "rust/crates/value/src/sql_time/sql_time_step.rs",
@@ -129127,7 +129123,6 @@
         "rtdb_value::sql_time::sql_time_step::time_field_sized": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_step::time_in_day": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_step::time_offset_admitted": "rust/crates/value/src/sql_time/sql_time_step.rs",
-        "rtdb_value::sql_time::sql_time_step::unix_nanos": "rust/crates/value/src/sql_time/sql_time_step.rs",
         "rtdb_value::sql_time::sql_time_w29_step::behind_region": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
         "rtdb_value::sql_time::sql_time_w29_step::opens_region": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
         "rtdb_value::sql_time::sql_time_w29_step::reads_whole": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
@@ -131624,12 +131619,6 @@
           "find": "        scalar <= 0x2029 ||",
           "replace": "        scalar == 0x2029 ||"
         },
-        "w14_c07_sql_time_all_digits": {
-          "function": "rtdb_value::sql_time::sql_time_step::all_digits",
-          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
-          "find": "        at += 1;\n    }\n    true",
-          "replace": "        at += 1;\n    }\n    false"
-        },
         "w14_c07_sql_time_date_sized": {
           "function": "rtdb_value::sql_time::sql_time_step::date_sized",
           "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
@@ -131701,12 +131690,6 @@
           "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
           "find": "    length == 6 && reads\n}",
           "replace": "    reads\n}"
-        },
-        "w14_c07_sql_time_unix_nanos": {
-          "function": "rtdb_value::sql_time::sql_time_step::unix_nanos",
-          "file": "rust/crates/value/src/sql_time/sql_time_step.rs",
-          "find": "    seconds as i128 * 1_000_000_000 + nanos as i128\n}",
-          "replace": "    seconds as i128 * 1_000_000_000\n}"
         },
         "w14_c09_value_step_decimal_bytes": {
           "function": "rtdb_value::value::value_step::decimal_bytes",
@@ -132995,12 +132978,6 @@
           "find": "<= seconds && seconds <= 31_556_889_864_403_199\n",
           "replace": "<= seconds && seconds < 31_556_889_864_403_199\n"
         },
-        "w22_c03_iso_is_within_second": {
-          "function": "rtdb_value::instant_text::iso_step::is_within_second",
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "find": "    nanos < 1_000_000_000\n",
-          "replace": "    nanos <= 1_000_000_000\n"
-        },
         "w22_c03_iso_second_of_day": {
           "function": "rtdb_value::instant_text::iso_step::second_of_day",
           "file": "rust/crates/value/src/instant_text/iso_step.rs",
@@ -133025,12 +133002,6 @@
           "find": "    nanos as i32\n",
           "replace": "    0\n"
         },
-        "w22_c03_iso_since_epoch": {
-          "function": "rtdb_value::instant_text::iso_step::since_epoch",
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "find": "    seconds as i128 * 1_000_000_000 + nanos as i128\n",
-          "replace": "    seconds as i128 * 1_000_000_000\n"
-        },
         "w22_c03_iso_time_of_day": {
           "function": "rtdb_value::instant_text::iso_step::time_of_day",
           "file": "rust/crates/value/src/instant_text/iso_step.rs",
@@ -133042,12 +133013,6 @@
           "file": "rust/crates/value/src/instant_text/iso_step.rs",
           "find": "    nanos as u32\n",
           "replace": "    0\n"
-        },
-        "w22_c03_iso_year_form": {
-          "function": "rtdb_value::instant_text::iso_step::year_form",
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
-          "find": "        YearForm::Long\n",
-          "replace": "        YearForm::Plain\n"
         },
         "w22_c03_iso_year_in_cycle": {
           "function": "rtdb_value::instant_text::iso_step::year_in_cycle",

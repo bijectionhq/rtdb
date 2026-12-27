@@ -39770,15 +39770,15 @@ rust/crates/value/src/index_key.rs	utf8	shell	gives the UTF-8 answer of the stan
 rust/crates/value/src/index_key/ranges.rs	from	shell	Passes one range to of.
 rust/crates/value/src/index_key/ranges.rs	of	shell	Sorts the open ranges and appends or lengthens the last one as touches and ends_later say.
 rust/crates/value/src/instant_text.rs	as_micros	shell	hands both parts of an instant to Timestamp::from_epoch_parts
-rust/crates/value/src/instant_text.rs	exact_ticks	shell	names the refusal of exact_ticks over iso_step::since_epoch
+rust/crates/value/src/instant_text.rs	exact_ticks	shell	names the refusal of exact_ticks over calendar_step::epoch_nanos_at
 rust/crates/value/src/instant_text.rs	invalid	shell	names the refusal of an instant's text
 rust/crates/value/src/instant_text.rs	is_date	shell	iso-clocks binds the stripped year and the original first byte to date_fields
-rust/crates/value/src/instant_text.rs	new	shell	refuses nanoseconds for which iso_step::is_within_second does not stand
+rust/crates/value/src/instant_text.rs	new	shell	refuses nanoseconds for which calendar_step::within_second does not stand
 rust/crates/value/src/instant_text.rs	parse_clock	shell	iso-clocks checks pair order, fractional nanoseconds and forwarding to clock_second
 rust/crates/value/src/instant_text.rs	parse_date	shell	splits a date; iso_step::year_in_cycle and CivilDate::from_ymd decide
 rust/crates/value/src/instant_text.rs	parse_iso	shell	splits a text into date, clock and offset; iso_step::epoch_second and in_cycle give the second
 rust/crates/value/src/instant_text.rs	parse_offset	shell	reads Z or the offset that iso_step::is_numeric_offset admits
-rust/crates/value/src/instant_text.rs	to_iso_string	shell	formats the parts that iso_step::civil_parts, time_of_day, year_form and shown_fraction give
+rust/crates/value/src/instant_text.rs	to_iso_string	shell	formats the parts that iso_step::civil_parts, time_of_day and shown_fraction and calendar_step::form_of give
 rust/crates/value/src/instant_text.rs	try_from	shell	hands both parts to Instant::new
 rust/crates/value/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
 rust/crates/value/src/key_id.rs	from_iter	shell	records each purged generation unit
@@ -40233,7 +40233,7 @@ rust/crates/value/src/spatial_geometry.rs	invalid	shell	names the code of a loca
 rust/crates/value/src/spatial_geometry.rs	measured	shell	cuts eight bytes off for the accuracy, which admitted judges
 rust/crates/value/src/sql_time.rs	date_field_message	shell	month_index, day_possible, day_exists and leap_day decide; words the refusal
 rust/crates/value/src/sql_time.rs	date_fields	shell	date_sized decides; splits the text and reads its numbers
-rust/crates/value/src/sql_time.rs	fraction_nanos	shell	all_digits and fraction_scale decide
+rust/crates/value/src/sql_time.rs	fraction_nanos	shell	calendar_step::all_digits and fraction_scale decide
 rust/crates/value/src/sql_time.rs	instant	shell	offset_decides decides; resolves the offset or the zone
 rust/crates/value/src/sql_time.rs	instant_and_zone	shell	projects the zone of the text and resolves the instant with it
 rust/crates/value/src/sql_time.rs	into_anomaly	shell	words the refusal of a timestamp
@@ -40243,7 +40243,7 @@ rust/crates/value/src/sql_time.rs	parse_message	shell	words each kind of refusal
 rust/crates/value/src/sql_time.rs	parse_query_clock	shell	names_zone decides; resolves a text without a zone in the default one
 rust/crates/value/src/sql_time.rs	parse_sql_date_literal	shell	CivilDate::parse_iso decides; words its refusal
 rust/crates/value/src/sql_time.rs	parse_sql_local_datetime	shell	refuses a text without a time and projects the local fields
-rust/crates/value/src/sql_time.rs	parse_sql_timestamp_cast	shell	misses_zone and unix_nanos decide; resolves the local time in the named region
+rust/crates/value/src/sql_time.rs	parse_sql_timestamp_cast	shell	misses_zone and calendar_step::epoch_nanos_at decide; resolves the local time in the named region
 rust/crates/value/src/sql_time.rs	parse_sql_timestamp_instant	shell	hands the text to scan_timestamp and resolves its instant
 rust/crates/value/src/sql_time.rs	parse_sql_timestamp_literal	shell	converts the instant of instant_and_zone to its exact ticks
 rust/crates/value/src/sql_time.rs	parse_sql_timestamp_micros	shell	converts the instant of instant_and_zone to microseconds
@@ -40251,7 +40251,7 @@ rust/crates/value/src/sql_time.rs	parse_sql_zoned_datetime	shell	projects the re
 rust/crates/value/src/sql_time.rs	parse_timestamp	shell	maps the two infinities, and hands other text to the timestamp grammar
 rust/crates/value/src/sql_time.rs	scan_timestamp	shell	opens_region, behind_region, reads_whole and the proved readers of the date, clock and offset decide; finds the closing bracket and counts characters
 rust/crates/value/src/sql_time.rs	time_clock	shell	time_offset_admitted decides; splits the offset off
-rust/crates/value/src/sql_time.rs	time_field	shell	time_field_sized and all_digits decide
+rust/crates/value/src/sql_time.rs	time_field	shell	time_field_sized and calendar_step::all_digits decide
 rust/crates/value/src/sql_time.rs	validate_sql_time_literal	shell	time_in_day decides; splits the text into its fields
 rust/crates/value/src/temporal_text.rs	add_interval_unit	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/value/src/temporal_text.rs	clock_amount	shell	Reads or renders temporal fields around temporal_text_step
