@@ -129,7 +129,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/edge/pool_connections.rs"
+        "rust/crates/cell-ingress/src/pool_connections.rs"
       ],
       "require": {
         "the ingress dispatch channel is authenticated through the cell peer dialer": "let expected = pool\\.clone\\(\\);\\s*let \\(dialer, open\\) = \\(self\\.dialer\\.clone\\(\\), self\\.open\\);\\s*let result = cached\\.get_or_try_init\\(move \\|\\| -> BoxFuture<'static, _> \\{\\s*Box::pin\\(Self::dial\\(dialer, open, expected, member\\)\\)\\s*\\}\\)\\.await;[\\s\\S]*?async fn dial\\(dialer: Dialer, open: OpenChannel<C>, pool: PoolName, member: Candidate\\)[\\s\\S]*?dialer\\.open_ingress_http2\\(&pool, &member\\)\\.await"
@@ -137,7 +137,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/edge/ingress.rs"
+        "rust/crates/cell-ingress/src/ingress.rs"
       ],
       "require": {
         "the edge splices only a sole postgresql offer and terminates only a sole h2 offer": "(?s)let pending = PendingTls::read\\(client, MAXIMUM_HELLO_BYTES\\)\\.await\\?;\\s*let hello = pending\\.hello\\(\\);\\s*let protocol = hello\\.alpn\\(\\)\\.and_then\\(\\|mut offers\\| \\{\\s*let first = offers\\.next\\(\\)\\?;\\s*offers\\.next\\(\\)\\.is_none\\(\\)\\.then_some\\(first\\)\\s*\\}\\);\\s*match protocol \\{\\s*Some\\(PGWIRE_ALPN\\) => \\{\\s*let pool = hello\\.server_name\\(\\)\\.and_then\\(sni_pool\\).*?let \\(client, first\\) = pending\\.into_splice\\(\\);\\s*Ok\\(Connection::Pgwire \\{ client, pool, first \\}\\)\\s*\\}\\s*Some\\(GRPC_ALPN\\) => Ok\\(Connection::Http2\\(pending\\.terminate\\(tls\\)\\.await\\?\\)\\),\\s*_ => Err\\(Anomaly::from_code\\(crate::edge::errors::CLIENT_HELLO,",

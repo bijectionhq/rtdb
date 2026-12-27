@@ -212,7 +212,7 @@ A row can name several functions that ask one question.
 | `cell/src/control/store_admission.rs` | `keeper_witness` | `let Ok` | Is there a witness? | safe | Another answer is used, or none. |
 | `cell/src/node_dues.rs` | `fire_after_erase`, `fire_hold_fence_close` | `.is_err()` | Did the park succeed? | safe | The due stays and fires again. |
 | `cell/src/pool_reads/family.rs` | `decode` | `.ok()?` | Which members does the cursor name? | safe | The cursor is refused. |
-| `cell/src/edge/ingress.rs` | `offer`, `offer_to` | `Err(_) => next` | Does this node take the connection? | safe | The next node is asked. None means `NO_NODE`. |
+| `cell-ingress/src/ingress.rs` | `offer`, `offer_to` | `Err(_) => next` | Does this node take the connection? | safe | The next node is asked. None means `NO_NODE`. |
 | `cell-membership/src/membership/agent.rs` | `renew_once` | `Err(_) => ConflictAbsent` | Does the membership record still stand? | safe | The node counts itself lapsed and serves nothing until it rejoins. |
 | `cell-membership/src/membership.rs` | `resolve_named_writer` | `?.ok()??` | Who is this member? | safe | No redirect is given. |
 | `cell/src/lifecycle/seats.rs`, `pool_heads.rs` | `observe`, `read`, `read_for_attach` | `Err(NotFound) => Ok(None)` | Is there a head? | cannot fail | `DatabaseLog::head` gives `NotFound` only for a register that was read and is empty. |
@@ -358,7 +358,7 @@ These are the files that the rule leaves out and that have no row above.
 | `budget/src/memory.rs` | `replay_overdraft_in_turn` | `.ok()` | Is it this replay's turn? | cannot fail | The semaphore is never closed. |
 | `cell-membership/src/membership.rs` | the zone probe | `unwrap_or(Incomplete)` | Did the probe see every member? | safe | `Incomplete` is its own answer. |
 | `cell-registers/src/records.rs` | the settle of a deleted row | `unwrap_or(Told::Pending)` | Did the delete land? | safe | `Pending` is its own answer, and the row is asked for again. |
-| `cell/src/edge/ingress.rs` | `offer_to` | a timeout as no answer | Does this node take the client? | safe | The next node is asked. No node at all is refused as unavailable. |
+| `cell-ingress/src/ingress.rs` | `offer_to` | a timeout as no answer | Does this node take the client? | safe | The next node is asked. No node at all is refused as unavailable. |
 | `cell/src/lifecycle/started.rs` | `run` | `if let Ok` | Did the act tell its end? | safe | Its task is asked, and otherwise the outcome is unknown. |
 | `s3/src/blob_store.rs` | `erase` | `if let Ok` | Does a retention hold refuse this delete? | safe | Without an answer the refusal of the delete is returned. |
 | `s3/src/blob_store.rs` | `missing_response`, `head_with_operation` | a bare `404` | Is the object missing, or its bucket? | fixed | A `404` counts only under a code that names the thing. The answer to a `HEAD` has no body, so the bucket is asked before the object is told as missing. |

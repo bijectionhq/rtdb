@@ -23,6 +23,14 @@ use rtdb_cell_registers::registers::Registers;
 
 pub use crate::rank::Candidate;
 
+/// Authenticates a routed member before the ingress hands it a client request.
+#[async_trait::async_trait]
+pub trait IngressDialer: Send + Sync {
+    async fn open_ingress_http2(
+        &self, pool: &rtdb_domain::names::PoolName, member: &Candidate,
+    ) -> rtdb_value::error::Result<rtdb_identity::network_caps::CellChannel>;
+}
+
 
 /// A name as the router resolved it: its pool, its database, and the members to try, best first.
 #[derive(Clone, Debug, PartialEq)]

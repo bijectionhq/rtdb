@@ -712,11 +712,11 @@ rust/crates/cell/src/decide/tests.rs	rust/crates/cell	test	36	0	0	0	0	0	0	0	36	0
 rust/crates/cell/src/disposal.rs	rust/crates/cell	kernel+test	58	0	0	2	0	6	0	28	19	3	0	0	-
 rust/crates/cell/src/disposal/disposal_step.rs	rust/crates/cell	kernel	14	9	4	0	0	0	0	0	0	1	13	0	w13_c09_steps
 rust/crates/cell/src/disposal/tests.rs	rust/crates/cell	test	18	0	0	0	0	0	0	0	18	0	0	0	-
-rust/crates/cell/src/edge/front.rs	rust/crates/cell	kernel+test	9	0	0	0	0	1	0	5	3	0	0	0	-
-rust/crates/cell/src/edge/ingress.rs	rust/crates/cell	kernel	15	0	0	0	0	0	2	11	0	2	0	0	-
-rust/crates/cell/src/edge/ingress/tests.rs	rust/crates/cell	test	7	0	0	0	0	0	0	0	7	0	0	0	-
-rust/crates/cell/src/edge/ingress_step.rs	rust/crates/cell	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c17_steps
-rust/crates/cell/src/edge/opening_step.rs	rust/crates/cell	kernel	4	3	0	0	0	0	0	0	0	1	3	0	peer_opening
+rust/crates/cell-ingress/src/front.rs	rust/crates/cell	kernel+test	9	0	0	0	0	1	0	5	3	0	0	0	-
+rust/crates/cell-ingress/src/ingress.rs	rust/crates/cell	kernel	15	0	0	0	0	0	2	11	0	2	0	0	-
+rust/crates/cell-ingress/src/ingress/tests.rs	rust/crates/cell	test	7	0	0	0	0	0	0	0	7	0	0	0	-
+rust/crates/cell-ingress/src/ingress_step.rs	rust/crates/cell	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c17_steps
+rust/crates/cell-ingress/src/opening_step.rs	rust/crates/cell	kernel	4	3	0	0	0	0	0	0	0	1	3	0	peer_opening
 rust/crates/cell/src/fence_rebuild.rs	rust/crates/cell	kernel+test	20	0	0	0	0	0	0	9	11	0	0	0	-
 rust/crates/cell/src/fence_rebuild_step.rs	rust/crates/cell	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w23_c18_steps
 rust/crates/cell/src/fence_recovery_wire.rs	rust/crates/cell	kernel	2	0	0	0	0	0	0	0	0	2	0	0	-

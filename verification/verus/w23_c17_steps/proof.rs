@@ -4,7 +4,7 @@
 mod funding;
 #[path = "../../../rust/crates/tx/src/transact/fences_step.rs"]
 mod fences_step;
-#[path = "../../../rust/crates/cell/src/edge/ingress_step.rs"]
+#[path = "../../../rust/crates/cell-ingress/src/ingress_step.rs"]
 mod ingress_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/custody_edep_step.rs"]
 mod custody_edep_step;

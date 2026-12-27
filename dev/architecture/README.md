@@ -20,7 +20,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-gc`, `rtdb-erasure`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
-| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look` |
+| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-fork-staging`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
@@ -523,9 +523,11 @@ It joins the query engine to the write path, so neither of them knows the other.
 
 ## 10. Control plane
 
-**Crates.** `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`.
+**Crates.** `rtdb-cell`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
+`rtdb-cell-ingress` owns the TLS front, the SNI splice and per-worker upstream connections.
+It asks `IngressDialer` in `rtdb-cell-membership` to authenticate a candidate before opening a channel.
 `rtdb-cell-registers::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
 `rtdb-cell-records` declares the register families, typed addresses and portable restore records without linking TLS.
 `rtdb-cell-registers` checks live log and identity evidence and owns the control protocols and lifecycle retry records.
@@ -555,7 +557,7 @@ The cell owns the peer protocol, including admission to adapter relay and the id
 The edge obtains ingress candidates, local name resolution and peer membership decisions through cell ports.
 
 It uses `rtdb-net` and `rtdb-identity` for peer connections and `rtdb-trust` for grants and signing contracts.
-`rtdb-cell::edge` uses `rtdb-identity` for peer authentication and `rtdb-net` for sockets, TLS and listener supervision.
+`rtdb-cell-ingress` uses `rtdb-identity` for peer authentication and `rtdb-net` for sockets, TLS and listener supervision.
 
 ## 11. Data plane
 
@@ -592,7 +594,7 @@ Its request codec takes a decoding function from the service that owns the reque
 `rtdb-adapter-services::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-services::cell::service` and `rtdb-adapter-services::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 `rtdb-adapter-services::cell` owns the cell routes that the verbs drive and the host constructs.
-`rtdb-adapter-services::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC over a connection of `rtdb-cell::edge::pool_connections`, which picks the member and dials it.
+`rtdb-adapter-services::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC over a connection of `rtdb-cell-ingress::pool_connections`, which picks the member and dials it.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
 `rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.
@@ -735,6 +737,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
+| `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |
 | `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-records` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-membership` | The adapter API owns wire contracts and has no serving dependencies. |

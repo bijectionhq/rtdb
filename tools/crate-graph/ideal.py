@@ -27,7 +27,7 @@ BANDS = {
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer',
     'Database serving': 'database adapter-feeds typed-memory embedded',
     'Write resolution': 'resolve',
-    'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look',
+    'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look cell-ingress',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs identity-aws s3 store-fs telemetry',
@@ -89,6 +89,7 @@ LOWER_LAYERS = {
 # Named production dependencies narrower than an entire layer.
 USES = {
     'client-api': 'typed-model',  # Typed requests and replies.
+    'cell-ingress': 'cell-membership',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
     'dues': 'row-deadlines',
@@ -143,7 +144,7 @@ USES = {
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
-    'adapter-services': 'adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'cell-ingress cell-membership adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'adapter-feeds grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -186,6 +187,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-cell-ingress', 'rtdb-cell'): 'The ingress takes routed members and authenticated channels without control authority.',
     ('rtdb-adapter-api', 'rtdb-session'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-database'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-cell'): 'The adapter API owns wire contracts and has no serving dependencies.',

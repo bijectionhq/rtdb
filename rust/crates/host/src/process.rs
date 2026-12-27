@@ -54,9 +54,9 @@ use rtdb_adapter_services::cell::{
 use rtdb_cell_membership::routing::CellRouter;
 use rtdb_cell_membership::membership::{Membership, MembershipClient};
 #[cfg(feature = "servers")]
-use rtdb_cell::edge::front::{Front, GrpcIngress, PgwireIngress};
+use rtdb_cell_ingress::front::{Front, GrpcIngress, PgwireIngress};
 #[cfg(feature = "servers")]
-use rtdb_cell::edge::ingress::Splice;
+use rtdb_cell_ingress::ingress::Splice;
 #[cfg(feature = "servers")]
 use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
 use rtdb_cell::peer::{Dialer, advertised};
@@ -1271,7 +1271,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     if let Some(client) = client {
         let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
         let accepts = driver.count_accepts(&server, "client")?;
-        driver.spawn(rtdb_cell::edge::front::serve(client, accepts, front, effects.monotonic().clone(), cancellation.clone()));
+        driver.spawn(rtdb_cell_ingress::front::serve(client, accepts, front, effects.monotonic().clone(), cancellation.clone()));
     }
     #[cfg(feature = "servers")]
     if let Some(local) = local {
@@ -1799,7 +1799,7 @@ async fn stateless_analytical_node(
             grpc: grpc.map(|grpc| grpc as Arc<dyn GrpcIngress>),
         });
         let accepts = driver.count_accepts(&server, "client")?;
-        driver.spawn(rtdb_cell::edge::front::serve(client, accepts, front, effects.monotonic().clone(), cancellation.clone()));
+        driver.spawn(rtdb_cell_ingress::front::serve(client, accepts, front, effects.monotonic().clone(), cancellation.clone()));
     }
     {
         let addresses = Addresses {
@@ -1914,7 +1914,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
             let splice = Splice::new(network.clone(), router, options)?;
             let listener = network.bind(listen.into()).await?;
             let bound = listener.local_addr();
-            driver.spawn(rtdb_cell::edge::ingress::serve(listener, splice, tls, move |stream| ingress.clone().serve(stream), cancellation.clone()));
+            driver.spawn(rtdb_cell_ingress::ingress::serve(listener, splice, tls, move |stream| ingress.clone().serve(stream), cancellation.clone()));
             bound
         }
         IngressTopology::ThreadPerCore(count) => {
@@ -1927,7 +1927,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
                 let bound = listener.local_addr().as_tcp().ok_or_else(|| Anomaly::from_code(
                     rtdb_domain::errors::ADDRESS_KIND, "Dedicated reactors require TCP"))?;
                 let ingress = ingress.for_worker();
-                Ok((bound, rtdb_cell::edge::ingress::serve(listener, splice, tls.clone(),
+                Ok((bound, rtdb_cell_ingress::ingress::serve(listener, splice, tls.clone(),
                     move |stream| ingress.clone().serve(stream), stop)))
             }).await?;
             let bound = NetAddress::Tcp(workers.address);

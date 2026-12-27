@@ -41,12 +41,12 @@ async fn handshake(client: NetStream, tls: Arc<rustls::ServerConfig>) -> Result<
     match protocol {
         Some(PGWIRE_ALPN) => {
             let pool = hello.server_name().and_then(sni_pool)
-                .ok_or_else(|| Anomaly::from_code(crate::edge::errors::SNI, "The client must name the pool by SNI"))?;
+                .ok_or_else(|| Anomaly::from_code(crate::errors::SNI, "The client must name the pool by SNI"))?;
             let (client, first) = pending.into_splice();
             Ok(Connection::Pgwire { client, pool, first })
         }
         Some(GRPC_ALPN) => Ok(Connection::Http2(pending.terminate(tls).await?)),
-        _ => Err(Anomaly::from_code(crate::edge::errors::CLIENT_HELLO, "Offer exactly one ALPN: postgresql or h2")),
+        _ => Err(Anomaly::from_code(crate::errors::CLIENT_HELLO, "Offer exactly one ALPN: postgresql or h2")),
     }
 }
 
@@ -113,7 +113,7 @@ pub struct Splice {
 impl Splice {
     pub fn new(network: Arc<dyn Network>, router: Arc<CellRouter>, options: IngressOptions) -> Result<Arc<Self>> {
         if !admissible_limits(options.maximum_connections, options.maximum_connections_per_pool, options.k, Semaphore::MAX_PERMITS) {
-            return Err(Anomaly::from_code(crate::edge::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
+            return Err(Anomaly::from_code(crate::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
             network, router,
@@ -128,7 +128,7 @@ impl Splice {
         let key = client.peer_addr().to_string();
         let candidates = self.router.ranked_members(&pool, &key);
         let Some((mut node, first)) = self.offer(candidates, &hello).await? else {
-            return Err(Anomaly::from_code(crate::edge::errors::NO_NODE, format!("No node serves pool {pool} now")));
+            return Err(Anomaly::from_code(crate::errors::NO_NODE, format!("No node serves pool {pool} now")));
         };
         client.write_all(&first).await.map_err(io)?;
         tokio::io::copy_bidirectional(&mut client, &mut node).await.map_err(io)?;
@@ -213,7 +213,7 @@ where
                 Err(error) => Err(error),
             };
             if let Err(error) = result {
-                tracing::debug!(target: "rtdb_cell::edge::ingress", code = %error.code.name, "Edge connection ended");
+                tracing::debug!(target: "rtdb_cell_ingress::ingress", code = %error.code.name, "Edge connection ended");
             }
         }
     }, |_| async {}).await
@@ -225,8 +225,8 @@ pub fn sni_pool(host: &str) -> Option<String> {
     rtdb_domain::names::PoolName::try_from(label).ok().map(String::from)
 }
 
-fn hello_timeout() -> Anomaly { Anomaly::from_code(crate::edge::errors::HELLO_TIMEOUT, "The client did not finish opening in time") }
-fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::edge::errors::INGRESS_IO, error.to_string()) }
+fn hello_timeout() -> Anomaly { Anomaly::from_code(crate::errors::HELLO_TIMEOUT, "The client did not finish opening in time") }
+fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::INGRESS_IO, error.to_string()) }
 
 #[cfg(test)]
 mod tests;

@@ -50,7 +50,7 @@
         "rust/crates/cell-membership/src/membership.rs",
         "rust/crates/cell-registers/src/records.rs",
         "rust/crates/cell/src/agent/residency.rs",
-        "rust/crates/cell/src/edge/ingress.rs",
+        "rust/crates/cell-ingress/src/ingress.rs",
         "rust/crates/cell/src/head_access/footprint.rs",
         "rust/crates/cell/src/lifecycle/node_heads.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",

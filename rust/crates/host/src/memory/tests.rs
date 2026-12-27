@@ -729,7 +729,7 @@ async fn process_probe_is_announced_served_and_stopped_with_its_ingress() {
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
             listen: "127.0.0.1:0".parse().unwrap(),
-            options: rtdb_cell::edge::ingress::IngressOptions::default(),
+            options: rtdb_cell_ingress::ingress::IngressOptions::default(),
         }),
     };
     let (handle, driver) = assemble(spec, providers).await.unwrap();
@@ -1501,7 +1501,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
             listen: "127.0.0.1:0".parse().unwrap(),
-            options: rtdb_cell::edge::ingress::IngressOptions::default(),
+            options: rtdb_cell_ingress::ingress::IngressOptions::default(),
         }),
     };
     for (spec, providers) in [

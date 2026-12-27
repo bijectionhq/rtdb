@@ -612,13 +612,13 @@
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/databases.rs::a_job_frame_requires_the_selected_worker_and_fresh_membership"
     },
-    "rust/crates/cell/src/edge/ingress.rs::offer_to": {
+    "rust/crates/cell-ingress/src/ingress.rs::offer_to": {
       "model": "CellConcurrency",
-      "test": "rust/crates/cell/src/edge/ingress/tests.rs::the_splice_preserves_a_hello_split_across_records_and_every_following_byte"
+      "test": "rust/crates/cell-ingress/src/ingress/tests.rs::the_splice_preserves_a_hello_split_across_records_and_every_following_byte"
     },
-    "rust/crates/cell/src/edge/ingress.rs::serve": {
+    "rust/crates/cell-ingress/src/ingress.rs::serve": {
       "model": "CellConcurrency",
-      "test": "rust/crates/cell/src/edge/ingress/tests.rs::the_edge_refuses_missing_unknown_and_multiple_protocols_before_handshake"
+      "test": "rust/crates/cell-ingress/src/ingress/tests.rs::the_edge_refuses_missing_unknown_and_multiple_protocols_before_handshake"
     },
     "rust/crates/cell/src/followers.rs::follow_with": {
       "model": "CellConcurrency",

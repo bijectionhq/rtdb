@@ -5,15 +5,13 @@ use std::{collections::BTreeMap, sync::Arc};
 use futures::future::BoxFuture;
 use logkeeper_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
-use rtdb_cell_membership::routing::{Candidate, CellRouter};
+use rtdb_cell_membership::routing::{Candidate, CellRouter, IngressDialer};
 use rtdb_domain::names::PoolName;
 use rtdb_identity::network_caps::RelaySession;
 use rtdb_net::NetStream;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
-
-use crate::peer::Dialer;
 
 #[path = "pool_connections_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -52,7 +50,7 @@ pub type OpenChannel<C> = fn(NetStream) -> BoxFuture<'static, Result<C>>;
 /// A connection spawns its transport tasks on the worker that first dials it.
 pub struct PoolConnections<C> {
     router: Arc<dyn PoolRouter>,
-    dialer: Dialer,
+    dialer: Arc<dyn IngressDialer>,
     clock: Arc<dyn Monotonic>,
     candidates: usize,
     open: OpenChannel<C>,
@@ -86,7 +84,7 @@ impl<C: Clone + Send + Sync + 'static> PoolConnections<C> {
     /// Connects over `router`'s pool members, dialled through `dialer`. Each call tries at most `candidates` members of its
     /// pool.
     pub fn new(
-        router: Arc<dyn PoolRouter>, dialer: Dialer, clock: Arc<dyn Monotonic>, candidates: usize, open: OpenChannel<C>,
+        router: Arc<dyn PoolRouter>, dialer: Arc<dyn IngressDialer>, clock: Arc<dyn Monotonic>, candidates: usize, open: OpenChannel<C>,
     ) -> Self {
         Self { router, dialer, clock, candidates, open, connections: Mutex::default() }
     }
@@ -144,7 +142,7 @@ impl<C: Clone + Send + Sync + 'static> PoolConnections<C> {
         connection
     }
 
-    async fn dial(dialer: Dialer, open: OpenChannel<C>, pool: PoolName, member: Candidate) -> Result<PoolConnection<C>> {
+    async fn dial(dialer: Arc<dyn IngressDialer>, open: OpenChannel<C>, pool: PoolName, member: Candidate) -> Result<PoolConnection<C>> {
         let connection = dialer.open_ingress_http2(&pool, &member).await?;
         let peer = connection.relay_member(pool.as_str())?;
         let closed = CancellationToken::new();

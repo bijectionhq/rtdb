@@ -69,7 +69,7 @@ No proof was added. The 73 covered items that left were in excluded files.
 - **`pgwire` and `pg-codec/src/transit` rest on a deployment choice only.**
   RTDB serves pgwire by default: the enum default is `Served`, and `aws/terraform/rtdb-pool/variables.tf` defaults to `served`.
   The exclusion holds only for a deployment that sets `process.node.pgwire` to `off`.
-  There `deploy/src/config.rs:417` and `host/src/follower.rs:183` build no service, and the client front never chooses its ALPN (`cell/src/edge/front.rs:27`).
+  There `deploy/src/config.rs:417` and `host/src/follower.rs:183` build no service, and the client front never chooses its ALPN (`cell-ingress/src/front.rs:27`).
   By RTDB's own defaults, both crates belong in scope.
 - **`azure`, `gcs` and `object_token.rs` rest on a deployment choice only.**
   `CloudObjects` has no default, and both variants are compiled into the shipped binary.

@@ -3650,6 +3650,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-cell",
  "rtdb-cell-due",
+ "rtdb-cell-ingress",
  "rtdb-cell-membership",
  "rtdb-cell-records",
  "rtdb-cell-registers",
@@ -4045,6 +4046,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-cell-ingress"
+version = "0.1.0"
+dependencies = [
+ "bijection-effects",
+ "futures",
+ "parking_lot",
+ "rtdb-cell-membership",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-identity",
+ "rtdb-net",
+ "rtdb-value",
+ "rustls",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "rtdb-cell-membership"
 version = "0.1.0"
 dependencies = [
@@ -4365,6 +4386,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-cell-evidence",
+ "rtdb-cell-ingress",
  "rtdb-cell-records",
  "rtdb-cell-registers",
  "rtdb-deploy-config",
@@ -5138,6 +5160,7 @@ dependencies = [
  "rtdb-cell",
  "rtdb-cell-bridge",
  "rtdb-cell-due",
+ "rtdb-cell-ingress",
  "rtdb-cell-membership",
  "rtdb-cell-records",
  "rtdb-cell-registers",

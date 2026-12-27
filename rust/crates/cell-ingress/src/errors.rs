@@ -1,4 +1,4 @@
-//! The error codes `rtdb-edge` raises, each bound to its `Kind` at declaration (Pass N §3.2).
+//! The error codes `rtdb-cell-ingress` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
 use rtdb_value::error::{Code, IncorrectKind, Kind, UnavailableKind};
 

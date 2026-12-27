@@ -12,6 +12,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-cell-ingress/verus",
     "rtdb-deploy-config/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
@@ -38,6 +39,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-ingress.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-deploy-config.workspace = true
 rtdb-cell-evidence.workspace = true

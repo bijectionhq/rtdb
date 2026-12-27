@@ -11869,3 +11869,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Recheck release and erasure behaviour during concurrent reads, physical retirement, capacity pressure and simulated power loss.
   Bijection main at 69e696c2b20a still pins rtdb-typed-memory at fedf53c79411 and owns independent registered and linked journal callers.
   Qualify the separate downstream cutover of store_embedded and its lifecycle, projection, scrub and recovery callers before retiring that inventory row.
+
+- refactor(cell): isolate ingress listeners and routed connections (unverified)
+  Run `cargo test --locked -p rtdb-cell-ingress`, `cargo test --locked -p rtdb-host --test edge_ingress` and `cargo test --locked -p rtdb-adapter-services ingress`.
+  Recheck the ingress and peer opening Verus areas and the cell-ingress shell against the moved sources.

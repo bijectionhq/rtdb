@@ -143,7 +143,7 @@
         "<rtdb_host::process::PoolGrpc as rtdb_cell::peer::node::AdapterIngress>::peer": "client",
         "rtdb_adapter_services::admin::operator::OperatorService::dispatch": "host",
         "rtdb_adapter_services::ingress::RoutedIngress::serve": "client",
-        "rtdb_cell::edge::ingress::serve": "client",
+        "rtdb_cell_ingress::ingress::serve": "client",
         "rtdb_host::health::HealthApplication::respond": "public",
         "rtdb_host::peer_cache_server::serve_peer_connection": "host",
         "rtdb_maintenance::jobs::serve_connection": "host",

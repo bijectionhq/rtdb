@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_cell::lifecycle::desk::GenesisDatabase;
-use rtdb_cell::edge::ingress::IngressOptions;
+use rtdb_cell_ingress::ingress::IngressOptions;
 use rtdb_telemetry::settings::ModuleSettings;
 use rtdb_host::config::NodeConfiguration;
 #[cfg(test)]
@@ -387,7 +387,7 @@ impl IngressSpec for IngressProcess {
     fn options(&self) -> IngressOptions {
         let defaults = IngressOptions::default();
         IngressOptions {
-            topology: self.ingress_workers.map_or(defaults.topology, rtdb_cell::edge::ingress::IngressTopology::ThreadPerCore),
+            topology: self.ingress_workers.map_or(defaults.topology, rtdb_cell_ingress::ingress::IngressTopology::ThreadPerCore),
             k: chosen(self.k, defaults.k),
             maximum_connections: chosen(self.max_connections, defaults.maximum_connections),
             maximum_connections_per_pool: chosen(self.max_connections_per_pool, defaults.maximum_connections_per_pool),

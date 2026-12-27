@@ -6259,30 +6259,30 @@ rust/crates/cell/src/due_signing.rs	denial	shell	projects the denied operation a
 rust/crates/cell/src/due_signing.rs	open	shell	passes the version to the custody of the keys
 rust/crates/cell/src/due_signing.rs	stage	shell	passes the version to the custody of the keys
 rust/crates/cell/src/due_signing.rs	unavailable	shell	builds the anomaly that told selects
-rust/crates/cell/src/edge/front.rs	alpn	shell	maps each selected ingress to its wire protocol name
-rust/crates/cell/src/edge/front.rs	choose	shell	compares the named pool, projects the served protocol and writes what admitted answers into the TLS configuration
-rust/crates/cell/src/edge/front.rs	chosen	shell	projects ALPN membership for select_ingress with both listener handles
-rust/crates/cell/src/edge/front.rs	dispatch	shell	hands the negotiated stream to the selected ingress and maps absence to FRONT_REFUSED
-rust/crates/cell/src/edge/front.rs	refused	shell	copies the message into FRONT_REFUSED
-rust/crates/cell/src/edge/front.rs	serve	shell	configures the TLS listener and forwards each accepted stream to dispatch
-rust/crates/cell/src/edge/ingress.rs	admit_pool	shell	under the pool map lock applies reserve_connection and hands the permit to the stream guard
-rust/crates/cell/src/edge/ingress.rs	default	shell	Supplies the shared listener defaults and the connection and offer limits
-rust/crates/cell/src/edge/ingress.rs	drop	shell	Applies released under the pool lock and removes the entry only when vacant
-rust/crates/cell/src/edge/ingress.rs	handshake	shell	Reads the bounded hello and dispatches a single supported ALPN to the splice or TLS terminator
-rust/crates/cell/src/edge/ingress.rs	hello_timeout	shell	constructs HELLO_TIMEOUT for client opening
-rust/crates/cell/src/edge/ingress.rs	io	shell	formats the supplied error as INGRESS_IO
-rust/crates/cell/src/edge/ingress.rs	new	shell	constructs Splice only with limits accepted by admissible_limits
-rust/crates/cell/src/edge/ingress.rs	offer	shell	Tries ranked clients up to k and propagates the first answer or fatal offer_result
-rust/crates/cell/src/edge/ingress.rs	sni_pool	shell	Lowercases the first label selected by label_end and passes it to PoolName validation
-rust/crates/cell/src/edge/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
-rust/crates/cell/src/edge/ingress.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
-rust/crates/cell/src/edge/pool_connections.rs	candidates	shell	Takes at most the requested number of members in the order supplied by ranked_members.
-rust/crates/cell/src/edge/pool_connections.rs	connect	shell	dials the ranked members in order up to the limit and takes the first that connects; open callees: slot, dial (this file)
-rust/crates/cell/src/edge/pool_connections.rs	dial	shell	dials the member as the cell ingress and binds the relay member and close guard to the opened channel
-rust/crates/cell/src/edge/pool_connections.rs	for_worker	shell	clones the shared dependencies with an empty connection map
-rust/crates/cell/src/edge/pool_connections.rs	home	shell	Looks up the database at the requested generation and converts the returned pool name through PoolName::try_from.
-rust/crates/cell/src/edge/pool_connections.rs	new	shell	starts with an empty connection map
-rust/crates/cell/src/edge/pool_connections.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
+rust/crates/cell-ingress/src/front.rs	alpn	shell	maps each selected ingress to its wire protocol name
+rust/crates/cell-ingress/src/front.rs	choose	shell	compares the named pool, projects the served protocol and writes what admitted answers into the TLS configuration
+rust/crates/cell-ingress/src/front.rs	chosen	shell	projects ALPN membership for select_ingress with both listener handles
+rust/crates/cell-ingress/src/front.rs	dispatch	shell	hands the negotiated stream to the selected ingress and maps absence to FRONT_REFUSED
+rust/crates/cell-ingress/src/front.rs	refused	shell	copies the message into FRONT_REFUSED
+rust/crates/cell-ingress/src/front.rs	serve	shell	configures the TLS listener and forwards each accepted stream to dispatch
+rust/crates/cell-ingress/src/ingress.rs	admit_pool	shell	under the pool map lock applies reserve_connection and hands the permit to the stream guard
+rust/crates/cell-ingress/src/ingress.rs	default	shell	Supplies the shared listener defaults and the connection and offer limits
+rust/crates/cell-ingress/src/ingress.rs	drop	shell	Applies released under the pool lock and removes the entry only when vacant
+rust/crates/cell-ingress/src/ingress.rs	handshake	shell	Reads the bounded hello and dispatches a single supported ALPN to the splice or TLS terminator
+rust/crates/cell-ingress/src/ingress.rs	hello_timeout	shell	constructs HELLO_TIMEOUT for client opening
+rust/crates/cell-ingress/src/ingress.rs	io	shell	formats the supplied error as INGRESS_IO
+rust/crates/cell-ingress/src/ingress.rs	new	shell	constructs Splice only with limits accepted by admissible_limits
+rust/crates/cell-ingress/src/ingress.rs	offer	shell	Tries ranked clients up to k and propagates the first answer or fatal offer_result
+rust/crates/cell-ingress/src/ingress.rs	sni_pool	shell	Lowercases the first label selected by label_end and passes it to PoolName validation
+rust/crates/cell-ingress/src/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
+rust/crates/cell-ingress/src/ingress.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
+rust/crates/cell-ingress/src/pool_connections.rs	candidates	shell	Takes at most the requested number of members in the order supplied by ranked_members.
+rust/crates/cell-ingress/src/pool_connections.rs	connect	shell	dials the ranked members in order up to the limit and takes the first that connects; open callees: slot, dial (this file)
+rust/crates/cell-ingress/src/pool_connections.rs	dial	shell	dials the member as the cell ingress and binds the relay member and close guard to the opened channel
+rust/crates/cell-ingress/src/pool_connections.rs	for_worker	shell	clones the shared dependencies with an empty connection map
+rust/crates/cell-ingress/src/pool_connections.rs	home	shell	Looks up the database at the requested generation and converts the returned pool name through PoolName::try_from.
+rust/crates/cell-ingress/src/pool_connections.rs	new	shell	starts with an empty connection map
+rust/crates/cell-ingress/src/pool_connections.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
 rust/crates/cell/src/floor_evidence.rs	born_floor	shell	names a birth as a fork or a genesis by its own is_forked
 rust/crates/cell/src/floor_evidence.rs	created_floor	shell	Answers Genesis for is_empty_image or a birth that is_created, and hands on to followed_floor.
 rust/crates/cell/src/floor_evidence.rs	exact_floor_frame	shell	passes the observed head, optional archive and requested version to floor_frame and maps absence to SEAL_UNAVAILABLE

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/query-operators/src/result.rs",
     "rust/crates/tx/src/transact/fences.rs",
-    "rust/crates/cell/src/edge/ingress.rs",
+    "rust/crates/cell-ingress/src/ingress.rs",
     "rust/crates/fold-persisted/src/history/custody_edep.rs",
     "rust/crates/log/src/head_annex/standing.rs",
     "rust/crates/log/src/head_annex.rs",
@@ -35,14 +35,14 @@
     "proof::fences_step::committed_scope": "rust/crates/tx/src/transact/fences_step.rs",
     "proof::fences_step::confirmed_noop": "rust/crates/tx/src/transact/fences_step.rs",
     "proof::fences_step::lineage_detail": "rust/crates/tx/src/transact/fences_step.rs",
-    "proof::ingress_step::released": "rust/crates/cell/src/edge/ingress_step.rs",
-    "proof::ingress_step::vacant": "rust/crates/cell/src/edge/ingress_step.rs",
-    "proof::ingress_step::answered": "rust/crates/cell/src/edge/ingress_step.rs",
-    "proof::ingress_step::node_deadline": "rust/crates/cell/src/edge/ingress_step.rs",
-    "proof::ingress_step::offer_failure": "rust/crates/cell/src/edge/ingress_step.rs",
-    "proof::ingress_step::offer_result": "rust/crates/cell/src/edge/ingress_step.rs",
-    "proof::ingress_step::label_separator": "rust/crates/cell/src/edge/ingress_step.rs",
-    "proof::ingress_step::label_end": "rust/crates/cell/src/edge/ingress_step.rs",
+    "proof::ingress_step::released": "rust/crates/cell-ingress/src/ingress_step.rs",
+    "proof::ingress_step::vacant": "rust/crates/cell-ingress/src/ingress_step.rs",
+    "proof::ingress_step::answered": "rust/crates/cell-ingress/src/ingress_step.rs",
+    "proof::ingress_step::node_deadline": "rust/crates/cell-ingress/src/ingress_step.rs",
+    "proof::ingress_step::offer_failure": "rust/crates/cell-ingress/src/ingress_step.rs",
+    "proof::ingress_step::offer_result": "rust/crates/cell-ingress/src/ingress_step.rs",
+    "proof::ingress_step::label_separator": "rust/crates/cell-ingress/src/ingress_step.rs",
+    "proof::ingress_step::label_end": "rust/crates/cell-ingress/src/ingress_step.rs",
     "proof::custody_edep_step::wire_stamp": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::custody_edep_step::wire_increase": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::custody_edep_step::restore_pair": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
@@ -239,14 +239,14 @@
       "defect": "Keeps the closed stream charged.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "    used - 1\n",
           "replace": "    used\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "released",
           "category": "postcondition not satisfied"
         }
@@ -256,14 +256,14 @@
       "defect": "Removes a pool with one live connection.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "    remaining == 0\n",
           "replace": "    remaining <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "vacant",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "Rejects a one-byte first reply.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "    read > 0\n",
           "replace": "    read > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "answered",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "Discards a completed node exchange.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "        Some(result) => result,\n",
           "replace": "        Some(_) => Ok(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "node_deadline",
           "category": "postcondition not satisfied"
         }
@@ -307,14 +307,14 @@
       "defect": "Retries an invalid address and aborts on transient errors.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "    if invalid_address { Some(error) } else { None }\n",
           "replace": "    if invalid_address { None } else { Some(error) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "offer_failure",
           "category": "postcondition not satisfied"
         }
@@ -324,14 +324,14 @@
       "defect": "Continues past a fatal offer failure.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "        Err(Some(fatal)) => Err(fatal),\n",
           "replace": "        Err(Some(_)) => Ok(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "offer_result",
           "category": "postcondition not satisfied"
         }
@@ -341,14 +341,14 @@
       "defect": "Splits a pool name at a hyphen.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "    byte == 46\n",
           "replace": "    byte == 45\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "label_separator",
           "category": "postcondition not satisfied"
         }
@@ -358,14 +358,14 @@
       "defect": "Returns an empty label for single-label hosts.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "find": "    end\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "label_end",
           "category": "postcondition not satisfied"
         }

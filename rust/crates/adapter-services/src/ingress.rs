@@ -6,7 +6,8 @@ use std::{convert::Infallible, net::SocketAddr, sync::{Arc, atomic::{AtomicBool,
 use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use rtdb_cell::{edge::pool_connections::{PoolConnection, PoolConnections, PoolRouter}, peer::Dialer};
+use rtdb_cell_ingress::pool_connections::{PoolConnection, PoolConnections, PoolRouter};
+use rtdb_cell_membership::routing::IngressDialer;
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, check_relay, deadline_exceeded_status, feed_codec::{Delivery, peer_changes}, forwarded_commands, relayed_feed};
 use logkeeper_effects::RelayAnchor;
@@ -62,9 +63,9 @@ impl RoutedIngress {
     /// Routes over `router`'s pool members, dialled through `dialer`, for the clients `clients` admits; each call tries
     /// at most `candidates` members of its pool.
     pub fn new(
-        router: Arc<dyn PoolRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize,
+        router: Arc<dyn PoolRouter>, dialer: impl IngressDialer + 'static, clients: ClientPoolTrust, effects: Effects, candidates: usize,
     ) -> Arc<Self> {
-        let pools = PoolConnections::new(router, dialer, Arc::clone(effects.monotonic()), candidates, |stream| Box::pin(open_channel(stream)));
+        let pools = PoolConnections::new(router, Arc::new(dialer), Arc::clone(effects.monotonic()), candidates, |stream| Box::pin(open_channel(stream)));
         Arc::new(Self { pools, clients: Arc::new(clients), effects })
     }
 
@@ -111,7 +112,7 @@ impl RoutedIngress {
             result = serving => result,
         };
         result
-            .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))
+            .map_err(|error| Anomaly::from_code(rtdb_cell_ingress::errors::INGRESS_IO, error.to_string()))
     }
 
     fn forward(
@@ -246,7 +247,7 @@ impl RoutedIngress {
 
 async fn open_channel(stream: NetStream) -> Result<Channel> {
     rtdb_grpc::client::channel(Endpoint::from_static("http://rtdb-pool"), stream).await
-        .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))
+        .map_err(|error| Anomaly::from_code(rtdb_cell_ingress::errors::INGRESS_IO, error.to_string()))
 }
 
 fn forwarded_effect(path: &str) -> RefusalEffect {

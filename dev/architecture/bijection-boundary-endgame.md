@@ -108,7 +108,7 @@ The ingress refuses those methods from clients, including clients that know a po
 The client watch stream carries database subscriptions only.
 A client whose evidence depends on a pool signer receives its keys from a trusted operator.
 
-`rtdb_cell::edge::pool_connections::PoolRouter` is the boundary.
+`rtdb_cell_ingress::pool_connections::PoolRouter` is the boundary.
 The cell ingress takes from it the home of a database id and the members that can answer a call, and nothing else.
 `CellRouter` implements it from the membership and the route registers.
 

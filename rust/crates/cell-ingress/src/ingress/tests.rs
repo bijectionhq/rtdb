@@ -42,7 +42,7 @@ async fn pgwire_requires_a_data_pool_sni() {
     assert_eq!(sni_pool("Primary.cell-a.example.com").as_deref(), Some("primary"));
     for host in ["control.cell-a.example.com", "::1"] {
         let error = open(&hello(host, &[PGWIRE_ALPN])).await.err().unwrap();
-        assert_eq!(error.code, crate::edge::errors::SNI);
+        assert_eq!(error.code, crate::errors::SNI);
     }
 }
 
@@ -79,6 +79,6 @@ async fn the_edge_refuses_missing_unknown_and_multiple_protocols_before_handshak
         &[GRPC_ALPN, b"http/1.1"], &[PGWIRE_ALPN, PGWIRE_ALPN]];
     for protocols in offers {
         let error = open(&hello("primary.cell-a.example.com", protocols)).await.err().unwrap();
-        assert_eq!(error.code, crate::edge::errors::CLIENT_HELLO);
+        assert_eq!(error.code, crate::errors::CLIENT_HELLO);
     }
 }

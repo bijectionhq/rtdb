@@ -1,0 +1,42 @@
+[package]
+name = "rtdb-cell-ingress"
+description = "RTDB TLS client front, ingress splice and routed pool connections"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "logkeeper-effects/verus",
+    "rtdb-cell-membership/verus",
+    "rtdb-crypto/verus",
+    "rtdb-domain/verus",
+    "rtdb-identity/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+futures.workspace = true
+logkeeper-effects.workspace = true
+parking_lot.workspace = true
+rtdb-cell-membership.workspace = true
+rtdb-crypto.workspace = true
+rtdb-domain.workspace = true
+rtdb-identity.workspace = true
+rtdb-net.workspace = true
+rtdb-value.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["host"] }
+
+[lints]
+workspace = true

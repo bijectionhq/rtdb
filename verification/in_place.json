@@ -12160,21 +12160,6 @@
         "rtdb_cell::disposal::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::due_signing::due_signing_step::told": "rust/crates/cell/src/due_signing_step.rs",
-        "rtdb_cell::edge::front::front_step::admitted": "rust/crates/cell/src/edge/front_step.rs",
-        "rtdb_cell::edge::front::front_step::names_pool": "rust/crates/cell/src/edge/front_step.rs",
-        "rtdb_cell::edge::front::front_step::required": "rust/crates/cell/src/edge/front_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::answered": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::label_end": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::label_separator": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::node_deadline": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::offer_failure": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::offer_result": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::released": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::ingress::ingress_step::vacant": "rust/crates/cell/src/edge/ingress_step.rs",
-        "rtdb_cell::edge::opening_step::admissible_limits": "rust/crates/cell/src/edge/opening_step.rs",
-        "rtdb_cell::edge::opening_step::reserve_connection": "rust/crates/cell/src/edge/opening_step.rs",
-        "rtdb_cell::edge::opening_step::select_ingress": "rust/crates/cell/src/edge/opening_step.rs",
-        "rtdb_cell::edge::pool_connections::pool_connections_step::slot_action": "rust/crates/cell/src/edge/pool_connections_step.rs",
         "rtdb_cell::floor_evidence::floor_step::is_empty_image": "rust/crates/cell/src/floor_evidence/floor_step.rs",
         "rtdb_cell::followers::followers_step::counted": "rust/crates/cell/src/followers/followers_step.rs",
         "rtdb_cell::followers::followers_step::feed_capacity": "rust/crates/cell/src/followers/followers_step.rs",
@@ -13808,12 +13793,6 @@
           "find": "pub(super) fn founder_reserved(owned: bool, local: bool) -> bool {\n    owned && local\n}",
           "replace": "pub(super) fn founder_reserved(owned: bool, local: bool) -> bool {\n    owned\n}"
         },
-        "cell_full_pool_admits_another_connection": {
-          "function": "rtdb_cell::edge::opening_step::reserve_connection",
-          "file": "rust/crates/cell/src/edge/opening_step.rs",
-          "find": "if used >= limit { None }",
-          "replace": "if used >= limit { Some(used) }"
-        },
         "cell_has_budget": {
           "function": "rtdb_cell::pool_feed::page_step::has_budget",
           "file": "rust/crates/cell/src/pool_feed/page_step.rs",
@@ -13831,12 +13810,6 @@
           "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "find": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }\n}",
           "replace": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through { Some(true) } else { None }\n}"
-        },
-        "cell_ingress_exceeds_permits": {
-          "function": "rtdb_cell::edge::opening_step::admissible_limits",
-          "file": "rust/crates/cell/src/edge/opening_step.rs",
-          "find": "total != 0 && total <= permits && per_pool != 0",
-          "replace": "total != 0 && per_pool != 0"
         },
         "cell_key_proof_expires_at_deadline": {
           "function": "rtdb_cell::lifecycle::succession::key_act",
@@ -13909,12 +13882,6 @@
           "file": "rust/crates/cell/src/passes/cadence.rs",
           "find": "elapsed as u128 > after_millis",
           "replace": "elapsed as u128 >= after_millis"
-        },
-        "cell_pgwire_loses_to_grpc": {
-          "function": "rtdb_cell::edge::opening_step::select_ingress",
-          "file": "rust/crates/cell/src/edge/opening_step.rs",
-          "find": "= (offers_pgwire, pgwire) {",
-          "replace": "= (offers_pgwire && !offers_grpc, pgwire) {"
         },
         "cell_placed_caller_step_reservation_expired": {
           "function": "rtdb_cell::lifecycle::placed_caller::placed_caller_step::reservation_expired",
@@ -14090,23 +14057,11 @@
           "find": "pub(super) fn unbound_timer(same: bool, unbound: bool) -> bool {\n    same && unbound\n}",
           "replace": "pub(super) fn unbound_timer(same: bool, unbound: bool) -> bool {\n    unbound\n}"
         },
-        "cell_unoffered_grpc_selected": {
-          "function": "rtdb_cell::edge::opening_step::select_ingress",
-          "file": "rust/crates/cell/src/edge/opening_step.rs",
-          "find": "= (offers_grpc, grpc) {",
-          "replace": "= (!offers_grpc, grpc) {"
-        },
         "chain_can_bind_another_feed": {
           "function": "rtdb_cell::lifecycle::key_answer::may_bind",
           "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
           "find": "!matches!(coverage, Some(false))",
           "replace": "!matches!(coverage, Some(true))"
-        },
-        "closed_channel_reused": {
-          "function": "rtdb_cell::edge::pool_connections::pool_connections_step::slot_action",
-          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
-          "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
-          "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
         },
         "cold_cap_overrides_present_birth": {
           "function": "rtdb_cell::head_access::head_access_step::starting_floor",
@@ -18114,54 +18069,6 @@
           "find": "    if retrying { delayed } else if drain { busy } else { idle }\n",
           "replace": "    if retrying { busy } else if drain { busy } else { idle }\n"
         },
-        "w23_c17_ingress_answered": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::answered",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "    read > 0\n",
-          "replace": "    read > 1\n"
-        },
-        "w23_c17_ingress_label_end": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::label_end",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "    end\n",
-          "replace": "    0\n"
-        },
-        "w23_c17_ingress_label_separator": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::label_separator",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "    byte == 46\n",
-          "replace": "    byte == 45\n"
-        },
-        "w23_c17_ingress_node_deadline": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::node_deadline",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "        Some(result) => result,\n",
-          "replace": "        Some(_) => Ok(None),\n"
-        },
-        "w23_c17_ingress_offer_failure": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::offer_failure",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "    if invalid_address { Some(error) } else { None }\n",
-          "replace": "    if invalid_address { None } else { Some(error) }\n"
-        },
-        "w23_c17_ingress_offer_result": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::offer_result",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "        Err(Some(fatal)) => Err(fatal),\n",
-          "replace": "        Err(Some(_)) => Ok(None),\n"
-        },
-        "w23_c17_ingress_released": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::released",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "    used - 1\n",
-          "replace": "    used\n"
-        },
-        "w23_c17_ingress_vacant": {
-          "function": "rtdb_cell::edge::ingress::ingress_step::vacant",
-          "file": "rust/crates/cell/src/edge/ingress_step.rs",
-          "find": "    remaining == 0\n",
-          "replace": "    remaining <= 1\n"
-        },
         "w23_c19_loss_step_custody_word": {
           "function": "rtdb_cell::lifecycle::desk::loss::loss_step::custody_word",
           "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
@@ -20012,24 +19919,6 @@
           "file": "rust/crates/cell/src/due_signing_step.rs",
           "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
           "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
-        },
-        "w28_c19_front_admitted": {
-          "function": "rtdb_cell::edge::front::front_step::admitted",
-          "file": "rust/crates/cell/src/edge/front_step.rs",
-          "find": "    if names_pool(own_pool) { required(served, Refusal::NoOffer) } else { Err(Refusal::OtherPool) }\n",
-          "replace": "    required(served, Refusal::NoOffer)\n"
-        },
-        "w28_c19_front_names_pool": {
-          "function": "rtdb_cell::edge::front::front_step::names_pool",
-          "file": "rust/crates/cell/src/edge/front_step.rs",
-          "find": "        Some(own) => own,\n        None => false,\n",
-          "replace": "        Some(own) => own,\n        None => true,\n"
-        },
-        "w28_c19_front_required": {
-          "function": "rtdb_cell::edge::front::front_step::required",
-          "file": "rust/crates/cell/src/edge/front_step.rs",
-          "find": "        None => Err(missing),\n",
-          "replace": "        None => Err(Refusal::OtherPool),\n"
         },
         "w28_c20_audience_admits": {
           "function": "rtdb_cell::head_access::audience::audience_step::admits",
@@ -147357,6 +147246,124 @@
           "file": "rust/crates/register-schema/src/register/write_discipline.rs",
           "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)",
           "replace": "matches!(self, Self::CreateOnly | Self::CreateThenDelete | Self::CasThenDelete)"
+        }
+      }
+    },
+    "rust/crates/cell-ingress": {
+      "areas_only": [],
+      "required": {
+        "rtdb_cell_ingress::front::front_step::admitted": "rust/crates/cell-ingress/src/front_step.rs",
+        "rtdb_cell_ingress::front::front_step::names_pool": "rust/crates/cell-ingress/src/front_step.rs",
+        "rtdb_cell_ingress::front::front_step::required": "rust/crates/cell-ingress/src/front_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::answered": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::label_end": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::label_separator": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::node_deadline": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::offer_failure": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::offer_result": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::released": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::ingress::ingress_step::vacant": "rust/crates/cell-ingress/src/ingress_step.rs",
+        "rtdb_cell_ingress::opening_step::admissible_limits": "rust/crates/cell-ingress/src/opening_step.rs",
+        "rtdb_cell_ingress::opening_step::reserve_connection": "rust/crates/cell-ingress/src/opening_step.rs",
+        "rtdb_cell_ingress::opening_step::select_ingress": "rust/crates/cell-ingress/src/opening_step.rs",
+        "rtdb_cell_ingress::pool_connections::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs"
+      },
+      "controls": {
+        "cell_full_pool_admits_another_connection": {
+          "function": "rtdb_cell_ingress::opening_step::reserve_connection",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "find": "if used >= limit { None }",
+          "replace": "if used >= limit { Some(used) }"
+        },
+        "cell_ingress_exceeds_permits": {
+          "function": "rtdb_cell_ingress::opening_step::admissible_limits",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "find": "total != 0 && total <= permits && per_pool != 0",
+          "replace": "total != 0 && per_pool != 0"
+        },
+        "cell_pgwire_loses_to_grpc": {
+          "function": "rtdb_cell_ingress::opening_step::select_ingress",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "find": "= (offers_pgwire, pgwire) {",
+          "replace": "= (offers_pgwire && !offers_grpc, pgwire) {"
+        },
+        "cell_unoffered_grpc_selected": {
+          "function": "rtdb_cell_ingress::opening_step::select_ingress",
+          "file": "rust/crates/cell-ingress/src/opening_step.rs",
+          "find": "= (offers_grpc, grpc) {",
+          "replace": "= (!offers_grpc, grpc) {"
+        },
+        "closed_channel_reused": {
+          "function": "rtdb_cell_ingress::pool_connections::pool_connections_step::slot_action",
+          "file": "rust/crates/cell-ingress/src/pool_connections_step.rs",
+          "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
+          "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
+        },
+        "w23_c17_ingress_answered": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::answered",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "    read > 0\n",
+          "replace": "    read > 1\n"
+        },
+        "w23_c17_ingress_label_end": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::label_end",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "    end\n",
+          "replace": "    0\n"
+        },
+        "w23_c17_ingress_label_separator": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::label_separator",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "    byte == 46\n",
+          "replace": "    byte == 45\n"
+        },
+        "w23_c17_ingress_node_deadline": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::node_deadline",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "        Some(result) => result,\n",
+          "replace": "        Some(_) => Ok(None),\n"
+        },
+        "w23_c17_ingress_offer_failure": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::offer_failure",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "    if invalid_address { Some(error) } else { None }\n",
+          "replace": "    if invalid_address { None } else { Some(error) }\n"
+        },
+        "w23_c17_ingress_offer_result": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::offer_result",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "        Err(Some(fatal)) => Err(fatal),\n",
+          "replace": "        Err(Some(_)) => Ok(None),\n"
+        },
+        "w23_c17_ingress_released": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::released",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "    used - 1\n",
+          "replace": "    used\n"
+        },
+        "w23_c17_ingress_vacant": {
+          "function": "rtdb_cell_ingress::ingress::ingress_step::vacant",
+          "file": "rust/crates/cell-ingress/src/ingress_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n"
+        },
+        "w28_c19_front_admitted": {
+          "function": "rtdb_cell_ingress::front::front_step::admitted",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "find": "    if names_pool(own_pool) { required(served, Refusal::NoOffer) } else { Err(Refusal::OtherPool) }\n",
+          "replace": "    required(served, Refusal::NoOffer)\n"
+        },
+        "w28_c19_front_names_pool": {
+          "function": "rtdb_cell_ingress::front::front_step::names_pool",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "find": "        Some(own) => own,\n        None => false,\n",
+          "replace": "        Some(own) => own,\n        None => true,\n"
+        },
+        "w28_c19_front_required": {
+          "function": "rtdb_cell_ingress::front::front_step::required",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "find": "        None => Err(missing),\n",
+          "replace": "        None => Err(Refusal::OtherPool),\n"
         }
       }
     }

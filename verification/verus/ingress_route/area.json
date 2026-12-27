@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/wire/src/grpc/pool.rs",
     "rust/crates/adapter-services/src/ingress.rs",
-    "rust/crates/cell/src/edge/pool_connections.rs",
+    "rust/crates/cell-ingress/src/pool_connections.rs",
     "rust/crates/adapter-services/src/data/service/unary.rs",
     "rust/crates/wire/src/pool_relay.rs",
     "rust/crates/adapter-services/src/protocol/verb.rs"
@@ -19,7 +19,7 @@
     "proof::ingress_call_step::feed_claim": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
-    "proof::pool_connections_step::slot_action": "rust/crates/cell/src/edge/pool_connections_step.rs",
+    "proof::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs",
     "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_writer_body_requires_a_unique_witness": "verification/verus/ingress_route/laws.rs",
@@ -121,14 +121,14 @@
       "defect": "A closed channel lends the next dial its earlier handshake.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
+          "file": "rust/crates/cell-ingress/src/pool_connections_step.rs",
           "find": "Some((entry, None | Some(false))) => Slot::Reuse(entry),\n        None | Some((_, Some(true))) =>",
           "replace": "Some((entry, None | Some(true))) => Slot::Reuse(entry),\n        None | Some((_, Some(false))) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/pool_connections_step.rs",
+          "file": "rust/crates/cell-ingress/src/pool_connections_step.rs",
           "function": "slot_action",
           "category": "postcondition not satisfied"
         }

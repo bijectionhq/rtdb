@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/catalog/src/successors_step.rs"]
 mod successors_step;
-#[path = "../../../rust/crates/cell/src/edge/front_step.rs"]
+#[path = "../../../rust/crates/cell-ingress/src/front_step.rs"]
 mod front_step;
 #[path = "../../../rust/crates/history/src/row_deadline/role.rs"]
 mod role;

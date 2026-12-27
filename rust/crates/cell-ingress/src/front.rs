@@ -79,7 +79,7 @@ pub async fn serve(
         let front = front.clone();
         async move {
             if let Err(error) = front.dispatch(stream) {
-                tracing::debug!(target: "crate::edge::front", code = %error.code.name, "Client connection ended");
+                tracing::debug!(target: "crate::front", code = %error.code.name, "Client connection ended");
             }
         }
     }, |_| async {}).await
@@ -87,7 +87,7 @@ pub async fn serve(
 
 impl HelloPolicy for Front {
     fn choose(&self, hello: &Hello<'_>) -> Result<Arc<ServerConfig>> {
-        let own_pool = hello.server_name.and_then(crate::edge::ingress::sni_pool).map(|pool| pool == self.pool);
+        let own_pool = hello.server_name.and_then(crate::ingress::sni_pool).map(|pool| pool == self.pool);
         let served = Served::chosen(&hello.alpn, self.pgwire.as_ref(), self.grpc.as_ref());
         let served = admitted(own_pool, served).map_err(refused)?;
         let mut config = (*self.tls).clone();
@@ -107,7 +107,7 @@ impl Front {
     }
 }
 
-fn refused(refusal: Refusal) -> Anomaly { Anomaly::from_code(crate::edge::errors::FRONT_REFUSED, message(refusal).to_owned()) }
+fn refused(refusal: Refusal) -> Anomaly { Anomaly::from_code(crate::errors::FRONT_REFUSED, message(refusal).to_owned()) }
 
 fn message(refusal: Refusal) -> &'static str {
     match refusal {

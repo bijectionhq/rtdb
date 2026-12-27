@@ -384,6 +384,24 @@ pub struct Dialer {
     timeout: Duration,
 }
 
+#[async_trait::async_trait]
+impl rtdb_cell_membership::routing::IngressDialer for Dialer {
+    /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
+    async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_membership::rank::Candidate) -> Result<CellChannel> {
+        if !self.identity().scope().is_ingress() {
+            return Err(unauthenticated());
+        }
+        let channel = self.dial_alpn(member.record.addr(), INGRESS_ALPN).await?;
+        let peer = channel.peer();
+        if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member
+            || peer.node.to_string() != member.record.node.as_str() || member.record.writer_key() != Some(peer.key)
+        {
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
+        }
+        Ok(channel)
+    }
+}
+
 impl Dialer {
     /// Peers outside this process's cell fail the handshake.
     pub fn new(network: Arc<dyn Network>, identity: NodeIdentity, timeout: Duration, wall: Arc<dyn WallClock>) -> Result<Self> {
@@ -499,21 +517,6 @@ impl Dialer {
             return Err(unauthenticated());
         }
         self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
-    }
-
-    /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
-    pub async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_membership::rank::Candidate) -> Result<CellChannel> {
-        if !self.identity().scope().is_ingress() {
-            return Err(unauthenticated());
-        }
-        let channel = self.dial_alpn(member.record.addr(), INGRESS_ALPN).await?;
-        let peer = channel.peer();
-        if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member
-            || peer.node.to_string() != member.record.node.as_str() || member.record.writer_key() != Some(peer.key)
-        {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
-        }
-        Ok(channel)
     }
 
     pub(crate) async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<CellChannel> {

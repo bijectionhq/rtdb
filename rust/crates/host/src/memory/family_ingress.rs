@@ -140,7 +140,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let providers = media.ingress_providers(clients).await.unwrap();
     let ingress = ProcessSpec { probe: None, role: Role::Ingress(IngressSections {
         cell: Cell::new(MEMORY_CELL), listen: "127.0.0.1:0".parse().unwrap(),
-        options: rtdb_cell::edge::ingress::IngressOptions::default(),
+        options: rtdb_cell_ingress::ingress::IngressOptions::default(),
     }) };
     let (ingress, driver) = assemble(ingress, providers).await.unwrap();
     let ingress_run = tokio::spawn(driver.run());

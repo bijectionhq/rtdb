@@ -2,7 +2,7 @@
   "summary": "Pure decisions of the successor view, client refusals at the node, names of row deadlines and signer custody failures.",
   "caller_sources": [
     "rust/crates/catalog/src/successors.rs",
-    "rust/crates/cell/src/edge/front.rs",
+    "rust/crates/cell-ingress/src/front.rs",
     "rust/crates/history/src/row_deadline/role.rs",
     "rust/crates/cell/src/due_signing.rs"
   ],
@@ -15,9 +15,9 @@
   ],
   "required_functions": {
     "proof::successors_step::none_apply": "rust/crates/catalog/src/successors_step.rs",
-    "proof::front_step::names_pool": "rust/crates/cell/src/edge/front_step.rs",
-    "proof::front_step::required": "rust/crates/cell/src/edge/front_step.rs",
-    "proof::front_step::admitted": "rust/crates/cell/src/edge/front_step.rs",
+    "proof::front_step::names_pool": "rust/crates/cell-ingress/src/front_step.rs",
+    "proof::front_step::required": "rust/crates/cell-ingress/src/front_step.rs",
+    "proof::front_step::admitted": "rust/crates/cell-ingress/src/front_step.rs",
     "proof::role::role_step::is_digit": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::role::role_step::is_letter": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::role::role_step::is_mark": "rust/crates/history/src/row_deadline/role_step.rs",
@@ -51,14 +51,14 @@
       "defect": "Admits a client that names no pool.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
           "find": "        Some(own) => own,\n        None => false,\n",
           "replace": "        Some(own) => own,\n        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
           "function": "names_pool",
           "category": "postcondition not satisfied"
         }
@@ -68,14 +68,14 @@
       "defect": "Gives every missing value one reason.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
           "find": "        None => Err(missing),\n",
           "replace": "        None => Err(Refusal::OtherPool),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
           "function": "required",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "Serves a client of another pool.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
           "find": "    if names_pool(own_pool) { required(served, Refusal::NoOffer) } else { Err(Refusal::OtherPool) }\n",
           "replace": "    required(served, Refusal::NoOffer)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/edge/front_step.rs",
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
           "function": "admitted",
           "category": "postcondition not satisfied"
         }
