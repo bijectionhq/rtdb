@@ -41,7 +41,13 @@
     "proof::journal_step::record_count": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::record_tag": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::fragment": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::journal_step::root_prefix": "rust/crates/local-log/src/journal/journal_step.rs"
+    "proof::journal_step::root_prefix": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::digest_slot": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::append_action": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::successor": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::checkpoint_action": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::newly_covered": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::retired_digests": "rust/crates/local-log/src/journal/journal_step.rs"
   },
   "controls": {
     "w32_c05_journal_domain": {
@@ -414,6 +420,108 @@
         {
           "file": "rust/crates/local-log/src/journal/journal_step.rs",
           "function": "root_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_digest_slot": {
+      "defect": "Skips the first retained digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "Some(at - through - 1)",
+          "replace": "Some(at - through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "digest_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_append_action": {
+      "defect": "Accepts a conflicting digest as a retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "Some(false) => Append::Conflict,",
+          "replace": "Some(false) => Append::Retry,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "append_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_successor": {
+      "defect": "Wraps the final ordinal back to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "if previous == u64::MAX { None }",
+          "replace": "if previous == u64::MAX { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_checkpoint_action": {
+      "defect": "Drops every decision after a partial checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "} else if at < end {\n        Checkpoint::CarrySuffix",
+          "replace": "} else if at < end {\n        Checkpoint::AtEnd"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "checkpoint_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_newly_covered": {
+      "defect": "Counts an unchanged root as covering another decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "installed.saturating_sub(previous)",
+          "replace": "installed.saturating_sub(previous).saturating_add(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "newly_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_retired_digests": {
+      "defect": "Retires all receipts after a partial checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "if covered < held { covered } else { held }",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "retired_digests",
           "category": "postcondition not satisfied"
         }
       ]

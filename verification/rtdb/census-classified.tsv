@@ -22796,28 +22796,28 @@ rust/crates/local-log/src/images.rs	unseal	shell	has the directory of the log op
 rust/crates/local-log/src/images.rs	write	shell	writes the next image under the incarnation of its predecessor
 rust/crates/local-log/src/images.rs	write_as	shell	seals an image and the root whose bytes a proved rule lays out, and puts the image first
 rust/crates/local-log/src/images.rs	write_birth	shell	draws an incarnation and refuses one that a proved rule says is empty
-rust/crates/local-log/src/journal.rs	answer_guard	shell	forwards to one of two logs
-rust/crates/local-log/src/journal.rs	append	shell	Checks coverage, duplicate identity and succession before appending every record and retaining the digest.
-rust/crates/local-log/src/journal.rs	append_record	shell	Appends one decision at the next tip and translates each barrier result into the journal outcome.
-rust/crates/local-log/src/journal.rs	checkpoint	shell	Checks the held interval, carries uncovered decisions and follows the resulting root even if replacement fails.
+rust/crates/local-log/src/journal.rs	answer_guard	shell	Wraps the local log guard for the journal caller.
+rust/crates/local-log/src/journal.rs	append	shell	Looks up the digest and executes append_action by refusing, guarding a retry or writing the records.
+rust/crates/local-log/src/journal.rs	append_record	shell	Builds a decision at successor, appends it and maps the barrier reply.
+rust/crates/local-log/src/journal.rs	checkpoint	shell	Applies checkpoint_action, carries the selected suffix and follows the installed root even on failure.
 rust/crates/local-log/src/journal.rs	checkpoint_standing	shell	compares the image of the root and leaves the standing to a proved rule
-rust/crates/local-log/src/journal.rs	clock	shell	reads the clock of the local log; the simulated one has none
+rust/crates/local-log/src/journal.rs	clock	shell	Reads the current time from the journal client.
 rust/crates/local-log/src/journal.rs	commit	shell	sends one write to the log and carries its answer
-rust/crates/local-log/src/journal.rs	confirm_clock	shell	hands the time to the local log; the simulated one has no clock
+rust/crates/local-log/src/journal.rs	confirm_clock	shell	Passes the requested time to the journal client.
 rust/crates/local-log/src/journal.rs	create	shell	opens the store files; the lock and the size are proved rules
 rust/crates/local-log/src/journal.rs	decision_standing	shell	reads one receipt and leaves its standing to a proved rule
 rust/crates/local-log/src/journal.rs	digest	shell	Computes the SHA-256 digest of the supplied journal decision or checkpoint image.
-rust/crates/local-log/src/journal.rs	end	shell	forwards to one of two logs
-rust/crates/local-log/src/journal.rs	follow_root	shell	Reads the installed root and drops the digest prefix it covers before adopting it.
-rust/crates/local-log/src/journal.rs	held	shell	Looks up the digest by checked offset from the first position after the checkpoint.
+rust/crates/local-log/src/journal.rs	end	shell	Adds the retained digest count to the installed root position.
+rust/crates/local-log/src/journal.rs	follow_root	shell	Reads the installed root and drains the prefix counted by newly_covered and retired_digests.
+rust/crates/local-log/src/journal.rs	held	shell	Converts digest_slot to a native index and reads the receipt.
 rust/crates/local-log/src/journal.rs	incarnation	shell	forwards to the log
 rust/crates/local-log/src/journal.rs	installation	shell	hashes a registration domain that a proved rule gives
 rust/crates/local-log/src/journal.rs	object_limit	shell	names the object limit of the local log
 rust/crates/local-log/src/journal.rs	open	shell	opens the store files; the lock is a proved rule
 rust/crates/local-log/src/journal.rs	registered	shell	maps the kind of a journal to its registration
 rust/crates/local-log/src/journal.rs	rekey	shell	hands the new key to the local log and maps its failure
-rust/crates/local-log/src/journal.rs	replay	shell	forwards each decision that a proved rule finds next
-rust/crates/local-log/src/journal.rs	root	shell	forwards to one of two logs
+rust/crates/local-log/src/journal.rs	replay	shell	Delivers carried and assembled decisions at successor ordinals and checks replays_whole.
+rust/crates/local-log/src/journal.rs	root	shell	Returns the installed position and the image prefix of the current root.
 rust/crates/local-log/src/journal.rs	settle	shell	maps a proved standing to its settlement
 rust/crates/local-log/src/journal.rs	withheld_clock	shell	reads the withheld time of the local log
 rust/crates/local-log/src/journal/object.rs	carried	shell	Reads each length and delivers the slice returned by root_prefix in order.

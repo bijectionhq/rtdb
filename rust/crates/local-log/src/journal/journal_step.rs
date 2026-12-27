@@ -198,3 +198,85 @@ pub(super) fn root_prefix(bytes: &[u8], length: usize) -> Option<(&[u8], &[u8])>
     proof! { assert(bytes@ =~= front@ + rest@); }
     Some((front, rest))
 }
+
+/// Only positions strictly after the root have a slot, starting at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> at <= through,
+    out matches Some(slot) ==> through + 1 + slot == at,
+))]
+pub(super) fn digest_slot(through: u64, at: u64) -> Option<u64> {
+    if at > through { Some(at - through - 1) } else { None }
+}
+
+pub(super) enum Append {
+    Covered,
+    Conflict,
+    Retry,
+    Gap,
+    Write,
+}
+
+/// A held position can only be retried with the same digest.
+/// Compare relative positions so the check never adds to the largest ordinal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Covered <==> at <= through,
+    out is Conflict <==> at > through && same == Some(false),
+    out is Retry <==> at > through && same == Some(true),
+    out is Gap <==> at > through && same is None && at != through + held + 1,
+    out is Write <==> at > through && same is None && at == through + held + 1,
+))]
+pub(super) fn append_action(through: u64, held: u64, at: u64, same: Option<bool>) -> Append {
+    if is_covered(at, through) { return Append::Covered; }
+    match same {
+        Some(true) => Append::Retry,
+        Some(false) => Append::Conflict,
+        None => if follows(held, at - through) { Append::Write } else { Append::Gap },
+    }
+}
+
+/// A journal position and a log version each advance by one or have no successor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> previous == u64::MAX,
+    out matches Some(next) ==> next == previous + 1,
+))]
+pub(super) fn successor(previous: u64) -> Option<u64> {
+    if previous == u64::MAX { None } else { Some(previous + 1) }
+}
+
+pub(super) enum Checkpoint {
+    Outside,
+    CarrySuffix,
+    AtEnd,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Outside <==> at < through || at > end,
+    out is CarrySuffix <==> through <= at && at < end,
+    out is AtEnd <==> through <= at && at == end,
+))]
+pub(super) fn checkpoint_action(through: u64, end: u64, at: u64) -> Checkpoint {
+    if at < through || at > end {
+        Checkpoint::Outside
+    } else if at < end {
+        Checkpoint::CarrySuffix
+    } else {
+        Checkpoint::AtEnd
+    }
+}
+
+/// A failed replacement can leave the old root installed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    installed <= previous ==> out == 0,
+    installed > previous ==> previous + out == installed,
+))]
+pub(super) fn newly_covered(previous: u64, installed: u64) -> u64 {
+    installed.saturating_sub(previous)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= covered && out <= held,
+    out == covered || out == held,
+))]
+pub(super) fn retired_digests(covered: usize, held: usize) -> usize {
+    if covered < held { covered } else { held }
+}

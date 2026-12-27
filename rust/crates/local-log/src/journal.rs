@@ -26,7 +26,7 @@ use crate::{
     site::{self, Site},
 };
 use self::{
-    journal_step::{Registration, Standing},
+    journal_step::{Append, Checkpoint, Registration, Standing},
     object::{Assembly, Root, RootWriter},
 };
 
@@ -128,21 +128,19 @@ impl BoundJournal {
 
     /// The digest of the held decision at `at`, which no checkpoint covers.
     fn held(&self, at: u64) -> Option<&[u8; 32]> {
-        let behind = at.checked_sub(self.root.through)?.checked_sub(1)?;
+        let behind = journal_step::digest_slot(self.root.through, at)?;
         self.digests.get(usize::try_from(behind).ok()?)
     }
 
     /// A decision is held at once if the same one has the position already.
     fn append(&mut self, at: u64, digest: [u8; 32], bytes: &[u8]) -> Result<(), Unfinished> {
-        if journal_step::is_covered(at, self.root.through) {
-            return Err(refused(io::ErrorKind::InvalidInput, "a checkpoint covers the position"));
-        }
-        if let Some(held) = self.held(at) {
-            if *held != digest { return Err(refused(io::ErrorKind::InvalidData, "another decision has the position")); }
-            return self.log.answer_guard().map(drop).map_err(Unfinished::Refused);
-        }
-        if !journal_step::follows(self.end(), at) {
-            return Err(refused(io::ErrorKind::InvalidInput, "the decision does not follow the last one"));
+        let same = self.held(at).map(|held| *held == digest);
+        match journal_step::append_action(self.root.through, self.digests.len() as u64, at, same) {
+            Append::Covered => return Err(refused(io::ErrorKind::InvalidInput, "a checkpoint covers the position")),
+            Append::Conflict => return Err(refused(io::ErrorKind::InvalidData, "another decision has the position")),
+            Append::Retry => return self.log.answer_guard().map(drop).map_err(Unfinished::Refused),
+            Append::Gap => return Err(refused(io::ErrorKind::InvalidInput, "the decision does not follow the last one")),
+            Append::Write => {}
         }
         for record in object::records(bytes, self.log.append_limit()) { self.append_record(&record)?; }
         self.digests.push(digest);
@@ -152,7 +150,7 @@ impl BoundJournal {
     /// Until the last record of a decision is held, the decision is not.
     fn append_record(&mut self, record: &[u8]) -> Result<(), Unfinished> {
         let tip = self.log.tip();
-        let decision = tip.version.0.checked_add(1)
+        let decision = journal_step::successor(tip.version.0)
             .and_then(|version| Decision::new(tip, DecisionKind::Submit, Version(version), record))
             .ok_or_else(|| refused(io::ErrorKind::InvalidData, "the journal has no position left"))?;
         self.log.append(decision).map_err(|refusal| Unfinished::Refused(io::Error::other(refusal)))?;
@@ -165,11 +163,12 @@ impl BoundJournal {
     }
 
     fn checkpoint(&mut self, through: u64, image: &[u8]) -> Result<(), Unfinished> {
-        if !(self.root.through..=self.end()).contains(&through) {
+        let action = journal_step::checkpoint_action(self.root.through, self.end(), through);
+        if let Checkpoint::Outside = action {
             return Err(refused(io::ErrorKind::InvalidInput, "the checkpoint is outside of the held interval"));
         }
         let mut writer = RootWriter::new(through, image);
-        if through < self.end() {
+        if let Checkpoint::CarrySuffix = action {
             self.replay(&mut |at, decision| {
                 if !journal_step::is_covered(at, through) { writer.carry(decision); }
                 Ok(())
@@ -183,8 +182,9 @@ impl BoundJournal {
     /// Takes the root that the log has now. An erasure that failed leaves the new one in force.
     fn follow_root(&mut self) -> io::Result<()> {
         let root = Root::read(self.log.root().1)?;
-        let covered = usize::try_from(root.through.saturating_sub(self.root.through)).map_err(io::Error::other)?;
-        self.digests.drain(..covered.min(self.digests.len()));
+        let newly = journal_step::newly_covered(self.root.through, root.through);
+        let covered = usize::try_from(newly).map_err(io::Error::other)?;
+        self.digests.drain(..journal_step::retired_digests(covered, self.digests.len()));
         self.root = root;
         Ok(())
     }
@@ -260,7 +260,7 @@ impl Journal for BoundJournal {
         let _guard = self.answer_guard()?;
         let mut previous = self.root.through;
         let mut deliver = |decision: &[u8]| -> io::Result<()> {
-            let ordinal = previous.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+            let ordinal = journal_step::successor(previous).ok_or(io::ErrorKind::InvalidData)?;
             apply(ordinal, decision)?;
             previous = ordinal;
             Ok(())
@@ -480,6 +480,17 @@ mod tests {
         held(journal.as_mut(), Position::Checkpoint(3), b"last")?;
         assert_eq!((replayed(journal.as_ref())?, journal.settle(two)?), (Vec::new(), Settlement::Retired));
         Ok(())
+    }
+
+    #[test]
+    fn the_last_position_can_be_retried_but_has_no_successor() {
+        let last = u64::MAX;
+        assert_eq!(journal_step::successor(last - 1), Some(last));
+        assert_eq!(journal_step::successor(last), None);
+        assert_eq!(journal_step::digest_slot(last - 1, last), Some(0));
+        assert!(matches!(journal_step::append_action(last - 1, 1, last, Some(true)), Append::Retry));
+        assert!(matches!(journal_step::append_action(last - 1, 1, 0, None), Append::Covered));
+        assert!(matches!(journal_step::checkpoint_action(last - 1, last, last), Checkpoint::AtEnd));
     }
 
     #[test]
