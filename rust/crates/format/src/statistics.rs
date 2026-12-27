@@ -1,5 +1,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod statistics_step;
+#[path = "statistics_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod statistics_w46_step;
+
+use statistics_w46_step::ScalarSummary;
 use statistics_step::Count;
 
 use rtdb_value::ordered::StructFields;
@@ -473,108 +478,142 @@ fn run_presence_count<R: RunEndIndexType>(
 #[allow(clippy::too_many_arguments)]
 fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms: Blooms, output: &mut Vec<ColumnSummary>, statistics: &mut Statistics, base: i32, depth: usize) -> Result<()> {
     if !statistics_step::within_nesting(depth) { return Err(invalid("Column metadata nesting exceeds 128 levels")); }
+    let mut children = ColumnFold { with_bloom, blooms, output, statistics, base, depth: depth + 1 };
     match field.data_type() {
-        DataType::Union(fields, UnionMode::Dense) => {
-            let union = downcast::<UnionArray>(array)?;
-            for (id, field) in fields.iter() {
-                let child = union.child(id);
-                let child_mask = match mask {
-                    Mask::All => Mask::All,
-                    _ => {
-                        let mut selected = BooleanBufferBuilder::new(child.len());
-                        selected.append_n(child.len(), false);
-                        for row in mask.rows(array.len()) {
-                            if union.type_id(row) == id {
-                                selected.set_bit(union.value_offset(row), true);
-                            }
-                        }
-                        Mask::Selected { offset: 0, rows: selected.finish() }
-                    }
-                };
-                fold(field, child.as_ref(), &child_mask, with_bloom, blooms, output, statistics, base, depth + 1)?;
-            }
-            return Ok(());
-        }
-        DataType::RunEndEncoded(ends, value) => {
-            macro_rules! runs {
-                ($ty:ty) => {{
-                    let runs = downcast::<RunArray<$ty>>(array)?;
-                    let (physical, spans) = visible_run_spans(runs, mask.span(runs.len()));
-                    let child_mask = match mask {
-                        Mask::Selected { .. } => Mask::Selected {
-                            offset: physical.start,
-                            rows: spans.map(|span| statistics_step::selected_run(mask.count_in(span))).collect(),
-                        },
-                        _ => Mask::Span(physical),
-                    };
-                    fold(value, runs.values().as_ref(), &child_mask, with_bloom, blooms, output, statistics, base, depth + 1)
-                }};
-            }
-            return match ends.data_type() { DataType::Int16 => runs!(Int16Type), DataType::Int32 => runs!(Int32Type), DataType::Int64 => runs!(Int64Type), _ => Err(invalid("Invalid run-end index width")) };
-        }
-        DataType::Struct(fields) => {
-            let values = downcast::<StructArray>(array)?;
-            let selection = field.is_nullable().then(|| mask.with_parent_validity(array)).flatten();
-            let child_mask = selection.as_ref().unwrap_or(mask);
-            let children = fields.iter().enumerate().map(|(index, field)| {
-                write_column(field, values.column(index).as_ref(), false, blooms, child_mask, output, base, depth + 1)
-            }).collect::<Result<Vec<_>>>()?;
-            statistics.flavours.insert("struct".into(), Flavour::Children(children));
-            return Ok(());
-        }
-        DataType::List(element) | DataType::FixedSizeList(element, _) => {
-            let values = match field.data_type() {
-                DataType::List(_) => downcast::<ListArray>(array)?.values(),
-                _ => downcast::<FixedSizeListArray>(array)?.values(),
-            };
-            let child = write_column(element, values.as_ref(), false, blooms, &Mask::All, output, base, depth + 1)?;
-            let name = if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == rtdb_columnar::ExtensionType::Set.name()) { "set" } else { "list" };
-            // Two list legs, such as a list and a fixed-size list, share a name. Neither element summary covers the
-            // other's elements, so the pair is summarized by its count alone.
-            let child = match statistics.flavours.get(name) {
-                Some(Flavour::Child(first)) => {
-                    let elements = |index: i32| summary_index(index, base).and_then(|at| output.get(at)).map(|column| column.count)
-                        .ok_or_else(|| invalid("Statistics lost a list element column"));
-                    let count = elements(*first)?.saturating_add(elements(child)?);
-                    let merged = summary_place(output, base)?;
-                    output.push(ColumnSummary { name: element.name().clone(), root: false, count, flavours: StructFields::default() });
-                    merged
-                }
-                _ => child,
-            };
-            statistics.flavours.insert(name.into(), Flavour::Child(child));
-            return Ok(());
-        }
-        DataType::Null => return Ok(()),
-        _ => {}
+        DataType::Union(fields, UnionMode::Dense) => children.fold_union(fields, downcast(array)?, mask),
+        DataType::RunEndEncoded(ends, value) => children.fold_runs(ends, value, array, mask),
+        DataType::Struct(fields) => children.fold_struct(field, fields, array, mask),
+        DataType::List(element) => children.fold_list(field, element, downcast::<ListArray>(array)?.values()),
+        DataType::FixedSizeList(element, _) => children.fold_list(field, element, downcast::<FixedSizeListArray>(array)?.values()),
+        DataType::Null => Ok(()),
+        _ => fold_scalar(field, array, mask, with_bloom, blooms, children.statistics),
     }
+}
+
+/// Children of a single column share its output positions and summary.
+struct ColumnFold<'a> {
+    with_bloom: bool,
+    blooms: Blooms,
+    output: &'a mut Vec<ColumnSummary>,
+    statistics: &'a mut Statistics,
+    base: i32,
+    depth: usize,
+}
+
+impl ColumnFold<'_> {
+    fn fold_union(&mut self, fields: &arrow_schema::UnionFields, union: &UnionArray, mask: &Mask) -> Result<()> {
+        for (id, field) in fields.iter() {
+            let child = union.child(id);
+            let child_mask = match mask {
+                Mask::All => Mask::All,
+                Mask::Span(_) | Mask::Selected { .. } => {
+                    let mut selected = BooleanBufferBuilder::new(child.len());
+                    selected.append_n(child.len(), false);
+                    for row in mask.rows(union.len()) {
+                        if statistics_w46_step::selects_leg(union.type_id(row), id) {
+                            selected.set_bit(union.value_offset(row), true);
+                        }
+                    }
+                    Mask::Selected { offset: 0, rows: selected.finish() }
+                }
+            };
+            fold(field, child.as_ref(), &child_mask, self.with_bloom, self.blooms, self.output, self.statistics, self.base, self.depth)?;
+        }
+        Ok(())
+    }
+
+    fn fold_runs(&mut self, ends: &Field, value: &Field, array: &dyn Array, mask: &Mask) -> Result<()> {
+        match ends.data_type() {
+            DataType::Int16 => self.fold_run_values::<Int16Type>(value, array, mask),
+            DataType::Int32 => self.fold_run_values::<Int32Type>(value, array, mask),
+            DataType::Int64 => self.fold_run_values::<Int64Type>(value, array, mask),
+            _ => Err(invalid("Invalid run-end index width")),
+        }
+    }
+
+    fn fold_run_values<R: RunEndIndexType>(&mut self, value: &Field, array: &dyn Array, mask: &Mask) -> Result<()> {
+        let runs = downcast::<RunArray<R>>(array)?;
+        let (physical, spans) = visible_run_spans(runs, mask.span(runs.len()));
+        let child_mask = match mask {
+            Mask::Selected { .. } => Mask::Selected {
+                offset: physical.start,
+                rows: spans.map(|span| statistics_step::selected_run(mask.count_in(span))).collect(),
+            },
+            Mask::All | Mask::Span(_) => Mask::Span(physical),
+        };
+        fold(value, runs.values().as_ref(), &child_mask, self.with_bloom, self.blooms, self.output, self.statistics, self.base, self.depth)
+    }
+
+    fn fold_struct(&mut self, field: &Field, fields: &arrow_schema::Fields, array: &dyn Array, mask: &Mask) -> Result<()> {
+        let values = downcast::<StructArray>(array)?;
+        let selection = field.is_nullable().then(|| mask.with_parent_validity(array)).flatten();
+        let child_mask = selection.as_ref().unwrap_or(mask);
+        let children = fields.iter().enumerate().map(|(index, field)| {
+            write_column(field, values.column(index).as_ref(), false, self.blooms, child_mask, self.output, self.base, self.depth)
+        }).collect::<Result<Vec<_>>>()?;
+        self.statistics.flavours.insert("struct".into(), Flavour::Children(children));
+        Ok(())
+    }
+
+    fn fold_list(&mut self, field: &Field, element: &Field, values: &ArrayRef) -> Result<()> {
+        let child = write_column(element, values.as_ref(), false, self.blooms, &Mask::All, self.output, self.base, self.depth)?;
+        let set = field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == rtdb_columnar::ExtensionType::Set.name());
+        let name = if set { "set" } else { "list" };
+        // Two list legs share a name. Only their combined count covers both element summaries.
+        let child = match self.statistics.flavours.get(name) {
+            Some(Flavour::Child(first)) => {
+                let elements = |index: i32| summary_index(index, self.base).and_then(|at| self.output.get(at)).map(|column| column.count)
+                    .ok_or_else(|| invalid("Statistics lost a list element column"));
+                let count = statistics_w46_step::combined_count(elements(*first)?, elements(child)?);
+                let merged = summary_place(self.output, self.base)?;
+                self.output.push(ColumnSummary { name: element.name().clone(), root: false, count, flavours: StructFields::default() });
+                merged
+            }
+            _ => child,
+        };
+        self.statistics.flavours.insert(name.into(), Flavour::Child(child));
+        Ok(())
+    }
+}
+
+fn fold_scalar(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms: Blooms, statistics: &mut Statistics) -> Result<()> {
     let ty = rtdb_columnar::from_field(field)?;
     if ty == LogicalType::Nothing { return Ok(()); }
     let extension = field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).and_then(|name| rtdb_columnar::ExtensionType::from_name(name));
-    let presence = matches!(field.data_type(), DataType::Boolean | DataType::Interval(_))
-        || matches!(extension, Some(rtdb_columnar::ExtensionType::Oid | rtdb_columnar::ExtensionType::RegClass | rtdb_columnar::ExtensionType::RegProc | rtdb_columnar::ExtensionType::Interval));
-    if presence {
-        let mono = match &ty { LogicalType::Maybe(value) => value.as_ref(), value => value };
-        statistics.flavours.insert(rtdb_columnar::leg_name(mono)?, Flavour::Presence);
-        return Ok(());
-    }
-    let byte_backed = matches!(field.data_type(), DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_));
-    if byte_backed {
-        statistics.bytes_seen = true;
-        let cells = single_cells(array)?;
-        let span = mask.span(array.len());
-        let cell = |row: usize| -> Result<Option<&[u8]>> {
-            if !mask.keeps(row) || array.is_null(row) { return Ok(None); }
-            // A cell left out would let a read skip a page that holds it.
-            byte_cell(&cells, row)?.map(Some).ok_or_else(|| invalid("Metadata array and field disagree"))
-        };
-        statistics.byte_bounds = crate::page_bounds::byte_bounds(statistics.byte_bounds.take(), span.start, span.end, cell)?;
-        if with_bloom {
-            let bloom = statistics.bloom.get_or_insert_with(BloomFilter::default);
-            bloom.insert_byte_cells(&cells, mask.rows(array.len()), blooms.seed)?;
+    let summary = statistics_w46_step::scalar_summary(
+        matches!(field.data_type(), DataType::Boolean | DataType::Interval(_)),
+        matches!(extension, Some(rtdb_columnar::ExtensionType::Oid | rtdb_columnar::ExtensionType::RegClass | rtdb_columnar::ExtensionType::RegProc | rtdb_columnar::ExtensionType::Interval)),
+        matches!(field.data_type(), DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_)),
+    );
+    match summary {
+        ScalarSummary::Presence => {
+            let mono = match &ty { LogicalType::Maybe(value) => value.as_ref(), value => value };
+            statistics.flavours.insert(rtdb_columnar::leg_name(mono)?, Flavour::Presence);
+            Ok(())
         }
-        return Ok(());
+        ScalarSummary::Bytes => fold_bytes(array, mask, with_bloom, blooms, statistics),
+        ScalarSummary::Number => fold_number(field, array, mask, statistics),
     }
+}
+
+fn fold_bytes(array: &dyn Array, mask: &Mask, with_bloom: bool, blooms: Blooms, statistics: &mut Statistics) -> Result<()> {
+    statistics.bytes_seen = true;
+    let cells = single_cells(array)?;
+    let span = mask.span(array.len());
+    let cell = |row: usize| -> Result<Option<&[u8]>> {
+        if !mask.keeps(row) || array.is_null(row) { return Ok(None); }
+        // A cell left out would let a read skip a page that holds it.
+        byte_cell(&cells, row)?.map(Some).ok_or_else(|| invalid("Metadata array and field disagree"))
+    };
+    statistics.byte_bounds = crate::page_bounds::byte_bounds(statistics.byte_bounds.take(), span.start, span.end, cell)?;
+    if with_bloom {
+        let bloom = statistics.bloom.get_or_insert_with(BloomFilter::default);
+        bloom.insert_byte_cells(&cells, mask.rows(array.len()), blooms.seed)?;
+    }
+    Ok(())
+}
+
+fn fold_number(field: &Field, array: &dyn Array, mask: &Mask, statistics: &mut Statistics) -> Result<()> {
     let group = match field.data_type() {
         DataType::Date32 | DataType::Date64 | DataType::Timestamp(_, _) => "date-times",
         DataType::Time32(_) | DataType::Time64(_) => "times-of-day",

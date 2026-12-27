@@ -46,6 +46,7 @@ mod query_w43_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod names;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ranked;
 mod section;
 pub mod fuse;

@@ -13,6 +13,8 @@ use crate::{
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod authorization_w46_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod decision;
 
 /// Exact database scope and requested rights of an admitted capability use.
@@ -140,7 +142,9 @@ impl Authorized<DatabaseTarget> {
 
     /// Requires a current Read permit for this exact token.
     pub fn check_page(self, capability: &DatabaseSession, sampled: Tick, wall: WallTime) -> Result<()> {
-        if !self.target.needed.contains(Right::Read) || self.target.token_digest != capability.token_digest() {
+        if !authorization_w46_step::read_bound(
+            self.target.needed.contains(Right::Read), self.target.token_digest == capability.token_digest(),
+        ) {
             return Err(invalid_grant());
         }
         check_freshness(self.target.fresh_until, capability.expires_at(), sampled, wall)
@@ -199,7 +203,7 @@ impl FreshUntil {
 }
 
 fn check_freshness(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick, wall: WallTime) -> Result<()> {
-    if sampled >= fresh_until.tick() || wall >= expires_at {
+    if !authorization_w46_step::page_fresh(sampled < fresh_until.tick(), wall.as_micros(), expires_at.as_micros()) {
         return Err(invalid_grant());
     }
     Ok(())

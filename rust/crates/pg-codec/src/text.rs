@@ -11,6 +11,10 @@ use json_input::read_json;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_step;
+#[path = "text_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_w46_step;
+use text_w46_step::{ArrayInput, Input, Number, Plain, Temporal, Unsupported, json_tag_type};
 use text_step::{Escaped, FloatWord, IntervalShape};
 
 type TextReader = fn(&str) -> Result<Value>;
@@ -37,35 +41,65 @@ pub(crate) fn read_typed(ty: PgType, text: &str) -> Result<Value> {
 }
 
 fn reader(ty: PgType) -> Option<TextReader> {
-    Some(match ty {
-        PgType::Int2 => |text| text.parse().map(Value::I16).map_err(invalid),
-        PgType::Int4 => |text| text.parse().map(Value::I32).map_err(invalid),
-        PgType::Int8 => |text| text.parse().map(Value::I64).map_err(invalid),
-        PgType::Float4 => |text| float32(text).map(Value::F32),
-        PgType::Float8 => |text| float(text).map(Value::F64),
-        PgType::Numeric => decimal,
-        PgType::Date => read_date,
-        PgType::Time => read_time,
-        PgType::Timestamp => |text| Value::timestamp(local_timestamp_micros(text)?, TimeUnit::Microsecond, None),
-        PgType::TimestampTz => timestamp,
-        PgType::Interval => read_interval,
-        PgType::Duration => |text| Ok(Value::Duration { value: iso_interval::duration_micros(text).map_err(iso_refused)?, unit: TimeUnit::Microsecond }),
-        PgType::TsTzRange => read_period,
-        PgType::Bool => |text| parse_boolean(text).map(Value::Bool),
-        PgType::Bytes => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
-        PgType::Uuid => |text| parse_uuid(text).map(Value::Uuid),
-        PgType::Json | PgType::JsonLd | PgType::Jsonb => read_json,
-        PgType::Int4s => |text| read_value_array(PgType::Int4, text),
-        PgType::Int8s => |text| read_value_array(PgType::Int8, text),
-        PgType::Texts => |text| read_value_array(PgType::Text, text),
-        PgType::Float4s => |text| crate::float_array::read_value(PgType::Float4s, crate::Format::Text, text.as_bytes()),
-        PgType::Float8s => |text| crate::float_array::read_value(PgType::Float8s, crate::Format::Text, text.as_bytes()),
-        PgType::Oid => |_| Err(unsupported_text_type(PgType::Oid)),
-        PgType::RegClass => |_| Err(unsupported_text_type(PgType::RegClass)),
-        PgType::RegProc => |_| Err(unsupported_text_type(PgType::RegProc)),
-        PgType::Transit => |_| Err(unsupported_text_type(PgType::Transit)),
-        PgType::Default | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword => return None,
+    Some(match text_w46_step::reader_for(ty) {
+        Input::Number(kind) => number_reader(kind),
+        Input::Temporal(kind) => time_reader(kind),
+        Input::Plain(kind) => plain_reader(kind),
+        Input::ArrayInput(kind) => array_reader(kind),
+        Input::Unsupported(kind) => unread_type(kind),
+        Input::Utf8 => return None,
     })
+}
+
+fn number_reader(kind: Number) -> TextReader {
+    match kind {
+        Number::Int2 => |text| text.parse().map(Value::I16).map_err(invalid),
+        Number::Int4 => |text| text.parse().map(Value::I32).map_err(invalid),
+        Number::Int8 => |text| text.parse().map(Value::I64).map_err(invalid),
+        Number::Float4 => |text| float32(text).map(Value::F32),
+        Number::Float8 => |text| float(text).map(Value::F64),
+        Number::Numeric => decimal,
+    }
+}
+
+fn time_reader(kind: Temporal) -> TextReader {
+    match kind {
+        Temporal::Date => read_date,
+        Temporal::Time => read_time,
+        Temporal::Timestamp => |text| Value::timestamp(local_timestamp_micros(text)?, TimeUnit::Microsecond, None),
+        Temporal::TimestampTz => timestamp,
+        Temporal::Interval => read_interval,
+        Temporal::Duration => |text| Ok(Value::Duration { value: iso_interval::duration_micros(text).map_err(iso_refused)?, unit: TimeUnit::Microsecond }),
+        Temporal::TsTzRange => read_period,
+    }
+}
+
+fn plain_reader(kind: Plain) -> TextReader {
+    match kind {
+        Plain::Bool => |text| parse_boolean(text).map(Value::Bool),
+        Plain::Bytes => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
+        Plain::Uuid => |text| parse_uuid(text).map(Value::Uuid),
+        Plain::Json => read_json,
+    }
+}
+
+fn array_reader(kind: ArrayInput) -> TextReader {
+    match kind {
+        ArrayInput::Int4s => |text| read_value_array(PgType::Int4, text),
+        ArrayInput::Int8s => |text| read_value_array(PgType::Int8, text),
+        ArrayInput::Texts => |text| read_value_array(PgType::Text, text),
+        ArrayInput::Float4s => |text| crate::float_array::read_value(PgType::Float4s, crate::Format::Text, text.as_bytes()),
+        ArrayInput::Float8s => |text| crate::float_array::read_value(PgType::Float8s, crate::Format::Text, text.as_bytes()),
+    }
+}
+
+fn unread_type(kind: Unsupported) -> TextReader {
+    match kind {
+        Unsupported::Oid => |_| Err(unsupported_text_type(PgType::Oid)),
+        Unsupported::RegClass => |_| Err(unsupported_text_type(PgType::RegClass)),
+        Unsupported::RegProc => |_| Err(unsupported_text_type(PgType::RegProc)),
+        Unsupported::Transit => |_| Err(unsupported_text_type(PgType::Transit)),
+    }
 }
 
 fn read_date(text: &str) -> Result<Value> {
@@ -170,6 +204,27 @@ fn bytea_escaped(input: &[u8]) -> Result<Vec<u8>> {
             }
         }
     }
+}
+
+#[test]
+fn text_routes_keep_native_widths_and_distinguish_unsupported_from_utf8() {
+    assert_eq!(read_typed(PgType::Int2, "42").unwrap(), Value::I16(42));
+    assert_eq!(read_typed(PgType::Int4, "42").unwrap(), Value::I32(42));
+    assert_eq!(read_typed(PgType::Int8, "42").unwrap(), Value::I64(42));
+    for ty in [PgType::Default, PgType::Null, PgType::Text, PgType::VarChar, PgType::Keyword] {
+        assert_eq!(read_typed(ty, "42").unwrap(), Value::Utf8("42".to_owned()));
+    }
+    for ty in [PgType::Oid, PgType::RegClass, PgType::RegProc, PgType::Transit] {
+        assert_eq!(read_typed(ty, "42").unwrap_err().code, crate::errors::UNSUPPORTED_TEXT_TYPE);
+    }
+}
+
+#[test]
+fn json_text_tags_preserve_the_timestamp_zone_and_leave_other_tags_to_json() {
+    assert_eq!(json_tag_type("xt:timestamp"), Some(PgType::Timestamp));
+    assert_eq!(json_tag_type("xt:timestamptz"), Some(PgType::TimestampTz));
+    assert_eq!(json_tag_type("xt:instant"), None);
+    assert_eq!(json_tag_type("xt:uuid "), None);
 }
 
 #[test]
@@ -289,20 +344,6 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:set" => json_set(read_set()?),
         _ => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
     }
-}
-
-/// The type whose text a tagged JSON string is.
-fn json_tag_type(kind: &str) -> Option<PgType> {
-    Some(match kind {
-        "xt:timestamptz" => PgType::TimestampTz,
-        "xt:timestamp" => PgType::Timestamp,
-        "xt:date" => PgType::Date,
-        "xt:time" => PgType::Time,
-        "xt:duration" => PgType::Duration,
-        "xt:interval" => PgType::Interval,
-        "xt:uuid" => PgType::Uuid,
-        _ => return None,
-    })
 }
 
 fn json_text(raw: &str) -> Result<String> {

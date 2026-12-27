@@ -22,6 +22,9 @@ use crate::{service::{Call, Output, Service, query_ticket}, state::{ConnectionRe
 #[path = "execute_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod execute_step;
+#[path = "execute_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod execute_w46_step;
 use execute_step as step;
 
 pub(crate) struct Shape { pub schema: Option<wire::OwnedSchema>, pub parameters: usize, pub plan: Option<PreparedSql> }
@@ -924,7 +927,7 @@ impl Service {
         statement: Option<SessionControl<'_>>, options: StatementOptions, call: &Call, token: &CancellationToken,
     ) -> Result<ResultCursor, AttemptError> {
         if let Some(control) = statement
-            && (run.params.is_some() || !control.is_show() || !control.requires_read_transaction())
+            && !execute_w46_step::cursor_inspection(run.params.is_some(), control.is_show(), control.requires_read_transaction())
         {
             return Err(invalid_ticket().into());
         }

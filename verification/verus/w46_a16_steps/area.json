@@ -1,0 +1,57 @@
+{
+  "summary": "Analytical routing preserves coordinator settings and authority rechecks report activity only on complete success.",
+  "caller_sources": [
+    "rust/crates/wire/src/analytical.rs",
+    "rust/crates/adapter-services/src/protocol/interests.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::laws::local_and_reader_differ_only_in_role": "verification/verus/w46_a16_steps/laws.rs",
+    "proof::laws::coordinator_round_trip": "verification/verus/w46_a16_steps/laws.rs",
+    "proof::laws::checking_disjoint_batches": "verification/verus/w46_a16_steps/laws.rs",
+    "proof::analytical_w46_step::resolve": "rust/crates/wire/src/analytical_w46_step.rs",
+    "proof::interests_w46_step::checked": "rust/crates/adapter-services/src/protocol/interests_w46_step.rs"
+  },
+  "controls": {
+    "w46-a16-coordinator-slices": {
+      "defect": "Replaces the configured coordinator fan-out with a single slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/analytical_w46_step.rs",
+          "find": "Some((parallel_slices, endpoints)) => Routing { stateless: false, parallel_slices, endpoints },",
+          "replace": "Some((_, endpoints)) => Routing { stateless: false, parallel_slices: SINGLE_SLICE, endpoints },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/analytical_w46_step.rs",
+          "function": "resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a16-authority-lapse": {
+      "defect": "Reports a successful recheck when one authority lapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests_w46_step.rs",
+          "find": "if lapsed == 0 { Some(asked != 0) } else { None }",
+          "replace": "if lapsed <= 1 { Some(asked != 0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests_w46_step.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

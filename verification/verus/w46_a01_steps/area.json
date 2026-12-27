@@ -1,0 +1,75 @@
+{
+  "summary": "Read permit binding, strict page freshness and distinct fork histories.",
+  "caller_sources": [
+    "rust/crates/trust/src/authorization.rs",
+    "rust/crates/cell/src/lifecycle/acts/birth.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::authorization_w46_step::read_bound": "rust/crates/trust/src/authorization/authorization_w46_step.rs",
+    "proof::authorization_w46_step::page_fresh": "rust/crates/trust/src/authorization/authorization_w46_step.rs",
+    "proof::birth_w46_step::distinct_child": "rust/crates/cell/src/lifecycle/acts/birth/birth_w46_step.rs",
+    "proof::laws::release_at_a_later_sample_covers_an_earlier_one": "verification/verus/w46_a01_steps/laws.rs",
+    "proof::laws::the_permit_cannot_extend_either_deadline": "verification/verus/w46_a01_steps/laws.rs",
+    "proof::laws::a_fork_cannot_reuse_its_parent": "verification/verus/w46_a01_steps/laws.rs"
+  },
+  "controls": {
+    "w46-a01-read-bound": {
+      "defect": "Lets a read permit release a page for another token.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/authorization_w46_step.rs",
+          "find": "    same_token && read",
+          "replace": "    same_token || read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/authorization_w46_step.rs",
+          "function": "read_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a01-page-fresh": {
+      "defect": "Releases a page at the exact wall expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/authorization_w46_step.rs",
+          "find": "    expiry > wall && before_root_deadline",
+          "replace": "    expiry >= wall && before_root_deadline"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/authorization_w46_step.rs",
+          "function": "page_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a01-distinct-child": {
+      "defect": "Accepts a fork that reuses its parent identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_w46_step.rs",
+          "find": "    child != parent",
+          "replace": "    child == parent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_w46_step.rs",
+          "function": "distinct_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

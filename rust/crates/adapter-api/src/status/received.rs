@@ -80,7 +80,7 @@ fn busy_code(code: &str) -> Code {
     let detail = received_step::chosen(code == rtdb_value::errors::BASIS_AHEAD.name, Some(public::BASIS_AHEAD), listed.map(Some), None);
     if let Some(detail) = detail { return detail.code(); }
     let memory = Kind::Busy(BusyKind::ResourceExhausted);
-    if memory.name() == code { memory.code() } else { Kind::Busy(BusyKind::Busy).code() }
+    Kind::Busy(received_step::chosen(memory.name() == code, BusyKind::ResourceExhausted, None, BusyKind::Busy)).code()
 }
 
 /// A refusal that states more than its leaf.

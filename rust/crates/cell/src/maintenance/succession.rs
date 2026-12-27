@@ -7,6 +7,9 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::maintenance::database_dues::DatabaseDue;
 use super::{due_store::DueStore, selected_move::SelectedMove};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod succession_w46_step;
+
 /// What a database owes at its birth, as its own head and rows tell it.
 pub struct OwedAtBirth {
     /// It is still parked and can hold a row that expires, and no writer has named the first one.
@@ -32,15 +35,18 @@ async fn arm_newborn_dues(
     let db = Db(log.database());
     let cell = Cell::new(log.db.cell.as_str());
     let mut dues = Vec::new();
+    let (wake, stages) = succession_w46_step::at_birth(first_expiry, index_stages, owed.expiring_rows, &owed.index_stages);
     // Which row expires first is known once a writer read the rows. So it is woken once, and its park names the next time.
-    if first_expiry && owed.expiring_rows { dues.push(DatabaseDue::now(pool, db, DueKind::RowExpiry, armed_by)); }
-    if index_stages {
-        for expiry in &owed.index_stages {
-            let payload = serde_json::to_string(expiry).map_err(|error| invalid(error.to_string()))?;
+    if wake { dues.push(DatabaseDue::now(pool, db, DueKind::RowExpiry, armed_by)); }
+    if let Some(stages) = stages {
+        for expiry in stages {
+            let payload = index_payload(expiry)?;
             dues.push(DatabaseDue::named(DueMarker::index_expiry(pool.clone(), db, expiry), armed_by, payload));
         }
     }
-    if !dues.is_empty() { registers.arm_database_dues(&cell, db, Some(pool), &dues).await?; }
+    if let Some(batch) = succession_w46_step::pending(&dues) {
+        registers.arm_database_dues(&cell, db, Some(pool), batch).await?;
+    }
     Ok(())
 }
 
@@ -58,13 +64,13 @@ pub async fn retire_move(registers: &DueStore, cell: &Cell, guard: &SelectedMove
     let timers = registers.timers();
     loop {
         let left = timers.left_dues(guard.source(), db).await?;
-        if left.is_empty() { break; }
+        let Some(left) = succession_w46_step::pending(&left) else { break };
         let dues: Vec<DatabaseDue> = left.iter().map(|left| left.due.clone()).collect();
         if registers.arm_database_dues(cell, db, None, &dues).await? != *guard.destination() {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_CONFLICT, format!("The route of {db} left the pool of this move")));
         }
         guard.check().await?;
-        timers.clear_left(&left).await?;
+        timers.clear_left(left).await?;
     }
     guard.check().await
 }
@@ -87,12 +93,13 @@ pub async fn stage_move(
         timers.arm_at_move(&DueMarker::of_db(to.clone(), due.at, due.kind, db), armed_by, None, guard).await?;
     }
     for expiry in &owed.index_stages {
-        let payload = serde_json::to_string(expiry).map_err(|error| invalid(error.to_string()))?;
+        let payload = index_payload(expiry)?;
         timers.arm_at_move(&DueMarker::index_expiry(to.clone(), db, expiry), armed_by, Some(&payload), guard).await?;
     }
     guard.check().await
 }
 
-fn invalid(message: String) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, message)
+fn index_payload(expiry: &rtdb_domain::typed_tables::IndexStageExpiry) -> Result<String> {
+    serde_json::to_string(expiry)
+        .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, error.to_string()))
 }

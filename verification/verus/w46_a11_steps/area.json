@@ -1,0 +1,55 @@
+{
+  "summary": "Expiry review uses only recorded ends as evidence and reports unread versions separately.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/expiry_names.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::expiry_names_w46_step::is_unread": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
+    "proof::expiry_names_w46_step::recorded_end": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
+    "proof::laws::matching_evidence_identifies_the_version_end": "verification/verus/w46_a11_steps/laws.rs",
+    "proof::laws::only_an_unread_end_can_be_possible_without_evidence": "verification/verus/w46_a11_steps/laws.rs"
+  },
+  "controls": {
+    "w46-a11-is-unread": {
+      "defect": "An endless version raises the unread warning.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
+          "find": "    matches!(end, ShownEnd::Unread)",
+          "replace": "    matches!(end, ShownEnd::Unread | ShownEnd::Never)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
+          "function": "is_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a11-recorded-end": {
+      "defect": "An unread version supplies a spurious expiry at time zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
+          "find": "        ShownEnd::Unread => None,",
+          "replace": "        ShownEnd::Unread => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs",
+          "function": "recorded_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

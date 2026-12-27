@@ -1,5 +1,9 @@
 //! Reads the retained state at the transaction predecessor.
 
+#[path = "predecessor_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod predecessor_w46_step;
+
 use super::predecessor_step;
 use super::*;
 use std::borrow::Cow;
@@ -938,7 +942,7 @@ impl PredecessorView<'_> {
             let slices = rows.iter().map(|(row, event)| (row.as_ref(), event.origin(self.db.id).rank_position(event.version.ordinal)));
             answer.agrees(&table.def.def, slices, time, access, label)
         }.map_err(invalid)?;
-        Ok(if agrees { None } else { Some(Version(self.db.head)) })
+        Ok(predecessor_w46_step::replay_conflict(agrees, Version(self.db.head)))
     }
 
     fn replay_total_agrees(

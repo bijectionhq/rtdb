@@ -1,0 +1,149 @@
+{
+  "summary": "Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin.",
+  "caller_sources": [
+    "rust/crates/value/src/error.rs",
+    "rust/crates/typed-memory/src/durable.rs",
+    "rust/crates/writer-retention/src/retention.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::error_w46_step::identity": "rust/crates/value/src/error_w46_step.rs",
+    "proof::error_w46_step::has_detail": "rust/crates/value/src/error_w46_step.rs",
+    "proof::error_w46_step::kind_name": "rust/crates/value/src/error_w46_step.rs",
+    "proof::durable_w46_step::entry": "rust/crates/typed-memory/src/durable_w46_step.rs",
+    "proof::durable_w46_step::crc_table": "rust/crates/typed-memory/src/durable_w46_step.rs",
+    "proof::durable_w46_step::checksum": "rust/crates/typed-memory/src/durable_w46_step.rs",
+    "proof::retention_w46_step::same_log": "rust/crates/writer-retention/src/retention_w46_step.rs",
+    "proof::laws::selected_detail_is_reported": "verification/verus/w46_a09_steps/laws.rs",
+    "proof::laws::overload_keeps_its_dimension": "verification/verus/w46_a09_steps/laws.rs",
+    "proof::laws::extend_from_table": "verification/verus/w46_a09_steps/laws.rs",
+    "proof::laws::reuse_preserves_birth": "verification/verus/w46_a09_steps/laws.rs"
+  },
+  "controls": {
+    "w46-a09-error-identity": {
+      "defect": "Drops a declared public detail in favor of its family.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error_w46_step.rs",
+          "find": "        None => Identity::Kind(kind),\n        Some(leaf) => Identity::Detail(leaf),",
+          "replace": "        None => Identity::Kind(kind),\n        Some(_) => Identity::Kind(kind),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error_w46_step.rs",
+          "function": "identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a09-error-has-detail": {
+      "defect": "Reports a different detail as the requested one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error_w46_step.rs",
+          "find": "        Some(leaf) => leaf == asked,",
+          "replace": "        Some(leaf) => leaf != asked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error_w46_step.rs",
+          "function": "has_detail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a09-error-kind-name": {
+      "defect": "Reports an invalid input as a numeric range failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error_w46_step.rs",
+          "find": "        Kind::Incorrect(IncorrectKind::Invalid) => KindName::Fixed(\"rtdb.error/incorrect-invalid\"),\n        Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)",
+          "replace": "        Kind::Incorrect(IncorrectKind::Invalid) => KindName::Fixed(\"rtdb.error/incorrect-numeric-value-out-of-range\"),\n        Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error_w46_step.rs",
+          "function": "kind_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a09-durable-entry": {
+      "defect": "Flips the low bit after eight polynomial steps.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
+          "find": "    value\n}",
+          "replace": "    value ^ 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
+          "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a09-durable-crc-table": {
+      "defect": "Corrupts the entry for a zero low byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
+          "find": "    table\n}",
+          "replace": "    table[0] = 1;\n    table\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
+          "function": "crc_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a09-durable-checksum": {
+      "defect": "Returns the internal CRC register without its final complement.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
+          "find": "    sum ^ u32::MAX\n}",
+          "replace": "    sum\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
+          "function": "checksum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a09-retention-same-log": {
+      "defect": "Accepts a newer inherited birth as the original one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/retention_w46_step.rs",
+          "find": "        (Some(now), Some(then)) => now == then,",
+          "replace": "        (Some(now), Some(then)) => now >= then,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/retention_w46_step.rs",
+          "function": "same_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

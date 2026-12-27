@@ -10,6 +10,8 @@ pub mod policy_step;
 mod principal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod principal_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod principal_w46_step;
 pub mod errors;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -126,7 +128,7 @@ impl PolicyGrant {
 
     /// A table role conveys no authority on a database-wide path.
     pub fn table_reader(tables: BTreeSet<TableName>) -> Result<Self> {
-        if tables.is_empty() {
+        if !principal_w46_step::has_table_role(Some(tables.len())) {
             return Err(Anomaly::from_code(errors::DATABASE_NOT_GRANTED, "A table reader needs a named table"));
         }
         Ok(Self { read_tables: tables, ..Self::rights(RightSet::NONE) })
@@ -135,7 +137,7 @@ impl PolicyGrant {
     fn digest(&self, actor: &rtdb_domain::tenant::PrincipalIdentity, database: &str) -> [u8; 32] {
         use sha2::{Digest, Sha256};
         let grant = crate::actor::configured_grant(actor, database, self.rights, &self.labels, self.controls());
-        if self.read_tables.is_empty() { return grant; }
+        if !principal_w46_step::has_table_role(Some(self.read_tables.len())) { return grant; }
         let mut hash = Sha256::new_with_prefix(b"rtdb/table-reader/v1\0");
         hash.update(grant);
         for table in &self.read_tables {
@@ -619,7 +621,11 @@ impl Principal {
     }
 
     pub fn requires_table_check(&self, database: &str) -> bool {
-        matches!(&self.authority, Authority::Configured { policy, .. } if !policy.grant_on(database).read_tables.is_empty())
+        let tables = match &self.authority {
+            Authority::Configured { policy, .. } => Some(policy.grant_on(database).read_tables.len()),
+            Authority::Capability { .. } => None,
+        };
+        principal_w46_step::has_table_role(tables)
     }
 
     /// Only the decoded typed read that supplied every predicate may use this call-local principal.
@@ -631,7 +637,9 @@ impl Principal {
         if let Some(cell) = cell { cell.check()?; }
         let allowed = &policy.grant_on(database).read_tables;
         let mut requested = tables.peekable();
-        if requested.peek().is_none() || !requested.all(|table| allowed.contains(table)) { return Err(refused()); }
+        let nonempty = requested.peek().is_some();
+        let covered = requested.all(|table| allowed.contains(table));
+        if !principal_w46_step::allows_table_read(nonempty, covered) { return Err(refused()); }
         let read = RightSet::only(Right::Read).with(Right::ReadProtected);
         Self::configured(ConfiguredAuthority {
             account: account.clone(), proof: *proof, cell: cell.clone(), refresh: refresh.clone(), entry: entry.clone(),

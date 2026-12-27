@@ -11,6 +11,9 @@ pub(crate) mod admission_step;
 mod held_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interests_step;
+#[path = "interests_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interests_w46_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -529,10 +532,10 @@ impl<A> InterestIndex<A> {
         F: std::future::Future<Output = Outcome<()>>,
     {
         let answers = self.authorities_asked(now, check).await;
-        let active = !answers.is_empty();
+        let asked = answers.len();
         let lapsed: Vec<_> = answers.into_iter()
             .filter_map(|(handle, answer)| answer.err().map(|reason| (handle, reason))).collect();
-        if lapsed.is_empty() { Ok(active) } else { Err(lapsed) }
+        interests_w46_step::checked(asked, lapsed.len()).ok_or(lapsed)
     }
 
     pub fn next_lapse(&self) -> Option<WallTime> { self.lapses.first().map(|(at, _)| *at) }
@@ -1112,10 +1115,20 @@ mod tests {
             }
             let checked = index.check_authorities(now, |_| std::future::ready(Ok(()))).await;
             let lapsed = index.authorities_lapsed(now, |_| std::future::ready(Ok(()))).await;
-            assert_eq!(checked.is_err(), !lapsed.is_empty());
+            match checked {
+                Ok(active) => {
+                    assert!(lapsed.is_empty());
+                    assert_eq!(active, !lapses.is_empty());
+                }
+                Err(failed) => {
+                    assert!(!lapsed.is_empty());
+                    assert_eq!(failed, lapsed);
+                }
+            }
             assert!(lapsed.iter().all(|(_, reason)| matches!(reason, proto::refusal::Reason::Unauthorized(_))));
             lapsed.into_iter().map(|(handle, _)| handle).collect::<Vec<_>>()
         };
+        assert!(ended(&[]).await.is_empty());
         assert_eq!(ended(&[Some(999), None]).await, [1]);
         assert_eq!(ended(&[Some(1_000), Some(1_001), Some(999)]).await, [1, 3]);
         assert!(ended(&[Some(1_001), Some(1_002)]).await.is_empty());

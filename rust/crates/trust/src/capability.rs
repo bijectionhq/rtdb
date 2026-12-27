@@ -21,8 +21,15 @@ use crate::{
     rights::{Right, RightSet},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod capability_w46_step;
+use capability_w46_step::PolicyCheck;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod link_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod policy;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod revision;
 pub use revision::RootVersions;
 
@@ -449,9 +456,9 @@ impl RootSet {
 
 
     pub fn with_issuer(&self, issuer: &crate::access::AssignmentRoot) -> Result<Self> {
-        if self.version != 0 { return Err(invalid_transition()); }
+        let version = capability_w46_step::issuer_version(self.version).ok_or_else(invalid_transition)?;
         let mut next = self.clone();
-        next.version = 1;
+        next.version = version;
         next.issuer = Some(issuer.key().clone());
         Ok(next)
     }
@@ -526,12 +533,13 @@ impl PoolRoots {
     }
 
     pub fn require_policy(&self, digest: &[u8; 32]) -> Result<()> {
-        self.stream.ok_or_else(crate::trust_roots::unavailable)?;
-        match self.roots.configured_policy() {
-            Some(policy) if policy.digest() == digest => Ok(()),
-            Some(_) => Err(Anomaly::from_code(crate::errors::CONFIGURATION_DRIFT,
+        let agrees = self.roots.configured_policy().map(|policy| policy.digest() == digest);
+        match capability_w46_step::check_policy(self.stream.is_some(), agrees) {
+            PolicyCheck::Unavailable => Err(crate::trust_roots::unavailable()),
+            PolicyCheck::Current => Ok(()),
+            PolicyCheck::Drift => Err(Anomaly::from_code(crate::errors::CONFIGURATION_DRIFT,
                 "The node's configured access policy differs from the cell's recorded revision")),
-            None => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,
+            PolicyCheck::Missing => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,
                 "The cell has recorded no configured access policy revision")),
         }
     }
@@ -670,12 +678,12 @@ impl DatabaseToken {
     }
 
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
-        if bytes.is_empty() || bytes.len() > MAX_TOKEN_BYTES { return Err(invalid_capability()); }
+        if !capability_w46_step::wire_size(bytes.len(), MAX_TOKEN_BYTES) { return Err(invalid_capability()); }
         Self::from_signed(Signed::<DatabaseClaims>::from_bytes(bytes)?)
     }
 
     pub fn from_signed(signed: Signed<DatabaseClaims>) -> Result<Self> {
-        if signed.as_bytes().len() > MAX_TOKEN_BYTES { return Err(invalid_capability()); }
+        if !capability_w46_step::signed_size(signed.as_bytes().len(), MAX_TOKEN_BYTES) { return Err(invalid_capability()); }
         let claims = signed.unverified_payload()?;
         Ok(Self { signed, claims })
     }
@@ -1055,6 +1063,45 @@ fn invalid_attestation() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issuer_installation_consumes_genesis() {
+        let signer = PoolSigner::new(1, &[1; 32]);
+        let issuer = crate::access::AssignmentRoot::new(signer.slot().key().clone());
+        let installed = RootSet::genesis().with_issuer(&issuer).unwrap();
+        assert_eq!(installed.version(), 1);
+        assert_eq!(installed.issuer(), Some(issuer.key()));
+        assert!(installed.with_issuer(&issuer).is_err());
+    }
+
+    #[test]
+    fn only_a_policy_observed_in_stream_can_drift() {
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let pool = PoolName::try_from("pool".to_owned()).unwrap();
+        let stream = RootStream::new([1; 32], [2; 16]).unwrap();
+        let roots = PoolRoots::new(cell, pool, RootSet::genesis(), None);
+        let missing = roots.clone().in_stream(stream).require_policy(&[3; 32]).unwrap_err();
+        assert_eq!(missing.code.name, crate::errors::GRANT_ROOTS.name);
+        let recorded = roots.roots().record_policy([3; 32]).unwrap();
+        let observed = PoolRoots { roots: recorded, ..roots };
+        assert_eq!(observed.require_policy(&[4; 32]).unwrap_err().code.name, crate::errors::GRANT_ROOTS.name);
+        assert!(observed.require_policy(&[3; 32]).is_err());
+        let active = observed.in_stream(stream);
+        active.require_policy(&[3; 32]).unwrap();
+        assert_eq!(active.require_policy(&[4; 32]).unwrap_err().code.name, crate::errors::CONFIGURATION_DRIFT.name);
+    }
+
+    #[test]
+    fn wire_tokens_must_be_nonempty_and_both_limits_are_inclusive() {
+        use capability_w46_step::{signed_size, wire_size};
+
+        assert!(!wire_size(0, MAX_TOKEN_BYTES));
+        assert!(signed_size(0, MAX_TOKEN_BYTES));
+        for check in [wire_size, signed_size] {
+            assert!(check(MAX_TOKEN_BYTES, MAX_TOKEN_BYTES));
+            assert!(!check(MAX_TOKEN_BYTES + 1, MAX_TOKEN_BYTES));
+        }
+    }
 
     #[test]
     fn database_bearer_checks_signature_subject_pool_and_lifetime() {

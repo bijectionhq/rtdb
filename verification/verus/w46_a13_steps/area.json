@@ -1,0 +1,112 @@
+{
+  "summary": "PostgreSQL text readers and JSON-LD tags, inherited index coverage, replay conflicts and destruction under distributed custody.",
+  "caller_sources": [
+    "rust/crates/pg-codec/src/text.rs",
+    "rust/crates/fold-persisted/src/history/index_rows.rs",
+    "rust/crates/typed-model/src/purge.rs",
+    "rust/crates/typed-memory/src/memory/predecessor.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::text_w46_step::reader_for": "rust/crates/pg-codec/src/text_w46_step.rs",
+    "proof::text_w46_step::json_tag_type": "rust/crates/pg-codec/src/text_w46_step.rs",
+    "proof::index_rows_w46_step::whole": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
+    "proof::purge_w46_step::attests": "rust/crates/typed-model/src/purge_w46_step.rs",
+    "proof::laws::tagged_text_has_a_native_reader": "verification/verus/w46_a13_steps/laws.rs",
+    "proof::laws::tagged_timestamp_keeps_its_zone": "verification/verus/w46_a13_steps/laws.rs",
+    "proof::predecessor_w46_step::replay_conflict": "rust/crates/typed-memory/src/memory/predecessor_w46_step.rs"
+  },
+  "controls": {
+    "w46-a13-reader-for": {
+      "defect": "Reads a four-byte integer as a two-byte integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "find": "PgType::Int4 => Input::Number(Number::Int4),",
+          "replace": "PgType::Int4 => Input::Number(Number::Int2),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "function": "reader_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a13-json-tag-type": {
+      "defect": "Treats the zoned timestamp tag as a local timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "find": "if kind == \"xt:timestamptz\" { Some(PgType::TimestampTz) }",
+          "replace": "if kind == \"xt:timestamptz\" { Some(PgType::Timestamp) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text_w46_step.rs",
+          "function": "json_tag_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a13-whole": {
+      "defect": "Refuses inherited coverage when no gap was recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a13-attests": {
+      "defect": "Certifies destruction without distributed custody.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/purge_w46_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/purge_w46_step.rs",
+          "function": "attests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a13-replay-conflict": {
+      "defect": "Reports a conflict only when the replay agrees.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/predecessor_w46_step.rs",
+          "find": "if agrees { return None; }",
+          "replace": "if !agrees { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/predecessor_w46_step.rs",
+          "function": "replay_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

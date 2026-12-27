@@ -30,6 +30,8 @@ use super::verbs::{ended, quarantined_during};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod birth_w46_step;
 
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
@@ -454,7 +456,7 @@ impl LifecycleActs {
         window: Option<Duration>,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
-        if parent == child {
+        if !birth_w46_step::distinct_child(parent.0.as_u128(), child.0.as_u128()) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK, "A fork requires a distinct child database"));
         }
         let source = self.records.require_rebuildable(&self.cell, parent).await?;

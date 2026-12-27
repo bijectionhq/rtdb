@@ -2,6 +2,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod io_lane_step;
 
+#[path = "io_lane_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod io_lane_w46_step;
+
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use parking_lot::Mutex;
@@ -13,14 +17,14 @@ pub use bijection_object_store::IoClass;
 
 /// RTDB queue priority, independent of the shared enum's discriminants.
 pub(crate) const fn priority(class: IoClass) -> usize {
-    match class {
-        IoClass::Foreground => 0,
-        IoClass::Replay => 1,
-        IoClass::Background => 2,
-    }
+    use io_lane_w46_step::Queue;
+    io_lane_w46_step::priority_index(match class {
+        IoClass::Foreground => Queue::Foreground,
+        IoClass::Replay => Queue::Replay,
+        IoClass::Background => Queue::Background,
+    })
 }
 
-const WEIGHTS: [u128; 3] = [8, 4, 1];
 const MAX_WAITING: usize = 128;
 const MAX_WAITING_PER_DEPLOYMENT: usize = MAX_WAITING / 4;
 const REQUEST_COST: u64 = 64 << 10;
@@ -194,7 +198,7 @@ impl IoLane {
 
     fn finish(state: &State, class: usize, bytes: u64, arrived: u128) -> u128 {
         let start = io_lane_step::start_time(state.classes[class].finish, arrived);
-        let service = u128::from(io_lane_step::cost(bytes, REQUEST_COST)).div_ceil(WEIGHTS[class]);
+        let service = u128::from(io_lane_step::cost(bytes, REQUEST_COST)).div_ceil(io_lane_w46_step::service_weight(class));
         io_lane_step::finish_time(start, service)
     }
 

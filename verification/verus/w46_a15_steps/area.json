@@ -1,0 +1,56 @@
+{
+  "summary": "Blob queue priority and the service weight of each priority slot.",
+  "caller_sources": [
+    "rust/crates/blob/src/io_lane.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::io_lane_w46_step::priority_index": "rust/crates/blob/src/io_lane_w46_step.rs",
+    "proof::io_lane_w46_step::service_weight": "rust/crates/blob/src/io_lane_w46_step.rs",
+    "proof::laws::queue_has_one_slot": "verification/verus/w46_a15_steps/laws.rs",
+    "proof::laws::priority_orders_service": "verification/verus/w46_a15_steps/laws.rs",
+    "proof::laws::lane_shares": "verification/verus/w46_a15_steps/laws.rs"
+  },
+  "controls": {
+    "w46-a15-io-lane-priority-index": {
+      "defect": "Replay shares the background slot instead of preceding it.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_w46_step.rs",
+          "find": "Queue::Replay => 1,",
+          "replace": "Queue::Replay => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_w46_step.rs",
+          "function": "priority_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a15-io-lane-service-weight": {
+      "defect": "Background receives the replay share and replay receives the background share.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_w46_step.rs",
+          "find": "[8u128, 4, 1][index]",
+          "replace": "[8u128, 1, 4][index]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_w46_step.rs",
+          "function": "service_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

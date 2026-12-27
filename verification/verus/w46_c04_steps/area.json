@@ -1,0 +1,58 @@
+{
+  "summary": "What a replay does with the host bytes of an installed step, and when a registered writer has to be opened again.",
+  "caller_sources": [
+    "rust/crates/embedded/src/registered.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::registered_w46_step::replayed": "rust/crates/embedded/src/registered/registered_w46_step.rs",
+    "proof::registered_w46_step::reopens": "rust/crates/embedded/src/registered/registered_w46_step.rs",
+    "proof::laws::a_kept_step_had_nothing_to_apply": "verification/verus/w46_c04_steps/laws.rs",
+    "proof::laws::a_contribution_is_always_applied": "verification/verus/w46_c04_steps/laws.rs",
+    "proof::laws::a_writer_with_upkeep_reopens_only_for_a_claim": "verification/verus/w46_c04_steps/laws.rs",
+    "proof::laws::a_writer_that_collects_reopens_only_for_a_claim": "verification/verus/w46_c04_steps/laws.rs",
+    "proof::laws::a_stopped_writer_is_opened_again": "verification/verus/w46_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w46-c04-registered-replayed": {
+      "defect": "Passes over the bytes of a step that carries no contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
+          "find": "(false, false) => Replayed::Refused",
+          "replace": "(false, false) => Replayed::Kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
+          "function": "replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-c04-registered-reopens": {
+      "defect": "Goes on with a writer that stopped, or whose last publication is uncertain, unless both hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
+          "find": "    uncertain || stopped\n",
+          "replace": "    uncertain && stopped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
+          "function": "reopens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

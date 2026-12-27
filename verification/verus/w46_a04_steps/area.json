@@ -1,0 +1,56 @@
+{
+  "summary": "The last readable end nominates a row for expiry and an unread slice still respects the sweep clock and cursor.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/expiry/owner.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::owner_w46_step::expires_together": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs",
+    "proof::owner_w46_step::in_window": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs",
+    "proof::laws::readable_page_ends_by_the_clock": "verification/verus/w46_a04_steps/laws.rs",
+    "proof::laws::readable_deadline_is_unique": "verification/verus/w46_a04_steps/laws.rs",
+    "proof::laws::unread_rows_still_obey_the_window": "verification/verus/w46_a04_steps/laws.rs"
+  },
+  "controls": {
+    "w46-a04-owner-expires-together": {
+      "defect": "Nominates a readable row even when another slice remains live.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs",
+          "find": "    found && !blocked\n",
+          "replace": "    found\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs",
+          "function": "expires_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a04-owner-in-window": {
+      "defect": "Skips a row that expires exactly at the keeper clock bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs",
+          "find": "    at <= through && past_cursor\n",
+          "replace": "    at < through && past_cursor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs",
+          "function": "in_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

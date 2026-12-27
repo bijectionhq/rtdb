@@ -9,12 +9,16 @@ use rtdb_typed_model::{
 use rtdb_tx::request::RequestKind;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::id::TableRef;
 
 use super::{CLOCK_RETRY, WriterCore, sweep_error};
 use crate::pipeline::{Role, writer::fewer_rows};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owner_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owner_w46_step;
+use owner_w46_step::expires_together;
 
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
@@ -118,14 +122,8 @@ impl WriterCore {
                 let nominated = named.iter().map(|(key, _)| key.clone()).collect();
                 let shown = shown_ends(&resident, &self.buffers, &self.options.memory, &rows, cut, nominated).await?;
                 let entries = named.into_iter()
-                    .filter(|(key, at)| shown.get(key).is_some_and(|ends| expires_together(ends, *at)))
-                    .map(|(row_key, at)| ExpiryDeadline::row(RowAddress { table: rows.clone(), row_key }, at));
-                for entry in entries {
-                    if entry.at_micros <= through && after.is_none_or(|last| &entry > last) {
-                        earliest.insert(entry);
-                        if earliest.len() > PAGE.get() { earliest.pop_last(); }
-                    }
-                }
+                    .filter(|(key, at)| shown.get(key).is_some_and(|ends| expires_together(ends, *at)));
+                retain_earliest(&mut earliest, &rows, entries, through, after);
             }
         }
         Ok(earliest.into_iter().collect())
@@ -216,11 +214,18 @@ pub(in crate::pipeline) fn never_fits(refused: Anomaly) -> Result<Anomaly> {
     if owner_step::is_refused_again(refused.code == too_large, refused.code == over_memory) { Ok(refused) } else { Err(refused) }
 }
 
-/// The sweep deletes a row only after its last valid-time slice expires.
-/// A slice without an end keeps the row. An unreadable slice must be judged by the ordered sweep.
-fn expires_together(ends: &[ShownEnd], at: i64) -> bool {
-    if ends.contains(&ShownEnd::Unread) { return true; }
-    ends.contains(&ShownEnd::At(at)) && ends.iter().all(|end| matches!(end, ShownEnd::At(time) if *time <= at))
+/// Merge one table's candidates into the earliest page across all tables.
+fn retain_earliest(
+    earliest: &mut BTreeSet<ExpiryDeadline>, table: &TableRef, entries: impl Iterator<Item = (Vec<u8>, i64)>,
+    through: i64, after: Option<&ExpiryDeadline>,
+) {
+    for (row_key, at) in entries {
+        let entry = ExpiryDeadline::row(RowAddress { table: table.clone(), row_key }, at);
+        if owner_w46_step::in_window(entry.at_micros, through, after.is_none_or(|last| &entry > last)) {
+            earliest.insert(entry);
+            if earliest.len() > PAGE.get() { earliest.pop_last(); }
+        }
+    }
 }
 
 #[test]
@@ -232,4 +237,16 @@ fn the_folded_expiry_walk_nominates_only_the_last_end_of_a_live_row() {
     assert!(!expires_together(&[At(2), At(3)], 4));
     assert!(!expires_together(&[At(3), Never], 3));
     assert!(expires_together(&[Unread], 3));
+    assert!(expires_together(&[Never, At(4), Unread], 3));
+    assert!(expires_together(&[At(3), At(3), At(2)], 3));
+}
+
+#[test]
+fn the_expiry_cursor_excludes_only_visited_rows_at_the_clock_bound() {
+    let table = TableRef { schema: "app".into(), table: "events".into() };
+    let deadline = |key| ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: vec![key] }, 3);
+    let mut earliest = BTreeSet::new();
+    let entries = [(vec![1], 3), (vec![2], 3), (vec![3], 3), (vec![4], 4)];
+    retain_earliest(&mut earliest, &table, entries.into_iter(), 3, Some(&deadline(2)));
+    assert_eq!(earliest, BTreeSet::from([deadline(3)]));
 }

@@ -12,25 +12,14 @@ mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod wal;
 
+#[path = "durable_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod durable_w46_step;
+
 /// The IEEE CRC-32 of `bytes` behind the bytes whose checksum is `seed`. The checksum of nothing is 0.
-#[allow(clippy::indexing_slicing, reason = "The low byte indexes a table of 256 entries.")]
 fn crc(seed: u32, bytes: &[u8]) -> u32 {
-    const TABLE: [u32; 256] = {
-        let mut table = [0; 256];
-        let mut index = 0;
-        while index < 256 {
-            let mut entry = index as u32;
-            let mut bit = 0;
-            while bit < 8 {
-                entry = if entry & 1 == 1 { (entry >> 1) ^ 0xedb8_8320 } else { entry >> 1 };
-                bit += 1;
-            }
-            table[index] = entry;
-            index += 1;
-        }
-        table
-    };
-    !bytes.iter().fold(!seed, |sum, byte| (sum >> 8) ^ TABLE[usize::from(sum as u8 ^ byte)])
+    const TABLE: [u32; 256] = durable_w46_step::crc_table();
+    durable_w46_step::checksum(seed, bytes, &TABLE)
 }
 
 /// A position in a chain of decisions, and the digest of the chain up to it.

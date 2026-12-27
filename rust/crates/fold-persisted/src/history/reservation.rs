@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use prost::Message;
 use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
 use rtdb_history::{Entry, Section};
-use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, SchemaId}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result, public::CAPACITY_EXCEEDED}, schema::{Framed, Schema, SchemaId}, timestamp::Timestamp};
 
 use crate::proto;
 use grants::{Book, Edit};
@@ -175,9 +175,8 @@ impl ReservationRegister {
 
     /// The refusal of a grant that would make this book longer than a root can carry.
     fn snapshot_too_large(&self, closed: u64) -> Anomaly {
-
         Anomaly::from_code(
-            Kind::Conflict(ConflictKind::CapacityExceeded).code(),
+            CAPACITY_EXCEEDED.code(),
             format!("The reservation book is as large as a root can carry: {} receipts and {} live turns. This is not the policy's limit on turns. A receipt stays while its conflict can be redeemed, at or above position {closed}, so the book shrinks when the history floor rises",
                 self.reservation_redemptions.len(), self.reservations.len()),
         )
@@ -510,7 +509,7 @@ mod tests {
                 Err(refused) => break refused,
             }
         };
-        assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded)));
+        assert!(refused.has_detail(CAPACITY_EXCEEDED));
         assert_eq!(book.reservations().count(), 15);
         assert!(book.snapshot().unwrap().unwrap().bytes().len() as u64 <= book.snapshot_bytes());
         assert_eq!(reopen(&book), book);

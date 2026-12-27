@@ -5,13 +5,14 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expiry_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod expiry_names_w46_step;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, expiry_entries::{expiry_keys, shown_ends}, live::LiveIndex};
-use rtdb_fold_persisted::expiry_entries::RowAddress;
+use rtdb_fold_persisted::{HeadState, catalog::PageCache, expiry_entries::{expiry_keys, shown_ends}, live::LiveIndex};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
-use rtdb_typed_model::{erase::row_ends::ShownEnd, model::TableName, seek};
+use rtdb_typed_model::{erase::row_ends::ShownEnd, seek};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::id::{EntityId, TableRef};
 
@@ -116,16 +117,13 @@ impl Collector {
             BTreeMap::new()
         };
         let named: Vec<_> = ends.iter().map(|(key, at)| {
-            let left = shown.get(key).into_iter().flatten().filter_map(|end| match end {
-                ShownEnd::At(end) => Some(*end),
-                ShownEnd::Never | ShownEnd::Unread => None,
-            }).collect();
+            let left = shown.get(key).into_iter().flatten().copied().filter_map(expiry_names_w46_step::recorded_end).collect();
             named_end(*at, left, taken(key, *at))
         }).collect();
         let Some(at) = holds_erase(&named) else { return Ok(false) };
         let (key, _) = ends.get(at).ok_or_else(|| corrupt("Missing expiry entry for the held row"))?;
         let iid = self.storage.lineage_keys(member).await?.table(table).of(&EntityId::Binary(key.clone()));
-        let unread = shown.get(key).is_some_and(|ends| ends.contains(&ShownEnd::Unread));
+        let unread = shown.get(key).into_iter().flatten().copied().any(expiry_names_w46_step::is_unread);
         tracing::warn!(database = %member, %table, %iid, unread,
             "An erase waits for an expiry entry of a row that has no version with this end. If the end of a version cannot be read, \
              erase the row by its id");
@@ -137,6 +135,18 @@ impl Collector {
 mod tests {
     use super::named_rows::asks_live_end;
     use super::*;
+
+    #[test]
+    fn only_a_recorded_end_can_release_the_expiry_entry() {
+        use expiry_names_w46_step::{is_unread, recorded_end};
+
+        let ends = [ShownEnd::Never, ShownEnd::Unread, ShownEnd::At(i64::MIN)];
+        let left = ends.into_iter().filter_map(recorded_end).collect::<Vec<_>>();
+        assert_eq!(left, [i64::MIN]);
+        assert_eq!(ends.map(is_unread), [false, true, false]);
+        let entries = [named_end(i64::MIN, left.clone(), None), named_end(0, left, None)];
+        assert_eq!(holds_erase(&entries), Some(1));
+    }
 
     #[test]
     fn unknown_evidence_asks_expiry_entries() {

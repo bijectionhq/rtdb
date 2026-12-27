@@ -9,6 +9,10 @@ use crate::schemas::{INDEX_ROWS_ID, INDEX_ROWS_NAME};
 mod record;
 pub use record::IndexRows;
 
+#[path = "index_rows_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_rows_w46_step;
+
 impl Schema for IndexRows {
     const NAME: &'static str = INDEX_ROWS_NAME;
     const ID: SchemaId = INDEX_ROWS_ID;
@@ -25,7 +29,7 @@ impl Schema for IndexRows {
 impl DbHead {
     /// Whether every inherited row has its index entries.
     pub fn index_rows_whole(&self) -> bool {
-        self.index().index_rows.0.unwrap_or(true)
+        index_rows_w46_step::whole(self.index().index_rows.0)
     }
 
     /// Refuses an erase by unit where an inherited row can lack its `units` entry. The erase would miss that row and still

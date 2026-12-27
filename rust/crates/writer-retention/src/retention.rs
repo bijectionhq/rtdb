@@ -16,6 +16,9 @@ pub mod floor_step;
 use floor_step::{Frozen, holds_stand, fence_retired, fenced_lane, holds_opening, kept_floor, lowest_lane, need_births, past_opening, search_opening, window_lane};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retention_w36_step;
+#[path = "retention_w46_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retention_w46_step;
 use retention_w36_step::{FloorTime, floor_time, held_from};
 
 /// The version whose state stands at `moment`, and its recorded time, which the floor is compared with. A moment that a restore
@@ -61,8 +64,11 @@ impl RetentionSnapshot {
         let current = &head.meta;
         let prior = &self.head.meta;
         holds_stand(Frozen {
-            same_log: stream == self.stream && current.placed() == prior.placed()
-                && current.inherited_birth_version() == prior.inherited_birth_version(),
+            same_log: retention_w46_step::same_log(
+                stream == self.stream, current.placed() == prior.placed(),
+                current.inherited_birth_version().map(|version| version.0),
+                prior.inherited_birth_version().map(|version| version.0),
+            ),
             end: self.end.0,
             now: end.0,
             same_line: current.restore_links().eq(prior.restore_links()),

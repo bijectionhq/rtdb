@@ -1,0 +1,75 @@
+{
+  "summary": "Configured table roles, nonempty covered reads and Flight SQL cursor inspection.",
+  "caller_sources": [
+    "rust/crates/flight-sql/src/execute.rs",
+    "rust/crates/trust/src/principal/mod.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::laws::binding_witnesses_a_table_role": "verification/verus/w46_a07_steps/laws.rs",
+    "proof::laws::an_empty_request_cannot_bind": "verification/verus/w46_a07_steps/laws.rs",
+    "proof::laws::only_reading_shows_can_redeem_a_cursor": "verification/verus/w46_a07_steps/laws.rs",
+    "proof::execute_w46_step::cursor_inspection": "rust/crates/flight-sql/src/execute_w46_step.rs",
+    "proof::principal_w46_step::allows_table_read": "rust/crates/trust/src/principal/principal_w46_step.rs",
+    "proof::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs"
+  },
+  "controls": {
+    "w46-a07-cursor-inspection": {
+      "defect": "Admits an inline SHOW on the read cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_w46_step.rs",
+          "find": "    !(params || !show || !reads)",
+          "replace": "    !(params || !show)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/execute_w46_step.rs",
+          "function": "cursor_inspection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a07-allows-table-read": {
+      "defect": "Binds an empty request by vacuous coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "    covered && nonempty",
+          "replace": "    covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "function": "allows_table_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w46-a07-has-table-role": {
+      "defect": "Skips the table check for a single named table.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "find": "        Some(count) => count > 0,",
+          "replace": "        Some(count) => count > 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
+          "function": "has_table_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

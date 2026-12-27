@@ -1676,16 +1676,17 @@ impl DatabaseLog {
         }
         match change_step::swept(page.pass()) {
             change_step::Swept::Done => Ok(NodeKeySweep::Clean),
-            change_step::Swept::Look if first => {
-                let verify = self.retire_remaining_keys_page(inventory, &mut None, MAX_KEY_DISCOVERY_PAGE, 0).await?;
-                Ok(if matches!(change_step::swept(verify.pass()), change_step::Swept::Done) {
-                    NodeKeySweep::Clean
-                } else {
-                    NodeKeySweep::Restart
-                })
-            }
+            change_step::Swept::Look if first => self.confirm_key_sweep(inventory).await,
             change_step::Swept::Look | change_step::Swept::Left => Ok(NodeKeySweep::Restart),
         }
+    }
+
+    async fn confirm_key_sweep(&self, inventory: &crate::JournaledEnd<EndedLog>) -> Result<NodeKeySweep> {
+        let verify = self.retire_remaining_keys_page(inventory, &mut None, MAX_KEY_DISCOVERY_PAGE, 0).await?;
+        Ok(match change_step::swept(verify.pass()) {
+            change_step::Swept::Done => NodeKeySweep::Clean,
+            change_step::Swept::Look | change_step::Swept::Left => NodeKeySweep::Restart,
+        })
     }
 
     /// Authorizes one bounded live pre-barrier key-retirement pass, constructing the sealed
@@ -3515,6 +3516,26 @@ async fn ask_read_end_or_missing<T>(
     }
 }
 
+async fn uncommitted_read<T>(
+    segments: &dyn SegmentReads, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, commit: Lsn,
+) -> ReadResult<HistoryRead<T>> {
+    // A low bound is a successful observation. A stronger cut calls for another read.
+    if !boundary_step::uncommitted_at(commit.0, at.0) { return Err(Refusal::Corrupted); }
+    let through = match segment_end {
+        Some(end) => end,
+        None => match segments.query(segment).await {
+            Ok(query) if query.committed() => query.commit,
+            Ok(_) | Err(Refusal::NotFound) => return Err(Refusal::Busy),
+            Err(error) => return Err(error),
+        },
+    };
+    if history_step::beyond(at.0, Some(through.0)) {
+        Ok(HistoryRead::Uncommitted)
+    } else {
+        Err(Refusal::Busy)
+    }
+}
+
 pub(crate) async fn classify_read_refusal<T>(
     segments: &dyn SegmentReads,
     segment: &SegmentRef,
@@ -3523,21 +3544,7 @@ pub(crate) async fn classify_read_refusal<T>(
     refusal: Refusal,
 ) -> ReadResult<HistoryRead<T>> {
     if let Refusal::Uncommitted { commit } = refusal {
-        // A low bound is a successful observation. A stronger cut calls for another read.
-        if !boundary_step::uncommitted_at(commit.0, at.0) { return Err(Refusal::Corrupted); }
-        let through = match segment_end {
-            Some(end) => end,
-            None => match segments.query(segment).await {
-                Ok(query) if query.committed() => query.commit,
-                Ok(_) | Err(Refusal::NotFound) => return Err(Refusal::Busy),
-                Err(error) => return Err(error),
-            },
-        };
-        return if history_step::beyond(at.0, Some(through.0)) {
-            Ok(HistoryRead::Uncommitted)
-        } else {
-            Err(Refusal::Busy)
-        };
+        return uncommitted_read(segments, segment, at, segment_end, commit).await;
     }
     let Some((gone, trim)) = refusal_as_gone(&refusal) else { return Err(refusal); };
     match (history_step::read_refused(gone, segment_end.map(|end| end.0), at.0), trim) {

@@ -8,8 +8,8 @@ use rtdb_journal::Expectation;
 use rtdb_local_log::Directory;
 use rtdb_typed_memory::{
     durable::{
-        DecisionOutcome, FamilyError, FamilyMetadata, Installation, Installed, InstalledSession,
-        ManagedFamilyDirectory, Recovery, RotationError, Transition,
+        DecisionOutcome, FamilyError, FamilyMetadata, GroupFailure, Installation, Installed, InstalledSession,
+        ManagedFamilyDirectory, PendingReply, Recovery, RotationError, Transition,
     },
     memory::{CollectionPace, MemoryDatabase, RetentionPolicy, family::ManagedFamilies},
 };
@@ -18,10 +18,11 @@ use rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp};
 use zeroize::Zeroizing;
 
 use crate::maintenance::{Failure, Maintenance, Probe};
-use self::registered_step::ClockWork;
+use self::{registered_step::ClockWork, registered_w46_step::Replayed};
 
 mod registered_step;
 mod registered_w41_step;
+mod registered_w46_step;
 
 struct Site {
     directory: Directory,
@@ -63,10 +64,14 @@ impl<P: HostProjection> Recovery for Replay<P> {
     type Error = io::Error;
     fn checkpoint_host_bytes(&self) -> io::Result<usize> { self.0.bound() }
     fn project(&mut self, _: &MemoryDatabase, step: Transition, installed: Installed, bytes: &[u8]) -> io::Result<()> {
-        match installed {
-            Installed::Submission { .. } | Installed::Register => self.0.apply(step.before(), step.after(), bytes),
-            Installed::Stationary | Installed::Collection(_) if bytes.is_empty() => Ok(()),
-            Installed::Stationary | Installed::Collection(_) => Err(io::ErrorKind::InvalidData.into()),
+        let contributes = match installed {
+            Installed::Submission { .. } | Installed::Register => true,
+            Installed::Stationary | Installed::Collection(_) => false,
+        };
+        match registered_w46_step::replayed(contributes, bytes.is_empty()) {
+            Replayed::Applied => self.0.apply(step.before(), step.after(), bytes),
+            Replayed::Kept => Ok(()),
+            Replayed::Refused => Err(io::ErrorKind::InvalidData.into()),
         }
     }
 }
@@ -140,35 +145,8 @@ impl<P: HostProjection> Registered<P> {
 
     /// The caller receives the entire batch after its barrier or no replies.
     pub fn witness(&mut self, samples: &[WitnessedLower]) -> io::Result<Vec<bool>> {
-        let session = &mut self.live()?.session;
         let mut expected = None;
-        let result = (|| {
-            if !session.begin_group() { return Err(io::ErrorKind::NotConnected.into()); }
-            let mut replies = Vec::with_capacity(samples.len());
-            for &sample in samples {
-                let turn = session.begin_reply()?;
-                let changed = session.witness(sample)?;
-                match registered_step::clock_work(session.grouping()) {
-                    ClockWork::Group => session.flush()?,
-                    ClockWork::Alone => session.finish_reply(())?,
-                }
-                replies.push(session.defer(turn, changed)?);
-            }
-            match session.end_group() {
-                Ok(done) => {
-                    let _delivery = session.answer_guard()?;
-                    replies.into_iter().map(|reply| done.release(reply)).collect()
-                }
-                Err(failure) => {
-                    for reply in replies {
-                        for outcome in failure.discard(reply)? {
-                            if let DecisionOutcome::Unknown(claim) = outcome { expected = Some(claim); }
-                        }
-                    }
-                    Err(io::Error::from(failure.kind()))
-                }
-            }
-        })();
+        let result = witness_group(&mut self.live()?.session, samples, &mut expected);
         if result.is_err() { self.writer = Writer::Reopen(expected); }
         result
     }
@@ -176,47 +154,97 @@ impl<P: HostProjection> Registered<P> {
     /// Advance the retained window and discharge erases under the writer's
     /// checkpoint bound. A capacity refusal waits for a changed sequence.
     pub fn maintain(&mut self, limit: NonZeroU64, window_micros: u64, lower: Option<WitnessedLower>) -> io::Result<Duration> {
-        let now = &self.site.now;
         let site = &self.site;
-        let live = self.writer.resume(|pending| Self::recover(site, RegisteredOpening::Open, pending))?;
-        let session = RefCell::new(&mut live.session);
+        let InstalledWriter { session, projection } =
+            self.writer.resume(|pending| Self::recover(site, RegisteredOpening::Open, pending))?;
+        let session = RefCell::new(session);
         let mut expected = None;
         let (pause, result) = self.maintenance.turn(
-            || {
-                let session = session.borrow();
-                let needed = registered_w41_step::needs_maintenance(
-                    session.stopped(), session.newest_outstanding_erase().is_some(), session.since_checkpoint(), limit.get(),
-                );
-                Ok((needed && session.checkpoint_due(limit)?).then(|| session.sequence()))
-            },
-            |probe| {
-                let mut session = session.borrow_mut();
-                if registered_w41_step::needs_collection(session.stopped(), probe == Probe::Capacity, session.newest_outstanding_erase().is_some()) {
-                    session.advance_retention(RetentionPolicy::Window { micros: window_micros, pace: CollectionPace::Through }, lower)?;
-                }
-                Ok(session.sequence())
-            },
-            || {
-                let mut session = session.borrow_mut();
-                let bytes = live.projection.encode().map_err(Failure::Other)?;
-                let mut rotation = session.prepare_rotation().map_err(Failure::Other)?;
-                let encoded = rotation.encode(&bytes);
-                // Even an abandoned capture must return its identity to the writer.
-                match session.finish_rotation(rotation, now) {
-                    Ok(_) => encoded.map_err(Failure::Other),
-                    Err(RotationError::Capacity) => Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())),
-                    Err(error) => {
-                        expected = error.uncertain();
-                        Err(Failure::Other(io::Error::other(error.to_string())))
-                    }
-                }
-            },
+            || rotation_due(&session.borrow(), limit),
+            |probe| release_history(&mut session.borrow_mut(), probe, window_micros, lower),
+            || rotate(&mut session.borrow_mut(), projection, site, &mut expected),
         );
-        if expected.is_some() || session.into_inner().stopped() {
+        if registered_w46_step::reopens(expected.is_some(), session.into_inner().stopped()) {
             self.writer = Writer::Reopen(expected);
             self.maintenance = Maintenance::default();
         }
         result.map(|()| pause)
+    }
+}
+
+/// Every sample in one group. `expected` takes the append whose end is not known.
+fn witness_group(
+    session: &mut InstalledSession, samples: &[WitnessedLower], expected: &mut Option<Expectation>,
+) -> io::Result<Vec<bool>> {
+    if !session.begin_group() { return Err(io::ErrorKind::NotConnected.into()); }
+    let mut replies = Vec::with_capacity(samples.len());
+    for &sample in samples { replies.push(witness_one(session, sample)?); }
+    match session.end_group() {
+        Ok(done) => {
+            let _delivery = session.answer_guard()?;
+            replies.into_iter().map(|reply| done.release(reply)).collect()
+        }
+        Err(failure) => {
+            withhold(&failure, replies, expected)?;
+            Err(io::Error::from(failure.kind()))
+        }
+    }
+}
+
+/// One sample as a turn of its own. The answer stays behind the barrier of the group.
+fn witness_one(session: &mut InstalledSession, sample: WitnessedLower) -> io::Result<PendingReply<bool>> {
+    let turn = session.begin_reply()?;
+    let changed = session.witness(sample)?;
+    match registered_step::clock_work(session.grouping()) {
+        ClockWork::Group => session.flush()?,
+        ClockWork::Alone => session.finish_reply(())?,
+    }
+    session.defer(turn, changed)
+}
+
+/// Drops the answers of a failed group and keeps the last append whose end is not known.
+fn withhold(failure: &GroupFailure, replies: Vec<PendingReply<bool>>, expected: &mut Option<Expectation>) -> io::Result<()> {
+    for reply in replies {
+        for outcome in failure.discard(reply)? {
+            if let DecisionOutcome::Unknown(claim) = outcome { *expected = Some(claim); }
+        }
+    }
+    Ok(())
+}
+
+/// The sequence at which a new image is due.
+fn rotation_due(session: &InstalledSession, limit: NonZeroU64) -> io::Result<Option<u64>> {
+    let needed = registered_w41_step::needs_maintenance(
+        session.stopped(), session.newest_outstanding_erase().is_some(), session.since_checkpoint(), limit.get(),
+    );
+    Ok((needed && session.checkpoint_due(limit)?).then(|| session.sequence()))
+}
+
+/// Advances the retained window where the probe asks for it. The answer is the sequence after that.
+fn release_history(
+    session: &mut InstalledSession, probe: Probe, window_micros: u64, lower: Option<WitnessedLower>,
+) -> io::Result<u64> {
+    if registered_w41_step::needs_collection(session.stopped(), probe == Probe::Capacity, session.newest_outstanding_erase().is_some()) {
+        session.advance_retention(RetentionPolicy::Window { micros: window_micros, pace: CollectionPace::Through }, lower)?;
+    }
+    Ok(session.sequence())
+}
+
+/// Puts a new image in place of the journal. `expected` takes the publication whose end is not known.
+fn rotate(
+    session: &mut InstalledSession, projection: &impl HostProjection, site: &Site, expected: &mut Option<Expectation>,
+) -> Result<(), Failure<io::Error>> {
+    let bytes = projection.encode().map_err(Failure::Other)?;
+    let mut rotation = session.prepare_rotation().map_err(Failure::Other)?;
+    let encoded = rotation.encode(&bytes);
+    // Even an abandoned capture must return its identity to the writer.
+    match session.finish_rotation(rotation, &site.now) {
+        Ok(_) => encoded.map_err(Failure::Other),
+        Err(RotationError::Capacity) => Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())),
+        Err(error) => {
+            *expected = error.uncertain();
+            Err(Failure::Other(io::Error::other(error.to_string())))
+        }
     }
 }
 
