@@ -1,4 +1,4 @@
-//! Shared measurement of a Data submit and of one publication part, each against its own envelope.
+//! Shared measurement of a Data submit against its envelope.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -19,41 +19,6 @@ use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;
-
-impl proto::PublishRequest {
-    /// Compare the attached generation lease with the room reserved before
-    /// any Stage left the client.
-    pub fn lease_fits(&self, reserved: usize) -> bool {
-        append_step::lease_fits(self.generation_lease.len(), reserved)
-    }
-}
-
-impl proto::PublicationPart {
-    /// The envelope measured by a sender and lowered at the owner. Never repair the stated condition count on receipt.
-    pub fn into_append(
-        self, database: String, database_id: Bytes, writer_epoch: Option<u64>, key: proto::RetryKey,
-        incarnation: Option<Bytes>,
-    ) -> proto::SubmitRequest {
-        proto::SubmitRequest {
-            database, database_id,
-            bound: Some(proto::submit_request::Bound::of(writer_epoch)),
-            incarnation: Some(proto::submit_request::Incarnation::of(incarnation)),
-            retry_identity: Some(key),
-            guards: self.guards, mutations: self.mutations, alternative: self.alternative,
-            rows: self.rows, fence_claims: self.fence_claims, expect_global: self.expect_global,
-            conditions: self.conditions, within: Some(proto::HistoryWindow::open()),
-            ..Default::default()
-        }
-    }
-
-    /// The part as the owner will measure it, with both choices explicitly stated.
-    pub fn append_at(self, target: &proto::PublicationTarget) -> Result<proto::SubmitRequest, Status> {
-        let epoch = proto::publication_target::Bound::told(target.bound.as_ref()).map_err(field_refused)?;
-        let incarnation = proto::publication_target::Incarnation::told(target.incarnation.as_ref()).map_err(field_refused)?;
-        let key = present("publication_target.publication_identity", target.publication_identity.clone()).map_err(field_refused)?;
-        Ok(self.into_append(target.database.clone(), target.database_id.clone(), epoch.copied(), key, incarnation.cloned()))
-    }
-}
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(append_step::permit_digest(digest.len()), "adapter permit digest must be 32 bytes")
@@ -102,16 +67,15 @@ fn valid_edit(edit: &proto::row_deadline_edit::Edit) -> Result<bool, Status> {
 /// guard, an add condition a mutation, and both arms count.
 fn mutations(
     mutations: &[proto::Mutation],
-    budget: &mut AppendBudget,
 ) -> Result<(), AppendEnvelopeError> {
     let mut mutation_index = 0;
     for mutation in mutations {
         if let Some(proto::mutation::Op::Observe(observation)) = &mutation.op {
-            guard(observation, budget)?;
+            guard(observation)?;
             continue;
         }
         well_formed(mutation, mutation_index)?;
-        budget.operation(mutation)?;
+        operation(mutation)?;
         mutation_index += 1;
     }
     Ok(())
@@ -216,19 +180,19 @@ fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
     )
 }
 
-fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), AppendEnvelopeError> {
+fn guard(guard: &proto::Guard) -> Result<(), AppendEnvelopeError> {
     use proto::guard::Guard;
     let predicate = match &guard.guard {
         Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
         Some(Guard::Absent(predicate)) => Some(predicate),
-        Some(Guard::Answer(_)) if matches!(budget.0, AppendMode::Submission) => {
-            return budget.operation_bytes(
+        Some(Guard::Answer(_)) => {
+            return operation_bytes(
                 guard
                     .encoded_len()
                     .saturating_sub(answer_recipe_bytes(guard)),
             );
         }
-        Some(Guard::Witnessed(_) | Guard::Answer(_)) => return budget.operation(guard),
+        Some(Guard::Witnessed(_)) => return operation(guard),
         None => None,
     };
     table(
@@ -237,7 +201,7 @@ fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), AppendEn
             .table
             .as_ref(),
     )?;
-    // Predicate guards draw from the whole append envelope, including when staged.
+    // Predicate guards draw from the whole append envelope.
     Ok(())
 }
 
@@ -255,19 +219,15 @@ impl From<Status> for AppendEnvelopeError {
     }
 }
 
-struct AppendBudget(AppendMode);
+fn operation(message: &impl Message) -> Result<(), AppendEnvelopeError> {
+    operation_bytes(message.encoded_len())
+}
 
-impl AppendBudget {
-    fn operation(&mut self, message: &impl Message) -> Result<(), AppendEnvelopeError> {
-        self.operation_bytes(message.encoded_len())
+fn operation_bytes(bytes: usize) -> Result<(), AppendEnvelopeError> {
+    if !append_step::operation_fits(bytes, SUBMIT_ENVELOPE.max_bytes_per_operation as usize) {
+        return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
-
-    fn operation_bytes(&self, bytes: usize) -> Result<(), AppendEnvelopeError> {
-        if !append_step::operation_fits(bytes, SUBMIT_ENVELOPE.max_bytes_per_operation as usize) {
-            return Err(AppendEnvelopeError::EnvelopeExceeded);
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
@@ -282,20 +242,9 @@ fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
     )
 }
 
-#[derive(Clone, Copy)]
-pub enum AppendMode {
-    Submission,
-    PublicationPart,
-}
-
-impl AppendMode {
-    /// What the whole request may hold. A part is never divided, and neither is a batch under an epoch premise.
-    pub fn limits(self, expects_epochs: bool) -> SubmitEnvelope {
-        match self {
-            Self::Submission if !expects_epochs => SUBMIT_BATCH,
-            Self::Submission | Self::PublicationPart => SUBMIT_ENVELOPE,
-        }
-    }
+/// What the whole request may hold. A batch under an epoch premise is never divided.
+pub fn limits(expects_epochs: bool) -> SubmitEnvelope {
+    if expects_epochs { SUBMIT_ENVELOPE } else { SUBMIT_BATCH }
 }
 
 /// Whether the erases of both arms fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
@@ -363,7 +312,6 @@ fn submit_append_bytes(
 pub fn framing(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
-    source: AppendMode,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
     use proto::alternative::Condition;
 
@@ -387,17 +335,14 @@ pub fn framing(
         request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
     );
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
-    let envelope = source.limits(request.expect_epochs.is_some());
+    let envelope = limits(request.expect_epochs.is_some());
     if !records.within(envelope) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
     if !erases_fit(request) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
-    let append_bytes = match source {
-        AppendMode::Submission => submit_append_bytes(request, wire_bytes)?,
-        AppendMode::PublicationPart => wire_bytes.max(request.encoded_len()),
-    };
+    let append_bytes = submit_append_bytes(request, wire_bytes)?;
     if append_bytes > envelope.max_bytes as usize {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
@@ -411,21 +356,20 @@ pub fn framing(
             .map(|table| (&table.schema, &table.name));
         require(tables.insert(named), "adapter rows name one table once")?;
     }
-    let mut budget = AppendBudget(source);
     for expectation in &request.expect_global {
-        budget.operation(expectation)?;
+        operation(expectation)?;
     }
     super::fences::claims(&request.fence_claims)?;
     if let Some(expected) = proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
         super::fences::incarnation(expected)?;
     }
     for claim in &request.fence_claims {
-        budget.operation(claim)?;
+        operation(claim)?;
     }
     for predicate in &request.guards {
-        guard(predicate, &mut budget)?;
+        guard(predicate)?;
     }
-    mutations(&request.mutations, &mut budget)?;
+    mutations(&request.mutations)?;
     if let Some(alternative) = alternative {
         match &alternative.condition {
             Some(Condition::Guards(group)) => {
@@ -434,7 +378,7 @@ pub fn framing(
                     "adapter assertion group must be nonempty",
                 )?;
                 for predicate in &group.guards {
-                    guard(predicate, &mut budget)?;
+                    guard(predicate)?;
                 }
             }
             Some(Condition::Adds(group)) => {
@@ -458,12 +402,12 @@ pub fn framing(
                         cells.insert((named, &add.place, &add.id, &add.column)),
                         "adapter counter group contains a duplicate cell",
                     )?;
-                    budget.operation(add)?;
+                    operation(add)?;
                 }
             }
             Some(Condition::RequireUnique(condition)) => {
                 unique(condition)?;
-                budget.operation(condition)?;
+                operation(condition)?;
             }
             Some(Condition::RequireUniqueAll(group)) => {
                 require(
@@ -472,7 +416,7 @@ pub fn framing(
                 )?;
                 for condition in &group.tuples {
                     unique(condition)?;
-                    budget.operation(condition)?;
+                    operation(condition)?;
                 }
             }
             Some(Condition::ScopedUnique(condition)) => {
@@ -481,11 +425,11 @@ pub fn framing(
                     "a scoped uniqueness condition needs an index and exact scope")?;
                 require(append_step::scope_admitted(condition.held_log.len(), condition.held_through, condition.tuples.len()),
                     "a prepared scoped uniqueness condition needs a log, held cut and nonempty tuples")?;
-                budget.operation(condition)?;
+                operation(condition)?;
             }
             Some(Condition::AdmittedBoundFit(condition)) => {
                 require(!condition.groups.is_empty(), "a fit condition needs bound groups")?;
-                budget.operation(condition)?;
+                operation(condition)?;
                 for group in &condition.groups {
                     table(group.table.as_ref())?;
                     require(
@@ -494,12 +438,11 @@ pub fn framing(
                     )?;
                 }
             }
-            None if append_step::conditionless(matches!(source, AppendMode::PublicationPart), alternative.on_false.len()) => {}
             None => {
                 return Err(invalid_request_status("missing adapter alternative condition").into());
             }
         }
-        mutations(&alternative.on_false, &mut budget)?;
+        mutations(&alternative.on_false)?;
     }
     Ok(AppendUsage {
         guards: guard_count,
@@ -527,34 +470,7 @@ impl AppendMeter {
     }
 
     pub fn submission(&self, request: &proto::SubmitRequest) -> Result<AppendUsage, AppendEnvelopeError> {
-        measure(request, request.encoded_len(), AppendMode::Submission, &self.0)
-    }
-
-    /// Allow a renewal to carry the digest of the part it replaces.
-    pub fn stage(&self, request: &proto::AdmitPublicationPartRequest) -> Result<AppendUsage, AppendEnvelopeError> {
-        let target = present("stage.target", request.target.as_ref()).map_err(field_refused)?;
-        let part = present("stage.part", request.part.as_ref()).map_err(field_refused)?;
-        let previous = proto::admit_publication_part_request::Replaces::told(request.replaces.as_ref()).map_err(field_refused)?;
-        let bytes = append_step::stage_bytes(request.encoded_len(), request.lease_until_micros.is_some(), previous.is_some());
-        self.part(target, part, bytes)
-    }
-
-    /// The manifest has a fixed width. Check the indivisible terminal part
-    /// with the maximum lease and framing before any part is staged.
-    pub fn publication(&self, request: &proto::PublishRequest, lease_bytes: usize) -> Result<(), AppendEnvelopeError> {
-        require(append_step::lease_fits(request.generation_lease.len(), 0), "measure publication before attaching its lease")?;
-        let bytes = append_step::publication_bytes(request.encoded_len(), lease_bytes, SUBMIT_ENVELOPE.max_bytes)
-            .ok_or(AppendEnvelopeError::EnvelopeExceeded)?;
-        let target = present("publish.target", request.target.as_ref()).map_err(field_refused)?;
-        if let Some(part) = &request.terminal { self.part(target, part, bytes)?; }
-        Ok(())
-    }
-
-    fn part(
-        &self, target: &proto::PublicationTarget, part: &proto::PublicationPart, wire_bytes: usize,
-    ) -> Result<AppendUsage, AppendEnvelopeError> {
-        let request = part.clone().append_at(target)?;
-        measure(&request, wire_bytes, AppendMode::PublicationPart, &self.0)
+        measure(request, request.encoded_len(), &self.0)
     }
 
     /// Keep a retry on the same route even when its lease, epoch, basis
@@ -568,7 +484,7 @@ impl AppendMeter {
         let basis = request.basis_generation.take();
         let blinding = request.blinding.take();
         let bytes = append_step::inline_bytes(request.encoded_len(), lease_bytes);
-        let measured = measure(request, bytes, AppendMode::Submission, &self.0);
+        let measured = measure(request, bytes, &self.0);
         request.generation_lease = lease;
         request.bound = epoch;
         request.basis_generation = basis;
@@ -581,11 +497,10 @@ impl AppendMeter {
 pub fn measure(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
-    mode: AppendMode,
     memory: &Arc<MemoryBudget>,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
-    let framing = framing(request, wire_bytes, mode)?;
-    let (_, bytes) = decode_rows_columnar(request, framing.bytes, mode, memory)?;
+    let framing = framing(request, wire_bytes)?;
+    let (_, bytes) = decode_rows_columnar(request, framing.bytes, memory)?;
     Ok(AppendUsage { bytes, ..framing })
 }
 
@@ -593,10 +508,9 @@ pub fn measure(
 pub fn decode_rows(
     request: &proto::SubmitRequest,
     append_bytes: usize,
-    mode: AppendMode,
 ) -> Result<(BTreeMap<TableName, Vec<SubmitRow>>, usize), AppendEnvelopeError> {
     let rows = submit_rows(&request.rows)?;
-    let charged = charge_named_rows(request, &rows, append_bytes, mode.limits(request.expect_epochs.is_some()))?;
+    let charged = charge_named_rows(request, &rows, append_bytes, limits(request.expect_epochs.is_some()))?;
     Ok((rows, charged))
 }
 
@@ -604,11 +518,10 @@ pub fn decode_rows(
 pub fn decode_rows_columnar(
     request: &proto::SubmitRequest,
     append_bytes: usize,
-    mode: AppendMode,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(BTreeMap<TableName, SubmitBatch>, usize), AppendEnvelopeError> {
     let rows = submit_rows_columnar(&request.rows, memory)?;
-    let charged = charge_named_rows_columnar(request, &rows, append_bytes, mode.limits(request.expect_epochs.is_some()))?;
+    let charged = charge_named_rows_columnar(request, &rows, append_bytes, limits(request.expect_epochs.is_some()))?;
     Ok((rows, charged))
 }
 
@@ -752,7 +665,7 @@ mod tests {
                         incarnation: Some(proto::submit_request::Incarnation::of(None)),
                         ..Default::default()
                     };
-                    let measured = framing(&request, request.encoded_len(), AppendMode::Submission);
+                    let measured = framing(&request, request.encoded_len());
                     match (width, held_through, tuples) {
                         (0, 0, 0) | (32, 1.., 1) => assert_eq!(measured.unwrap().mutations, tuples),
                         _ => assert!(matches!(measured, Err(AppendEnvelopeError::Malformed(_)))),
@@ -763,7 +676,7 @@ mod tests {
     }
 
     #[test]
-    fn both_arms_charge_observations_once_and_only_parts_can_omit_a_condition() {
+    fn both_arms_charge_observations_once_and_need_a_condition() {
         let observed = || proto::Mutation {
             op: Some(proto::mutation::Op::Observe(proto::Guard {
                 guard: Some(proto::guard::Guard::Answer(Bytes::from_static(&[1]))),
@@ -773,15 +686,22 @@ mod tests {
         };
         let mut request = proto::SubmitRequest {
             mutations: vec![observed()],
-            alternative: Some(proto::Alternative { condition: None, on_false: vec![observed()] }),
+            alternative: Some(proto::Alternative {
+                condition: Some(proto::alternative::Condition::AdmittedBoundFit(proto::AdmittedBoundFit {
+                    groups: vec![proto::BoundGroup {
+                        table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
+                        index: "total".into(), ..Default::default()
+                    }],
+                })),
+                on_false: vec![observed()],
+            }),
             incarnation: Some(proto::submit_request::Incarnation::of(None)),
             ..Default::default()
         };
-        let usage = framing(&request, 0, AppendMode::PublicationPart).unwrap();
-        assert_eq!((usage.guards, usage.mutations), (2, 0));
-        assert!(matches!(framing(&request, 0, AppendMode::Submission), Err(AppendEnvelopeError::Malformed(_))));
-        request.alternative.as_mut().unwrap().on_false.clear();
-        assert!(matches!(framing(&request, 0, AppendMode::PublicationPart), Err(AppendEnvelopeError::Malformed(_))));
+        let usage = framing(&request, 0).unwrap();
+        assert_eq!((usage.guards, usage.mutations), (2, 1));
+        request.alternative.as_mut().unwrap().condition = None;
+        assert!(matches!(framing(&request, 0), Err(AppendEnvelopeError::Malformed(_))));
     }
 
     #[test]
@@ -812,22 +732,20 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_submit_exceeds_one_part_unless_it_expects_epochs() {
+    fn a_batch_is_whole_unless_it_expects_epochs() {
         let request = proto::SubmitRequest {
             incarnation: Some(proto::submit_request::Incarnation::of(None)),
             ..Default::default()
         };
-        let part = SUBMIT_ENVELOPE.max_bytes as usize;
+        let piece = SUBMIT_ENVELOPE.max_bytes as usize;
         let batch = SUBMIT_BATCH.max_bytes as usize;
-        let exceeded = |request: &proto::SubmitRequest, bytes, mode|
-            matches!(framing(request, bytes, mode), Err(AppendEnvelopeError::EnvelopeExceeded));
-        assert_eq!(framing(&request, batch, AppendMode::Submission).unwrap().bytes, batch);
-        assert!(exceeded(&request, batch + 1, AppendMode::Submission));
-        assert!(!exceeded(&request, part, AppendMode::PublicationPart));
-        assert!(exceeded(&request, part + 1, AppendMode::PublicationPart));
+        let exceeded = |request: &proto::SubmitRequest, bytes|
+            matches!(framing(request, bytes), Err(AppendEnvelopeError::EnvelopeExceeded));
+        assert_eq!(framing(&request, batch).unwrap().bytes, batch);
+        assert!(exceeded(&request, batch + 1));
         let bound = proto::SubmitRequest { expect_epochs: Some(Default::default()), ..request };
-        assert!(!exceeded(&bound, part, AppendMode::Submission));
-        assert!(exceeded(&bound, part + 1, AppendMode::Submission));
+        assert!(!exceeded(&bound, piece));
+        assert!(exceeded(&bound, piece + 1));
     }
 
     #[test]
@@ -843,25 +761,6 @@ mod tests {
         assert_eq!(submit_append_bytes(&request, 0).unwrap(), encoded - 7);
         assert_eq!(submit_append_bytes(&request, encoded + 5).unwrap(), encoded - 2);
         assert_eq!(append_step::submission_bytes(30, 25, 35), 0);
-    }
-
-    #[test]
-    fn publication_reserves_the_lease_once_including_at_the_append_limit() {
-        let meter = AppendMeter::new(0);
-        let mut request = proto::PublishRequest {
-            target: Some(proto::PublicationTarget::default()),
-            ..Default::default()
-        };
-        let room = SUBMIT_ENVELOPE.max_bytes as usize - request.encoded_len() - 8;
-        assert!(meter.publication(&request, room).is_ok());
-        for lease in [room + 1, usize::MAX] {
-            assert!(matches!(meter.publication(&request, lease), Err(AppendEnvelopeError::EnvelopeExceeded)));
-        }
-        request.generation_lease = Bytes::from_static(&[1]);
-        assert!(matches!(meter.publication(&request, 0), Err(AppendEnvelopeError::Malformed(_))));
-        assert_eq!(append_step::stage_bytes(100, true, false), 134);
-        assert_eq!(append_step::stage_bytes(134, true, true), 134);
-        assert_eq!(append_step::stage_bytes(100, false, false), 100);
     }
 
     #[test]
@@ -937,21 +836,5 @@ mod tests {
                 ),
             );
         }
-    }
-
-    #[test]
-    fn the_part_names_every_condition_and_both_limits() {
-        let mut target = proto::PublicationTarget {
-            publication_identity: Some(proto::RetryKey::default()),
-            incarnation: Some(proto::publication_target::Incarnation::of(None)),
-            ..Default::default()
-        };
-        let part = proto::PublicationPart { conditions: 1, ..Default::default() };
-        assert!(part.clone().append_at(&target).is_err());
-        target.bound = Some(proto::publication_target::Bound::of(None));
-        let request = part.append_at(&target).unwrap();
-        assert_eq!(request.conditions, 1);
-        assert_eq!(request.held_conditions(), 0);
-        assert!(framing(&request, 128, AppendMode::PublicationPart).is_err());
     }
 }

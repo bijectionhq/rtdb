@@ -28,7 +28,7 @@ message PlaceCensusReply {
   repeated bytes places = 2;
   oneof next {
     bytes continuation = 3;
-    // On the final page. Pass this seal to Guard.witnessed on Submit or Publish.
+    // On the final page. Pass this seal to Guard.witnessed on Submit.
     bytes witness = 4;
   }
   // With pin_id, each page carries the Guard.witnessed seal for the range it passed.
@@ -62,7 +62,7 @@ message Capabilities {
   string logkeeper_revision = 7;
 }
 
-// What one Submit may hold. No caller divides a batch that fits. A part of a staged publication, the erases of one batch
+// What one Submit may hold. No caller divides a batch that fits. The erases of one batch
 // and a batch with expect_epochs have a smaller limit: 2048 guards, 2048 mutations and 4 MiB.
 message AppendEnvelope {
   // Counts include both mutation arms and every member of an alternative

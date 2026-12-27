@@ -151,7 +151,7 @@ mod tests {
         let settled = WriteStatus::before(Verb::PinFeed, forgotten());
         assert!(!settled.leaves_open());
         assert!(!WriteStatus::of_handler(Verb::PinFeed, settled.into_status()).leaves_open());
-        assert!(WriteStatus::before(Verb::Publish, forgotten()).leaves_open(), "an earlier call under the key can have written");
+        assert!(WriteStatus::before(Verb::Submit, forgotten()).leaves_open(), "an earlier call under the key can have written");
     }
 
     #[test]

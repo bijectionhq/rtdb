@@ -1,9 +1,8 @@
 {
-  "summary": "Signed cut admission, publication spans, literal budgets, scan confinement, register denials and inherited restores.",
+  "summary": "Signed cut admission, literal budgets, scan confinement, register denials and inherited restores.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/cut.rs",
     "rust/crates/adapter-api/src/evidence/database_end.rs",
-    "rust/crates/adapter-api/src/evidence/publication.rs",
     "rust/crates/query-operators/src/literals.rs",
     "rust/crates/query/src/scan/open.rs",
     "rust/crates/deploy/src/iam/register_access.rs",
@@ -31,14 +30,6 @@
     "proof::cut_step::erased_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::pin_scope": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::feed_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
-    "proof::publication_step::at_activation": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::binds_digest": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::laws::publication_binds_the_selected_slot": "verification/verus/w21_c18_steps/laws.rs",
-    "proof::publication_step::part_location": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::span_bounds": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::last_finite": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::last_cell": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::manifest_span": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
     "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
@@ -90,7 +81,6 @@
     "proof::open_basis_step::batch_result": "rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs",
     "proof::laws::a_frame_needs_a_seal": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::the_writer_and_reader_agree_on_seal_arity": "verification/verus/w21_c18_steps/laws.rs",
-    "proof::laws::the_last_cell_is_a_singleton_span": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::an_extra_payload_only_increases_inventory": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::confinement_is_symmetric": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::touching_windows_keep_their_boundary": "verification/verus/w21_c18_steps/laws.rs",
@@ -297,101 +287,6 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
           "function": "feed_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "older_activation_serves_publication": {
-      "defect": "A signature from a previous activation is accepted at a newer slot.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","find":"if signed == selected { Some(digest) } else { None }\n}","replace":"if signed <= selected { Some(digest) } else { None }\n}"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","function":"at_activation","category":"postcondition not satisfied"}]
-    },
-    "publication_accepts_any_digest_of_the_right_size": {
-      "defect": "An unrelated request or reply of the right digest width is accepted.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","find":"    same\n}","replace":"    carried.len() == 32\n}"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/publication/publication_step.rs","function":"binds_digest","category":"postcondition not satisfied"}]
-    },
-    "w21_c18_publication_part_location": {
-      "defect": "Appends an unnamed part.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "find": "    if name_bytes == 0 { None } else { location }\n",
-          "replace": "    location\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "function": "part_location",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c18_publication_span_bounds": {
-      "defect": "Extends a bounded span to the top of the address space.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "find": "Some(first) => Some((first, end)),",
-          "replace": "Some(first) => Some((first, None)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "function": "span_bounds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c18_publication_last_finite": {
-      "defect": "Includes the first cell beyond the span.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "find": "    end - 1\n",
-          "replace": "    end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "function": "last_finite",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c18_publication_last_cell": {
-      "defect": "Ends an unbounded span at zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "find": "None => u64::MAX,",
-          "replace": "None => 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "function": "last_cell",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c18_publication_manifest_span": {
-      "defect": "Shortens every span to its first cell.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "find": "    Some((start, last_cell(end)))\n",
-          "replace": "    Some((start, start))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-          "function": "manifest_span",
           "category": "postcondition not satisfied"
         }
       ]

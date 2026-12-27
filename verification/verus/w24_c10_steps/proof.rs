@@ -6,8 +6,6 @@ mod exchange_step;
 mod codec_step;
 #[path = "../../../rust/crates/cell-membership/src/membership/gossip_step.rs"]
 mod gossip_step;
-#[path = "../../../rust/crates/adapter-api/src/typed/publication/contribution_step.rs"]
-mod contribution_step;
 #[path = "../../../rust/crates/codec-derive/src/derive_step.rs"]
 mod derive_step;
 #[path = "../../../rust/crates/fold-persisted/src/typed_columns/history_step.rs"]

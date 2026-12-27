@@ -294,7 +294,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`prepared-execution`](shells/prepared-execution.json) | 2 | 0 | - | `session` |
 | [`primary-row-page`](shells/primary-row-page.json) | 17 | 0 | - | `database`, `fold-persisted`, `typed-memory`, `typed` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
-| [`publication-pages`](shells/publication-pages.json) | 6 | 0 | - | `adapter-api`, `adapter-server` |
 | [`purge-receipt`](shells/purge-receipt.json) | 38 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `writer` |
 | [`queries-filter`](shells/queries-filter.json) | 9 | 0 | - | `query-scan`, `query`, `session`, `value` |
 | [`quota-backstop`](shells/quota-backstop.json) | 4 | 1 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `tx`, `writer` |
@@ -1962,8 +1961,6 @@ No shared descriptor source changed in S3E.
 
 | Shell and law | Classification | Live binding and control |
 | --- | --- | --- |
-| `staged-publication` · paged Publish locates the serving writer and leaves its key unsettled on early failures | MOVED CONTROL | `adapter-server/src/data/service/publication.rs` maps every failure before the receipt lookup through `status_before_handoff`. Mutants bind the historical epoch or omit the mapping. |
-| `staged-publication` · every hosted Publish check before the receipt lookup leaves the key unsettled | REPLACES | The former laws that static Publish input and an unknown target are definite no longer hold, because another build, pool or credential may have applied the key. The control returns the early refusal unmapped. |
 | `staged-publication` · the named Stage and Abandon scope surrounds the writer lookup | MOVED CONTROL | `adapter-server/src/data/adapter.rs::bind_writer` has identical calls on both sides. Mutants remove each one independently. |
 | `staged-publication` · queued publication checks grant expiry and bound epoch, and Stage checks closures before allocation and installation | MOVED CONTROL | The new retry branch duplicates checks in the writer. Controls target the queued order's expiry check and the initial closure check by their following statements. The Stage binding now requires the early check before deriving the unchanged prefix. The existing bound-epoch and installation closure mutants remain. |
 

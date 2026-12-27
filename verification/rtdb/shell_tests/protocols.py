@@ -408,13 +408,10 @@ class ProtocolsShellTests(ShellCase):
              ".map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()", ".map(|_| Ok::<(), Anomaly>(())).transpose()"),
             ("Data decodes the first tag before routing",
              "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;", ""),
-            ("Publish validates the tag before both entry points route",
-             "let tag = decode_client_admission_tag(request.body.client_admission_tag.as_ref())?;", "let tag = None;"),
             ("Publish compares the client's tag commitment before any fresh effect",
              "custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "custody_edep, None,"),
-            ("only the original tag permits a committed publication replay",
-             "client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 4] }), ..publish.clone()",
-             "client_admission_tag: publish.client_admission_tag.clone(), ..publish.clone()"),
+            ("only the original tag permits a committed Submit replay",
+             "send(&mut client, tagged(vec![0xff, 0, 4])).await;", "send(&mut client, request.clone()).await;"),
         ):
             self.check_rejected_replacements("authz-client-admission-ingress", law, original, (mutant,))
 
@@ -1014,74 +1011,6 @@ class ProtocolsShellTests(ShellCase):
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
             ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
-
-    def test_staged_admission_and_receipt_sites_follow_the_same_order(self):
-        for law, original, mutant in (
-            ("only the typed mutation projection reaches edit admission", "Erase(_) => Edit::Erase,", "Erase(_) => Edit::Wakeup,"),
-            ("both arms and the choice supply their own table placements", ".chain(fallback(submit))", ""),
-            ("schema exclusion uses only span writes in the current routing pass", "span_write(table, placed)", "span_write(table, false)"),
-            ("a plan binds the target and routes both arms before measuring sections and the remaining claim",
-             "route(fallback(submit), &placed)?", "route(&submit.ops, &placed)?"),
-            ("all mutation receipts use the chosen arm and restore their source order",
-             "receipt_site(applied.took_alternative,", "receipt_site(false,"),
-        ):
-            self.check_rejected_replacements("publication-pages", law, original, (mutant,))
-
-    def test_publication_choice_and_arms_reach_their_cells(self):
-        bounds = "the choice checks every bound table and keeps guard groups intact"
-        arms = "the section order receives the two cells and both arms without terminal edits"
-        for law, original, mutant in (
-            (bounds, "fit.groups().all(", "fit.groups().any("),
-            (bounds, "choice_cells(all_placed,", "choice_cells(None,"),
-            (arms, "&home_cell, &span_cell,", "&span_cell, &home_cell,"),
-            (arms, "Contribution::Primary(&primary.span)", "Contribution::Primary(&primary.terminal)"),
-            (arms, "Contribution::Fallback(&fallback.home)", "Contribution::Fallback(&fallback.span)"),
-        ):
-            self.check_rejected_replacements("publication-pages", law, original, (mutant,))
-
-    def test_publication_pages_share_one_authenticated_ordered_reply(self):
-        shell = "publication-pages"
-        for law, original, replacement in (
-            ("publication pages use the same ordered receipt and bind its request",
-             "let reply = self.publish_parts(target, request, tag, generation_lease, memory).await?;", "let reply = proto::SubmitReply::default();"),
-            ("publication pages use the same ordered receipt and bind its request",
-             "rtdb_typed::submit::receipt_key(&self.receipt_principal(), &target.key)", "target.key.clone()"),
-            ("publication pages use the same ordered receipt and bind its request",
-             "request_sha256: Bytes::copy_from_slice(&request_sha256)", "request_sha256: Bytes::new()"),
-            ("a caller can check the authenticated reply against its exact publication request",
-             "Sha256::digest(request.encode_to_vec()).into()", "Sha256::digest(&request.manifest).into()"),
-            ("a caller can check the authenticated reply against its exact publication request",
-             "if !publication_step::binds_digest(&commitment.request_sha256, &request_digest(request)) {", "if false {"),
-            ("a caller can check the authenticated reply against its exact publication request",
-             "let canonical = proto::PublicationReplyCommitment { seal: Bytes::new(), ..commitment.clone() };",
-             "let canonical = proto::PublicationReplyCommitment { seal: Bytes::new(), request_sha256: Bytes::new(), ..commitment.clone() };"),
-            ("publication pages are charged and commit the exact encoded reply",
-             "let memory = memory.reserve(reply.encoded_len())?;", "let memory = memory.reserve(0)?;"),
-            ("publication pages are charged and commit the exact encoded reply",
-             "take_page(&mut self.offset, self.bytes.len(), rtdb_adapter_api::evidence::publication::PAGE_BYTES)?",
-             "take_page(&mut 0, self.bytes.len(), rtdb_adapter_api::evidence::publication::PAGE_BYTES)?"),
-            ("publication pages are charged and commit the exact encoded reply",
-             "self.bytes.slice(start..end)", "self.bytes.clone()"),
-            ("publication pages are charged and commit the exact encoded reply",
-             "offset: start as u64, payload:", "offset: end as u64, payload:"),
-            ("a capability call signs the whole publication reply commitment",
-             "ReplySeal::MissingSigner => return Err(left_open(Reason::Unavailable(proto::Empty {}))),", "ReplySeal::MissingSigner => {}"),
-            ("a capability call signs the whole publication reply commitment",
-             "capability.cell().as_str(), capability.pool().as_str(), &signer", "capability.cell().as_str(), \"another-pool\", &signer"),
-            ("publication reply verification binds every packed byte and the database",
-             "publication_step::binds_digest(&commitment.reply_sha256, &digest)", "true"),
-            ("publication reply verification binds every packed byte and the database",
-             "reply.database_id == commitment.database_id", "true"),
-            ("publication reply verification binds every packed byte and the database",
-             "!publication_step::binds_digest(&signed, &commitment_digest(commitment)?)", "false"),
-            ("publication reply verification binds every packed byte and the database",
-             "statement.activation, slot.version(), statement.commitment", "statement.activation, statement.activation, statement.commitment"),
-            ("publication reply verification binds every packed byte and the database",
-             "refusal.admitted_edep()?;", ""),
-            ("the publication stream rechecks the serving attachment before every page",
-             "                            service.check(&admitted, &database, effect)?;", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
         bound = "Some(seal) if exact => seal.holds(rtdb_log::physical::Lsn(covers)),"
@@ -2641,9 +2570,6 @@ class ProtocolsShellTests(ShellCase):
              ('M::decode(frame)', 'let _ = check_request_fields::<M>(&frame).map_err(refused_frame)?;\n    M::decode(frame)')),
             ('retired state-bearing fields are refused throughout the typed request (P11)',
              'self.check(body, &self.messages[index], admits, remaining)?;', ('let _ = body;',)),
-            ("Publish uses the authenticated principal's current decision visibility (P11)",
-             'let (visibility, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;',
-             ('let (_, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;\n        let visibility = rtdb_value::scope::DecisionScope::unrestricted();',)),
             ('the embedded writer passes the admitted visibility into the serial judge',
              'GuardedWrite::adapter_admitted(principal, submit, visibility)',
              ('GuardedWrite::adapter(principal, submit)',)),
@@ -2780,11 +2706,11 @@ class ProtocolsShellTests(ShellCase):
              "self.check_filter(def, self.filter.as_ref())",
              ("if self.places.len() + self.families.len() > 64 { return Err(String::new()); }\n        self.check_filter(def, self.filter.as_ref())",)),
             ("predicate guards draw from the whole append and sealed guards retain the operation cap",
-             "// Predicate guards draw from the whole append envelope, including when staged.\n    Ok(())",
-             ("budget.operation(guard)",)),
+             "// Predicate guards draw from the whole append envelope.\n    Ok(())",
+             ("operation(guard)",)),
             ("predicate guards draw from the whole append and sealed guards retain the operation cap",
-             "Some(Guard::Witnessed(_) | Guard::Answer(_)) => return budget.operation(guard),",
-             ("Some(Guard::Witnessed(_) | Guard::Answer(_)) => return Ok(()),",)),
+             "Some(Guard::Witnessed(_)) => return operation(guard),",
+             ("Some(Guard::Witnessed(_)) => return Ok(()),",)),
             ("Changes checks the encoded selection registration before charging feed memory",
              "let bytes = registration.encoded_len();", ("let bytes = interest.encoded_len();",)),
             ("Changes checks the encoded selection registration before charging feed memory",
@@ -2837,11 +2763,11 @@ class ProtocolsShellTests(ShellCase):
              ("        .chain(arm_observations(request))", "        .chain(condition_guards)")),
             ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
              "        .chain(on_false)\n        .filter_map", ("        .filter_map",)),
-            ("only a Submit answer guard deducts its recipe contents from the operation charge",
+            ("only an answer guard deducts its recipe contents from the operation charge",
              "guard\n                    .encoded_len()\n                    .saturating_sub(answer_recipe_bytes(guard))",
              ("guard.encoded_len()", "0")),
             ("row lowering still charges every named row to the admitted append bytes",
-             "let (rows, _) = append::decode_rows_columnar(request, append_bytes, mode, memory)?;",
+             "let (rows, _) = append::decode_rows_columnar(request, append_bytes, memory)?;",
              ("let rows = typed_wire::submit_rows(&request.rows)?;",)),
             ("the shared row decoder charges each put in both arms against the admitted append and operation caps",
              "let mut charged = append_bytes;", ("let mut charged = 0;",)),

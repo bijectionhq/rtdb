@@ -934,7 +934,7 @@ fn a_decision_that_the_writer_cannot_append_is_a_fault_that_applied_nothing() {
         assert!(error.fate_after_send() == Fate::Refused);
         let reason = reason_for_anomaly(&error);
         assert_eq!(reason, Reason::UnrecordableDecision(Empty {}));
-        for verb in [Verb::Submit, Verb::Publish] { assert_eq!(WriteRefused::settled(reason.clone()).effect(verb), RefusalEffect::NotApplied); }
+        assert_eq!(WriteRefused::settled(reason.clone()).effect(Verb::Submit), RefusalEffect::NotApplied);
         assert_eq!(status_code(&reason), Code::Internal);
     }
 }
@@ -959,6 +959,6 @@ fn a_mutation_whose_error_leaves_its_fate_unknown_is_never_answered_as_not_appli
     for kind in kinds {
         let error = Anomaly::from_code(kind.code(), "refused");
         assert!(matches!(error.fate_after_send(), Fate::Unknown { .. }), "{kind:?}");
-        assert_eq!(WriteRefused::of(reason_for_anomaly(&error), &error).effect(Verb::Publish), RefusalEffect::MayHaveApplied, "{kind:?}");
+        assert_eq!(WriteRefused::of(reason_for_anomaly(&error), &error).effect(Verb::Submit), RefusalEffect::MayHaveApplied, "{kind:?}");
     }
 }

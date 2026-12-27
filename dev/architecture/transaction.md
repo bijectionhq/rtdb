@@ -91,8 +91,8 @@ Each verified `Commitment` pairs its opening with the strongest checked evidence
 `committed()` accepts either a certified writer's commit or votes from a keeper quorum.
 `keeper_quorum()` requires the votes, which take precedence when both sources verify.
 By default a signed replay without proof of commit returns `SignedOnly` and satisfies neither requirement.
-Set `require_keeper_quorum` on a Submit or Publish request to require independent evidence for every recorded decision, including PublishPages.
-Keep `DecisionRequest::submit` or `DecisionRequest::publish` from the exact request sent and supply it to `ReplyVerifier`.
+Set `require_keeper_quorum` on a Submit to require independent evidence for every recorded decision.
+Keep `DecisionRequest::submit` from the exact request sent and supply it to `ReplyVerifier`.
 The verifier rejects weaker evidence even if the request lost its flag in transit or the reply claims a replay.
 An unavailable proof leaves the outcome unsettled.
 Retry the same key to ask again, optionally with a different proof requirement.
@@ -364,7 +364,7 @@ A new process that repeats a durable key has no memory of a lost send, so an unr
 It settles the key with a closing request, a different body under the same key whose window ends before any recorded time.
 The receipt comparison runs first and the window is judged before every fence, guard and mutation, so a vacant key records the late refusal and an occupied key returns `KeyConflict`.
 An undecided end keeps `MAY_HAVE_APPLIED` through `CompletionUnknown` or the original diagnostic with `prior_use_unknown`, which pgwire reports as `40003`.
-Native `Transact` and `TxStatus` (`rtdb.v1.RetryKey`), Data `Submit` and `PublicationTarget` (`rtdb.data.v1.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
+Native `Transact` and `TxStatus` (`rtdb.v1.RetryKey`), Data `Submit` (`rtdb.data.v1.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
 Native and session keys always carry a horizon. A native key without one is refused as incorrect.
 Before a native or session key reaches a register, the ledger or the log, `ClientKey` replaces its nonce by a digest under the same horizon, with a tag for the kind of submission.
 The digest is plain and does not protect against guessing. It keeps clear text out of names, listings and logs until the horizon.
@@ -694,7 +694,7 @@ For a sealed guard, it checks the observed cut and reader scope and reuses the a
 The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.
 An ordering owner with reservations disabled returns a definite `ReservationDisabled` refusal through Data and the shared anomaly codec.
 Hosted Submit, Stage and Publish carry `standing`, one opaque token set per writer clause.
-Stage binds its admitted standing into the durable part digest and unary and paged Publish order under the publication's own standing.
+Stage binds its admitted standing into the durable part digest, and Publish orders under the publication's own standing.
 An empty standing denotes a public writer and still reaches the deciding book.
 It carries the ordering owner's ticket in `SubmitRequest.reservation_ticket`, identifying the database, sequence and lapse of this attempt.
 The ordered writer keeps both controls outside the canonical submit bytes and uses the authenticated principal when admitting the turn.
@@ -717,8 +717,6 @@ The hard cutover requires a checkpoint beyond legacy grant records with no live 
 A legacy grant encountered in a retained replay tail is refused because its class digest cannot recover a requirement.
 A hosted `SubmitRequest.reserve_on_conflict` supplies the explicit Public or Clauses requirement and deadline the writer uses if a common guard conflicts.
 The returned `AssertFailed` carries both the opaque deciding evidence and the issued `ReservationGrant`.
-`PublishRequest.reserve_on_conflict` also requests this grant, using the failed common guard of the exact assembled publication.
-Unary and paged Publish use the same path to seal the guard and redeem it as Submit.
 The next attempt supplies its ticket in `SubmitRequest.reservation_ticket`.
 The grant reports count and lease microseconds under that ticket so repeated delivery can be charged once.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
@@ -974,8 +972,6 @@ The passive `rtdb_typed::submit::order` module selects exact increasing source s
 The standalone and hosted-in-process databases both take a `PreparedSubmission` over the local profile, which has no span.
 Its normalized request is the input to both the fresh decision and the retained comparison.
 Its admission binds the epoch premise and cannot be reused for a fresh decision after preparing a retry.
-The transport planner also uses `order::select`, after resolving which tables have a span.
-Its manifest, lease limits and publication claim remain transport-specific.
 The judgment of a schema change after a write to a placed table protects the hosted Home-before-span ordering.
 Local execution preserves ordinary edit order and requires no such transport restriction.
 
@@ -988,10 +984,11 @@ Guard and condition indices live in separate sequences.
 Physical erase identifiers retain their positions, including any preceding deadlines.
 Erasure redaction always takes precedence over comparing a retained body.
 
-The additive unary `rtdb.data.v1.Data.Stage`, `Publish`, and `Abandon` RPCs route to the database's serving writer and use its ordered queue.
-Each request names the database and publication key under the authenticated principal.
-No batch that `Submit` admits needs these calls. They stay only until no caller stages, as [the boundary to Bijection](bijection-boundary-endgame.md#one-submit-for-every-batch) says.
-Stage accepts one bounded typed mutation and guard envelope, `SUBMIT_ENVELOPE`, with a named Home cell or a half-open numeric cell span.
+No RPC stages, publishes or abandons. `Submit` takes every batch, as [the boundary to Bijection](bijection-boundary-endgame.md#one-submit-for-every-batch) says.
+The writer still has Stage, Publish and Abandon in its ordered queue, and nothing outside its own tests calls them.
+This section states what they do until they leave.
+Each one names the database and publication key under the principal.
+Stage takes one part with a named Home cell or a half-open numeric cell span.
 A part can carry both its local condition adds and false-arm mutations.
 A part whose condition lives elsewhere in the manifest can supply its false-arm mutations in an Alternative with no condition.
 A staged SetGlobal belongs to a Home part and remains inert until Publish.
@@ -1019,14 +1016,11 @@ The reply of a Stage is worth nothing after its lease. A publisher that needs lo
 The discard takes the whole publication of such a part and closes its key in the same record (`Directory::close_publications`), and an erase of a unit that a part carries does the same.
 A closed key refuses every Stage and Publish until its release ends its retention, and for at least thirty seconds after the closing (`publication_step::closed_for`), so the caller begins again under a new key: otherwise a Publish could apply the parts that were staged later without the lost one and without its guards.
 A key that a Publish used up answers by its receipt instead, whose window can be shorter than thirty seconds.
-Publish requires the current writer epoch and returns the ordinary Submit reply, including the requested receipt seal.
-`PublishPages` uses the same decision and retained receipt, and returns bounded slices of the canonical SubmitReply under one commitment.
-The commitment names the database, keyed receipt and manifest, and binds the full reply including its original frame and cut evidence.
-Capability calls carry the admission pool's signature, and each page is checked before delivery.
+Publish requires the current writer epoch and returns the ordinary receipt of a Submit.
 The decision binds the manifest, optional terminal part, common global expectations and optional history window.
 Stage records its common global expectations in the part digest and defers judgment to Publish.
 Publish's own expectations enter the same ordered guard list through its terminal contribution.
-An expectation names the observed database incarnation using PublicationTarget.expected_incarnation.
+An expectation names the observed database incarnation.
 A submit or a publication without one says `any_incarnation`, and a request that says neither is refused.
 Publication assembly requires all supplied incarnations to agree, and the deciding writer checks the agreed incarnation and folded predecessor.
 The exact retained retry checks the manifest and terminal intent before reopening any staged body.
@@ -1271,7 +1265,6 @@ Its own tests inject a fault, have a second writer take the log over, and compar
 | --- | --- | --- | --- | --- |
 | Decoding, authorization, admission or routing refuses | This send reached no writer | Native: unknown, for nobody has looked the key up; `NOT_APPLIED` only of a request without a key. Adapter: unknown, with `appended_nothing` | `refusal` `native-api/src/grpc/request_codec.rs`, `unasked` `native-api/src/grpc/session_service.rs`, `transact` `session/src/admission.rs`, `submit` `adapter-server/src/data/service.rs`, `unappended_write_status` `adapter-server/src/protocol/status.rs` | `NeverReachedAWriter` |
 | The adapter cannot admit a decided submit | Nothing beyond what the writer was given | Unknown | `submit_decided` `adapter-server/src/data/adapter.rs`, `indeterminate_submit` `adapter-server/src/protocol/status.rs` | `AdapterCannotAdmit` |
-| Publish or PublishPages fails before the comparison with the receipt | Nothing about the key | Unknown | `adapter-server/src/data/adapter/publication.rs` | `PublishBeforeComparison` |
 | The writer's queue is closed, or its reply is lost | Before the queue, that this send reached no log. After it, nothing | Unknown by its kind before the queue, and `CompletionUnknown` after it | `order` `writer/src/pipeline/writer.rs`, `interrupted` `writer/src/pipeline/writer.rs` | `WriterGone` |
 | A premise of the request is stale: an order, a reservation, a fence register that cannot be read, or an expired key | Nothing about an earlier send | Unknown | `require_fresh_transaction_order` `writer/src/pipeline/writer/decisions.rs`, `require_fresh_premises` `writer/src/pipeline/adapter_submit.rs`, `reservation_order_refusal` `tx/src/model.rs`, `tx/src/transact/fences.rs`, `expired_key` `tx/src/ledger.rs` | `StalePremise` |
 | The judge refuses and records nothing | The key is absent from the prefix that the judge read | `NOT_APPLIED` if that prefix is current evidence, unknown otherwise | `refused_after_miss` `writer/src/pipeline/replay.rs`, `open_judged` `writer/src/pipeline/replay.rs`, `resolve_missed_transaction` `writer/src/pipeline/writer/decisions.rs` | `RefusedUnrecorded` |
@@ -1322,20 +1315,12 @@ The Cell, Admin and Maintenance services judge the names too, against the featur
 An `admission.served-revision` set is compared with the commit compiled into the process.
 The set is compatibility and never authority: which build may write is the cell's own record ([control-plane.md](control-plane.md#store-admission)), judged at the append.
 A process cannot change that commit, whereas a check made once per connection can be followed by a call to another process of the pool.
-Submit, Publish and PublishPages judge their requirements before reading the key's receipt.
-Their refusal is therefore `MAY_HAVE_APPLIED`: after a lost reply, a retry that reaches an unaccepted process says nothing about the first attempt.
+Submit judges its requirements before it reads the key's receipt.
+Its refusal is therefore `MAY_HAVE_APPLIED`: after a lost reply, a retry that reaches an unaccepted process says nothing about the first attempt.
 The refusal also sets `Refusal.appended_nothing`, because no append of this exchange was issued.
 The adapter sets the field on every keyed refusal raised before a handoff: in admission, cell ingress before it sends, routing, a relay before it connects, decoding and authorization.
 After a Submit reaches the writer, the adapter reads the exchange's `AppendMark`, which `SpeculativeHead::unpublished` sets before an append candidate exists.
-A cancelled call makes no claim, because its work stays with the writer, and a refusal the writer gives a Publish makes none either.
+A cancelled call makes no claim, because its work stays with the writer.
 The field says nothing of other exchanges under the key, from this process or another (`RTDB.Transaction.AppendedNothing`).
 Only a caller that knows this was the key's first send may conclude that the write did not happen.
 `rtdb-adapter-server::cell::service` refuses a served revision set, because Control or another node can apply a lifecycle action.
-
-### Typed publication planning
-
-`rtdb_adapter_api::typed::publication::descriptions` enumerates unresolved placements across both arms of a submission. Read those definitions at one cut. Pass the placement map, the matching publication target and a transport measurement to `plan`. An inline definition determines its own placement. A missing placement, an unsupported operation or a mismatched retry identity stops planning.
-
-Shared guards enter Home first. Each cell receives primary edits, its contribution to the choice and fallback edits in that order. Observations stay at Home. Capacity conditions move to the span only when every group is placed. A schema change after a placed write in the same arm is refused. Erases travel together in `terminal`. Only measured envelope overflow permits a split. The claim travels on the first accepted request, even for an otherwise empty plan.
-
-The installation supplies descriptions, lease deadlines, the decoder budget, transport and cleanup. It retains both ordinal maps with its retry state and verifies the signed response before `Ordinals::apply` restores the selected arm's original positions. A retry reconstructs terminal erases from the original submission without consulting newer placements.

@@ -1,9 +1,8 @@
 -- allium: 3
--- Submissions with a common retry identity, conflicting access or unbounded scope retain their order through staged fallback.
+-- Submissions with a common retry identity, conflicting access or unbounded scope retain their order.
 -- A second exact read consumes a hedge credit and cannot replace a definitive refusal with a retry.
 -- An inline request without epoch expectations takes the batch envelope.
--- A publication part or epoch-guarded request takes the smaller submission envelope.
--- A staged transcript binds the target, ordered manifest and lease acknowledgements through renewal and abandonment.
+-- An epoch-guarded request takes the smaller submission envelope.
 -- A cursor checkpoint preserves grants through the warning interval, closures and end-of-commit acknowledgements.
 -- Installing the retained register or its next decision never creates or renews a grant.
 -- A feed item limit identifies a committed row event or a named cell delivery and requires a positive page byte ceiling.
@@ -228,12 +227,12 @@
 -- At a comparable occupied slot, agreement with symbolic retry requires separation only for the two different requests under comparison.
 -- Fingerprint equality alone never establishes the database, anchor, namespace or principal-scoped retry key.
 -- Native Transact and the first Data Submit validate the public tag before routing or opening write work.
--- Publish and PublishPages validate the same tag before they route and compare its commitment against the original retained publication intent.
+-- An ordered Publish compares the same tag's commitment against the original retained publication intent.
 -- A refusal for a malformed tag causes no hold, wake or transaction effect, and on a keyed Data write it leaves the key's prior use unknown.
 -- R123 binds an optional custody dependency to the same decision fingerprint.
 -- When a successful decision writes rows, each participating owner records the stamp beside the batch that reached it.
 -- Replay requires the associated section precisely where the authenticated request and the owner's effects call for it.
--- Each PublicationPart's claims enter the authenticated part body and apply to both arms of the assembled publication.
+-- Each part's claims enter the authenticated part body and apply to both arms of the assembled publication.
 -- The ordered owner compares a keyed Submit's retained receipt before checking its current fence incarnation or enrollment.
 -- The retained slot gives replay, conflict, expiration or unverifiability under the existing canonical comparison and witnessed retention rule.
 -- On a miss, an obsolete incarnation or an enrollment that cannot admit the attempt leaves prior use of the key indeterminate.
@@ -311,11 +310,10 @@
 -- The field can be a condition or a limit that the caller relies on, and the request without it would do or tell more than was asked.
 -- No field is exempt, not even a retired one that asked only for evidence, and the rule holds for the Data and Cell services and for every native call.
 -- The refusal of a Data or Cell call names the message and the number of the field (InvalidRequest.unread), and that of a native call names both in its text.
--- The same rule covers the complete SubmitReply assembled from publication pages, even if its length, digest and pool signature agree.
 -- A client refuses an answer with such a field in the same way, because the field can take back what the rest of the answer says. The outcome of a write whose answer is refused so is not known.
 -- The refusal of a native Transact leaves the retry key unsettled, because another build may have applied the same bytes.
--- An unmet or malformed requirement is NOT_APPLIED, except on Submit, Publish and PublishPages, where it precedes the receipt lookup.
--- A refusal of Submit, Publish or PublishPages raised before the writer compares the key's receipt keeps its typed reason and returns key-relative MAY_HAVE_APPLIED.
+-- An unmet or malformed requirement is NOT_APPLIED, except on Submit, where it precedes the receipt lookup.
+-- A refusal of Submit raised before the writer compares the key's receipt keeps its typed reason and returns key-relative MAY_HAVE_APPLIED.
 -- This covers feature and revision requirements, listener admission, credentials, overload, deadline, decoding, authorization, routing, peer relay, cell ingress, a closing attachment and a cancelled call.
 -- Another build, pool or credential may have applied the same key, so neither the reason nor an unchanged request makes such a refusal definite.
 -- Such a refusal also carries appended_nothing when the exchange's path proves that it issued no append of the write and none can follow.
@@ -1667,45 +1665,37 @@ entity TypedSubmit {
 -- A changed terminal request under that key conflicts.
 -- Typed and hosted append plans count both arms and their condition together.
 -- Each Observe consumes a guard slot and no mutation slot.
--- Mixed erases and repartitions require publication. All terminal erases together occupy one indivisible part.
+-- A Submit carries erases and repartitions beside its other edits. The erases of both arms together fit the envelope of one undivided request.
 -- An epoch premise cannot be dropped to admit an oversized request. Replays retain the first order of both arms.
 -- A replay-only preparation has no authority over a vacant receipt slot, even if the request fits.
 -- The local physical order of each arm is the ordinary edits followed by the erases, stable within each group.
--- A hosted publication first separates Home and span and preserves the same terminal suffix.
 -- Moving an erase past an ordinary edit preserves the compared body. Swapping different erases does not.
 -- A comparable retry projects the original physical outcome onto the retrying arm's submitted slots.
 -- The inverse map never rewrites guard or condition slots, erasure identifiers or the persisted body.
 -- An absent submitted slot fails projection. It cannot be reported as a physical ordinal.
 -- The local profile charges the typed encoding and realizes staged work in one decision without a transport.
--- The hosted profile measures encoded framing and decoded rows under a separate memory allowance.
--- Exhausting that allowance is a resource refusal and cannot select a different publication route.
--- No batch that Submit admits needs a staged publication. A client sends the whole batch as one request of its Submit stream.
--- Data.AdmitPublicationPart takes one part envelope under an authenticated publication target.
--- A publication part pays for its full encoded request and each row named by either arm.
--- A conditionless false arm is admitted only as a publication part and must contain mutations.
--- Its acknowledgement carries the durable part digest and exact manifest.
+-- The hosted adapter measures encoded framing and decoded rows under a separate memory allowance.
+-- Exhausting that allowance is a resource refusal and cannot select another route.
+-- Submit is the one batch call of the Data service. A client sends the whole batch as one request of its Submit stream.
+-- No RPC stages, publishes or abandons. The rules on parts below bind the ordered writer alone, which still holds its staging directory.
+-- A Submit whose false arm has no condition is refused.
+-- The acknowledgement of a part carries its durable digest and the exact manifest.
 -- PublicationMoved is a definite unrecorded refusal with one cause: a changed part or manifest, changed prepared root, moved placement, or inadmissible lease.
--- A publication target for another database is a distinct typed refusal before receipt classification.
 -- Exceeding staging stock has its own definite refusal.
--- Data.Publish requires a named writer epoch and uses the existing SubmitReply receipt and seal contract.
--- Data.Publish and Data.PublishPages classify the authenticated key and canonical intent on the refreshed serving prefix before requiring the named epoch, scope, grant or turn for fresh ordering.
+-- Publish requires a named writer epoch and uses the receipt contract of Submit.
+-- Publish classifies the authenticated key and canonical intent on the refreshed serving prefix before requiring the named epoch, scope, grant or turn for fresh ordering.
 -- A comparable retained Publish returns its original outcome and cut under current disclosure authority without reopening any staged body or spending a turn.
--- A stale gate after a miss, or a gate that blocks classification or disclosure, keeps its typed reason and returns key-relative MAY_HAVE_APPLIED through local delivery and peer relay.
--- Publish input and target identity refusals precede the receipt lookup and return key-relative MAY_HAVE_APPLIED, including malformed reservation tickets and unknown or rebound databases.
+-- A stale gate after a miss, or a gate that blocks classification or disclosure, keeps its typed reason and leaves the prior use of the key unknown.
 -- The required Publish writer epoch also covers terminal every-place guards, and fresh ordering checks that epoch before resolving those guards.
 -- Definite outcomes from the transaction judge keep their recorded or unrecorded projection.
--- Data.PublishPages orders or replays the same publication and delivers consecutive bounded slices of one canonical reply.
--- A page's commitment binds the manifest, principal-scoped receipt key, database and complete reply, including the original cut and frame digest.
 -- A Submit frame binds the canonical metadata of its batch and carries the effective inputs used to assign its system time.
 -- A recorded refusal preserves its declared code and context when it is answered and replayed.
 -- The code and the recorded details must agree on the entire kind, including any erased unit.
 -- An explicit refusal declaration takes precedence over a kind's own code even when they coincide.
 -- Both durable writers and readers reject indeterminate prior use and alternate labels for one declaration.
 -- An idempotency conflict carries the receipt at the caller's projected position.
--- An admitted capability's pool signer signs the page commitment.
--- Every page is covered by the serving writer binding and the request's delivery admission.
--- Data.Publish takes the exact manifest, optional terminal part, optional common global expectations, and optional history-time window as decision inputs.
--- Data.Abandon acknowledges the released stock for the exact manifest.
+-- Publish takes the exact manifest, optional terminal part, optional common global expectations, and optional history-time window as decision inputs.
+-- Abandon acknowledges the released stock for the exact manifest.
 -- An acknowledged staging release remains available throughout its retry window.
 -- History can retire an expired release once its disposition is strictly below the durable floor.
 -- Retirement validates the full principal-scoped retry identity in the release address, including the horizon for a bounded publication.
@@ -2429,10 +2419,10 @@ rule RefuseIncompatibleDefinition {
 -- A firing can consume every record that is applied before it, also one that wrote no batch.
 -- Every other change that a wakeup is matched with has a signed address in its commit. The matcher and the signer read the changed row from one function, and the author refuses a record that would change a typed row without signing it. An erase that reached no version changes no row.
 -- A keyed wakeup on an instant series is refused at its enrollment, because its lanes know a change by its signed address alone. A lane that exists on such a table is refused at every firing.
--- R74: Repartition is available only in the selected Publish or PublishPages arm and is that arm's sole wakeup edit for its enrollment.
--- The assembled manifest and terminal intent bind the command, expected generation, desired count and witnessed guard.
+-- R74: A Submit, or a Publish of the ordered writer, takes a Repartition, and it is the selected arm's sole wakeup edit for its enrollment.
+-- The canonical request binds the command, expected generation, desired count and witnessed guard.
 -- A prospective disposition does not move the layout while a part is staged or a branch is refused.
--- The common witnessed guard compares the observed layout to the ordered predecessor even when the publication keeps the same count.
+-- The common witnessed guard compares the observed layout to the ordered predecessor even when the request keeps the same count.
 -- A stale layout witness refuses AssertFailed with its common-guard ordinal.
 -- A changed declared wakeup key is Incorrect(KeyColumnChanged), before effects or postings, including changes to untouched predecessor slices.
 -- CheckFiring uses the same generation, revision and pending-event guard as Advance and leaves both progress and the slot intact.
@@ -2577,10 +2567,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Redacting the row removes the salt, so the header that remains discloses nothing about the outcome.
 -- Replay refuses a record whose recorded outcome does not recompute its header's commitment.
 -- Apart from its seal, frame and commit evidence, the recorded outcome of an exact retry is a function of the receipt row and the caller's projection: it is equal before and after the record is trimmed, the writer is replaced or the state is recovered from a checkpoint.
--- Every Submit and Publish reply that states a commit carries its frame, that frame's Exact seal and the salt of its signed decision; no request can ask for less.
+-- Every Submit reply that states a commit carries its frame, that frame's Exact seal and the salt of its signed decision; no request can ask for less.
 -- The verifier returns the strongest checked commit evidence with every opened decision, including recorded refusals and late erases.
 -- KeeperQuorum requires votes for the batch or a linked later batch and takes precedence over CertifiedWriter.
--- Submit and Publish (also PublishPages) can require_keeper_quorum on each attempt, independently of the signed request digest and retry identity.
+-- A Submit can require_keeper_quorum on each attempt, independently of the signed request digest and retry identity.
 -- Every recorded decision on such an attempt requires verified keeper votes, even a replay, a recorded refusal or a late erase.
 -- An unavailable quorum proof leaves the outcome unsettled and the same key eligible for inquiry.
 -- The caller checks the requirement from its own request so a stripped flag or writer-only substitution cannot downgrade a reply.
@@ -2618,7 +2608,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A perpetual identity encodes `[0x00, ..payload]` with 16 to 63 non-zero payload bytes (17 to 64 canonical ledger bytes) and has no horizon.
 -- A bounded identity encodes `[(horizon_be | 0x80), ..nonce]` with a nonnegative microsecond horizon and 16 to 56 non-zero nonce bytes (24 to 64 canonical ledger bytes).
 -- Untagged raw bytes with a leading byte in `0x01..=0x7F`, empty keys, all-zero payloads or nonces, negative horizons, and out-of-range lengths are refused at every constructor, protobuf boundary, serde decoder, and ledger decoder (`INVALID_RETRY_IDENTITY`).
--- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.data.v1.SubmitRequest.retry_identity` and `rtdb.data.v1.PublicationTarget.publication_identity`, `bounded` alone on `rtdb.v1.TransactRequest.retry_key` and `rtdb.v1.TxStatusRequest.retry_key`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
+-- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.data.v1.SubmitRequest.retry_identity`, `bounded` alone on `rtdb.v1.TransactRequest.retry_key` and `rtdb.v1.TxStatusRequest.retry_key`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
 -- Native Transact and TxStatus and SQL accept no key without a horizon, so each receipt and birth binding of a client's key ends by itself.
 -- A native receipt names the key as the client sent it. The ledger holds only its digest under the same horizon, which does not protect against guessing.
 -- Control lifecycle retry keys (`rtdb.cell.v1` create, retire, suspend, fork, and restore operations) remain distinct from transaction retry identities and never enter `rtdb$receipts`.

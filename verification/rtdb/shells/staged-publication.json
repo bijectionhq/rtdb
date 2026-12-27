@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-api/src/typed/append.rs"
-      ],
-      "require": {
-        "the shared append envelope preserves publication rows and conditions": "(?s)fn into_append\\(.*?incarnation: Some\\(proto::submit_request::Incarnation::of\\(incarnation\\)\\),\\s*retry_identity: Some\\(key\\),\\s*guards: self\\.guards, mutations: self\\.mutations, alternative: self\\.alternative,\\s*rows: self\\.rows, fence_claims: self\\.fence_claims, expect_global: self\\.expect_global,\\s*conditions: self\\.conditions,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/maintenance/src/jobs/renewal.rs"
       ],
       "require": {
@@ -282,37 +274,13 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter/publication.rs"
-      ],
-      "require": {
-        "publication ingress checks the database and binds the ordinary writer": "let serving = self\\.database_id\\(\\);\\s*let WriterLookup::Ask\\(asked\\) = writer_lookup\\(\\s*step, u128::from_be_bytes\\(target\\.database\\.0\\), u128::from_be_bytes\\(serving\\.0\\), target\\.writer_epoch,\\s*\\) else \\{\\s*return Err\\(rebound_publication\\(verb, serving\\)\\);\\s*\\};\\s*let binding = self\\.bind_writer\\(asked\\)\\.await\\.map_err\\(pre\\)\\?;\\s*if !is_asked\\(asked, binding\\.epoch\\.0\\) \\{\\s*return Err\\(",
-        "publication checks the database name and bounds each stage key": "(?s)fields::require\\(name_fits\\(target\\.database\\.len\\(\\), None\\), [^;]+\\)\\?;\\s*let database = database\\(&target\\.database_id\\)\\?;.*?let key = PartKey \\{ cell: cell\\(request\\.cell\\)\\?, name: request\\.part_name\\.to_vec\\(\\) \\};\\s*fields::require\\(name_fits\\(key\\.name\\.len\\(\\), Some\\(rtdb_typed::model::MAX_KEY_BYTES\\)\\), [^;]+\\)\\?;",
-        "hosted AdmitPublicationPart lowers its part through the Submit envelope": "(?s)fn lower_part\\(.*?let request = part\\.into_append\\(\\s*target\\.name\\.clone\\(\\), to_wire\\(target\\.database\\), target\\.writer_epoch,\\s*rtdb_adapter_api::typed::retry_key_to_wire\\(\\&target\\.key\\),\\s*target\\.expected_incarnation\\.map\\(\\|incarnation\\| Bytes::copy_from_slice\\(\\&incarnation\\.bytes\\(\\)\\)\\),\\s*\\);\\s*lower_publication_part\\(\\&request, wire_bytes, memory\\).*?fn stage_body\\(.*?let part = lower_part\\(Verb::AdmitPublicationPart, target, part, wire_bytes, memory\\)\\?;",
-        "hosted Stage dispatches and echoes the admitted lease after checking every guard": "(?s)let \\(body, until\\) = stage_inputs\\(request\\.part, request\\.lease_until_micros\\)\\.map_err\\(.*?Ok\\(\\(key, expected, body, until\\)\\).*?let \\(key, expected, body, until\\) = decoded\\(\\)\\.map_err\\(before\\)\\?;.*?let lease = Some\\(StageLease::Requested \\{ until: Timestamp\\(until\\) \\}\\);\\s*let part = stage_body\\(&target, body, wire_bytes, memory\\)\\.map_err\\(before\\)\\?\\.with_stage_lease\\(lease\\);.*?self\\.submit_admission\\(part_rights\\(Some\\(&part\\)\\), None\\).*?self\\.admit_writer_guard\\(part\\.all_guards\\(\\)\\.filter_map\\(\\|guard\\| guard\\.predicate\\(\\)\\)\\.any\\(\\|predicate\\| predicate\\.every_place\\(\\)\\)\\).*?\\.adapter_stage_publication\\(.*?id, key, expected, part, visibility, &self\\.cancellation,.*?lease_until_micros: Some\\(until\\),",
-        "hosted Stage refuses erasure before queueing": "(?s)if part\\.carries_erasure\\(\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes, memory\\)\\.map_err\\(before\\)\\?\\.with_stage_lease\\(lease\\);.*?\\.adapter_stage_publication",
-        "hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure": "(?s)async fn publish_order\\(.*?let epoch = target\\.writer_epoch\\.ok_or_else\\(\\|\\| invalid_request_status\\(\"Publish requires a writer epoch\"\\)\\)\\?;.*?if self\\.principal\\.capability\\(\\)\\.is_some\\(\\) \\{\\s*(?://[^\\n]*\\n\\s*)?self\\.publish_scope\\(writer\\.epoch\\.0\\)\\.await\\?;.*?let retry_key = id\\.receipt_key\\(\\);.*?adapter_publish\\(\\s*append_as\\(&change, &writer, epoch\\).*?\\.await;.*?if missing_receipt\\(error\\.prior_use_unknown\\(\\), error\\.is\\(&Kind::NotFound\\(NotFoundKind::CutRetired\\)\\)\\) \\{\\s*return Err\\(left_open\\(unsettled_write_reason\\(writer\\.database, &error\\)\\)\\);\\s*\\}\\s*let ended = WriteStatus::answered\\(Verb::Publish, error\\);\\s*let \\(ended, key\\) = pin_settlement\\(ended\\.leaves_open\\(\\), ended, &retry_key\\)\\?;\\s*if self\\.key_applied\\(&change, key\\)\\.await \\{\\s*return Err\\(WriteStatus::unsettled\\(ended\\.into_status\\(\\)\\)\\);\\s*\\}\\s*return Err\\(ended\\);.*?self\\.publish_scope\\(writer\\.epoch\\.0\\)\\.await\\.map_err\\(WriteStatus::unsettled\\)\\?;\\s*self\\.check_reader_authority\\(\\)\\.await\\.map_err\\(left_open\\)\\?;\\s*submit_reply\\(Ordered::Publication,",
-        "hosted Publish bounds and admits the terminal part before queueing it with the manifest": "let wire_bytes = request\\.encoded_len\\(\\);\\s*let custody_edep = request\\.custody_edep;\\s*rtdb_value::needed::agrees\\(\"conditions\", request\\.conditions, request\\.expect_global\\.len\\(\\) as u64\\)\\s*\\.map_err\\(rtdb_adapter_api::status::field_refused\\)\\?;\\s*let terminal = publication_terminal\\(request\\.terminal, request\\.expect_global, target\\.expected_incarnation\\);\\s*let terminal = terminal\\.map\\(\\|part\\| lower_part\\(Verb::Publish, target, part, wire_bytes, memory\\)\\)\\.transpose\\(\\)\\?;(?s:.*?)let published = self\\.attachment\\(\\)\\.adapter_publish\\(\\s*append_as\\(&change, &writer, epoch\\), submit_grant\\(&self\\.principal\\), Some\\(request_digest\\), requirement,\\s*id, manifest, terminal\\.as_ref\\(\\), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,",
-        "every hosted Publish check before the receipt lookup leaves the key unsettled": "(?s)async fn publish_order\\(.*?self\\.publication_binding\\(Step::Publish, target\\)\\.await\\?;.*?self\\.submit_admission\\(part_rights\\(terminal\\.as_ref\\(\\)\\), tag\\)\\.map_err\\(publish_refusal\\)\\?;\\s*Ok\\(PublishOrder \\{.*?async fn publish_parts\\(.*?\\} = self\\.publish_order\\(&target, request, tag, memory\\)\\.await\\.map_err\\(WriteStatus::unappended\\)\\?;(?:(?!\\?;).)*?let published = self\\.attachment\\(\\)\\.adapter_publish\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/adapter.rs"
-      ],
-      "require": {
-        "hosted Publish forwards the admitted terminal part unchanged to the writer": "self\\.writes\\.publish_publication_with_edep\\(admission, requirement, id, manifest, terminal\\.cloned\\(\\), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a cancelled write of the adapter keeps its outcome open": "async fn serve_keyed<T>\\([^\\n]*\\n\\s*cancellation\\.run_until_cancelled\\(write\\)\\.await\\.ok_or_else\\(\\|\\| interrupted\\(\\)\\.with_prior_use_unknown\\(\\)\\)\\?\\s*\\}",
-        "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.serve_keyed\\(cancellation,\\s*self\\.handle\\.publish_publication\\(\\s*admission,\\s*requirement,\\s*id,\\s*manifest,\\s*terminal,\\s*within,\\s*visibility,\\s*turn,\\s*require_turn_support,\\s*custody_edep,\\s*write_admission,\\s*generation_lease,\\s*descendant_reader,\\s*\\)\\)\\.await"
+        "a cancelled write of the adapter keeps its outcome open": "async fn serve_keyed<T>\\([^\\n]*\\n\\s*cancellation\\.run_until_cancelled\\(write\\)\\.await\\.ok_or_else\\(\\|\\| interrupted\\(\\)\\.with_prior_use_unknown\\(\\)\\)\\?\\s*\\}"
       },
       "forbid": {
-        "no write of the adapter is cancelled as one that was not applied": "run_until_cancelled\\(\\s*self\\.handle\\.(?:adapter_submit_ordered|publish_publication|stage_publication|abandon_publication)\\("
+        "no write of the adapter is cancelled as one that was not applied": "run_until_cancelled\\(\\s*self\\.handle\\.adapter_submit_ordered\\("
       }
     },
     {
@@ -321,23 +289,6 @@
       ],
       "require": {
         "the retained Publish intent distinguishes an absent terminal part and commits the exact body": "(?s)digest\\.update\\(manifest\\);\\s*digest\\.update\\(\\[u8::from\\(tail\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(tail\\) = tail \\{\\s*digest\\.update\\(Sha256::digest\\(tail\\.encode\\(\\)\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
-      ],
-      "require": {
-        "the staged body passes through the shared submit envelope before lowering": "pub\\s*fn\\s*lower_publication_part\\(request:\\s*&proto::SubmitRequest,\\s*wire_bytes:\\s*usize,\\s*memory:\\s*&Arc<MemoryBudget>\\)\\s*->\\s*Result<Part,\\s*DataSubmitError>\\s*\\{\\s*use native_step::PublicationBody;\\s*let body = native_step::publication_body\\(\\s*request\\.expect_epochs\\.is_some\\(\\), request\\.require_keeper_quorum,\\s*request\\.alternative\\.as_ref\\(\\)\\.map\\(\\|arm\\| \\(arm\\.condition\\.is_some\\(\\), arm\\.on_false\\.as_slice\\(\\)\\)\\),\\s*\\)\\.ok_or\\(DataSubmitError::RequiresOrderedControl\\)\\?;\\s*let append_bytes = append::framing\\(request, wire_bytes, AppendMode::PublicationPart\\)\\?\\.bytes;\\s*let part = match body \\{\\s*PublicationBody::Continuation\\(edits\\) => \\{\\s*let rows = bounded_rows\\(request, append_bytes, AppendMode::PublicationPart, memory\\)\\?;\\s*let primary = lower_mutations\\(&request\\.mutations, &rows\\)\\?;\\s*let on_false = lower_mutations\\(edits, &rows\\)\\?;\\s*let guards = lower_common_guards\\(request\\)\\?;\\s*Part::fragment\\(guards, primary, None, on_false\\)\\s*\\}\\s*PublicationBody::Transaction => \\{\\s*let transaction = decode_transaction\\(request, None, append_bytes, AppendMode::PublicationPart, memory\\)\\?;\\s*Part::new\\(transaction\\.guards, transaction\\.ops, transaction\\.alternative\\)\\s*\\}\\s*\\};\\s*if request\\.fence_lineage\\.is_some\\(\\) \\{\\s*return Err\\(invalid_request_status\\(\"A publication part carries no fence write and names no fence lineage\"\\)\\.into\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/service/publication.rs"
-      ],
-      "require": {
-        "publication routing passes the admitted target to the local call": "(?s)let target = publication_target\\(target\\(&request\\.body\\)\\)\\.map_err\\(\\|error\\| WriteStatus::before\\(verb_of\\(verb\\), error\\)\\)\\?;\\s*let route = WriterRoute \\{\\s*verb,\\s*name: target\\.name\\.clone\\(\\),\\s*epoch: asks_at\\(step, target\\.writer_epoch\\),\\s*\\};\\s*self\\.unary_write\\(\\s*request, route,\\s*move \\|mut call, body, admitted, metadata\\| async move \\{(?:(?!\\n    pub\\(super\\) async fn ).)*?local\\(call, target, body, wire_bytes\\)\\.await",
-        "paged Publish routes by the serving writer and leaves its key unsettled on early failures": "(?s)async fn publish_pages\\(.*?let before = \\|error\\| WriteStatus::before\\(Verb::PublishPages, error\\);\\s*let after = \\|error\\| WriteStatus::of_handler\\(Verb::PublishPages, error\\);\\s*let target = publication_target\\(&body\\.target\\)\\.map_err\\(before\\)\\?;.*?let epoch = asks_at\\(Step::Publish, target\\.writer_epoch\\);\\s*let pages: Replies<proto::PublicationReplyPage> =\\s*match self\\.writer\\(&admitted, &target\\.name, epoch, WriterVerb::PublishPages\\)\\.await\\.map_err\\(before\\)\\?.*?relay_unary\\(Verb::PublishPages, &admitted, self\\.0\\.monotonic\\.as_ref\\(\\),\\s*deadline,\\s*stream, &metadata, body,\\s*\\|mut client, request\\| async move \\{ client\\.publish_pages\\(request\\)\\.await \\},\\s*\\)\\.await\\.map_err\\(after\\)\\?"
       }
     },
     {
@@ -434,7 +385,7 @@
       "require": {
         "the append charge includes every kind of choice and both holder populations": "let charge = match alternative\\.and_then\\(\\|alt\\| alt\\.condition\\.as_ref\\(\\)\\) \\{\\s*Some\\(Condition::Guards\\(group\\)\\) => ConditionCharge::Guards\\(group\\.guards\\.len\\(\\)\\),\\s*Some\\(Condition::Adds\\(group\\)\\) => ConditionCharge::Mutations\\(group\\.adds\\.len\\(\\)\\),\\s*Some\\(Condition::RequireUnique\\(_\\)\\) => ConditionCharge::Mutations\\(1\\),\\s*Some\\(Condition::RequireUniqueAll\\(group\\)\\) => ConditionCharge::Mutations\\(group\\.tuples\\.len\\(\\)\\),\\s*Some\\(Condition::ScopedUnique\\(condition\\)\\) => ConditionCharge::Mutations\\(\\s*condition\\.tuples\\.iter\\(\\)\\.fold\\(condition\\.tuples\\.len\\(\\), \\|cost, tuple\\|\\s*append_step::tuple_charge\\(cost, tuple\\.holders\\.len\\(\\), tuple\\.final_holders\\.len\\(\\)\\)\\),\\s*\\),\\s*Some\\(Condition::AdmittedBoundFit\\(fit\\)\\) => ConditionCharge::Mutations\\(fit\\.groups\\.len\\(\\)\\),\\s*None => ConditionCharge::Absent,\\s*\\};",
         "ordinary counter mutations validate their own ordered bindings and conditions reject bindings": "(?s)Some\\(Op::PutBound\\(bound\\)\\) => \\{\\s*table\\(bound\\.carrier\\.as_ref\\(\\)\\.and_then\\(\\|put\\| put\\.table\\.as_ref\\(\\)\\)\\)\\?;\\s*ordered_bindings\\(&bound\\.bindings, mutation_index\\)\\?;.*?Some\\(Op::Add\\(add\\)\\) => \\{\\s*bounded_add\\(add\\)\\?;\\s*if let Some\\(bindings\\) = append_step::counter_bindings\\(&add\\.bindings\\) \\{\\s*ordered_bindings\\(bindings, mutation_index\\)\\?;\\s*\\}\\s*\\}.*?for add in &group\\.adds \\{\\s*bounded_add\\(add\\)\\?;\\s*if let Some\\(fault\\) = append_step::condition_counter\\(\\s*proto::Overflow::try_from\\(add\\.overflow\\) == Ok\\(proto::Overflow::Refuse\\), add\\.bindings\\.len\\(\\),\\s*\\) \\{\\s*return Err\\(invalid_request_status\\(match fault",
-        "only a staged false arm may omit its condition while keeping its mutation charge": "(?s)pub fn framing\\(.*?let \\(guard_count, mutation_count\\) = append_step::record_counts\\(\\s*request\\.guards\\.len\\(\\), charge, arm_observations\\(request\\)\\.count\\(\\), request\\.fence_claims\\.len\\(\\), request\\.expect_global\\.len\\(\\),\\s*request\\.mutations\\.len\\(\\), alternative\\.map_or\\(0, \\|alt\\| alt\\.on_false\\.len\\(\\)\\),\\s*\\);\\s*let records = SubmitRecords \\{ guards: guard_count, mutations: mutation_count \\};\\s*let envelope = source\\.envelope\\(request\\);\\s*if !records\\.within\\(envelope\\) \\{\\s*return Err\\(AppendEnvelopeError::EnvelopeExceeded\\);.*?None if append_step::conditionless\\(matches!\\(source, AppendMode::PublicationPart\\), alternative\\.on_false\\.len\\(\\)\\) => \\{\\}\\s*None => \\{\\s*return Err\\(invalid_request_status\\(\"missing adapter alternative condition\"\\)\\.into\\(\\)\\);\\s*\\}\\s*\\}\\s*mutations\\(&alternative\\.on_false, &mut budget\\)\\?;"
+        "a false arm states its condition and draws its mutations from the same envelope": "(?s)pub fn framing\\(.*?let \\(guard_count, mutation_count\\) = append_step::record_counts\\(\\s*request\\.guards\\.len\\(\\), charge, arm_observations\\(request\\)\\.count\\(\\), request\\.fence_claims\\.len\\(\\), request\\.expect_global\\.len\\(\\),\\s*request\\.mutations\\.len\\(\\), alternative\\.map_or\\(0, \\|alt\\| alt\\.on_false\\.len\\(\\)\\),\\s*\\);\\s*let records = SubmitRecords \\{ guards: guard_count, mutations: mutation_count \\};\\s*let envelope = limits\\(request\\.expect_epochs\\.is_some\\(\\)\\);\\s*if !records\\.within\\(envelope\\) \\{\\s*return Err\\(AppendEnvelopeError::EnvelopeExceeded\\);.*?None => \\{\\s*return Err\\(invalid_request_status\\(\"missing adapter alternative condition\"\\)\\.into\\(\\)\\);\\s*\\}\\s*\\}\\s*mutations\\(&alternative\\.on_false\\)\\?;"
       }
     },
     {
@@ -442,7 +393,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "Submit ingress selects the submission envelope": "match append::framing\\(request, wire_bytes, AppendMode::Submission\\) \\{\\s*Ok\\(usage\\) => Some\\(usage\\.bytes\\),\\s*Err\\(AppendEnvelopeError::EnvelopeExceeded\\) => None,"
+        "Submit ingress selects the submission envelope": "match append::framing\\(request, wire_bytes\\) \\{\\s*Ok\\(usage\\) => Some\\(usage\\.bytes\\),\\s*Err\\(AppendEnvelopeError::EnvelopeExceeded\\) => None,"
       }
     },
     {
@@ -490,14 +441,6 @@
       ],
       "require": {
         "Stage parks outside the ordering loop under the same deadline as Publish": "(?s)pub async fn stage_publication_part\\((?:(?!pub async fn publish_publication).)*?let mut reordering = super::Reordering::new\\(super::binding_caller_end\\(None, admission\\.grant\\)\\);\\s*loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);\\s*let result = self\\.call_keyed\\(\\|reply\\| AfterCutControl::StagePart \\{[^}]*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.reorder\\(&mut reordering, &mut applied, error\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter/publication.rs"
-      ],
-      "require": {
-        "paged Publish waits for the same ordered judgement as unary Publish before emitting any pages": "(?s)pub\\(in crate::data\\) async fn publish_parts\\(.*?let requirement = rtdb_history::commit_proof::CommitRequirement::for_reply\\(request\\.require_keeper_quorum\\);.*?let published = self\\.attachment\\(\\)\\.adapter_publish\\(.*?pub\\(in crate::data\\) async fn publish_reply_pages\\(.*?let reply = self\\.publish_parts\\(target, request, tag, generation_lease, memory\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\("
       }
     },
     {

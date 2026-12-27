@@ -31,9 +31,7 @@
     "proof::transition_step::names_nothing": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::splits_into": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::born_at_source": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::request_step::domain": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::request_step::whole_key": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-    "proof::request_step::target_identity": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::request_step::unsigned_flag": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::request_step::unsigned_lease": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::route_feed_step::journal_gate": "rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs",
@@ -124,23 +122,6 @@
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"{ direct && same_source }","replace":"{ same_source }"}],
       "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"born_at_source","category":"postcondition not satisfied"}]
     },
-    "w23_c02_request_domain": {
-      "defect": "Hashes a Submit under the label of a Publish.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-          "find": "pub(super) fn domain<'a>(kind: WriteKind, submit: &'a [u8], publish: &'a [u8]) -> &'a [u8] {\n    match kind {\n        WriteKind::Submit => submit,\n",
-          "replace": "pub(super) fn domain<'a>(kind: WriteKind, submit: &'a [u8], publish: &'a [u8]) -> &'a [u8] {\n    match kind {\n        WriteKind::Submit => publish,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-          "function": "domain",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c02_request_whole_key": {
       "defect": "Loses a key that the wire gave whole.",
       "mutate": [
@@ -154,23 +135,6 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
           "function": "whole_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c02_request_target_identity": {
-      "defect": "Loses the identity that the target states.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-          "find": "        Some(identity) => identity,\n",
-          "replace": "        Some(_) => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
-          "function": "target_identity",
           "category": "postcondition not satisfied"
         }
       ]

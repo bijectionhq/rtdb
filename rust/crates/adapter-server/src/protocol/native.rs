@@ -4,10 +4,9 @@ mod native_step;
 use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::typed as typed_wire;
-use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
+use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, binding_refs};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
-use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
@@ -59,7 +58,7 @@ pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Submi
     let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref()).map_err(field_refused)?;
     let within = HistoryWindow::from_bounds(not_before.map(Timestamp), before.map(Timestamp))
         .map_err(|_| invalid_request_status("adapter history window requires not_before < before"))?;
-    let append_bytes = match append::framing(request, wire_bytes, AppendMode::Submission) {
+    let append_bytes = match append::framing(request, wire_bytes) {
         Ok(usage) => Some(usage.bytes),
         Err(AppendEnvelopeError::EnvelopeExceeded) => None,
         Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
@@ -268,48 +267,11 @@ pub fn lower_data_submit(
         DataFrame::WrongDatabase => return Err(invalid_request_status("adapter submission names another database").into()),
         DataFrame::Decode(size) => size,
     };
-    let transaction = decode_transaction(request, frame.within, append_bytes, AppendMode::Submission, memory)?;
+    let transaction = decode_transaction(request, frame.within, append_bytes, memory)?;
     if native_step::ordered_transaction(!transaction.fences.is_empty(), request.custody_edep.is_some()) {
         return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
-}
-
-/// Decode a part under a publication target that admission has already decoded.
-pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Part, DataSubmitError> {
-    use native_step::PublicationBody;
-    let body = native_step::publication_body(
-        request.expect_epochs.is_some(), request.require_keeper_quorum,
-        request.alternative.as_ref().map(|arm| (arm.condition.is_some(), arm.on_false.as_slice())),
-    ).ok_or(DataSubmitError::RequiresOrderedControl)?;
-    let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
-    let part = match body {
-        PublicationBody::Continuation(edits) => {
-            let rows = bounded_rows(request, append_bytes, AppendMode::PublicationPart, memory)?;
-            let primary = lower_mutations(&request.mutations, &rows)?;
-            let on_false = lower_mutations(edits, &rows)?;
-            let guards = lower_common_guards(request)?;
-            Part::fragment(guards, primary, None, on_false)
-        }
-        PublicationBody::Transaction => {
-            let transaction = decode_transaction(request, None, append_bytes, AppendMode::PublicationPart, memory)?;
-            Part::new(transaction.guards, transaction.ops, transaction.alternative)
-        }
-    };
-    if request.fence_lineage.is_some() {
-        return Err(invalid_request_status("A publication part carries no fence write and names no fence lineage").into());
-    }
-    let fence_claims = typed_wire::fences::claims(&request.fence_claims)?;
-    let incarnation = expected_incarnation(request)?;
-    part.and_then(|part| part.with_fence_claims(fence_claims).with_expected_incarnation(incarnation))
-        .map_err(|error| {
-            let message = if error == PartError::MissingIncarnation {
-                "A global expectation needs the database incarnation"
-            } else {
-                "Publication parts must be transactional"
-            };
-            invalid_request_status(message).into()
-        })
 }
 
 pub struct DecodedSubmit {
@@ -339,7 +301,7 @@ impl DecodedSubmit {
         let custody_edep = request.custody_edep;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
-            transaction: decode_transaction(request, frame.within, append_bytes, AppendMode::Submission, memory),
+            transaction: decode_transaction(request, frame.within, append_bytes, memory),
             turn: dedicated_turn(request.dedicated_turn.as_ref()),
             basis: frame.basis,
             reserve_dedicated_turn_before: request.reserve_dedicated_turn_before_micros.map(Timestamp),
@@ -405,10 +367,10 @@ fn lower_common_guards(request: &proto::SubmitRequest) -> Result<Vec<tx::Guard>,
 }
 
 fn decode_transaction(
-    request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>, append_bytes: usize, mode: AppendMode,
+    request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
     memory: &Arc<MemoryBudget>,
 ) -> Result<SubmitTransaction, DataSubmitError> {
-    let rows = bounded_rows(request, append_bytes, mode, memory)?;
+    let rows = bounded_rows(request, append_bytes, memory)?;
     let (ops, alternative) = lower_branches(request, &rows)?;
     Ok(SubmitTransaction {
         retry_key: retry_identity(request.retry_identity.as_ref())?,
@@ -465,15 +427,15 @@ pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Tu
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest, memory: &Arc<MemoryBudget>,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
-    let append_bytes = append::framing(request, request.encoded_len(), AppendMode::Submission)?.bytes;
-    let rows = bounded_rows(request, append_bytes, AppendMode::Submission, memory)?;
+    let append_bytes = append::framing(request, request.encoded_len())?.bytes;
+    let rows = bounded_rows(request, append_bytes, memory)?;
     lower_branches(request, &rows)
 }
 
 fn bounded_rows(
-    request: &proto::SubmitRequest, append_bytes: usize, mode: AppendMode, memory: &Arc<MemoryBudget>,
+    request: &proto::SubmitRequest, append_bytes: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<BTreeMap<TableName, SubmitBatch>, DataSubmitError> {
-    let (rows, _) = append::decode_rows_columnar(request, append_bytes, mode, memory)?;
+    let (rows, _) = append::decode_rows_columnar(request, append_bytes, memory)?;
     Ok(rows)
 }
 
@@ -1196,7 +1158,6 @@ mod tests {
             let order = DecodedSubmit::decode(&strict, strict.encoded_len(), &memory).unwrap().order.unwrap();
             assert_eq!(order.commit_requirement, rtdb_history::commit_proof::CommitRequirement::KeeperQuorum);
             assert!(matches!(lower_data_submit(&binding, &strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
-            assert!(matches!(lower_publication_part(&strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
             let guarded = proto::SubmitRequest {
                 expect_epochs: Some(proto::EpochExpectation { catalog: Some(7), ..Default::default() }),
                 ..wire
@@ -1205,12 +1166,11 @@ mod tests {
             let order = DecodedSubmit::decode(&guarded, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap();
             assert_eq!(order.epochs.unwrap().catalog, Some(7));
             assert!(matches!(lower_data_submit(&binding, &guarded, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::RequiresOrderedControl)));
-            assert!(matches!(lower_publication_part(&guarded, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::RequiresOrderedControl)));
         }
     }
 
     #[test]
-    fn commit_relative_deadlines_round_trip_in_submit_and_publication_parts() {
+    fn commit_relative_deadlines_round_trip_in_a_submit() {
         use prost::Message as _;
         use rtdb_history::row_deadline::Edit;
         use rtdb_value::coord::{LogId, WriterEpoch};
@@ -1249,21 +1209,7 @@ mod tests {
                 at_micros: absolute, commit_time_plus_micros: offset,
             }));
             assert!(lower_data_submit(&binding, &malformed, malformed.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
-            assert!(lower_publication_part(&malformed, malformed.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
         }
-        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
-        assert_eq!(lower_publication_part(&wire, bytes.len(), &memory).unwrap(), Part::new(vec![], submit.ops.clone(), None).unwrap());
-        let mut staged = wire;
-        staged.alternative = Some(proto::Alternative { condition: None, on_false: staged.mutations.split_off(1) });
-        let mut primary = submit.ops;
-        let fallback = primary.split_off(1);
-        assert_eq!(lower_publication_part(&staged, staged.encoded_len(), &memory).unwrap(),
-            Part::fragment(vec![], primary, None, fallback).unwrap());
-        staged.alternative.as_mut().unwrap().on_false.clear();
-        assert!(matches!(lower_publication_part(&staged, staged.encoded_len(), &memory),
-            Err(DataSubmitError::Malformed(status)) if status.message() == "missing adapter alternative condition"));
-        staged.require_keeper_quorum = true;
-        assert!(matches!(lower_publication_part(&staged, staged.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
     }
 
     #[test]
@@ -1453,7 +1399,7 @@ mod tests {
             record: Some(proto::GlobalRef { record: Some(record) }), generation: Some(7),
         }).collect();
         let request = proto::SubmitRequest { expect_global: expectations, conditions: 2, within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default() };
-        let lowered = decode_transaction(&request, None, 0, AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
+        let lowered = decode_transaction(&request, None, 0, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert_eq!(lowered.guards, vec![
             tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },
             tx::Guard::Global { record: tx::GlobalRef::Named(b"installed-program".to_vec()), generation: Version(7) },
@@ -1476,16 +1422,15 @@ mod tests {
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "ledger", Some(1), None).unwrap();
         assert_eq!(wire.fence_lineage.as_deref(), Some("installation-a"));
-        assert_eq!(decode_transaction(&wire, None, 1 << 20, AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().bind(LogId::of(database)), submit);
+        assert_eq!(decode_transaction(&wire, None, 1 << 20, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().bind(LogId::of(database)), submit);
 
         for refused in [None, Some("not a name".to_owned()), Some("x".repeat(65))] {
             wire.fence_lineage = refused;
-            assert!(decode_transaction(&wire, None, 1 << 20, AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
+            assert!(decode_transaction(&wire, None, 1 << 20, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
         }
         wire.fence_lineage = Some("installation-a".into());
         wire.mutations.clear();
-        assert!(decode_transaction(&wire, None, 1 << 20, AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err(), "a lineage name without a fence write is refused");
-        assert!(lower_publication_part(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
+        assert!(decode_transaction(&wire, None, 1 << 20, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err(), "a lineage name without a fence write is refused");
 
         let conditional = tx::Submit {
             ops: vec![],
@@ -1501,10 +1446,9 @@ mod tests {
         let wire = typed_wire::submit_to_wire(&conditional, database, "ledger", Some(1), None).unwrap();
         let mut received = proto::SubmitRequest::decode(wire.encode_to_vec().as_slice()).unwrap();
         let memory = MemoryBudget::new(1 << 26);
-        assert_eq!(decode_transaction(&received, None, 1 << 20, AppendMode::Submission, &memory).unwrap().bind(LogId::of(database)), conditional);
-        assert!(lower_publication_part(&received, received.encoded_len(), &memory).is_err());
+        assert_eq!(decode_transaction(&received, None, 1 << 20, &memory).unwrap().bind(LogId::of(database)), conditional);
         received.fence_lineage = None;
-        assert!(decode_transaction(&received, None, 1 << 20, AppendMode::Submission, &memory).is_err());
+        assert!(decode_transaction(&received, None, 1 << 20, &memory).is_err());
     }
 
 }

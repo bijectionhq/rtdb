@@ -7,7 +7,7 @@
 
 use acknowledge_step::{Event, Reach, may_acknowledge};
 use answer_step::{Met, Next, Progress, handoff_fits, pin_fits, proceed, progress, restore_meets, rose};
-use submitted::{Ordered, submit_reply};
+use submitted::submit_reply;
 use verbs_step::PinFeedDispatch;
 use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
@@ -101,7 +101,7 @@ fn build_submit_reply(
 ) -> Result<proto::SubmitReply, Status> {
     use proto::submit_reply::Outcome;
     match resolved {
-        Ok(result) => submit_reply(Ordered::Submit, database, result).map_err(|error| status_after_handoff(Verb::Submit, error)),
+        Ok(result) => submit_reply(database, result).map_err(|error| status_after_handoff(Verb::Submit, error)),
         Err(refusal) => Ok(proto::SubmitReply {
             database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_site: None, refusal_evidence: None,
         }),

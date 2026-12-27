@@ -1,11 +1,10 @@
 {
-  "summary": "Pool evidence binds a signer scope, a placed read's cut and scan window, a member request, an inclusive skew-adjusted deadline, publication reply framing and the exact fields of each database end cause.",
+  "summary": "Pool evidence binds a signer scope, a placed read's cut and scan window, a member request, an inclusive skew-adjusted deadline and the exact fields of each database end cause.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/fork_discard.rs",
     "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
     "rust/crates/adapter-api/src/evidence/database_end.rs",
     "rust/crates/adapter-api/src/evidence/member_read.rs",
-    "rust/crates/adapter-api/src/evidence/publication.rs",
     "rust/crates/adapter-api/src/evidence/read_selection.rs"
   ],
   "flags": ["--no-external-by-default"],
@@ -27,9 +26,6 @@
     "proof::pool_step::read_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::laws::end_round_trip": "verification/verus/adapter_pool_evidence/laws.rs",
     "proof::laws::canonical_end": "verification/verus/adapter_pool_evidence/laws.rs",
-    "proof::pool_step::commitment_shape": "rust/crates/adapter-api/src/evidence/pool_step.rs",
-    "proof::pool_step::complete_payload": "rust/crates/adapter-api/src/evidence/pool_step.rs",
-    "proof::pool_step::publication_reply": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::write_clock": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::binds_clock": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::laws::clock_round_trip": "verification/verus/adapter_pool_evidence/laws.rs",
@@ -191,21 +187,6 @@
       "defect": "A loss carrying an unrelated drop order is accepted.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(3, None, None, None, Some(successor), shared) =>", "replace": "(3, None, None, _, Some(successor), shared) =>"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "read_end", "category": "postcondition not satisfied"}]
-    },
-    "publication_empty": {
-      "defect": "The signer accepts an empty publication payload.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": " && length != 0", "replace": ""}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "commitment_shape", "category": "postcondition not satisfied"}]
-    },
-    "publication_truncated": {
-      "defect": "A shorter payload passes admission with the digest of that prefix.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "declared == received as u64", "replace": "declared >= received as u64"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "complete_payload", "category": "postcondition not satisfied"}]
-    },
-    "publication_no_outcome": {
-      "defect": "The reply carries no publication outcome.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "same_database && has_outcome\n", "replace": "same_database\n"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "publication_reply", "category": "postcondition not satisfied"}]
     },
     "pool_clock_reversed": {
       "defect": "The signer interchanges maximum lag and lead.",

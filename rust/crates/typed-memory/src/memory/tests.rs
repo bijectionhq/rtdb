@@ -9247,7 +9247,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     };
     let stale = request(edit(LaneCommit::CheckFiring { lane: guard, firing: event, through }));
     let repartition = request(Mutation::Wakeup(WakeupMutation::Repartition {
-        id: wakeup, expected_generation: restored, lane_count: LaneCount::ONE,
+        id: wakeup, expected_generation: restored, lane_count: count,
     }));
     assert!(matches!(db.submit(&stale, [4; 32], &DecisionScope::unrestricted(), Timestamp(7)),
         Err(Refusal::Wakeup(error)) if error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale))));
@@ -9394,7 +9394,7 @@ fn embedded_fanout_fixture(
     (db, WakeupLaneAddress::new(table_ref, b"one", wakeup).unwrap(), left, right)
 }
 
-// Repartition is Publish-only. Start from the selected arm because MemoryDatabase exposes inline Submit.
+/// Repartitions without a retry key, so a test can do it any number of times.
 fn commit_embedded_repartition(
     db: &mut MemoryDatabase, id: uuid::Uuid, expected_generation: Version, lane_count: rtdb_typed::changes::lanes::LaneCount,
 ) -> Version {
@@ -9409,6 +9409,27 @@ fn commit_embedded_repartition(
     state.apply_wakeups(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), Taken::Own(&[]), &ErasedAddresses::default(), &BTreeSet::new()).unwrap();
     db.publish(version.0, state, effects, &ancestry::Step::Control);
     version
+}
+
+#[test]
+fn a_submit_moves_a_keyed_layout_beside_a_row_and_refuses_the_layout_before_it() {
+    use rtdb_typed::{changes::lanes::LaneCount, submit::wakeup_lane::WakeupMutation};
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let wakeup = uuid::Uuid::from_u128(78);
+    let (mut db, _, left, _) = embedded_fanout_fixture(wakeup, LaneCount::ONE);
+    let two = LaneCount::try_from(2).unwrap();
+    let repartition = Mutation::Wakeup(WakeupMutation::Repartition { id: wakeup, expected_generation: Version(2), lane_count: two });
+    assert!(matches!(apply(&mut db, 3, vec![repartition.clone(), put(left, "moved", b"fixture/a")]), Evidence::Applied { .. }));
+    let layout = db.lookup_wakeup_layout(wakeup, [4; 32], &ScopeFilter::Unrestricted).unwrap();
+    assert_eq!((layout.layout.count, layout.layout.generation), (two, db.cut().basis.version()));
+    let stale = Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
+        guards: Vec::new(), alternative: None, within: None, ops: vec![repartition],
+    };
+    assert!(matches!(db.submit(&stale, [4; 32], &DecisionScope::unrestricted(), Timestamp(4)),
+        Err(Refusal::Wakeup(error)) if error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale))));
 }
 
 #[test]

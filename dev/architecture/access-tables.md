@@ -173,7 +173,7 @@ The rows say what a call asks for beyond that, and what is marked.
 | `OwnerCounterPage`, `WatchIndexCoverage` | A grant to read. The first also needs a scope without a row limit | Nothing |
 | `ReadFenceActor`, `ListFenceEnrollments` | A grant to read | Nothing. Also a caller in the audience hears of its own actor alone |
 | `Place` | A grant to read. A key that is the address of a unit binding needs a grant to write | Nothing |
-| `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
+| `Submit` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
 | `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name. A capability has to see every row, as an account does | Nothing |
 | `SwapFenceLineage` | A configured grant to write the whole name, or a capability with Read and Write on all rows of the next ledger, audience first | Nothing |
 | `Handoff` | The right to hand off the writer, for the whole name. A capability has to see every row, as an account does | Nothing |

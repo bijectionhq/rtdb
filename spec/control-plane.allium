@@ -3302,7 +3302,7 @@ value WakeupSlotTransition {
     -- A matching owner commit while a wake is owed raises the greatest observed change position and preserves the exact event.
     -- A cursor commit consumes only the exact pending event it names.
     -- R74 partitions an opted-in wakeup place into disjoint hash ranges, with one guarded cursor per lane.
-    -- A count change is a Repartition in the selected Publish or PublishPages arm, ordered at the published version.
+    -- A count change is a Repartition in the selected arm of a Submit, ordered at the version of that Submit.
     -- The new layout preserves each hash's exclusive frontier and uses the published version as its generation.
     -- Same-count publication validates the common layout witness at the ordered predecessor.
     -- Boundary postings use the layout supplied by the selected arm.

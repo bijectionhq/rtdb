@@ -1538,43 +1538,6 @@ impl HostedDatabase {
             .await.ok_or_else(interrupted)?
     }
 
-    pub async fn adapter_stage_publication(
-        &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
-        id: rtdb_tx::publication::PublicationId,
-        key: rtdb_tx::publication::PartKey, expected: Option<rtdb_value::hash::Digest>, part: rtdb_tx::publication::Part,
-        visibility: rtdb_value::scope::DecisionScope, cancellation: &CancellationToken,
-    ) -> Result<rtdb_writer::publication::StagedPart> {
-        let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request: None };
-        self.serve_keyed(cancellation, self.handle.stage_publication(admission, id, key, expected, part, visibility)).await
-    }
-
-    pub async fn adapter_publish(
-        &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
-        request: Option<rtdb_value::hash::Digest>, requirement: rtdb_history::commit_proof::CommitRequirement,
-        id: rtdb_tx::publication::PublicationId,
-        manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
-        visibility: rtdb_value::scope::DecisionScope,
-        turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
-        generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
-        cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request };
-        self.serve_keyed(cancellation, self.handle.publish_publication(
-            admission, requirement, id, manifest, terminal, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,
-        )).await
-    }
-
-    pub async fn adapter_abandon(
-        &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
-        id: rtdb_tx::publication::PublicationId,
-        manifest: rtdb_value::hash::Digest, cancellation: &CancellationToken,
-    ) -> Result<u64> {
-        let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request: None };
-        self.serve_keyed(cancellation, self.handle.abandon_publication(admission, id, manifest)).await
-    }
-
     /// The adapter's handoff of the writer epoch from `from_epoch`.
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterHandoff> {
         self.handle.adapter_handoff(from_epoch).await

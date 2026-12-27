@@ -12,7 +12,6 @@
 use crate::protocol::charge;
 use crate::dispatch::{streaming_route, unary_route};
 
-mod publication;
 mod fences;
 mod globals;
 pub(crate) use globals::relayed_globals;
@@ -98,8 +97,8 @@ use tonic::{
 #[cfg(test)]
 use tower::Service;
 
-use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, publication_target, right_of};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
+use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, right_of};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
@@ -214,7 +213,7 @@ impl AdmittedRoutes for DataService {
         match path {
             data_paths::FAMILY_RELAY_CAPABILITIES => Some(Route::FamilyRelayCapabilities),
             data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
-            data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
+            data_paths::SUBMIT
             | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
@@ -2468,7 +2467,7 @@ async fn bind_changes_pin(
 fn route_group_code(path: &str) -> u8 {
     match path {
         data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
-        | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON | data_paths::READ_INDEX
+        | data_paths::READ_INDEX
         | data_paths::FAMILY_RELAY_CAPABILITIES | data_paths::FAMILY_SCAN | data_paths::FAMILY_MEMBER_PAGE
         | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::SEALED_READ => 1,
         data_paths::READ_FENCES | data_paths::WATCH_INDEX_COVERAGE | data_paths::LIST_FENCE_ENROLLMENTS
@@ -2485,9 +2484,9 @@ fn route_group_code(path: &str) -> u8 {
 
 fn data_ops_subgroup(path: &str) -> u8 {
     match path {
-        data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES => 1,
-        data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON | data_paths::READ_INDEX => 2,
-        _ => 3,
+        data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
+        | data_paths::READ_INDEX => 1,
+        _ => 2,
     }
 }
 
@@ -2527,7 +2526,6 @@ impl DataService {
     fn dispatch_data_ops(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         match data_ops_subgroup(request.uri().path()) {
             1 => self.dispatch_read_write(request),
-            2 => self.dispatch_publication(request),
             _ => self.dispatch_family_place(request),
         }
     }
@@ -2568,25 +2566,6 @@ impl DataService {
             data_paths::SEALED_CHANGES => {
                 unary_route!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
             }
-            _ => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-
-    fn dispatch_publication(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
-        let service = self.clone();
-        match request.uri().path() {
-            data_paths::ADMIT_PUBLICATION_PART => {
-                unary_route!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest,
-                    proto::AdmitPublicationPartReply, CheckedRequestCodec::default())
-            }
-            data_paths::PUBLISH => {
-                unary_route!(service, request, publish, proto::PublishRequest, proto::SubmitReply, KeyedRequestCodec::default())
-            }
-            data_paths::PUBLISH_PAGES => streaming_route!(
-                server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await.map_err(WriteStatus::into_status) },
-                KeyedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
-            ),
-            data_paths::ABANDON => unary_route!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
@@ -3061,9 +3040,6 @@ mod tests {
                 .unwrap().reason;
             for (path, expected) in [
                 (data_paths::SUBMIT, proto::refusal::Effect::MayHaveApplied),
-                (data_paths::PUBLISH, proto::refusal::Effect::MayHaveApplied),
-                (data_paths::PUBLISH_PAGES, proto::refusal::Effect::MayHaveApplied),
-                (data_paths::ADMIT_PUBLICATION_PART, proto::refusal::Effect::NotApplied),
                 (data_paths::READ, proto::refusal::Effect::NotApplied),
             ] {
                 let refused = DataService::refusal(path, error.clone());
@@ -3137,7 +3113,7 @@ mod tests {
     #[test]
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
-            data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
+            data_paths::SUBMIT,
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
             data_paths::READ_PIN_REGISTER, data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {

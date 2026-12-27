@@ -3163,18 +3163,6 @@ class TransactionShellTests(ShellCase):
 
     def test_publication_ingress_preserves_the_admitted_target_and_submit_envelope(self):
         for law, original, replacement in (
-            ("the shared append envelope preserves publication rows and conditions",
-             "rows: self.rows, fence_claims: self.fence_claims,", "rows: vec![], fence_claims: self.fence_claims,"),
-            ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
-             "lower_publication_part(&request, wire_bytes, memory)", "lower_publication_part(&request, 0, memory)"),
-            ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
-             "let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes, memory)?;",
-             "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0, memory)?;"),
-            ("publication routing passes the admitted target to the local call",
-             "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
-            ("every hosted Publish check before the receipt lookup leaves the key unsettled",
-             "self.publish_order(&target, request, tag, memory).await.map_err(WriteStatus::unappended)?;",
-             "self.publish_order(&target, request, tag, memory).await?;"),
             ("the shared writer classifies publication routing failures before handoff",
              "route.verb).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
              "route.verb).await?;"),
@@ -3233,14 +3221,6 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "staged-publication", "Publish looks for its key on the refreshed serving database",
             "state.retry_publication(reads, &key, intent)", ("state.retry_publication(reads, &key, [0; 32])",),
-        )
-        self.check_rejected_replacements(
-            "staged-publication", "paged Publish routes by the serving writer and leaves its key unsettled on early failures",
-            "self.writer(&admitted, &target.name, epoch, WriterVerb::PublishPages).await.map_err(before)?",
-            (
-                "self.writer(&admitted, &target.name, target.writer_epoch, WriterVerb::PublishPages).await.map_err(before)?",
-                "self.writer(&admitted, &target.name, epoch, WriterVerb::PublishPages).await?",
-            ),
         )
 
     def test_every_recorded_publication_outcome_closes_the_key(self):
@@ -3332,8 +3312,6 @@ class TransactionShellTests(ShellCase):
              "                }\n                Err(error) if super::Reordering::looks_up(&error)",
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
              "                Err(error) if super::Reordering::looks_up(&error)"),
-            ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
-             "let reply = self.publish_parts(target, request, tag, generation_lease, memory).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag, generation_lease, memory).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
@@ -3543,51 +3521,18 @@ class TransactionShellTests(ShellCase):
              "return Err(Anomaly::erased(unit.clone()));"),
             ("the ordered writer supplies its staging stock to Stage",
              "let staging_limit = db.options.staging_stock_bytes;", "let staging_limit = u64::MAX;"),
-            ("publication ingress checks the database and binds the ordinary writer",
-             "u128::from_be_bytes(target.database.0)", "u128::from_be_bytes(serving.0)"),
-            ("publication ingress checks the database and binds the ordinary writer",
-             "let binding = self.bind_writer(asked).await.map_err(pre)?;", ""),
-            ("publication ingress checks the database and binds the ordinary writer",
-             "u128::from_be_bytes(serving.0), target.writer_epoch,", "u128::from_be_bytes(serving.0), None,"),
-            ("publication checks the database name and bounds each stage key",
-             "name_fits(target.database.len(), None)", "true"),
-            ("publication checks the database name and bounds each stage key",
-             "name_fits(key.name.len(), Some(rtdb_typed::model::MAX_KEY_BYTES))", "name_fits(key.name.len(), None)"),
-            ("publication ingress checks the database and binds the ordinary writer",
-             "if !is_asked(asked, binding.epoch.0) {", "if false {"),
             ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
              "self.scope_at(scope_epoch).await?;\n        let writer = self.attachment().adapter_writer(&self.cancellation).await;",
              "let writer = self.attachment().adapter_writer(&self.cancellation).await;"),
             ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
              "self.scope_at(scope_epoch).await?;\n        let writer = writer.map_err", "let writer = writer.map_err"),
-            ("the staged body passes through the shared submit envelope before lowering",
-             "native_step::publication_body(\n        request.expect_epochs.is_some(), request.require_keeper_quorum,",
-             "native_step::publication_body(\n        request.expect_epochs.is_some(), false,"),
-            ("the staged body passes through the shared submit envelope before lowering",
-             "arm.condition.is_some(), arm.on_false.as_slice()", "arm.condition.is_none(), arm.on_false.as_slice()"),
-            ("the staged body passes through the shared submit envelope before lowering",
-             "let on_false = lower_mutations(edits, &rows)?;", "let on_false = lower_mutations(&request.mutations, &rows)?;"),
-            ("the staged body passes through the shared submit envelope before lowering",
-             "if request.fence_lineage.is_some() {", "if false {"),
-            ("the staged body passes through the shared submit envelope before lowering",
-             "append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes", "wire_bytes"),
-            ("the staged body passes through the shared submit envelope before lowering",
-             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;",
-             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::Submission)?.bytes;"),
-            ("hosted Stage dispatches and echoes the admitted lease after checking every guard",
-             "StageLease::Requested { until: Timestamp(until) }", "StageLease::Requested { until: Timestamp(0) }"),
-            ("hosted Stage dispatches and echoes the admitted lease after checking every guard",
-             "part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place())", "false"),
-            ("hosted Stage refuses erasure before queueing",
-             "if part.carries_erasure() {", "if false {"),
             ("Submit ingress selects the submission envelope",
-             "append::framing(request, wire_bytes, AppendMode::Submission)",
-             "append::framing(request, wire_bytes, AppendMode::PublicationPart)"),
-            ("only a staged false arm may omit its condition while keeping its mutation charge",
+             "append::framing(request, wire_bytes)", "append::framing(request, 0)"),
+            ("a false arm states its condition and draws its mutations from the same envelope",
              "alternative.map_or(0, |alt| alt.on_false.len()),", "0,"),
-            ("only a staged false arm may omit its condition while keeping its mutation charge",
-             "AppendMode::PublicationPart), alternative.on_false.len()", "AppendMode::PublicationPart), 1"),
-            ("only a staged false arm may omit its condition while keeping its mutation charge",
+            ("a false arm states its condition and draws its mutations from the same envelope",
+             "return Err(invalid_request_status(\"missing adapter alternative condition\").into());", ""),
+            ("a false arm states its condition and draws its mutations from the same envelope",
              "arm_observations(request).count(),", "0,"),
             ("the append charge includes every kind of choice and both holder populations",
              "tuple.final_holders.len()", "0"),
@@ -3595,32 +3540,8 @@ class TransactionShellTests(ShellCase):
              "ordered_bindings(bindings, mutation_index)?;", "ordered_bindings(bindings, 0)?;"),
             ("ordinary counter mutations validate their own ordered bindings and conditions reject bindings",
              "Ok(proto::Overflow::Refuse), add.bindings.len(),", "Ok(proto::Overflow::Refuse), 0,"),
-            ("only a staged false arm may omit its condition while keeping its mutation charge",
-             "mutations(&alternative.on_false, &mut budget)?;", ""),
-            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
-             "pin_settlement(ended.leaves_open(), ended, &retry_key)?", "pin_settlement(false, ended, &retry_key)?"),
-            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
-             "if self.key_applied(&change, key).await {", "if false {"),
-            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
-             "self.publish_scope(writer.epoch.0).await?;", "self.publish_scope(epoch).await?;"),
-            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
-             "append_as(&change, &writer, epoch), submit_grant(&self.principal)",
-             "append_as(&change, &writer, writer.epoch.0), submit_grant(&self.principal)"),
-            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
-             "self.publish_scope(writer.epoch.0).await.map_err(WriteStatus::unsettled)?;\n        self.check_reader_authority().await.map_err(left_open)?;",
-             "self.check_reader_authority().await.map_err(left_open)?;"),
-            ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
-             "lower_part(Verb::Publish, target, part, wire_bytes, memory)", "lower_part(Verb::Publish, target, part, 0, memory)"),
-            ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
-             "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
-            ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
-             "Some(request_digest), requirement,", "Some(request_digest), Default::default(),"),
-            ("hosted Publish forwards the admitted terminal part unchanged to the writer",
-             "self.writes.publish_publication_with_edep(admission, requirement, id, manifest, terminal.cloned(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)",
-             "self.writes.publish_publication_with_edep(admission, requirement, id, manifest, None, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)"),
-            ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(\n            admission, requirement, id, manifest, terminal, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,\n        )",
-             "self.handle.publish_publication(\n            admission, requirement, id, manifest, None, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,\n        )"),
+            ("a false arm states its condition and draws its mutations from the same envelope",
+             "mutations(&alternative.on_false)?;", ""),
             ("a cancelled write of the adapter keeps its outcome open",
              "ok_or_else(|| interrupted().with_prior_use_unknown())?", "ok_or_else(interrupted)?"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -3747,8 +3668,8 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
         self.check_forbidden_replacements(
             "staged-publication", "no write of the adapter is cancelled as one that was not applied",
-            "self.serve_keyed(cancellation, self.handle.abandon_publication(admission, id, manifest)).await",
-            ("cancellation.run_until_cancelled(self.handle.abandon_publication(admission, id, manifest)).await.ok_or_else(interrupted)?",))
+            "self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(",
+            ("cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(",))
 
     def test_scoped_erasure_removes_staged_unit_custody(self):
         shell = "staged-publication"
@@ -5040,15 +4961,6 @@ class TransactionShellTests(ShellCase):
             ("submit ingress uses the write frame codec",
              "streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await.map_err(WriteStatus::into_status) },\n                CheckedRequestCodec::default()",
              ("streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await.map_err(WriteStatus::into_status) },\n                ProstCodec::default()",)),
-            ("publication ingress uses the write frame codec for stage and both publish forms",
-             "proto::AdmitPublicationPartReply, CheckedRequestCodec::default())",
-             ("proto::AdmitPublicationPartReply, ProstCodec::default())",)),
-            ("publication ingress uses the write frame codec for stage and both publish forms",
-             "proto::SubmitReply, KeyedRequestCodec::default())",
-             ("proto::SubmitReply, ProstCodec::default())",)),
-            ("publication ingress uses the write frame codec for stage and both publish forms",
-             "server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await.map_err(WriteStatus::into_status) },\n                KeyedRequestCodec::default()",
-             ("server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await.map_err(WriteStatus::into_status) },\n                ProstCodec::default()",)),
             ("the relay surfaces the rejected input after the preceding admitted replies",
              "if let Ok(error) = failed_input.try_recv() {\n                Err(WriteStatus::unsettled(error))?;",
              ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
@@ -6855,22 +6767,10 @@ class TransactionShellTests(ShellCase):
              ("expected_incarnation: None,",)),
             ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
              "adapter.fences.expected_incarnation = Some(expected);", ("let _ = expected;",)),
-            ("the shared append envelope preserves publication rows and conditions",
-             "expect_global: self.expect_global,", ("expect_global: vec![],",)),
-            ("stage and publish send global expectations through the shared append envelope (R94)",
-             "part.expect_global.extend(expectations);",
-             ("let _ = expectations;",)),
-            ("even a conditionless staged fragment lowers all common expectations (R94)",
-             "let guards = lower_common_guards(request)?;", ("let guards = Vec::new();",)),
+            ("Submit lowers its common global expectations with its guards (R94)",
+             "guards: lower_common_guards(request)?,", ("guards: Vec::new(),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_r94_top_level_publish_preserves_the_terminal_envelope(self):
-        self.check_rejected_replacements(
-            "staged-publication", "hosted Publish bounds and admits the terminal part before queueing it with the manifest",
-            "publication_terminal(request.terminal, request.expect_global, target.expected_incarnation)",
-            ("request.terminal",),
-        )
 
     def test_a_label_scoped_change_page_is_judged_at_every_frame(self):
         for law, original, mutant in (
@@ -6971,11 +6871,6 @@ class TransactionShellTests(ShellCase):
             ("Stage leaves the ordered attempt to use the writer handle's bounded binding park",
              "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),\n                visibility: visibility.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
              "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),\n                visibility: visibility.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
-            ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
-             "if let Some(location) = rtdb_tx::errors::staged_binding_location(&error)",
-             "if let Some(location) = bindings.keys().next().copied()"),
-            ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
-             "binding_ref_index: Some(location.binding_ref_index),", "binding_ref_index: None,"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

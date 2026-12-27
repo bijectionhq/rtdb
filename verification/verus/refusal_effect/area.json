@@ -311,23 +311,6 @@
         }
       ]
     },
-    "a_publication_part_has_no_key": {
-      "defect": "A publication of pages is a change without a retry key.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-          "find": "pub(crate) fn work(verb: Verb) -> Work {\n    match verb {\n        Verb::Submit | Verb::Publish | Verb::PublishPages => Work::ChangesUnderKey,",
-          "replace": "pub(crate) fn work(verb: Verb) -> Work {\n    match verb {\n        Verb::PublishPages => Work::Changes,\n        Verb::Submit | Verb::Publish => Work::ChangesUnderKey,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "before_handoff_only_a_keyed_write_or_an_order_is_open",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "a_keyed_write_reads": {
       "defect": "A keyed write counts as a read, so a lost one answers NOT_APPLIED.",
       "mutate": [

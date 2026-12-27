@@ -75,7 +75,7 @@ pub(crate) use verb::ingress_step;
 pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, receipt_submit,
 };
-pub use native::{DecodedSubmit, SubmitOrder, dedicated_turn, lower_publication_part};
+pub use native::{DecodedSubmit, SubmitOrder, dedicated_turn};
 pub use ports::SubmitAnswer;
 #[cfg(test)]
 pub(crate) use native::{lower_submit_branches, submit};

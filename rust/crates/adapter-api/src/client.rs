@@ -43,10 +43,6 @@ pub mod data_paths {
     pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.data.v1.Data/SwapFenceLineage";
     pub const READ_FENCE_ACTOR: &str = "/rtdb.data.v1.Data/ReadFenceActor";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
-    pub const ADMIT_PUBLICATION_PART: &str = "/rtdb.data.v1.Data/AdmitPublicationPart";
-    pub const PUBLISH: &str = "/rtdb.data.v1.Data/Publish";
-    pub const PUBLISH_PAGES: &str = "/rtdb.data.v1.Data/PublishPages";
-    pub const ABANDON: &str = "/rtdb.data.v1.Data/Abandon";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
     pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
     pub const SEALED_READ: &str = "/rtdb.data.v1.Data/SealedRead";
@@ -340,18 +336,6 @@ where
     unary!(retained_floor, data_paths::RETAINED_FLOOR, data::RetainedFloorRequest, data::RetainedFloorReply);
     unary!(restorable_floors, data_paths::RESTORABLE_FLOORS, data::RestorableFloorsRequest, data::RestorableFloorsReply);
     unary!(raise_floor, data_paths::RAISE_FLOOR, data::RaiseFloorRequest, data::RaiseFloorReply);
-    unary!(admit_publication_part, data_paths::ADMIT_PUBLICATION_PART, data::AdmitPublicationPartRequest, data::AdmitPublicationPartReply);
-    unary!(publish, data_paths::PUBLISH, data::PublishRequest, data::SubmitReply);
-
-    /// Publishes one manifest and returns bounded slices of the retained reply.
-    pub async fn publish_pages(
-        &mut self, request: impl IntoRequest<data::PublishRequest>,
-    ) -> Result<Response<Streaming<data::PublicationReplyPage>>, Status> {
-        self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), CheckedReplyCodec::new()).await
-    }
-
-    unary!(abandon, data_paths::ABANDON, data::AbandonRequest, data::AbandonReply);
     unary!(logical_census, data_paths::LOGICAL_CENSUS, data::LogicalCensusRequest, data::LogicalCensusReply);
     unary!(place_census, data_paths::PLACE_CENSUS, data::PlaceCensusRequest, data::PlaceCensusReply);
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
@@ -544,10 +528,6 @@ mod tests {
         );
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
-        client.admit_publication_part(data::AdmitPublicationPartRequest::default()).await.unwrap_err();
-        client.publish(data::PublishRequest::default()).await.unwrap_err();
-        client.publish_pages(data::PublishRequest::default()).await.unwrap_err();
-        client.abandon(data::AbandonRequest::default()).await.unwrap_err();
         client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
         client.sealed_read(data::SealedReadRequest::default()).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
@@ -568,7 +548,7 @@ mod tests {
         client.capabilities(data::Empty::default()).await.unwrap_err();
         client.read_fence_actor(data::ReadFenceActorRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
+            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
             data_paths::HANDOFF, data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,

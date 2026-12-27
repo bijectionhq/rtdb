@@ -428,165 +428,9 @@ message SubmitRequest {
   bool require_keeper_quorum = 41;
 }
 
-// The staged publication: AdmitPublicationPart, Publish, PublishPages and Abandon. Submit takes every batch within
-// Capabilities.append_envelope whole, so a new caller has no use for these calls. They go with their last caller.
-message PublicationTarget {
-  string database = 1;
-  bytes database_id = 2;
-  // Required.
-  oneof bound {
-    // The epoch of the writer that the call is for. Publish requires it, and accepts one that has ended.
-    uint64 writer_epoch = 3;
-    // Whichever writer serves the database when the call arrives. For AdmitPublicationPart and Abandon only.
-    Empty any_epoch = 7;
-  }
-  reserved 4;
-  reserved "publication_key";
-  // Required.
-  oneof incarnation {
-    // The incarnation that the caller observed. A request that supplies expect_global must name it. A staged part binds it
-    // into its digest.
-    bytes expected_incarnation = 5;
-    Empty any_incarnation = 8;
-  }
-  // Typed retry identity, scoped to the authenticated principal and database.
-  RetryKey publication_identity = 6;
-}
-
-message PublicationCell {
-  message Span {
-    optional fixed64 start = 1;
-    // Exclusive upper bound, or the end of the cell space when absent.
-    optional fixed64 end = 2;
-  }
-  oneof location {
-    Empty home = 1;
-    Span span = 2;
-  }
-}
-
-message PublicationPart {
-  repeated Guard guards = 1;
-  // On a single owner, reaction edits settle at Publish in the selected branch's decision.
-  // SetGlobal in a staged part belongs to Home and takes effect at the publication's applied cut.
-  repeated Mutation mutations = 2;
-  // A part may supply condition members, false-arm mutations, or both.
-  // A nonempty on_false may omit the condition when another part supplies it.
-  Alternative alternative = 3;
-  repeated TableRows rows = 4;
-  repeated FenceClaim fence_claims = 5;
-  // Common guards, judged only at Publish against the deciding owner's predecessor.
-  repeated ExpectGlobal expect_global = 6;
-  reserved 7;
-  reserved "tenancy_claims";
-  // How many entries guards, fence_claims and expect_global have together, as in SubmitRequest.conditions.
-  uint64 conditions = 8;
-}
-
-message AdmitPublicationPartRequest {
-  PublicationTarget target = 1;
-  PublicationCell cell = 2;
-  bytes part_name = 3;
-  // Required.
-  oneof replaces {
-    // The SHA-256 digest of the part to replace.
-    bytes expected_part = 4;
-    // The part is new. One that is already there under the name is not replaced.
-    Empty new_part = 9;
-  }
-  // One bounded append envelope. Admitting a part has no row effects.
-  PublicationPart part = 5;
-  reserved 6;
-  reserved "reader_scope_token";
-  reserved 7;
-  reserved "standing";
-  // Required. The keeper time until which the part is held for its publication.
-  // It must be in the next 30 seconds. Admit the part again with the same body,
-  // expected_part naming that body, and a later deadline to renew before it lapses.
-  optional sint64 lease_until_micros = 8;
-}
-
-message AdmitPublicationPartReply {
-  bytes part_digest = 1;
-  bytes manifest = 2;
-  // Always present. The installed lease lasts at least until this acknowledged
-  // deadline, and repeating an older request cannot shorten it. After the deadline
-  // the reply is worth nothing: no Publish takes the part, and the key can be closed.
-  optional sint64 lease_until_micros = 3;
-}
-
-message PublishRequest {
-  // The target must name the current writer epoch.
-  PublicationTarget target = 1;
-  // The exact SHA-256 manifest returned by AdmitPublicationPart.
-  bytes manifest = 2;
-  // Required, as in SubmitRequest.
-  HistoryWindow within = 3;
-  reserved 4;
-  reserved "seal_evidence";
-  reserved 5;
-  reserved "reader_scope_token";
-  // One bounded final part, ordered with the staged manifest. It may carry erasure.
-  PublicationPart terminal = 6;
-  reserved 7;
-  reserved "reservation_ticket";
-  reserved 8;
-  reserved "yields_to";
-  reserved 9;
-  reserved "reserve_on_conflict";
-  reserved 10;
-  reserved "standing";
-  // Common guards on the whole publication, also allowed without a terminal part.
-  repeated ExpectGlobal expect_global = 11;
-  reserved 12;
-  reserved "edep_stamp";
-  reserved 13;
-  reserved "edep_cover";
-  optional uint64 custody_edep = 14;
-  DedicatedTurnTicket dedicated_turn = 17;
-  optional sint64 reserve_dedicated_turn_before_micros = 18;
-  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 19;
-  // Ordered generation admission evidence. Empty means absent.
-  bytes generation_lease = 20;
-  // How many entries expect_global has, as in SubmitRequest.conditions. The terminal part counts its own.
-  uint64 conditions = 21;
-  // As in SubmitRequest, also for PublishPages.
-  bool require_keeper_quorum = 22;
-}
-
-// Commitment to the canonical SubmitReply, including its original commit version,
-// frame and cut evidence. Decode the assembled payload as one SubmitReply.
-message PublicationReplyCommitment {
-  bytes database_id = 1;
-  bytes receipt_key = 2;
-  bytes manifest = 3;
-  uint64 length = 4;
-  bytes reply_sha256 = 5;
-  // Pool signature when the call is admitted under a capability.
-  bytes seal = 6;
-  // SHA-256 of the canonical PublishRequest including its optional terminal part.
-  bytes request_sha256 = 7;
-}
-
-// Contiguous slices of one encoded SubmitReply. The final slice ends at commitment.length.
-message PublicationReplyPage {
-  PublicationReplyCommitment commitment = 1;
-  uint64 offset = 2;
-  bytes payload = 3;
-}
-
-message AbandonRequest {
-  PublicationTarget target = 1;
-  bytes manifest = 2;
-}
-
-message AbandonReply {
-  uint64 released_bytes = 1;
-}
-
 message Applied {
   // The stored batch's witnessed history cut assigned by RTDB. Its position
-  // is the commit version, shared by Submit, Publish and assembled PublishPages.
+  // is the commit version.
   Cut cut = 1;
   bool took_alternative = 2;
   // SHA-256 of the committed frame bytes at cut.position.
@@ -779,13 +623,13 @@ message SubmitReply {
     Refusal refusal = 3;
     Decided decided = 5;
     AnswerErased answer_erased = 7;
-    // Only a Submit whose selected arm erases. A Publish erases nothing.
+    // Only a Submit whose selected arm erases.
     ErasedLate erased_late = 8;
   }
   // On a conditional refusal, the list addressed by mutation_index:
   // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
   optional SubmitSite refusal_site = 4;
-  // Present with every recorded refusal of a Submit or Publish.
+  // Present with every recorded refusal of a Submit.
   // rtdb_adapter_api::evidence::reply::ReplyVerifier::refused checks the refusal against it.
   RecordedRefusalEvidence refusal_evidence = 6;
 }

@@ -20,7 +20,6 @@
   "required_functions": {
     "proof::append_step::tuple_charge": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::record_counts": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::conditionless": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::condition_counter": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::counter_bindings": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::laws::observations_move_between_both_arms_without_changing_the_charge": "verification/verus/w14_c04_steps/laws.rs",
@@ -77,15 +76,12 @@
     "proof::predicates_step::draws_points": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::draws_area": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::stage_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::charge_row": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::laws::repeated_row_charge": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::recipes_leave_all_framing": "verification/verus/w14_c04_steps/laws.rs",
     "proof::append_step::lease_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::publication_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::inline_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::laws::leased_stage_is_stable": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::inline_attempt_is_covered": "verification/verus/w14_c04_steps/laws.rs",
     "proof::append_step::event_named": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::deadline_address": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -156,23 +152,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "function": "record_counts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_append_unstaged": {
-      "defect": "Accept a submission with a missing condition.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "    staged && fallback != 0",
-          "replace": "    fallback != 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "conditionless",
           "category": "postcondition not satisfied"
         }
       ]
@@ -309,19 +288,6 @@
         {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "recipes_leave_all_framing", "category": "postcondition not satisfied"}
       ]
     },
-    "w14_c04_append_stage_bytes": {
-      "defect": "A replacement reserves the digest twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "if leased && !replaces { encoded.saturating_add(34) }",
-          "replace": "if leased { encoded.saturating_add(34) }"
-        }
-      ],
-      "expect": [
-        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "stage_bytes", "category": "postcondition not satisfied"}
-      ]
-    },
     "w14_c04_append_lease_fits": {
       "defect": "An exact-width lease fails admission.",
       "mutate": [
@@ -335,19 +301,6 @@
         {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "lease_fits", "category": "postcondition not satisfied"}
       ]
     },
-    "w14_c04_append_publication_bytes": {
-      "defect": "The manifest omits its framing charge.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "encoded.saturating_add(lease).saturating_add(8)",
-          "replace": "encoded.saturating_add(lease)"
-        }
-      ],
-      "expect": [
-        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "publication_bytes", "category": "postcondition not satisfied"}
-      ]
-    },
     "w14_c04_append_inline_bytes": {
       "defect": "Inline admission omits blinding.",
       "mutate": [
@@ -359,19 +312,6 @@
       ],
       "expect": [
         {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "inline_bytes", "category": "postcondition not satisfied"}
-      ]
-    },
-    "w14_c04_append_renewal_stability": {
-      "defect": "Measures the first stage without its lease.",
-      "mutate": [
-        {
-          "file": "verification/verus/w14_c04_steps/laws.rs",
-          "find": "stage_bytes(encoded, true, false)",
-          "replace": "stage_bytes(encoded, false, false)"
-        }
-      ],
-      "expect": [
-        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "leased_stage_is_stable", "category": "postcondition not satisfied"}
       ]
     },
     "w14_c04_append_inline_attempt": {

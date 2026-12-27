@@ -27,7 +27,6 @@ message Refusal {
   message GlobalChanged {
     // Zero-based ordinal in the common guards the single owner judged.
     // Submit orders guards before expect_global.
-    // Publish concatenates the common guards of its manifest parts, then the terminal part.
     optional uint32 guard_ordinal = 1;
   }
   message BindingClosed {
@@ -92,7 +91,7 @@ message Refusal {
   reserved 55;
   reserved "pool_head_replay_history_lost";
   // The key's decision was recorded at position, and its answer was since erased
-  // or undone by a restore. A Submit or Publish answers AnswerErased instead;
+  // or undone by a restore. A Submit answers AnswerErased instead;
   // a lookup by key gets this. It is final for the key: no retry gets the answer
   // back. The original may have applied its writes, so this is never evidence
   // that it did not, and never a reason to send the request under a new key.
@@ -591,7 +590,7 @@ message Refusal {
   message SealUnavailable { Cut cut = 1; }
   // DEFINITE: the named cut is below the published history floor, after both
   // its history window and any protecting pin. No rows or evidence are
-  // returned. Resolve a newer cut before reading again. On a Submit or Publish
+  // returned. Resolve a newer cut before reading again. On a Submit
   // that asked for an Exact seal the cut is the one its key's decision
   // committed at, and repeating the request returns this refusal again.
   message CutRetired { Cut cut = 1; }
@@ -633,7 +632,7 @@ message Refusal {
   }
 
   // Whether the refused call may have mutated durable state.
-  // For a keyed Submit, Publish or PublishPages this also covers prior attempts under the same authenticated key.
+  // For a keyed Submit this also covers prior attempts under the same authenticated key.
   // NOT_APPLIED therefore requires that the writer compared the key's receipt. A refusal raised before that comparison,
   // whatever its reason, is MAY_HAVE_APPLIED: resolve it by retrying the same request under the same key and principal.
   // A lifecycle order (Create, Drop, Fork, DiscardFork, Attach, Restore, SealTerminal, Suspend, Resume, RetirePool and the
@@ -1125,6 +1124,6 @@ message Refusal {
   // A caller that knows this was the key's first send can conclude the write did not happen.
   // Any other caller still settles the key by an exact retry.
   // On a lifecycle order it says that this exchange ordered nothing.
-  // Set only with MAY_HAVE_APPLIED on Submit, Publish, PublishPages and the lifecycle orders. False claims nothing.
+  // Set only with MAY_HAVE_APPLIED on Submit and the lifecycle orders. False claims nothing.
   bool appended_nothing = 161;
 }

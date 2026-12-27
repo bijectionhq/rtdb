@@ -204,16 +204,6 @@ rust/crates/adapter-api/src/evidence/member_read.rs	require_live	shell	maps the 
 rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the proved actor before signing the scope and digest
 rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the actor
 rust/crates/adapter-api/src/evidence/mod.rs	cbor	shell	hands a fresh CBOR writer to the caller once and returns the complete byte buffer
-rust/crates/adapter-api/src/evidence/publication.rs	append	shell	Resolves the part address and appends the normalized span after CellRange validation.
-rust/crates/adapter-api/src/evidence/publication.rs	check_request	shell	Passes the canonical request digest and the commitment field to binds_digest
-rust/crates/adapter-api/src/evidence/publication.rs	commitment_digest	shell	Checks the commitment shape and hashes the encoding without its seal.
-rust/crates/adapter-api/src/evidence/publication.rs	decode_cbor	shell	Reads one seal with the checked arity and rejects trailing bytes.
-rust/crates/adapter-api/src/evidence/publication.rs	encode_cbor	shell	Writes the fields with the verified seal arity.
-rust/crates/adapter-api/src/evidence/publication.rs	invalid	shell	Constructs the typed invalid commitment anomaly.
-rust/crates/adapter-api/src/evidence/publication.rs	open	shell	Checks framing through complete_payload and publication_reply, delegates field checks and admits the dependency on a decoded refusal
-rust/crates/adapter-api/src/evidence/publication.rs	request_digest	shell	Hashes the canonical protobuf request.
-rust/crates/adapter-api/src/evidence/publication.rs	seal	shell	Encodes and signs the commitment for the active pool.
-rust/crates/adapter-api/src/evidence/publication.rs	verify	shell	Verifies the signature with the selected key, then passes the signed statement to at_activation and binds_digest
 rust/crates/adapter-api/src/evidence/purge.rs	archived_digest	shell	passes the receipt without its retirement to content_digest; open callees: content_digest (this file)
 rust/crates/adapter-api/src/evidence/purge.rs	decode_cbor	shell	reads borrowed fields after is_seal and owns the names only after read_seal accepts the final digest and exhaustion
 rust/crates/adapter-api/src/evidence/purge.rs	encode_cbor	shell	writes the four fields of seal_form under the array length from seal_items
@@ -768,28 +758,6 @@ rust/crates/adapter-api/src/typed/planning.rs	target_to_wire	shell	maps each kin
 rust/crates/adapter-api/src/typed/planning.rs	to_wire	shell	maps the case of a plan selector to its oneof
 rust/crates/adapter-api/src/typed/planning.rs	valid_time_from_wire	shell	maps each wire number to its case, and refuses the others
 rust/crates/adapter-api/src/typed/planning.rs	valid_time_to_wire	shell	maps each case to its wire number
-rust/crates/adapter-api/src/typed/publication.rs	address	shell	Projects every typed mutation and delegates staging admission, erasure and schema roles to edit_address.
-rust/crates/adapter-api/src/typed/publication.rs	apply	shell	Restores deadlines, cancellations and adds with the submitted ordinal map chosen by receipt_site and sorts each by that ordinal.
-rust/crates/adapter-api/src/typed/publication.rs	choice	shell	Passes the condition and placement of its bound groups to publication_step::choice_cells.
-rust/crates/adapter-api/src/typed/publication.rs	deadline_table	shell	reads the table of a deadline and refuses a name that is none
-rust/crates/adapter-api/src/typed/publication.rs	descriptions	shell	gathers the tables for which publication_step::owes_description asks
-rust/crates/adapter-api/src/typed/publication.rs	encode	shell	puts guards, edits and rows on the wire; publication_step::has_second_arm decides on the second arm
-rust/crates/adapter-api/src/typed/publication.rs	erases	shell	gathers the edits of the terminal lane
-rust/crates/adapter-api/src/typed/publication.rs	fallback	shell	hands on the second arm of the choice, which is empty without one
-rust/crates/adapter-api/src/typed/publication.rs	in_lane	shell	Looks up the edits at the original ordinals selected by order::select.
-rust/crates/adapter-api/src/typed/publication.rs	note	shell	keeps what is known of a table; publication_step::known_place decides
-rust/crates/adapter-api/src/typed/publication.rs	note_choice	shell	Projects each condition into choice_tables and gathers only the named groups or scope it returns.
-rust/crates/adapter-api/src/typed/publication.rs	placed_tables	shell	gathers the placed tables; publication_step::known_place decides
-rust/crates/adapter-api/src/typed/publication.rs	placement	shell	Supplies this arm’s table membership to order::route and inserts only span_write results.
-rust/crates/adapter-api/src/typed/publication.rs	placements	shell	Folds mention over both arms with known_place and includes the admitted choice tables.
-rust/crates/adapter-api/src/typed/publication.rs	plan	shell	Binds the target, forwards both route failures and stages sections and the final claim in order before appending terminal ordinals.
-rust/crates/adapter-api/src/typed/publication.rs	request	shell	encodes one piece by its own case; publication_step::part_number names the part
-rust/crates/adapter-api/src/typed/publication.rs	require_bound	shell	refuses a target for which publication_step::binds_target does not stand
-rust/crates/adapter-api/src/typed/publication.rs	restore	shell	puts what the caller's lookup gives in the place of each ordinal
-rust/crates/adapter-api/src/typed/publication.rs	route	shell	routes the edits in their order by order::route
-rust/crates/adapter-api/src/typed/publication.rs	stage_claim	shell	encodes and measures a remaining Home claim and delegates acceptance, append and error propagation to stage::finish_claim
-rust/crates/adapter-api/src/typed/publication.rs	stage_section	shell	hands the encoder and the envelope to Contribution::stage, which decides
-rust/crates/adapter-api/src/typed/publication.rs	terminal	shell	encodes both arms of the terminal part; publication_step::has_no_terminal decides whether there is one
 rust/crates/adapter-api/src/typed/purge.rs	admit_wire	shell	decodes once and delegates physical admission to PurgeEvidence::report_at
 rust/crates/adapter-api/src/typed/purge.rs	discharge_from_wire	shell	maps each wire discharge to its variant
 rust/crates/adapter-api/src/typed/purge.rs	discharge_to_wire	shell	names each discharge on the wire
@@ -1741,27 +1709,6 @@ rust/crates/adapter-server/src/data/adapter/change_feed.rs	wake_at	shell	Project
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	witness_advances	shell	Samples the keeper when witness_due, visits witness_candidates and renders each adapter_live_witness result with its cause cut, recheck or typed refusal
 rust/crates/adapter-server/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-server/src/data/service.rs or adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	pin_register	shell	passes the call on with its own arguments
-rust/crates/adapter-server/src/data/adapter/publication.rs	abandon_parts	shell	Decodes the manifest and passes the change, writer and publication id from publication_binding to adapter_abandon
-rust/crates/adapter-server/src/data/adapter/publication.rs	cell	shell	decodes the location oneof and delegates span validation to PartCell::range
-rust/crates/adapter-server/src/data/adapter/publication.rs	digest	shell	decodes a fixed-width digest with try_into and maps a width error to invalid request
-rust/crates/adapter-server/src/data/adapter/publication.rs	left_open	shell	wraps the publication status with WriteStatus::unsettled
-rust/crates/adapter-server/src/data/adapter/publication.rs	lower_part	shell	Repackages a part in the target submit envelope, delegates lowering and projects each typed decoding error to its RPC status
-rust/crates/adapter-server/src/data/adapter/publication.rs	next	shell	slices the committed bytes at the range returned by publication_step::take_page
-rust/crates/adapter-server/src/data/adapter/publication.rs	of	shell	Reserves the encoded reply size and packs its bytes, length, digest and request identity under the reservation
-rust/crates/adapter-server/src/data/adapter/publication.rs	part_rights	shell	Supplies Part::reads_rows for the admitted non-erasing part to RightSet::of_write on the typed write path
-rust/crates/adapter-server/src/data/adapter/publication.rs	publication_binding	shell	Passes both database identities to writer_lookup, binds the requested writer and checks the serving epoch through is_asked
-rust/crates/adapter-server/src/data/adapter/publication.rs	publication_terminal	shell	copies the count from publication_step::terminal_update into the terminal and appends the expectations
-rust/crates/adapter-server/src/data/adapter/publication.rs	publish_order	shell	Decodes the epoch, window and turn, passes the lowered terminal to admit_terminal and checks publication_binding, serving pool and submit_admission before returning the order
-rust/crates/adapter-server/src/data/adapter/publication.rs	publish_parts	shell	Calls adapter_publish with the admitted order, passes failures through missing_receipt and pin_settlement and rechecks the serving writer and reader before releasing the ordered receipt
-rust/crates/adapter-server/src/data/adapter/publication.rs	publish_refusal	shell	converts open_refusal to a publication status
-rust/crates/adapter-server/src/data/adapter/publication.rs	publish_reply_pages	shell	Forwards the ordered reply to PublicationPages::of and executes reply_seal with the authenticated capability and its own pool signer
-rust/crates/adapter-server/src/data/adapter/publication.rs	publish_scope	shell	Forwards the writer epoch and optional capability pool to the attachment and reports a failure as unsettled
-rust/crates/adapter-server/src/data/adapter/publication.rs	rebound_publication	shell	Chooses the explanatory wording using is_keyed_write and forwards the bound rescope to Refusal::for_verb
-rust/crates/adapter-server/src/data/adapter/publication.rs	refusal	shell	encodes the refusal produced by for_verb as a tonic status
-rust/crates/adapter-server/src/data/adapter/publication.rs	stage_body	shell	Lowers through the shared append envelope and maps Part::carries_erasure to the unsupported RPC status before dispatch
-rust/crates/adapter-server/src/data/adapter/publication.rs	stage_part	shell	Passes stage_inputs and name_fits through writer binding, stage_body, submit_admission and admit_writer_guard before forwarding the bound part and lease to adapter_stage_publication
-rust/crates/adapter-server/src/data/adapter/publication.rs	stage_refusal	shell	Renders the original binding at the staged_binding_location supplied by the ordered decision or forwards the anomaly to WriteStatus::answered
-rust/crates/adapter-server/src/data/adapter/publication.rs	target	shell	Checks the name through name_fits and delegates the database, retry identity, incarnation and writer fields to their decoders
 rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -2003,12 +1950,6 @@ rust/crates/adapter-server/src/data/service/page_release.rs	attach	shell	writes 
 rust/crates/adapter-server/src/data/service/page_release.rs	authority_cutoff	shell	folds release samples using window to reject foreign clocks and call DeliveryCutoff::earlier for each additional bound
 rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
-rust/crates/adapter-server/src/data/service/publication.rs	abandon	shell	passes the unary abandon request to publication with local and tonic handlers
-rust/crates/adapter-server/src/data/service/publication.rs	admit_publication_part	shell	adapts a stage RPC to unary_request and publication with local and peer calls
-rust/crates/adapter-server/src/data/service/publication.rs	admit_publish	shell	decodes the unary envelope, client admission tag and generation lease before handoff
-rust/crates/adapter-server/src/data/service/publication.rs	publication	shell	Routes the decoded target with publication_verb and asks_at through unary_write, installing the request digest on the local call
-rust/crates/adapter-server/src/data/service/publication.rs	publish	shell	passes the admitted publish call to publication with local and tonic handlers
-rust/crates/adapter-server/src/data/service/publication.rs	publish_pages	shell	Uses asks_at for the serving writer, holds the charge across the stream and forwards local pages under the account checks or relays peer replies under the caller deadline
 rust/crates/adapter-server/src/data/service/wakeup_lanes.rs	lookup_wakeup_lane	shell	Passes the decoded member wake or lane firing to the scoped writer and renders typed losses before releasing the reply
 rust/crates/adapter-server/src/data/service/wakeup_lanes.rs	lookup_wakeup_layout	shell	Admits the database and wakeup UUID, invokes the scoped writer read and releases its layout, cut and witness together
 rust/crates/adapter-server/src/data/service/recovery.rs	read_recovery_certificate	shell	maps recovery_request failures to invalid requests, checks unrestricted read at admission and binding, then forwards or returns the writer's refusal or unavailable response

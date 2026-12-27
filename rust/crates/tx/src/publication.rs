@@ -248,7 +248,7 @@ impl Part {
     }
 
     pub fn require_wakeup_admission(&self) -> rtdb_value::error::Result<()> {
-        rtdb_typed::submit::wakeup_lane::require_admission(self.ops(), true)
+        rtdb_typed::submit::wakeup_lane::require_admission(self.ops())
     }
 
     fn condition_adds(&self) -> &[BoundedAdd] {

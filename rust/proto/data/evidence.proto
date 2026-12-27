@@ -62,7 +62,7 @@ message EdepStamp {
 //     Parked heads and terminal receipts label it FenceBacked, separate from SealEvidence.
 //     Exact writer-batch checks require the writer's batch signature.
 //
-// Submit, Publish and erase replies always carry EXACT. Reads and change
+// Submit and erase replies always carry EXACT. Reads and change
 // feeds carry EXACT when they ask for cut evidence, and a SignedCut when they
 // ask only who answered and at which cut.
 

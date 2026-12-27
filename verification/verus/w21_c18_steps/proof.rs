@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/adapter-api/src/evidence/cut/cut_step.rs"]
 mod cut_step;
-#[path = "../../../rust/crates/adapter-api/src/evidence/publication/publication_step.rs"]
-mod publication_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/seal_step.rs"]
 mod seal_step;
 #[path = "../../../rust/crates/query-operators/src/literals/literals_step.rs"]

@@ -196,7 +196,6 @@ mod tests {
             }};
         }
         stamped!(data, SubmitRequest, [0xd8, 1, 0]);
-        stamped!(data, PublishRequest, [0x70, 0]);
         stamped!(cell, CreateRequest, [0x68, 0]);
         stamped!(cell, ForkRequest, [0x80, 1, 0]);
         stamped!(cell, RestoreRequest, [0x40, 0]);

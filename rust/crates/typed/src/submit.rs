@@ -1387,8 +1387,8 @@ impl Submit {
     /// Whether it carries one operation and nothing besides.
     fn is_alone(&self) -> bool { page::is_alone(self.ops.len(), self.guards.len(), self.alternative.is_some(), self.within.is_some()) }
 
-    pub fn require_wakeup_admission(&self, publication: bool) -> rtdb_value::error::Result<()> {
-        wakeup_lane::require_admission(self.all_ops(), publication)
+    pub fn require_wakeup_admission(&self) -> rtdb_value::error::Result<()> {
+        wakeup_lane::require_admission(self.all_ops())
     }
 
     pub fn procedure_digest(&self) -> Option<Digest> {

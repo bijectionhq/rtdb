@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, renews, submits, Guard, Held};
+use crate::authority_step::{attributed, change, describes, guard, lineage_swap, reads_every_place, renews, requires_turn, submits, Guard, Held};
 use crate::lapse_step::micros_until_lapse;
 use crate::authority_step::{ReadScope, WorkRefusal, after_scope, read_scope, refusal_work};
 use crate::authority_step::{submission_epochs, submit_actor, submit_failure};
@@ -75,11 +75,12 @@ pub(crate) fn no_guard_over_every_place_passes_unnoticed(held: Held)
     assert(out is Refused);
 }
 
-/// A publication part never spans. Where a Submit needs the right to span, a part is refused.
-pub(crate) fn a_part_never_spans(every: bool, at_epoch: bool, held: Held) {
-    let submit = guard(every, at_epoch, held);
-    let part = part_guards(every, at_epoch);
-    assert(part == (submit is Plain));
+/// Neither a ticket nor a fresh reservation passes a writer that supports no dedicated turn.
+pub(crate) fn a_requested_turn_needs_support(ticket: bool, reserve: bool)
+    requires ticket || reserve,
+{
+    let required = requires_turn(ticket, reserve);
+    assert(required);
 }
 
 /// The writer epoch alone describes no table.

@@ -9,7 +9,6 @@
 use vstd::prelude::*;
 
 use crate::protocol::Verb;
-use super::publication_step::Step;
 
 /// A call that opens the writer of its database.
 #[derive(Clone, Copy)]
@@ -18,10 +17,6 @@ use super::publication_step::Step;
 pub(super) enum WriterVerb {
     /// `binds_unit` says that the key is the address of a unit binding that the caller may write.
     Place { binds_unit: bool },
-    AdmitPublicationPart,
-    Publish,
-    PublishPages,
-    Abandon,
     PinFeed,
     ReleaseFeedPin,
     ReadPinRegister,
@@ -79,29 +74,11 @@ pub(super) enum Entry {
     HidesRows,
 }
 
-/// Routing and refusal disclosure must name the same publication operation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is AdmitPublicationPart <==> step is Stage,
-    out is Publish <==> step is Publish,
-    out is Abandon <==> step is Abandon,
-))]
-pub(super) fn publication_verb(step: Step) -> WriterVerb {
-    match step {
-        Step::Stage => WriterVerb::AdmitPublicationPart,
-        Step::Publish => WriterVerb::Publish,
-        Step::Abandon => WriterVerb::Abandon,
-    }
-}
-
 /// The verb whose policy gives the effect of a refusal of `call`.
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns verb_of(call)))]
 pub(super) fn verb_of(call: WriterVerb) -> Verb {
     match call {
         WriterVerb::Place { .. } => Verb::Place,
-        WriterVerb::AdmitPublicationPart => Verb::AdmitPublicationPart,
-        WriterVerb::Publish => Verb::Publish,
-        WriterVerb::PublishPages => Verb::PublishPages,
-        WriterVerb::Abandon => Verb::Abandon,
         WriterVerb::PinFeed => Verb::PinFeed,
         WriterVerb::ReleaseFeedPin => Verb::ReleaseFeedPin,
         WriterVerb::ReadPinRegister => Verb::ReadPinRegister,
@@ -118,8 +95,7 @@ pub(super) fn needs(call: WriterVerb) -> Needs {
     match call {
         WriterVerb::Place { binds_unit } =>
             Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, opens: WriterPurpose::Serving },
-        WriterVerb::AdmitPublicationPart | WriterVerb::Publish | WriterVerb::PublishPages | WriterVerb::Abandon
-        | WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>
+        WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>
             Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving },
         // The pin register lists what every reader of the database holds.
         WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>
@@ -189,15 +165,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_publish_seeks_a_keyed_receipt_across_writers() {
-        for step in [Step::Stage, Step::Publish, Step::Abandon] {
-            let call = publication_verb(step);
-            assert_eq!(needs(call).grant, Grant::Write);
-            assert_eq!(verb_of(call).is_keyed_write(), step == Step::Publish);
-        }
-    }
-
-    #[test]
     fn a_grant_that_hides_rows_opens_only_what_needs_no_whole_database() {
         for named in [None, Some(true)] {
             assert_eq!(enter(true, true, false, named, true), Entry::HidesRows);
@@ -212,8 +179,7 @@ mod tests {
     #[test]
     fn a_writer_call_has_the_verb_of_its_name() {
         for call in [
-            WriterVerb::Place { binds_unit: true }, WriterVerb::AdmitPublicationPart, WriterVerb::Publish, WriterVerb::PublishPages,
-            WriterVerb::Abandon, WriterVerb::PinFeed, WriterVerb::ReleaseFeedPin, WriterVerb::ReadPinRegister, WriterVerb::Handoff,
+            WriterVerb::Place { binds_unit: true }, WriterVerb::PinFeed, WriterVerb::ReleaseFeedPin, WriterVerb::ReadPinRegister, WriterVerb::Handoff,
             WriterVerb::EraseStatus { at_epoch: true }, WriterVerb::RaiseFloor, WriterVerb::SwapFenceLineage,
             WriterVerb::Submit { writes: true },
         ] {

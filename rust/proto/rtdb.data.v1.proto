@@ -34,10 +34,6 @@ import public "data/types.proto";
 //                                       plan at one admitted cut, or one refusal
 //   /rtdb.data.v1.Data/Submit           bidi: SubmitRequest -> SubmitReply, in
 //                                       request order
-//   /rtdb.data.v1.Data/AdmitPublicationPart            unary: AdmitPublicationPartRequest -> AdmitPublicationPartReply
-//   /rtdb.data.v1.Data/Publish          unary: PublishRequest -> SubmitReply
-//   /rtdb.data.v1.Data/PublishPages     server stream: PublishRequest -> PublicationReplyPage
-//   /rtdb.data.v1.Data/Abandon          unary: AbandonRequest -> AbandonReply
 //   /rtdb.data.v1.Data/Changes          bidi: ChangesCommand -> ChangesReply,
 //                                       one typed change feed over a
 //                                       persistent interest index
@@ -126,10 +122,6 @@ service Data {
   rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
-  rpc AdmitPublicationPart(AdmitPublicationPartRequest) returns (AdmitPublicationPartReply);
-  rpc Publish(PublishRequest) returns (SubmitReply);
-  rpc PublishPages(PublishRequest) returns (stream PublicationReplyPage);
-  rpc Abandon(AbandonRequest) returns (AbandonReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
   rpc SealedRead(SealedReadRequest) returns (SealedReadReply);

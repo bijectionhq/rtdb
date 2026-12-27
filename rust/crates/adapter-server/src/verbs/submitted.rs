@@ -6,8 +6,6 @@ use tonic::Status;
 use super::{data, submitted_step::{Answer, Refusal, Told, refusal_answer, refusal_parts, told}};
 use crate::protocol::{SubmitResult, fields, proto::{self, submit_reply::Outcome}, status::{internal_status, open_effect, unrecorded_refusal}};
 
-pub(crate) use super::submitted_step::Ordered;
-
 fn answer(result: &SubmitResult) -> Answer {
     match result {
         SubmitResult::Applied(_) => Answer::Applied,
@@ -19,11 +17,11 @@ fn answer(result: &SubmitResult) -> Answer {
     }
 }
 
-/// The reply to `ordered` of the database whose id is `database`. The caller marks an error as one of an unsettled write.
-pub(crate) fn submit_reply(ordered: Ordered, database: Bytes, result: SubmitResult) -> Result<proto::SubmitReply, Status> {
+/// The reply to a Submit of the database whose id is `database`. The caller marks an error as one of an unsettled write.
+pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<proto::SubmitReply, Status> {
     let (mut refusal_site, mut refusal_evidence) = (None, None);
-    let inconsistent = || internal_status("The writer answered what this order cannot have", open_effect());
-    let outcome = match (told(ordered, answer(&result)), result) {
+    let inconsistent = || internal_status("The writer gave an answer that contradicts itself", open_effect());
+    let outcome = match (told(answer(&result)), result) {
         (Told::Applied, SubmitResult::Applied(applied)) => {
             data::applied(&applied, &database)?;
             Outcome::Applied(applied)
@@ -69,7 +67,7 @@ mod tests {
     use crate::protocol::{RefusalEffect, proto::refusal::{Effect, Reason}};
 
     #[test]
-    fn submit_and_publication_keep_the_refusal_site_and_only_the_chosen_evidence() {
+    fn a_reply_keeps_the_refusal_site_and_only_the_chosen_evidence() {
         let database = Bytes::from_static(&[5; 16]);
         let cut = proto::Cut { database_id: database.clone(), position: Some(12), time_micros: Some(70) };
         let reason = Reason::Unavailable(proto::Empty {});
@@ -78,18 +76,16 @@ mod tests {
             evidence: recorded_at.as_ref().map(|_| proto::RecordedRefusalEvidence::default()),
             recorded_at, reason: reason.clone(), site: Some(site), effect: RefusalEffect::MayHaveApplied, appended_nothing: true,
         };
-        for order in [Ordered::Submit, Ordered::Publication] {
-            for at in [None, Some(cut.clone())] {
-                let reply = submit_reply(order, database.clone(), result(at.clone())).unwrap();
-                assert_eq!(reply.refusal_site, Some(site as i32));
-                assert_eq!(reply.refusal_evidence.is_some(), at.is_some());
-                let Some(Outcome::Refusal(refused)) = reply.outcome else { panic!("expected a refusal") };
-                assert_eq!(refused.reason.as_ref(), Some(&reason));
-                assert_eq!(refused.recorded_cut, at);
-                assert_eq!(refused.appended_nothing, at.is_none());
-                assert_eq!(refused.effect(), if at.is_some() { Effect::NotApplied } else { Effect::MayHaveApplied });
-            }
-            assert!(submit_reply(order, Bytes::from_static(&[6; 16]), result(Some(cut.clone()))).is_err());
+        for at in [None, Some(cut.clone())] {
+            let reply = submit_reply(database.clone(), result(at.clone())).unwrap();
+            assert_eq!(reply.refusal_site, Some(site as i32));
+            assert_eq!(reply.refusal_evidence.is_some(), at.is_some());
+            let Some(Outcome::Refusal(refused)) = reply.outcome else { panic!("expected a refusal") };
+            assert_eq!(refused.reason.as_ref(), Some(&reason));
+            assert_eq!(refused.recorded_cut, at);
+            assert_eq!(refused.appended_nothing, at.is_none());
+            assert_eq!(refused.effect(), if at.is_some() { Effect::NotApplied } else { Effect::MayHaveApplied });
         }
+        assert!(submit_reply(Bytes::from_static(&[6; 16]), result(Some(cut.clone()))).is_err());
     }
 }

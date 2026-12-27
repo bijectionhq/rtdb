@@ -550,14 +550,12 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     let segment = genesis(&signer, 1, Predecessor::Empty);
     let database = DatabaseId(segment.db.db.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
-    let mut sent = proto::PublishRequest {
-        target: Some(proto::PublicationTarget {
-            publication_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
-        }), ..Default::default()
+    let mut sent = proto::SubmitRequest {
+        retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&retry)), ..Default::default()
     };
-    let request = DecisionRequest::publish(&sent).unwrap();
+    let request = DecisionRequest::submit(&sent).unwrap();
     sent.require_keeper_quorum = true;
-    let strict = DecisionRequest::publish(&sent).unwrap();
+    let strict = DecisionRequest::submit(&sent).unwrap();
     let (binding, principal) = (decision::Binding { salt: [4; 32], request: request.digest() }, [3; 32]);
     let signed = decision::commitment(
         &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Refused(decision::RefusalClass::OutsideLate),

@@ -112,10 +112,10 @@ pub(super) fn guard(every: bool, at_epoch: bool, held: Held) -> Guard {
     }
 }
 
-/// Whether a publication part may hold its guards. A part has no spanned guard.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!every || at_epoch)))]
-pub(super) fn part_guards(every: bool, at_epoch: bool) -> bool {
-    !every || at_epoch
+/// A fresh reservation requires the same writer support as exercising an existing ticket.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !ticket && !reserve))]
+pub(super) fn requires_turn(ticket: bool, reserve: bool) -> bool {
+    ticket || reserve
 }
 
 /// Whether a call may describe a table.

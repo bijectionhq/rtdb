@@ -1538,7 +1538,6 @@ The table says what is registered. A run record says what passed.
 | [`publication_step`](../verus/publication_step/area.json) | 15 | 15 | `rust/crates/writer/src/pipeline/writer/publication_step.rs` |
 | [`publication_told`](../verus/publication_told/area.json) | 6 | 8 | `rust/crates/writer/src/pipeline/writer/publication_told.rs` |
 | [`publication_turn`](../verus/publication_turn/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/writer/publication_turn.rs` |
-| [`publication_writer`](../verus/publication_writer/area.json) | 4 | 3 | `rust/crates/adapter-server/src/data/publication_step.rs` |
 | [`publish_run`](../verus/publish_run/area.json) | 4 | 7 | `rust/crates/writer/src/pipeline/writer/publish_run.rs` |
 | [`puncture_cover`](../verus/puncture_cover/area.json) | 14 | 12 | `rust/crates/keys/src/keyrings/ggm/apart.rs`, `rust/crates/keys/src/keyrings/ggm/cut.rs`, `rust/crates/keys/src/keyrings/ggm/path.rs` |
 | [`puncture_run`](../verus/puncture_run/area.json) | 4 | 12 | `rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs` |
@@ -4933,7 +4932,7 @@ Bijection's `ReplyEvidence.Checks` names the functions that a reply is checked w
 | `frame.Computes` | `FrameHeader::commitment` | [reply_inputs](../verus/reply_inputs/area.json) `plain_commitment::of`. |
 | `Verifies` | `FrameOpening::matches_seal`: `sealed_at` | packet_cover: the header names the seal's segment, the position is the one that the frame's place in its batch gives, and `verifies_plain_commitment_with_replication` accepted this commitment there. That path check is Logkeeper's. |
 | `decisionOf` | `FrameHeader::decision_digest` | [header_commitment](../verus/header_commitment/area.json) `commitment::decision`. |
-| `request`, `receipt` | `submit_digest` and `publish_digest`, `receipt_key` | reply_inputs `domain_hash::of` and `receipt::derived`. |
+| `request`, `receipt` | `submit_digest`, `receipt_key` | reply_inputs `domain_hash::of` and `receipt::derived`. |
 | `decision`, `Commits` | `submit::decision::commitment` | [decision_encoding](../verus/decision_encoding/area.json) `layout::commitment` hashes exactly `statement`. |
 
 Production is stricter than `Opened`. `open_at_cut` also requires that the frame's own version, time and database are the cut that the reply states.

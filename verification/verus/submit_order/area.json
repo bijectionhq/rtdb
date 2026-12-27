@@ -4,8 +4,7 @@
     "rust/crates/typed/src/judge.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/typed/src/submit/envelope.rs",
-    "rust/crates/typed/src/submit/ordinal.rs",
-    "rust/crates/adapter-api/src/typed/publication.rs"
+    "rust/crates/typed/src/submit/ordinal.rs"
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {

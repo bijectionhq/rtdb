@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by their production callers.
 
-use crate::{maintenance_step, read_step, request_step, restore_step, route_feed_step, transition_step};
+use crate::{maintenance_step, read_step, restore_step, route_feed_step, transition_step};
 use vstd::prelude::*;
 
 verus! {
@@ -19,15 +19,6 @@ fn a_resolution_belongs_to_its_ledger(same_member: bool, same_ledger: bool, befo
     let control = transition_step::after_control(same_member, before, after);
     assert(owns <==> (!(control is Reject) && same_ledger));
     assert(owns && before != after ==> control is Observe);
-}
-
-/// Two labels that differ keep the digests of the two kinds of request in two domains.
-proof fn the_kinds_of_request_have_their_own_domains(submit: Seq<u8>, publish: Seq<u8>)
-    requires submit != publish,
-    ensures
-        request_step::domain_of(request_step::WriteKind::Submit, submit, publish)
-            != request_step::domain_of(request_step::WriteKind::Publish, submit, publish),
-{
 }
 
 /// M59. Writing the cursor preserves the cell and pool checked by Cursor::open and the entire resume point.

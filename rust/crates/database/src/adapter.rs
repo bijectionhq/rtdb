@@ -2,12 +2,10 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_erasure::settlement::{CommittedErase, ErasureRecords, KeptErase, RetiredErase};
 use rtdb_log::sealed_frame::SealedFrame;
-use rtdb_tx::publication::{Part, PartKey, PublicationId};
-use rtdb_typed::{held_losses::HeldLosses, submit::HistoryWindow};
+use rtdb_typed::held_losses::HeldLosses;
 use rtdb_value::{hash::Digest, scope::DecisionScope};
 use rtdb_tx::adapter::AdapterSubmitOptions;
 use rtdb_tx::transact::Receipt;
-use rtdb_writer::publication::{PublicationAdmission, StagedPart};
 
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::TimedCut as Cut},
@@ -179,31 +177,6 @@ impl DatabaseHandle {
 
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.writes.adapter_handoff(from_epoch).await
-    }
-
-    pub(crate) async fn stage_publication(
-        &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
-        visibility: rtdb_value::scope::DecisionScope,
-    ) -> Result<StagedPart> {
-        self.writes.stage_publication_part(admission, id, key, expected, part, visibility).await
-    }
-
-    pub(crate) async fn publish_publication(
-        &self, admission: PublicationAdmission, requirement: rtdb_history::commit_proof::CommitRequirement,
-        id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
-        visibility: DecisionScope, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
-        generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
-    ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
-        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, requirement, id, manifest, terminal.cloned(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await?;
-        Ok((adapter_answer(receipt), seal))
-    }
-
-    pub(crate) async fn abandon_publication(
-        &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest,
-    ) -> Result<u64> {
-        self.writes.abandon_publication(admission, id, manifest).await
     }
 
     /// The recorded answer of the submit `principal` sent under `retry_key`, with its frame. It states what was decided and

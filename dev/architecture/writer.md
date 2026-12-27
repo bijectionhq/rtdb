@@ -453,7 +453,7 @@ The writer also reads affected counts because a scalar count records neither the
 It fetches missing first-round keys, reads affected keys when a whole table changes or catalog changes invalidate their selection, and reads all keys after a generation change or an expired overlay window.
 A write landing a row that carries units reads each unit's erased-unit marker among its first-round keys (`transact::state::read_keys`, `source_read_keys`), so an erase by unit staged since the snapshot touches it and the on-actor decision refuses the write `Erased{unit}` alone ([transaction.md](transaction.md)).
 Each write keeps its own receipt; a typed submit's Exact seal is the original seal of the batch holding its frame, and its reply carries that frame's inclusion proof (`rtdb.data.v1.Applied.frame`, a `FrameEvidence`).
-The receipt's version on the database line is `rtdb.data.v1.Cut.position` in recorded Submit and Publish outcomes, including the canonical reply reconstructed from PublishPages.
+The receipt's version on the database line is `rtdb.data.v1.Cut.position` in recorded outcomes.
 Replayed outcomes retain the version of the original decision.
 With `SubmitRequest.report_work`, a Submit refusal can carry one `Refusal.work` entry with its `QueryWork.submit` counters.
 The attempt counts the receipt lookups, witness checks, guard judgments and mutation judgments it reaches, including repeated judgments.
@@ -699,8 +699,7 @@ A recovery that goes on failing is told: `recovery/lasting.rs` counts `rtdb_reco
 
 ### Staged publication
 
-Hosted Stage, Publish and Abandon carry one decoded target through routing, writer binding and the reply.
-Stage lowers the part under the same transaction envelope as Submit.
+No RPC reaches Stage, Publish or Abandon any more. The queue and the directory below stand until [their own cut](bijection-boundary-endgame.md#one-submit-for-every-batch).
 `rtdb_writer::publication::Directory` prepares an immutable staging root with keyed part references, unit custody and a stock balance.
 A Stage compares the expected digest at the named placement cell range and part name under its authenticated publication key.
 The directory charges the canonical part address, body and retained metadata, admitting only the increase against available staging stock.
@@ -712,11 +711,9 @@ It leaves the row cut at the preceding transaction.
 The catalog checkpoint retains the directory reference and the balance across log trim.
 A fork starts without the parent's pending publications, and restore drops the pending directory of the restored database.
 A terminal decision requires the exact manifest and orders the parts by their placement cell span and name.
-`PublishRequest.terminal` supplies one optional final part through the ordinary transaction-part envelope.
+Publish takes one optional final part.
 Its guards and selected mutations, including an erase, join the same decision as the staged parts.
 The receipt binds the final part so retrying the same publication key with a different part conflicts.
-The `PublishPages` commitment binds its canonical reply and the SHA-256 digest of the complete protobuf Publish request.
-The request digest covers the terminal part and seal kind even when another caller already published the same manifest.
 `rtdb_tx::publication::PartKey.cell` holds a `PartCell` covering the rows of either arm and of condition adds.
 The R57 placement map resolves those cells to their current owners for handoff and Xact.
 The home cell is explicit and unsplit.

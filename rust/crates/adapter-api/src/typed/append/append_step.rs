@@ -50,31 +50,12 @@ pub(super) fn charge_row(
     if total <= append_limit as usize { Some(total) } else { None }
 }
 
-/// A first leased part reserves a replacement digest with its protobuf tag and length.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out as int == charged(encoded as int + (if leased && !replaces { 34int } else { 0int })),
-))]
-pub(super) fn stage_bytes(encoded: usize, leased: bool, replaces: bool) -> usize {
-    if leased && !replaces { encoded.saturating_add(34) } else { encoded }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (attached <= reserved),
 ))]
 // lean-link: submit_order = RTDB.Transaction.Submission.leaseCovers
 pub(super) fn lease_fits(attached: usize, reserved: usize) -> bool {
     attached <= reserved
-}
-
-/// A manifest includes the full lease reservation and eight bytes of framing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> charged(encoded as int + lease as int + 8) <= limit,
-        out matches Some(bytes) ==> bytes as int == charged(encoded as int + lease as int + 8),
-))]
-pub(super) fn publication_bytes(encoded: usize, lease: usize, limit: u32) -> Option<usize> {
-    let bytes = encoded.saturating_add(lease).saturating_add(8);
-    if bytes <= limit as usize { Some(bytes) } else { None }
 }
 
 /// Measure the stable request without this attempt's lease, epoch, basis and blinding.
@@ -235,14 +216,6 @@ pub(super) fn record_counts(
     let guards = guards.saturating_add(assertions).saturating_add(observed).saturating_add(claims).saturating_add(globals);
     let writes = primary.saturating_add(edits).saturating_add(fallback);
     (guards, writes.saturating_sub(observed))
-}
-
-/// A staged fragment may carry edits for a condition sent in another part.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (staged && fallback > 0),
-))]
-pub(super) fn conditionless(staged: bool, fallback: usize) -> bool {
-    staged && fallback != 0
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

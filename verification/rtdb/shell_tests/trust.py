@@ -419,16 +419,6 @@ class TrustShellTests(ShellCase):
              "let all_labels = self.labels_on(database) == &LabelCoverage::All;", "let all_labels = true;"),
             ("erase status and floor raising select different authorities and seats",
              "verb: WriterVerb::RaiseFloor,", "verb: WriterVerb::EraseStatus { at_epoch: true },"),
-            ("public staging and publication reject erasing branches before storage dispatch",
-             "let erases = part.carries_erasure();", "let erases = false;"),
-            ("public staging and publication reject erasing branches before storage dispatch",
-             "(part, erases)", "(part, false)"),
-            ("a staged part and the terminal part of a publication ask the rights of a typed write of them",
-             "reads: part.is_some_and(Part::reads_rows)", "reads: false"),
-            ("a staged part and the terminal part of a publication ask the rights of a typed write of them",
-             "part_rights(terminal.as_ref()), tag)", "part_rights(None), tag)"),
-            ("a staged part and the terminal part of a publication ask the rights of a typed write of them",
-             "id, key, expected, part, visibility, &self.cancellation,", "id, key, expected, part, DecisionScope::unrestricted(), &self.cancellation,"),
             ("native ordering rechecks erasure and other writes on the bound attachment",
              "authorize_principal(ports.principal, ports.database, needed, ports.node.now())?))",
              "authorize_principal(ports.principal, ports.database, RightSet::only(Right::Write), ports.node.now())?))"),
@@ -893,7 +883,7 @@ class TrustShellTests(ShellCase):
             ("a receipt key comes from the retry key's own derivation",
              'submit\\0", principal)', 'submit\\0", &[0; 32])'),
             ("a request digest hashes the whole encoded request under its domain",
-             "domain_hash::of(domain, ", "domain_hash::of(SUBMIT, "),
+             "&signed.encode_to_vec()", "&request.database_id"),
         ):
             self.check_rejected_replacements("receipt-namespace-encoding", law, original, (mutant,))
 

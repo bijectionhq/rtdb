@@ -405,7 +405,7 @@ impl GuardedWrite {
 
     pub(crate) fn require_wakeup_admission(&self) -> Result<()> {
         if let Some(adapter) = &self.adapter {
-            adapter.submit.require_wakeup_admission(adapter.publication_manifest.is_some())?;
+            adapter.submit.require_wakeup_admission()?;
         }
         Ok(())
     }

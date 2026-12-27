@@ -16,11 +16,8 @@ use crate::data::v1 as proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod request_step;
-use request_step::WriteKind;
 
 const SUBMIT: &[u8] = b"rtdb/request/submit/v1\0";
-const PUBLISH: &[u8] = b"rtdb/request/publish/v1\0";
-const _: () = assert!(rtdb_value::framing::apart(SUBMIT, PUBLISH));
 
 /// What the caller must keep to verify one recorded reply. The attempt chooses its proof requirement
 /// independently of the signed digest, so dropping a request flag cannot downgrade the caller's check.
@@ -35,12 +32,6 @@ impl DecisionRequest {
     pub fn submit(request: &proto::SubmitRequest) -> Result<Self> {
         let key = signed_key(request.retry_identity.as_ref())?;
         Ok(Self::detached(submit_digest(request), key, request.require_keeper_quorum))
-    }
-
-    pub fn publish(request: &proto::PublishRequest) -> Result<Self> {
-        let identity = request.target.as_ref().map(|target| target.publication_identity.as_ref());
-        let key = signed_key(request_step::target_identity(identity))?;
-        Ok(Self::detached(publish_digest(request), key, request.require_keeper_quorum))
     }
 
     /// Reconstruct the expectation from the caller's retained inputs, never from the reply.
@@ -58,7 +49,7 @@ fn signed_key(wire: Option<&proto::RetryKey>) -> Result<RetryIdentity> {
 
 /// The digest of a Submit request, without its attempt fields.
 pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
-    of(WriteKind::Submit, &proto::SubmitRequest {
+    let signed = proto::SubmitRequest {
         database_id: request.database_id.clone(),
         guards: request.guards.clone(),
         mutations: request.mutations.clone(),
@@ -83,36 +74,8 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         generation_lease: request_step::unsigned_lease().into(),
         require_keeper_quorum: request_step::unsigned_flag(),
         expect_epochs: Default::default(),
-    })
-}
-
-/// The digest of a Publish request, without its attempt fields. The manifest binds every staged part.
-pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
-    of(WriteKind::Publish, &proto::PublishRequest {
-        target: request.target.as_ref().map(|target| proto::PublicationTarget {
-            database_id: target.database_id.clone(),
-            incarnation: target.incarnation.clone(),
-            publication_identity: target.publication_identity.clone(),
-            database: Default::default(),
-            bound: Default::default(),
-        }),
-        manifest: request.manifest.clone(),
-        within: request.within,
-        terminal: request.terminal.clone(),
-        expect_global: request.expect_global.clone(),
-        conditions: request.conditions,
-        custody_edep: request.custody_edep,
-        client_admission_tag: request.client_admission_tag.clone(),
-        dedicated_turn: Default::default(),
-        reserve_dedicated_turn_before_micros: Default::default(),
-        generation_lease: request_step::unsigned_lease().into(),
-        require_keeper_quorum: request_step::unsigned_flag(),
-    })
-}
-
-fn of(kind: WriteKind, request: &impl Message) -> Digest {
-    let domain = request_step::domain(kind, SUBMIT, PUBLISH);
-    rtdb_value::domain_hash::of(domain, &request.encode_to_vec())
+    };
+    rtdb_value::domain_hash::of(SUBMIT, &signed.encode_to_vec())
 }
 
 #[cfg(test)]
@@ -166,47 +129,5 @@ mod tests {
             write(&mut other);
             assert!(seen.insert(submit_digest(&other)));
         }
-    }
-
-    #[test]
-    fn a_publish_digest_changes_with_the_write_and_not_with_the_attempt() {
-        let request = proto::PublishRequest {
-            target: Some(proto::PublicationTarget {
-                database: "app".into(), bound: Some(proto::publication_target::Bound::WriterEpoch(2)), database_id: Bytes::from_static(&[1; 16]), incarnation: Some(proto::publication_target::Incarnation::of(None)), ..Default::default()
-            }),
-            manifest: Bytes::from_static(&[2; 32]), within: Some(proto::HistoryWindow::open()), ..Default::default()
-        };
-        let digest = publish_digest(&request);
-        let attempts: [fn(&mut proto::PublishRequest); 6] = [
-            |request| request.target.as_mut().unwrap().database = "renamed".into(),
-            |request| request.target.as_mut().unwrap().bound = Some(proto::publication_target::Bound::WriterEpoch(3)),
-            |request| request.dedicated_turn = Some(Default::default()),
-            |request| request.reserve_dedicated_turn_before_micros = Some(4),
-            |request| request.require_keeper_quorum = true,
-            |request| request.generation_lease = Bytes::from_static(b"lease"),
-        ];
-        for attempt in attempts {
-            let mut retried = request.clone();
-            attempt(&mut retried);
-            assert_eq!(publish_digest(&retried), digest);
-        }
-        let writes: [fn(&mut proto::PublishRequest); 9] = [
-            |request| request.target.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]),
-            |request| request.target.as_mut().unwrap().incarnation = Some(proto::publication_target::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
-            |request| request.target.as_mut().unwrap().publication_identity = Some(Default::default()),
-            |request| request.manifest = Bytes::from_static(&[3; 32]),
-            |request| request.within = Some(Default::default()),
-            |request| request.terminal = Some(Default::default()),
-            |request| request.expect_global.push(Default::default()),
-            |request| request.custody_edep = Some(1),
-            |request| request.client_admission_tag = Some(Default::default()),
-        ];
-        let mut seen = std::collections::BTreeSet::from([digest]);
-        for write in writes {
-            let mut other = request.clone();
-            write(&mut other);
-            assert!(seen.insert(publish_digest(&other)));
-        }
-        assert_ne!(submit_digest(&Default::default()), publish_digest(&Default::default()));
     }
 }

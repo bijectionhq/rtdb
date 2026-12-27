@@ -7,14 +7,6 @@
       "require": {
         "Stage leaves the ordered attempt to use the writer handle's bounded binding park": "(?s)pub async fn stage_publication_part.*?call_keyed\\(\\|reply\\| AfterCutControl::StagePart \\{[^}]*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.reorder\\(&mut reordering, &mut applied, error\\)\\.await\\?;"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter/publication.rs"
-      ],
-      "require": {
-        "Stage uses BindingClosed only for the settled ordinal carried by the ordered decision": "(?s)fn stage_refusal.*?if let Some\\(location\\) = rtdb_tx::errors::staged_binding_location\\(&error\\)\\s*&& let Some\\(binding\\) = bindings\\.get\\(&location\\).*?Reason::BindingClosed.*?mutation_ordinal: Some\\(location\\.mutation_ordinal\\),\\s*binding_ref_index: Some\\(location\\.binding_ref_index\\),\\s*binding_ref: Some\\(rtdb_adapter_api::typed::append::binding_ref_to_wire\\(binding\\)\\).*?let bindings = part\\.stage_binding_refs\\(\\).*?await\\.map_err\\(\\|error\\| stage_refusal\\(error, &bindings\\)\\)\\?"
-      }
     }
   ]
 }

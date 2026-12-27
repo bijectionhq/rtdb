@@ -141,9 +141,11 @@ The hosted client owns its connections, the second copy of a slow exact read, th
 
 `Submit` admits 8192 guards, 8192 mutations and 8 MiB in one request, in place of 2048, 2048 and 4 MiB, and `Capabilities.append_envelope` says so.
 The embedded database has the same limits. It had none for a batch above the former ones, so it now refuses a batch above the new ones, and answer recipes of more than 4 MiB together.
-The erases of one batch, a batch with `expect_epochs` and one part of a staged publication keep the former limits.
-A caller that staged a batch only for its size sends it with `Submit`.
-`AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are unchanged, and go once no caller stages.
+The erases of one batch and a batch with `expect_epochs` keep the former limits.
+A caller that staged a batch sends it with `Submit`.
+`AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are gone from `rtdb.data.v1.Data`, with their messages, `rtdb_adapter_api::typed::publication`, `rtdb_adapter_api::evidence::publication` and the methods of the database facade. A call of one is refused as unimplemented.
+A batch above the limits becomes two, each with a key of its own.
+`Submit` takes a `Repartition` of a reaction, which only a Publish could carry before.
 A batch at the limit takes about 256 MiB of the node's execution memory while it is decided.
 
 === A family's erasure fence is stored under new keys

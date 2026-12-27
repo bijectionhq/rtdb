@@ -119,12 +119,12 @@ pub(crate) fn a_keyed_write_is_a_change(verb: Verb) {
     assert(keyed ==> changes);
 }
 
-/// Before hand-off, only the two publications, a Submit and an order leave open whether an attempt applied.
+/// Before hand-off, only a Submit and an order leave open whether an attempt applied.
 pub(crate) fn before_handoff_only_a_keyed_write_or_an_order_is_open(verb: Verb, unknown: bool) {
     let open = order_is_open(verb, false);
     let effect = write_behind(false, open, is_keyed_write(verb), is_mutating(verb), false, unknown).effect();
     assert((effect is MayHaveApplied)
-        == (verb is Submit || verb is Publish || verb is PublishPages || work(verb) is ChangesByOrder));
+        == (verb is Submit || work(verb) is ChangesByOrder));
 }
 
 /// A verb that changes state never answers an unknown outcome as NOT_APPLIED.

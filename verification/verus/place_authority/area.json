@@ -1,5 +1,5 @@
 {
-  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. A publication part never spans, and the writer epoch alone describes no table. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source. A submission without Write only erases, and a client tag is recorded beside a grant or refused. A renewed credential of a feed names the same epoch and caller and gains no place, and the authority of an interest has lapsed exactly when the wait for its end is over. A page leaves only while the account of its caller holds, and only an account that nobody could judge is asked for again, within the patience of its caller.",
+  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. The writer epoch alone describes no table. A dedicated turn, asked for or exercised, needs a writer that supports it. A change runs only under a verb that changes, and a lineage swap also needs Write over every label. Both need a permit that only these functions make. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source. A submission without Write only erases, and a client tag is recorded beside a grant or refused. A renewed credential of a feed names the same epoch and caller and gains no place, and the authority of an interest has lapsed exactly when the wait for its end is over. A page leaves only while the account of its caller holds, and only an account that nobody could judge is asked for again, within the patience of its caller.",
   "caller_sources": [
     "rust/crates/adapter-server/src/data/adapter.rs",
     "rust/crates/adapter-server/src/data/adapter/change_feed.rs",
@@ -18,14 +18,14 @@
     "proof::laws::scope_takes_precedence": "verification/verus/place_authority/laws.rs",
     "proof::laws::no_denied_work": "verification/verus/place_authority/laws.rs",
     "proof::authority_step::guard": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
-    "proof::authority_step::part_guards": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::authority_step::describes": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::authority_step::change": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::authority_step::lineage_swap": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
     "proof::laws::a_hidden_row_hides_every_place": "verification/verus/place_authority/laws.rs",
     "proof::laws::a_spanned_guard_needs_all_its_rights": "verification/verus/place_authority/laws.rs",
     "proof::laws::no_guard_over_every_place_passes_unnoticed": "verification/verus/place_authority/laws.rs",
-    "proof::laws::a_part_never_spans": "verification/verus/place_authority/laws.rs",
+    "proof::authority_step::requires_turn": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::laws::a_requested_turn_needs_support": "verification/verus/place_authority/laws.rs",
     "proof::laws::an_epoch_alone_describes_nothing": "verification/verus/place_authority/laws.rs",
     "proof::laws::a_swap_needs_a_change_and_every_label": "verification/verus/place_authority/laws.rs",
     "proof::authority_step::submits": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
@@ -49,6 +49,40 @@
     "proof::laws::a_renewal_gains_nothing": "verification/verus/place_authority/laws.rs"
   },
   "controls": {
+    "unreserved_turn": {
+      "defect": "Requests a reservation without requiring turn support.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    ticket || reserve\n",
+          "replace": "    ticket\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "requires_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unused_ticket": {
+      "defect": "Uses a dedicated ticket without requiring turn support.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    ticket || reserve\n",
+          "replace": "    reserve\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "requires_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fence_actor_absent": {
       "defect": "A fence-writing submit without a stable identity is ordered.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter/authority_step.rs","find":"None => Err(MissingActor),","replace":"None => Ok(None),"}],
@@ -204,23 +238,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
           "function": "attributed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "part_guards_inverts_every": {
-      "defect": "`part_guards` takes `!every` without its negation.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
-          "find": "!every || at_epoch\n}",
-          "replace": "every || at_epoch\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
-          "function": "part_guards",
           "category": "postcondition not satisfied"
         }
       ]

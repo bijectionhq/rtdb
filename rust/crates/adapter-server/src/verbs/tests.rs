@@ -1,5 +1,5 @@
 use proto::handoff_request::Predecessor;
-use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode};
+use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use crate::protocol::interests::SealedInterests;
 use rtdb_value::scope::ScopeFilter;
 use std::sync::{
@@ -2517,7 +2517,6 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     request.conditions = 1;
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
-    assert!(append::framing(&request, request.encoded_len(), AppendMode::PublicationPart).is_ok());
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide; 3] })),
         on_false: Vec::new(),
@@ -2547,7 +2546,6 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     assert!(wire > rtdb_typed::submit::SUBMIT_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
-    assert!(matches!(append::framing(&request, wire, AppendMode::PublicationPart), Err(AppendEnvelopeError::EnvelopeExceeded)));
 
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup {
@@ -2617,13 +2615,13 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
 
     request.mutations = vec![app_items_put(0); 2];
     assert!(lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok(), "the request and two charges fit");
-    let usage = append::measure(&request, request.encoded_len(), AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
+    let usage = append::measure(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
     assert_eq!((usage.guards, usage.mutations), (0, 2));
     assert!(usage.bytes >= request.encoded_len() + (2 << 20));
 
     request.mutations = vec![app_items_put(0); 7];
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize, "the wire bytes alone fit");
-    assert!(matches!(append::measure(&request, request.encoded_len(), AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
+    assert!(matches!(append::measure(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(AppendEnvelopeError::EnvelopeExceeded)));
     assert!(matches!(
         lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
@@ -2639,27 +2637,6 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
         lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(DataSubmitError::EnvelopeExceeded)
     ), "both arms are charged");
-}
-
-#[test]
-fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
-    use crate::protocol::{DataSubmitError, lower_publication_part};
-
-    let mut request = submit_with_rows(&[1 << 20]);
-    request.mutations = vec![app_items_put(0)];
-    request.alternative = Some(proto::Alternative {
-        condition: None,
-        on_false: vec![app_items_put(0)],
-    });
-    let bytes = request.encoded_len();
-    assert!(crate::protocol::submit(&request, bytes).is_err());
-    assert!(lower_publication_part(&request, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
-
-    request.alternative.as_mut().unwrap().on_false.push(app_items_put(0));
-    assert!(matches!(
-        lower_publication_part(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
-        Err(DataSubmitError::EnvelopeExceeded)
-    ));
 }
 
 #[test]
@@ -2693,7 +2670,7 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
         reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
         recorded_cut: None,
         effect, ..
-    })) if effect == proto::refusal::Effect::MayHaveApplied as i32), "Publish may already have ordered this key");
+    })) if effect == proto::refusal::Effect::MayHaveApplied as i32), "an earlier call may already have ordered this key");
     let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Validated(_))));
     assert_eq!(backend.started_times(), vec![53]);
@@ -4607,7 +4584,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     }
 
     let status = status_from_anomaly(stale, RefusalEffect::NotApplied);
-    for converted in [status.clone(), status_after_handoff(Verb::Publish, status)] {
+    for converted in [status.clone(), status_after_handoff(Verb::Submit, status)] {
         let refusal = decode_status_refusal(&converted).unwrap();
         assert_eq!(refusal.effect(), Effect::MayHaveApplied);
         assert_eq!(refusal.reason, Some(undone.clone()));

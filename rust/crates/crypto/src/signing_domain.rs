@@ -32,7 +32,6 @@ signing_domains! {
     RaisedFloor = "rtdb.data.v1/raised-floor/v1",
     RetainedFloor = "rtdb.data.v1/retained-floor/v1",
     MemberRead = "rtdb.data.v1/member-read/v2",
-    PublicationReply = "rtdb.data.v1/publication-reply/v1",
     PurgeReceipt = "rtdb.data.v1/purge-receipt/v1",
     ReadSelection = "rtdb.data.v1/read-selection/v1",
     RecoveryCertificateRead = "rtdb.data.v1/recovery-certificate-read/v2",

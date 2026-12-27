@@ -1,9 +1,8 @@
 {
-  "summary": "What the reply to a Submit or a Publish says for each answer of the writer. A change that stands is never told as refused, a refusal is never told as a change, only a refusal with a cut in the log is told as recorded, and an answer that the order cannot have is told as unknown. Both orders preserve refusal details and select the original cut or exchange. The protobuf projection and database checks in verbs::submitted remain reviewed shell obligations.",
+  "summary": "What the reply to a Submit says for each answer of the writer. A change that stands is never told as refused, a refusal is never told as a change, and only a refusal with a cut in the log is told as recorded. The reply preserves the refusal details and selects the original cut or exchange. The protobuf projection and database checks in verbs::submitted remain reviewed shell obligations.",
   "caller_sources": [
     "rust/crates/adapter-server/src/verbs.rs",
-    "rust/crates/adapter-server/src/verbs/submitted.rs",
-    "rust/crates/adapter-server/src/data/adapter/publication.rs"
+    "rust/crates/adapter-server/src/verbs/submitted.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -18,7 +17,6 @@
     "proof::laws::mismatched_source_is_never_released": "verification/verus/submit_told/laws.rs",
     "proof::laws::a_change_that_stands_is_never_told_as_refused": "verification/verus/submit_told/laws.rs",
     "proof::laws::a_refusal_is_told_as_itself": "verification/verus/submit_told/laws.rs",
-    "proof::laws::only_what_an_order_cannot_have_is_unknown": "verification/verus/submit_told/laws.rs",
     "proof::laws::a_write_of_fences_alone_is_no_commit": "verification/verus/submit_told/laws.rs"
   },
   "controls": {
@@ -37,13 +35,13 @@
       "mutate": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","find":"(Told::RecordedRefusal, None) | (Told::Refusal, Some(_)) => None,","replace":"(Told::RecordedRefusal, None) => Some((Refusal::Unrecorded(exchange), details)), (Told::Refusal, Some(_)) => None,"}],
       "expect": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","function":"refusal_parts","category":"postcondition not satisfied"}]
     },
-    "a_late_erase_of_a_publication_is_told_as_refused": {
-      "defect": "A publication answered with a late erase is told as refused although it may stand.",
+    "fences_alone_pass_for_a_commit": {
+      "defect": "A write that appended nothing is told as applied.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
-          "find": "        (Answer::FenceNoop | Answer::ErasedLate, Ordered::Publication) => Told::Unknown,",
-          "replace": "        (Answer::FenceNoop | Answer::ErasedLate, Ordered::Publication) => Told::Refusal,"
+          "find": "Answer::FenceNoop => Told::Fences,",
+          "replace": "Answer::FenceNoop => Told::Applied,"
         }
       ],
       "expect": [
@@ -59,8 +57,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
-          "find": "(Answer::Refused, _) => Told::Refusal,",
-          "replace": "(Answer::Refused, _) => Told::RecordedRefusal,"
+          "find": "Answer::Refused => Told::Refusal,",
+          "replace": "Answer::Refused => Told::RecordedRefusal,"
         }
       ],
       "expect": [
@@ -76,25 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
-          "find": "(Answer::AnswerErased, _) => Told::AnswerErased,",
-          "replace": "(Answer::AnswerErased, _) => Told::Refusal,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
-          "function": "told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_publication_passes_fences_for_a_commit": {
-      "defect": "A publication that appended nothing is told as applied.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
-          "find": "        (Answer::Applied, _) => Told::Applied,",
-          "replace": "        (Answer::Applied, _) | (Answer::FenceNoop, Ordered::Publication) => Told::Applied,"
+          "find": "Answer::AnswerErased => Told::AnswerErased,",
+          "replace": "Answer::AnswerErased => Told::Refusal,"
         }
       ],
       "expect": [
@@ -123,11 +104,6 @@
         {
           "file": "verification/verus/submit_told/laws.rs",
           "function": "a_refusal_is_told_as_itself",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/submit_told/laws.rs",
-          "function": "only_what_an_order_cannot_have_is_unknown",
           "category": "assertion failed"
         },
         {

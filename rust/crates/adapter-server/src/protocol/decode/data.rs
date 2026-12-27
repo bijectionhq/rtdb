@@ -28,7 +28,7 @@ use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, requi
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, judge};
 use crate::protocol::Verb;
-use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, decode_status_refusal, internal_status, limit_exceeded_status, status_from_anomaly, status_from_external, unappended_write_status, unsupported_status};
+use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, decode_status_refusal, internal_status, limit_exceeded_status, status_from_anomaly, status_from_external, unsupported_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -249,40 +249,6 @@ impl<Request: Name + Default> Decoder for CheckedRequestDecoder<Request> {
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
         decode_checked_request(frame.copy_to_bytes(frame.remaining()), &self.1).map(Some)
-    }
-}
-
-/// [`CheckedRequestCodec`] for a unary write under a retry key. A request refused here never reaches the writer that
-/// compares its key's receipt, and another build may have admitted and applied the same bytes.
-pub struct KeyedRequestCodec<Reply, Request>(CheckedRequestCodec<Reply, Request>);
-
-impl<Reply, Request> Default for KeyedRequestCodec<Reply, Request> {
-    fn default() -> Self { Self(CheckedRequestCodec::default()) }
-}
-
-impl<Reply, Request> Charging for KeyedRequestCodec<Reply, Request> {
-    fn charging(self, memory: DecodeMemory) -> Self { Self(self.0.charging(memory)) }
-}
-
-impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for KeyedRequestCodec<Reply, Request> {
-    type Encode = Reply;
-    type Decode = Request;
-    type Encoder = ProstEncoder<Reply>;
-    type Decoder = KeyedRequestDecoder<Request>;
-
-    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
-
-    fn decoder(&mut self) -> Self::Decoder { KeyedRequestDecoder(self.0.decoder()) }
-}
-
-pub struct KeyedRequestDecoder<Request>(CheckedRequestDecoder<Request>);
-
-impl<Request: Name + Default> Decoder for KeyedRequestDecoder<Request> {
-    type Item = Request;
-    type Error = Status;
-
-    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
-        self.0.decode(frame).map_err(unappended_write_status)
     }
 }
 
@@ -1210,15 +1176,9 @@ mod tests {
     }
 
     #[test]
-    fn retired_generation_attachment_refuses_all_write_carriers() {
+    fn retired_generation_attachment_refuses_a_submit() {
         for tags in [&[5, 3][..], &[5, 22, 1], &[6, 3, 3], &[6, 3, 22, 1]] {
             assert_retired_generation_attachment_is_refused::<proto::SubmitRequest>(tags);
-        }
-        for tags in [&[5, 2, 3][..], &[5, 3, 3, 22, 1]] {
-            assert_retired_generation_attachment_is_refused::<proto::AdmitPublicationPartRequest>(tags);
-        }
-        for tags in [&[6, 2, 22, 1][..], &[6, 3, 3, 3]] {
-            assert_retired_generation_attachment_is_refused::<proto::PublishRequest>(tags);
         }
     }
 
@@ -1248,15 +1208,9 @@ mod tests {
     }
 
     #[test]
-    fn retired_custody_fields_refuse_all_write_carriers() {
+    fn retired_custody_fields_refuse_a_submit() {
         for tags in [&[24][..], &[25], &[26], &[5, 23], &[6, 3, 23], &[5, 1, 7, 2], &[6, 3, 1, 7, 3]] {
             assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
-        }
-        for tags in [&[5, 7][..], &[5, 2, 23], &[5, 3, 3, 1, 7, 3]] {
-            assert_retired_field_is_refused::<proto::AdmitPublicationPartRequest>(tags);
-        }
-        for tags in [&[6, 7][..], &[12], &[13], &[6, 3, 3, 23], &[6, 2, 1, 7, 2]] {
-            assert_retired_field_is_refused::<proto::PublishRequest>(tags);
         }
     }
 
@@ -1267,12 +1221,6 @@ mod tests {
             &[5, 1, 3, 20, 6, 4], &[6, 3, 10, 2, 3, 20, 6, 5],
         ] {
             assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
-        }
-        for tags in [&[6][..], &[7], &[5, 2, 19, 7], &[5, 3, 5], &[5, 2, 10, 2, 3, 20, 6, 4]] {
-            assert_retired_field_is_refused::<proto::AdmitPublicationPartRequest>(tags);
-        }
-        for tags in [&[5][..], &[7], &[9], &[10], &[6, 3, 3, 19, 7], &[6, 3, 5], &[6, 2, 1, 3, 20, 6, 5]] {
-            assert_retired_field_is_refused::<proto::PublishRequest>(tags);
         }
     }
 

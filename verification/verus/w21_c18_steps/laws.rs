@@ -1,18 +1,9 @@
 //! Composition laws for admitted evidence, bounds and restore precedence.
 
-use crate::{cut_step, literals_step, open_basis_step, open_step, publication_step, register_access_step, seal_step};
+use crate::{cut_step, literals_step, open_basis_step, open_step, register_access_step, seal_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A seal for a different activation cannot answer, even with an identical commitment.
-fn publication_binds_the_selected_slot(signed: u64, selected: u64, digest: [u8; 32], expected: &[u8; 32]) {
-    let admitted = match publication_step::at_activation(signed, selected, digest) {
-        Some(carried) => publication_step::binds_digest(carried.as_slice(), expected),
-        None => false,
-    };
-    assert(admitted <==> signed == selected && digest@ == expected@);
-}
 
 fn generation_at_a_retained_cut(asked: u64, position: u64, marker: u64, version: u64) -> (out: bool)
     ensures out <==> (position == asked && marker <= asked && version <= asked),
@@ -28,12 +19,6 @@ proof fn a_frame_needs_a_seal(sealed: bool)
 
 proof fn the_writer_and_reader_agree_on_seal_arity()
     ensures seal_step::seal_shape(seal_step::seal_width()),
-{
-}
-
-proof fn the_last_cell_is_a_singleton_span()
-    ensures publication_step::limit(None) == u64::MAX + 1,
-        publication_step::limit(None) - 1 == u64::MAX,
 {
 }
 

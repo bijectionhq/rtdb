@@ -1563,7 +1563,7 @@ The keyed due's row address contains the `0xfffd` prefix, the wakeup id, the eig
 The unkeyed due retains the `0xffff` prefix followed by the wakeup id and member place.
 A standalone declared-key interest can start at a retained cursor covered by an active enrollment of that table's key.
 The serving path checks that original lower cut before and after each page and lapses the interest if coverage ends.
-The selected Publish or PublishPages arm orders a lane count change by Repartition.
+The selected arm of a Submit orders a lane count change by Repartition.
 The published version is the new generation, each hash retains its exclusive frontier, and that frame's postings use the new layout.
 A deployment with the same count validates its common layout witness at the ordered predecessor.
 An advance checks the exact pending firing alongside the lane revision and retires it in that same decision.

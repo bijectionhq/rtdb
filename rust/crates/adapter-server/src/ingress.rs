@@ -541,8 +541,6 @@ mod tests {
 
         for (path, expected) in [
             (data_paths::SUBMIT, Effect::MayHaveApplied),
-            (data_paths::PUBLISH, Effect::MayHaveApplied),
-            (data_paths::PUBLISH_PAGES, Effect::MayHaveApplied),
             (DATA_READ, Effect::NotApplied),
             (cell_paths::CREATE, Effect::MayHaveApplied),
             (cell_paths::DROP, Effect::MayHaveApplied),

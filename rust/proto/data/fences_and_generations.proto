@@ -295,7 +295,7 @@ message ReadGlobalGenerationsReply {
     optional uint64 generation = 2;
   }
   Cut cut = 1;
-  // Pass to PublicationTarget.expected_incarnation or SubmitRequest.expected_incarnation.
+  // Pass to SubmitRequest.expected_incarnation.
   bytes incarnation = 2;
   // One entry for each requested record, in request order.
   repeated Entry entries = 3;

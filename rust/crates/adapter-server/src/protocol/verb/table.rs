@@ -31,10 +31,6 @@ pub enum Verb {
     Place,
     PlaceCensus,
     Submit,
-    AdmitPublicationPart,
-    Publish,
-    PublishPages,
-    Abandon,
     Changes,
     SealedChanges,
     SealedRead,
@@ -130,8 +126,8 @@ pub(crate) enum Work {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns work(verb)))]
 pub(crate) fn work(verb: Verb) -> Work {
     match verb {
-        Verb::Submit | Verb::Publish | Verb::PublishPages => Work::ChangesUnderKey,
-        Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed | Verb::ReleaseFeedPin
+        Verb::Submit => Work::ChangesUnderKey,
+        Verb::SwapFenceLineage | Verb::PinFeed | Verb::ReleaseFeedPin
         | Verb::Handoff | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
         | Verb::RecordDestroyedRegion | Verb::ReleaseRegionImport | Verb::SetCellAccount | Verb::RebuildFenceRegisters
         | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot | Verb::DecideLossHolds

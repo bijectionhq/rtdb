@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-api/src/typed/publication/publication_step.rs"]
-mod publication_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/objects_step.rs"]
 mod objects_step;
 #[path = "../../../rust/crates/format/src/basis_step.rs"]

@@ -69,14 +69,12 @@ use rtdb_auth::chain::ChainAdmission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod authority_step;
 mod change_port;
-mod publication;
 mod change_feed;
 pub(crate) use authority_step::LineageSwap;
-use authority_step::{Change, Guard, Held, TagWithoutGrant, attributed, describes, guard, part_guards, reads_every_place, submits};
+use authority_step::{Change, Guard, Held, TagWithoutGrant, attributed, describes, guard, reads_every_place, submits};
 pub(crate) use change_feed::FeedPort;
 use change_port::Lifecycle;
 use change_feed::AttachedChanges;
-pub(super) use publication::{PublicationTarget, target as publication_target};
 
 /// A pool member's ingress: the replica of a database another node may write, for a bounded read, and the writer's
 /// node for a writer call, a change feed and a linearizable read.
@@ -1260,13 +1258,6 @@ impl WriteCall {
         }
     }
 
-    fn admit_writer_guard(&self, every: bool) -> Outcome<()> {
-        if !part_guards(every, self.writer_epoch.is_some()) {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
-        Ok(())
-    }
-
     /// A submission's answer, with its definite error refusals settled in the pin register. This is where the adapter
     /// fixes an error refusal of a Submit as definitely not applied ([`WriteRefused::effect`]), so it is
     /// where the pins armed on the submission settle as its refusal settles them, and its key is fenced
@@ -1280,7 +1271,7 @@ impl WriteCall {
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::unsettled_submit;
 
-        // A submit over the inline envelope has no transaction and settles nothing: Publish may still order its key.
+        // A submit over the inline envelope has no transaction and settles nothing.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
         let append = rtdb_tx::adapter::AppendMark::default();
         let outcome = self.submit_decided(&change, writer, order, decided, work, fence_actor, append.clone()).await;
@@ -1299,7 +1290,7 @@ impl WriteCall {
         }
     }
 
-    /// Whether `key` applied after all, asked of the writer for a Submit or Publish that it refused for good. Such a refusal
+    /// Whether `key` applied after all, asked of the writer for a Submit that it refused for good. Such a refusal
     /// settles in the pin register (RTDB.Core.PinSettlement `refuse`): the writer logs `HistoryPinRequestRefused` for the
     /// key when a pin is armed on it, which frees the placements, keeps the recorded pins it would have released and fences the key, so no later retry under it applies and
     /// records a freed placement. If a receipt of the key recorded its placements first, the key applied after all and
@@ -1355,7 +1346,7 @@ impl WriteCall {
                 epoch: current,
                 pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
             }),
-            require_dedicated_turn: super::publication_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),
+            require_dedicated_turn: authority_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),
             basis_generation,
             generation_lease: order.generation_lease,
             fence_actor,

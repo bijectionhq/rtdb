@@ -5,8 +5,7 @@
         "rust/proto/data/submit.proto"
       ],
       "require": {
-        "D5 SubmitRequest retires 26 and carries 27": "(?s)message\\s+SubmitRequest\\s+\\{.*?reserved\\s+26;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+27;",
-        "D5 PublishRequest retires 13 and carries 14": "(?s)message\\s+PublishRequest\\s+\\{.*?reserved\\s+13;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+14;"
+        "D5 SubmitRequest retires 26 and carries 27": "(?s)message\\s+SubmitRequest\\s+\\{.*?reserved\\s+26;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+27;"
       }
     },
     {

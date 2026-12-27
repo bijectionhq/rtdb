@@ -694,14 +694,10 @@ impl WakeupMutation {
 }
 
 /// Check both request arms before ordering or storing any mutation.
-pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a super::Mutation>, publication: bool) -> Result<()> {
+pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a super::Mutation>) -> Result<()> {
     for op in ops {
         let super::Mutation::Wakeup(edit) = op else { continue; };
         edit.check()?;
-        if !publication && matches!(edit, WakeupMutation::Repartition { .. }) {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "Repartition requires a selected Publish or PublishPages arm"));
-        }
     }
     Ok(())
 }

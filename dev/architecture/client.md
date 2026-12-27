@@ -95,21 +95,17 @@ A guard counts as a write, and an operation that names no row, such as an erase,
 A footprint can be wider than the truth, which costs time, and is never narrower.
 
 An adapter can use the same `SubmissionQueue` before encoding an order by projecting its `SubmissionFootprint`.
-It holds a `SubmissionTurn` through the answer, including a staged publication. Cancelling a queued or active turn
+It holds a `SubmissionTurn` through the answer. Cancelling a queued or active turn
 releases its place. The queue controls local dispatch only. The database still decides admission and deduplication.
 
 A repeat keeps its place, so a later submission never overtakes an earlier one that is still being settled.
 The order is that of the first poll, and ends at the handle: two handles, or another process, are ordered by the database alone.
 
-The adapter uses `AppendMode::Submission.limits(expects_epochs)` for the whole request. An epoch premise
-or a publication part takes the smaller indivisible envelope. The meter also checks erases across both arms
+The adapter uses `typed::append::limits(expects_epochs)` for the whole request. An epoch premise
+takes the smaller indivisible envelope. The meter also checks erases across both arms
 against that envelope and charges the reserved lease and framing before the first send.
 
-The standalone hosted handle sends inline `Submit`. Adapters that also support staged publication use
-`typed::publication::plan` and `evidence::publication::StagingTranscript`. A stage or renewal must echo its lease.
-An exact retry can encounter a longer remote prefix. In that case the transcript withholds both Publish and
-Abandon until its own ordered acknowledgements reproduce the manifest. A renewal can revoke that authority
-but cannot restore it. The caller schedules lease refreshes and retains custody of an unanswered publication.
+Every handle and every adapter sends a batch as one `Submit`. No call stages a part of one.
 
 ### Pools
 

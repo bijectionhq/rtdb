@@ -1,38 +1,10 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the five production callers.
 
-use crate::{basis_step, iso_step, procedure_step, publication_step};
-use crate::publication_step::{Edit, edit_address, mention, known_place, owes_description, span_write};
+use crate::{basis_step, iso_step, procedure_step};
 use vstd::prelude::*;
 
 verus! {
 
-/// Only definitions discharge a row's description obligation, even when the answer is Home.
-fn publication_placement_sources(table: u32, placed: bool, described: Option<bool>) {
-    let definition = edit_address(Edit::Define(table, placed));
-    let row = edit_address(Edit::Row(table));
-    assert(definition is Some && row is Some);
-    if let (Some(d), Some(r)) = (definition, row) {
-        let stated = mention(d);
-        let asked = mention(r);
-        assert(stated == Some((table, Some(placed))));
-        assert(asked == Some((table, None)));
-        if let (Some((_, fact)), Some((_, request))) = (stated, asked) {
-            let from_request = known_place(request, fact);
-            let final_place = known_place(from_request, described);
-            let owes = owes_description(from_request);
-            let blocked = span_write(table, placed);
-            assert(!owes && final_place == Some(placed));
-            assert(blocked is Some <==> final_place == Some(true));
-        }
-    }
-}
-
-/// Only one of the two choice sections can carry a condition.
-/// A condition without fallback edits still announces the alternative in its own cell.
-fn routed_condition<T: Copy>(placed: Option<bool>, condition: Option<T>)
-    -> (out: (Option<T>, Option<T>, bool, bool))
-    ensures
-        out.0 == if placed == Some(true) { None } else { condition },
         out.1 == if placed == Some(true) { condition } else { None },
         out.2 == (out.0 is Some),
         out.3 == (out.1 is Some),
@@ -44,15 +16,6 @@ fn routed_condition<T: Copy>(placed: Option<bool>, condition: Option<T>)
     let home = sections[2].1;
     let span = sections[5].1;
     (home, span, publication_step::has_second_arm(home.is_some(), 0), publication_step::has_second_arm(span.is_some(), 0))
-}
-
-/// A later edit that says nothing of a table leaves what an earlier one said, and a description never replaces either.
-proof fn a_description_never_replaces_a_definition(stated: Option<bool>, held: Option<bool>, described: Option<bool>)
-    requires stated is Some || held is Some,
-    ensures
-        publication_step::first_of(publication_step::first_of(stated, held), described)
-            == publication_step::first_of(stated, held),
-{
 }
 
 /// The state that an enabled step leads to has its own place in the same table, so a table never leads out of itself.

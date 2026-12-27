@@ -337,8 +337,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-          "find": "        Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed",
-          "replace": "        Verb::ReadFences | Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed"
+          "find": "        Verb::SwapFenceLineage | Verb::PinFeed",
+          "replace": "        Verb::ReadFences | Verb::SwapFenceLineage | Verb::PinFeed"
         }
       ],
       "expect": [

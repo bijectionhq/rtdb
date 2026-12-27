@@ -4341,11 +4341,8 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "a sealed layout guard compares authenticated predecessor layout and authority (R74)",
             "view.reads.wakeup_layout(witness.id) == Some((witness.principal, witness.layout))",
             ("true", "view.reads.wakeup_layout(witness.id).is_some()"))
-        self.check_rejected_replacements(shell, "inline and staged admission validate every decoded wakeup edit and order Repartition through Publish (R74)",
+        self.check_rejected_replacements(shell, "Submit admission validates every decoded wakeup edit, Repartition among them (R74)",
             "edit.check()?;", ("",))
-        self.check_rejected_replacements(shell, "inline and staged admission validate every decoded wakeup edit and order Repartition through Publish (R74)",
-            "if !publication && matches!(edit, WakeupMutation::Repartition { .. })",
-            ("if false && matches!(edit, WakeupMutation::Repartition { .. })",))
         self.check_rejected_replacements(shell, "conversion retires only the exact old generation and coalesces current slots (R74)",
             "let mut slots = self.slots(roots, &wake.row).await?;", ("let mut slots = Slots::default();",))
         self.check_rejected_replacements(shell, "only the exact event of an older wakeup generation converts (R74)",

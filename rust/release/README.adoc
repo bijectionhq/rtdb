@@ -66,7 +66,7 @@ Removing a feature removes its name.
 The Data service reports this list and its build revision in `Capabilities`.
 Clients can require contracts on each Data RPC using the comma-separated `x-rtdb-require` metadata.
 An unadvertised requirement returns `FAILED_PRECONDITION` and names the feature in `Error.feature`.
-On Submit, Publish and PublishPages that refusal carries `MAY_HAVE_APPLIED`, because it precedes the receipt lookup and an earlier attempt under the key may have been applied.
+On Submit that refusal carries `MAY_HAVE_APPLIED`, because it precedes the receipt lookup and an earlier attempt under the key may have been applied.
 Resolve the key against a Store that meets the requirement before using a new key.
 On every other Data RPC it carries `NOT_APPLIED`.
 

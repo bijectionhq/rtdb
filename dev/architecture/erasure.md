@@ -1475,7 +1475,7 @@ Local Stage checks the supplied proposals' anchor freezes before writing their b
 It preserves the existing closed-unit refusal for supplied bytes after closure and leaves the binding-point judgement to Publish.
 Home coordinates the install with the relevant anchor owners and the custodian.
 Only the custodian's share carries the directory edit, and Stage answers once the custodian has installed it.
-Unary and paged Publish enter the same ordered writer path and rejudge only the selected binding before settling the parts.
+Publish rejudges only the selected binding before settling the parts.
 The judge reads the missing binding at the same predecessor using the selected carrier and its exact reference.
 A unit closure during candidate execution returns to the judge only when it names a unit in the selected binding verdicts.
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.

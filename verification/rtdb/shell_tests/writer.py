@@ -5080,10 +5080,6 @@ class WriterShellTests(ShellCase):
              "submit.all_guards().nth(*guard).cloned()", "submit.all_guards().next().cloned()"),
             ("the deciding frame supplies only the exact failed guard of its submission",
              "Decision::Answer(Receipt { reservation_guard, ..receipt })", "Decision::Answer(receipt)"),
-            ("Publish redeems the assembled conflict through the same path as Submit",
-             "let reserve_dedicated_turn_before = request.reserve_dedicated_turn_before_micros.map(Timestamp);", "let reserve_dedicated_turn_before = None;"),
-            ("Publish redeems the assembled conflict through the same path as Submit",
-             "self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await", "Ok::<(), Reason>(())"),
             ("Submit redeems its deciding conflict through the common hosted path",
              "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await\n            .map_err(WriteRefused::settled)?;", ""),
             ("the hosted conflict returns a ticket only from a durable redemption",
@@ -5179,15 +5175,9 @@ class WriterShellTests(ShellCase):
         shell = "reservation-order"
         self.check_rejected_replacements(
             shell, "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)",
-            "require_dedicated_turn: super::publication_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),",
-            ("require_dedicated_turn: super::publication_step::requires_turn(turn.attempt.is_some(), false),",
-             "require_dedicated_turn: super::publication_step::requires_turn(false, reserve_dedicated_turn_before.is_some()),"),
-        )
-        self.check_rejected_replacements(
-            shell, "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)",
-            "let require_turn_support = requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some());",
-            ("let require_turn_support = turn.attempt.is_some();",
-             "let require_turn_support = reserve_dedicated_turn_before.is_some();"),
+            "require_dedicated_turn: authority_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),",
+            ("require_dedicated_turn: authority_step::requires_turn(turn.attempt.is_some(), false),",
+             "require_dedicated_turn: authority_step::requires_turn(false, reserve_dedicated_turn_before.is_some()),"),
         )
         self.check_rejected_replacements(
             shell, "a dedicated turn admission checks the current writer epoch (P11)",
@@ -5204,14 +5194,6 @@ class WriterShellTests(ShellCase):
         shell = "reservation-order"
         for law, original, mutants in (
 
-            ("a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)",
-             "dedicated_turn(request.dedicated_turn.as_ref())",
-             ("dedicated_turn(None)",)),
-            ("a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)",
-             "visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,", ("visibility, Default::default(), require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,",)),
-            ("the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)",
-             "publish_publication_with_edep(admission, requirement, id, manifest, terminal.cloned(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)",
-             ("publish_publication_with_edep(admission, requirement, id, manifest, terminal.cloned(), within, visibility, Default::default(), require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "turn: turn.clone(), require_turn_support, custody_edep, write_admission: write_admission.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(),\n                looked_up: Arc::clone(&looked_up), reply,", ("turn: Default::default(), require_turn_support, custody_edep, write_admission: write_admission.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(),\n                looked_up: Arc::clone(&looked_up), reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",

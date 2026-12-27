@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The six gRPC services declare 112 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 42, `rtdb.cell.v1.Cell` 35, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 2 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 113.
+The six gRPC services declare 108 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 38, `rtdb.cell.v1.Cell` 35, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 2 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 109.
 
 ## The six primitives
 
@@ -49,7 +49,7 @@ No primitive names a pool, a member, a shard or a route.
 
 | Today | Endgame |
 | --- | --- |
-| `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
+| `Submit` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
 | `SwapFenceLineage`, `Place` | Commit, as edits of a system table. |
 | `Read`, `PlanJoinOrder`, `ReadIndex`, `SealedRead` | Read. A sealed database is a cut that no longer moves. A join order is a planner's matter and leaves the wire. |
 | `ReadFences`, `ListFenceEnrollments`, `ReadGlobalGenerations`, `OwnerCounterPage`, `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
@@ -116,18 +116,22 @@ That pool answers `Moved` with the route generation. The caller sends the genera
 The caller sends the batch once, repeats the same request after a lost answer, and gets one receipt.
 It holds no part, manifest, lease or cleanup.
 
-The four staging calls never served the message size.
+`AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are gone from the wire, the adapter and the database facade (built, unverified).
+They never served the message size.
 A gRPC message may have 64 MiB, and HTTP/2 divides it on the connection.
-The calls went around the admission limit of `Submit`, which was 4 MiB, while `Publish` joined the parts into one decision and one log record again.
+They went around the admission limit of `Submit`, which was 4 MiB, while `Publish` joined the parts into one decision and one log record again.
 So the limit moved, and no second framing was added to the stream: it would need rules for order, loss and memory that the message has already.
 
 A batch still has to fit one log record, which is 4 MiB as stored and 64 MiB before compression.
-A larger decision is refused `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`, staged or not.
+A larger decision is refused `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
+
+A `Repartition` of a reaction was accepted only from a Publish.
+`Submit` takes it now, beside the row edits that go with it, and the writer still refuses a second edit of the same enrollment in one arm.
 
 What is left:
 
-- **`AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are still served.** Bijection's `store_hosted` calls them. They go, with the staging directory of the writer and `rtdb_adapter_api::typed::publication`, once it has stopped.
-- **A staged publication can still be larger than a batch**: its parts together have no limit but the staging stock and the log record. A batch above `SUBMIT_BATCH` has to become two.
+- **The writer still holds the staging directory**, and nothing outside its own tests fills it: `rtdb_writer::publication`, `rtdb_tx::publication`, the staging root and payloads of `rtdb-fold-persisted`, their entry in the reclaim ledger, and the refusals `PublicationMoved`, `PublicationAbandoned`, `StagedErased` and `StagedRestored`. It is stored in heads, checkpoints and log frames, so it leaves in a cut of its own that resets the databases.
+- **A batch above `SUBMIT_BATCH` has to become two.** Only the staging stock and the log record limited the parts of a publication together.
 - **An erase beside other edits** is executed last in the embedded database. The hosted `Submit` executes it where it stands.
 - **`rtdb-client` sends a batch as it is** ([client.md](client.md)). It is built and unverified, and no caller uses it yet.
 
@@ -150,7 +154,7 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    `duty` is `wakeup` in `rtdb-typed` and `rtdb-adapter-api`, and `custody_observation` is `erase_observation` in `rtdb-value`.
    The ingress reads membership through `PoolRouter`.
    `tools/crate-graph/kernel_vocabulary.py` stops new application terms in the storage crates.
-   Beside it, `Submit` takes every batch, and the staging calls wait for their last caller.
+   Beside it, `Submit` takes every batch, and the four staging calls are gone. The staging directory of the writer is left.
 2. **The router resolves a database (built, unverified).**
    The ingress takes the database id, and `rtdb-client` names no pool.
    [`PoolTarget` stays](#the-router) for the calls that name no single database, and until the last caller has stopped finding pools.
@@ -180,7 +184,10 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
 ## What Bijection has to change
 
 For `Submit`, `store_hosted` sends every batch that `AppendMeter::inline` admits, which now measures against the batch limit, and deletes `client/publication.rs` with its modules `plan`, `cleanup`, `inquiry`, `leases` and `policy`.
-A Publish that is unanswered when it moves has to be settled first, or its database reset.
+It sends a `Repartition` in a `Submit` as well.
+At the RTDB revision it pins, `afa759960d`, it still calls the four staging calls and uses `StagedPart` and `StagingTranscript` of `rtdb_adapter_api::evidence::publication`.
+Both are gone, so this is part of moving that pin.
+A Publish that is unanswered then has to be settled first, or its database reset.
 
 For step 1:
 

@@ -307,7 +307,7 @@ It can skip the rest of a sorted run above the frontier and still checks coverag
 The continuation is authenticated under a database read-token key and binds the table, effective read authority, incarnation, erase state and retained file inventory.
 A change to that inventory, including a flush of the table, requires a fresh census.
 A continuation may choose a new page size between 1 and 256 places.
-The final page, including an empty one, returns a seal for the whole table selection that Submit and Publish accept in `Guard.witnessed`.
+The final page, including an empty one, returns a seal for the whole table selection that Submit accepts in `Guard.witnessed`.
 The census reads the admitted local postings and returns the selected logical places.
 The continuation and witness bind the mounted files and census erasure state.
 
@@ -1468,7 +1468,7 @@ Collection removes a posting with its history entry.
 Keyed pages carry their exclusive cursor as progress and make no whole-place coverage claim.
 Fixed fan-out derives one to 256 equal half-open lanes over the unsigned 32-bit hash domain from the authenticated enrollment.
 Every place stores one canonical map of exclusive receipt frontiers, and each lane clips that map to its derived range.
-Repartition changes the layout generation and count in the same Publish decision as the Program head while preserving the map byte for byte.
+Repartition changes the layout generation and count in the same decision as the Program head while preserving the map byte for byte.
 A lane with unequal constituent frontiers seeks each hash window at its own cursor before merging the receipts.
 LookupReactionLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
 LookupReactionLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.

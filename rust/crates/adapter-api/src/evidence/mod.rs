@@ -24,7 +24,6 @@ pub mod limit;
 pub mod observation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_step;
-pub mod publication;
 pub mod purge;
 pub mod read_selection;
 pub mod reply;

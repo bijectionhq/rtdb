@@ -10,7 +10,6 @@
     "rust/crates/adapter-api/src/typed/retention.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-server/src/admin/cell_operator.rs",
-    "rust/crates/adapter-server/src/data/adapter/publication.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",

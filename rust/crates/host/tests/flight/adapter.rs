@@ -26,7 +26,6 @@ const POOL_LOG: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.tes
 
 const TENANT: DatabaseId = DatabaseId([17; 16]);
 /// The end of the lease of a staged part, for a cell whose keepers start at zero.
-const STAGED_UNTIL_MICROS: i64 = 20_000_000;
 
 /// A `rtdb.data.v1.Data` client on a fixture's listener. gRPC keeps no session: every call carries its own
 /// `authorization`, and names its database and writer epoch in its typed request.
@@ -2612,7 +2611,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     #[tokio::test]
-    async fn retained_place_census_guards_submit_and_publish_over_grpc() {
+    async fn retained_place_census_guards_submit_over_grpc() {
         use proto::{place_census_reply::Next, place_census_request::Start};
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};
         use std::num::{NonZeroU32, NonZeroU64};
@@ -2671,7 +2670,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let last = place_census(census(Some(Start::Continuation(continuation)))).await.unwrap();
         assert_eq!(last.cut, first.cut);
         assert_eq!(last.places, [Bytes::from_static(b"b")]);
-        let Some(Next::Witness(witness)) = last.next else { panic!("expected a publication witness") };
+        let Some(Next::Witness(witness)) = last.next else { panic!("expected a census witness") };
         let guard = proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), answer_recipe: Bytes::new() };
         let guarded = |retry| proto::SubmitRequest {
             guards: vec![guard.clone()], conditions: 1, ..puts(retry, &[row_at(b"b", b"guarded")])
@@ -2680,27 +2679,6 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(send(&mut client, puts(5, &[row_at(b"c", b"new")])).await, submit_reply::Outcome::Applied(_)));
         let refused = submit_at(&mut client, guarded(6), Some(epoch)).await;
         assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
-
-        let target = proto::PublicationTarget {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)),
-            publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }),
-            incarnation: Some(proto::publication_target::Incarnation::of(None)),
-        };
-        let candidate = puts(7, &[row_at(b"b", b"staged")]);
-        let request = client.request(proto::AdmitPublicationPartRequest {
-            target: Some(target.clone()), part_name: Bytes::from_static(b"one"),
-            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
-        });
-        let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let request = client.request(proto::PublishRequest {
-            target: Some(target), manifest: held.manifest,
-            terminal: Some(proto::PublicationPart { guards: vec![guard], conditions: 1, ..Default::default() }),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
-        });
-        let refused = client.client.publish(request).await.unwrap().into_inner();
-        assert!(matches!(refused.outcome, Some(submit_reply::Outcome::Refusal(refused)) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
 
         let anchor = seat.maintenance().applied_head().await.unwrap().cut();
         let request = proto::PinFeedRequest {
@@ -2751,29 +2729,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let tail = place_census(held_census(Some(Start::Continuation(cursor)), 8)).await.unwrap();
         assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d"), Bytes::from_static(b"e")]);
 
-        let target = proto::PublicationTarget {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
-            incarnation: Some(proto::publication_target::Incarnation::of(None)),
-        };
-        let candidate = puts(13, &[row_at(b"0", b"already occupied by another row")]);
-        let request = client.request(proto::AdmitPublicationPartRequest {
-            target: Some(target.clone()), part_name: Bytes::from_static(b"held-range"),
-            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
-        });
-        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let tail = proto::Guard {
             guard: Some(proto::guard::Guard::Witnessed(tail.range_witness.unwrap())), answer_recipe: Bytes::new(),
         };
-        let request = client.request(proto::PublishRequest {
-            target: Some(target), manifest: staged.manifest,
-            terminal: Some(proto::PublicationPart { guards: vec![tail], conditions: 1, ..Default::default() }),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
-        });
-        let published = client.client.publish(request).await.unwrap().into_inner();
-        assert!(matches!(published.outcome, Some(submit_reply::Outcome::Applied(_))));
+        let over_the_tail = proto::SubmitRequest {
+            guards: vec![tail], conditions: 1, ..puts(13, &[row_at(b"0", b"already occupied by another row")])
+        };
+        assert!(matches!(submit_at(&mut client, over_the_tail, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
 
         let refreshed = place_census(held_census(None, 2)).await.unwrap();
         assert_eq!(refreshed.places, [Bytes::from_static(b"0"), Bytes::from_static(b"a")]);
@@ -2820,7 +2782,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     #[tokio::test]
-    async fn global_generations_read_at_the_publication_cut_after_the_head_advances() {
+    async fn global_generations_read_at_an_older_cut_after_the_head_advances() {
         use rtdb_typed::submit::GlobalRef;
 
         let running = start().await;
@@ -2839,20 +2801,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let write = |retry| submit(retry, vec![proto::mutation::Op::SetGlobal(proto::SetGlobal {
             key: Bytes::from_static(key), value_digest: vec![retry; 32].into(),
         })], vec![]);
-        let target = proto::PublicationTarget {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
-        };
-        let part = client.request(proto::AdmitPublicationPartRequest {
-            target: Some(target.clone()), part_name: Bytes::from_static(b"global"),
-            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part: Some(proto::PublicationPart { mutations: write(1).mutations, ..Default::default() }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
-        });
-        let staged = client.client.admit_publication_part(part).await.unwrap().into_inner();
-        let publication = client.request(proto::PublishRequest { target: Some(target), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() });
-        let Some(submit_reply::Outcome::Applied(first)) = client.client.publish(publication).await.unwrap().into_inner().outcome
-            else { panic!("published global edit") };
+        let submit_reply::Outcome::Applied(first) = send(&mut client, write(1)).await else { panic!("first global edit") };
         let submit_reply::Outcome::Applied(second) = send(&mut client, write(2)).await else { panic!("second global edit") };
         let first = first.cut.unwrap();
         let second = second.cut.unwrap();
@@ -2876,15 +2825,15 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.stop().await;
     }
 
-    /// Each count owns the connection fenced by its answer window. The
-    /// publication channel remains available across the writes and retries.
-    async fn publication_count(server: &FlightServer, at: Option<u64>) -> u64 {
+    /// Each count owns the connection fenced by its answer window, so the
+    /// channel of the writes stays available.
+    async fn count_apart(server: &FlightServer, at: Option<u64>) -> u64 {
         let mut reader = Data::connect(server, Some("rtdb:secret")).await;
         count(&mut reader, at).await
     }
 
     #[tokio::test]
-    async fn both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut() {
+    async fn a_submit_commits_a_keyed_layout_and_its_program_head_at_one_cut() {
         use std::sync::atomic::{AtomicI64, Ordering};
         use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, Repartition, enroll::Members};
         use rtdb_cell_due::due_runner::CellDueReporter;
@@ -2929,141 +2878,71 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let initial = client.client.lookup_wakeup_layout(request).await.unwrap().into_inner();
         assert_eq!(initial.lane_count, Some(1));
         assert_eq!(initial.layout_generation, initial.cut.as_ref().and_then(|cut| cut.position));
-        assert_eq!(publication_count(&running.server, None).await, 0);
+        assert_eq!(count_apart(&running.server, None).await, 0);
 
-        let target = |retry| proto::PublicationTarget {
-            database: "tenant".into(), database_id: database_id.clone(), bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)),
-            publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
-        };
-        let stage = |retry, part| proto::AdmitPublicationPartRequest {
-            target: Some(target(retry)), part_name: Bytes::from_static(b"program"),
-            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part: Some(part), replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
-        };
-        let program = |retry, name, witness| {
-            let new = Row { units: Default::default(), ..row(name, b"") };
-            let write = puts(retry, &[new]);
-            proto::PublicationPart {
-                guards: vec![proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), ..Default::default() }],
-                conditions: 1,
-                mutations: write.mutations, rows: write.rows, ..Default::default()
-            }
+        let program = |retry, name, witness| proto::SubmitRequest {
+            guards: vec![proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), ..Default::default() }],
+            conditions: 1,
+            ..puts(retry, &[Row { units: Default::default(), ..row(name, b"") }])
         };
         let repartition = |expected_generation, lane_count| proto::Mutation {
             op: Some(wakeup(Edit::Repartition(Repartition { id: id.clone(), expected_generation, lane_count: Some(lane_count) }))),
             bound_debits: Vec::new(),
         };
 
-        let request = client.request(stage(2, program(2, b"stale-program", initial.witness.clone())));
-        let stale = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let mut first = program(3, b"unary-program", initial.witness.clone());
+        let mut first = proto::SubmitRequest { require_keeper_quorum: true, ..program(3, b"first-program", initial.witness.clone()) };
         first.mutations.push(repartition(initial.layout_generation, 2));
-        let request = client.request(stage(3, first));
-        let first = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let request = client.request(lookup());
-        let before = client.client.lookup_wakeup_layout(request).await.unwrap().into_inner();
-        assert_eq!(before.layout_generation, initial.layout_generation);
-        assert_eq!(publication_count(&running.server, None).await, 0);
-        let publish = proto::PublishRequest {
-            target: Some(target(3)), manifest: first.manifest, within: Some(proto::HistoryWindow::open()),
-            require_keeper_quorum: true, ..Default::default()
-        };
-        let request = client.request(publish.clone());
-        let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
-            panic!("expected an applied unary publication");
+        let submit_reply::Outcome::Applied(applied) = submit_at(&mut client, first.clone(), Some(epoch)).await else {
+            panic!("expected an applied repartition");
         };
         assert!(!applied.commit.unwrap().held.is_empty());
-        let unary_cut = applied.cut.unwrap();
-        let request = client.request(publish);
-        assert!(matches!(client.client.publish(request).await.unwrap().into_inner().outcome,
-            Some(submit_reply::Outcome::Applied(applied)) if applied.cut.as_ref() == Some(&unary_cut)));
+        let first_cut = applied.cut.unwrap();
+        assert!(matches!(submit_at(&mut client, first, Some(epoch)).await,
+            submit_reply::Outcome::Applied(applied) if applied.cut.as_ref() == Some(&first_cut)));
         let request = client.request(lookup());
         let second = client.client.lookup_wakeup_layout(request).await.unwrap().into_inner();
-        assert_eq!(second.layout_generation, unary_cut.position);
+        assert_eq!(second.layout_generation, first_cut.position);
         assert_eq!(second.lane_count, Some(2));
-        assert_eq!(publication_count(&running.server, unary_cut.position).await, 1);
+        assert_eq!(count_apart(&running.server, first_cut.position).await, 1);
 
-        let request = client.request(proto::PublishRequest { target: Some(target(2)), manifest: stale.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() });
-        let reply = client.client.publish(request).await.unwrap().into_inner();
-        assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Refusal(refused))
+        let stale = submit_at(&mut client, program(2, b"stale-program", initial.witness), Some(epoch)).await;
+        assert!(matches!(stale, submit_reply::Outcome::Refusal(refused)
             if matches!(&refused.reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0))));
-        assert_eq!(publication_count(&running.server, None).await, 1);
 
-        let request = client.request(stage(4, program(4, b"paged-program", second.witness)));
-        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let request = client.request(lookup());
-        let before = client.client.lookup_wakeup_layout(request).await.unwrap().into_inner();
-        assert_eq!(before.layout_generation, second.layout_generation);
-        assert_eq!(publication_count(&running.server, None).await, 1);
-        let publish = proto::PublishRequest {
-            target: Some(target(4)), manifest: staged.manifest,
-            terminal: Some(proto::PublicationPart { mutations: vec![repartition(second.layout_generation, 4)], ..Default::default() }),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
+        let mut twice = program(4, b"joined-program", second.witness.clone());
+        twice.mutations.extend([repartition(second.layout_generation, 8), repartition(second.layout_generation, 1)]);
+        let twice = proto::SubmitRequest { database: "tenant".into(), ..twice };
+        let refusal = match client.submit(vec![twice]).await {
+            Ok(mut replies) => match replies.pop().unwrap().outcome {
+                Some(submit_reply::Outcome::Refusal(refusal)) => refusal,
+                other => panic!("two edits of one enrollment must be refused: {other:?}"),
+            },
+            Err(status) => decode_status_refusal(&status).unwrap(),
         };
-        let request = client.request(publish.clone());
-        let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
-        let reply = pages.message().await.unwrap().unwrap();
-        assert!(pages.message().await.unwrap().is_none());
-        let commitment = reply.commitment.unwrap();
-        rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
-        let decoded = rtdb_adapter_api::evidence::publication::open(&commitment, reply.payload).unwrap();
-        let Some(submit_reply::Outcome::Applied(applied)) = decoded.outcome else { panic!("expected an applied paged publication"); };
-        let paged_cut = applied.cut.unwrap();
-        let request = client.request(lookup());
-        let current = client.client.lookup_wakeup_layout(request).await.unwrap().into_inner();
-        assert_eq!(current.layout_generation, paged_cut.position);
-        assert_eq!(current.lane_count, Some(4));
-        assert_eq!(publication_count(&running.server, paged_cut.position).await, 2);
-        let mut next = program(5, b"joined-program", current.witness.clone());
-        next.mutations.push(repartition(current.layout_generation, 8));
-        let request = client.request(stage(5, next));
-        client.client.admit_publication_part(request).await.unwrap();
-        let other = proto::AdmitPublicationPartRequest {
-            part_name: Bytes::from_static(b"second"),
-            ..stage(5, proto::PublicationPart {
-                mutations: vec![repartition(current.layout_generation, 1)],
-                ..Default::default()
-            })
-        };
-        let request = client.request(other.clone());
-        let competing = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let request = client.request(proto::PublishRequest {
-            target: Some(target(5)), manifest: competing.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default()
-        });
-        let error = client.client.publish(request).await.unwrap_err();
-        let refusal = decode_status_refusal(&error).unwrap();
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))));
+        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))), "{refusal:?}");
         let request = client.request(lookup());
         let unchanged = client.client.lookup_wakeup_layout(request).await.unwrap().into_inner();
-        assert_eq!(unchanged.layout_generation, current.layout_generation);
-        assert_eq!(publication_count(&running.server, None).await, 2);
+        assert_eq!(unchanged.layout_generation, second.layout_generation);
+        assert_eq!(count_apart(&running.server, None).await, 1);
 
-        let request = client.request(proto::AdmitPublicationPartRequest {
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(Some(competing.part_digest))),
-            part: Some(proto::PublicationPart::default()),
-            ..other
-        });
-        let repaired = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let request = client.request(proto::PublishRequest {
-            target: Some(target(5)), manifest: repaired.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default()
-        });
-        let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
-            panic!("expected the repaired publication to apply");
+        let mut last = program(5, b"last-program", second.witness);
+        last.mutations.push(repartition(second.layout_generation, 8));
+        let submit_reply::Outcome::Applied(applied) = submit_at(&mut client, last, Some(epoch)).await else {
+            panic!("expected an applied repartition");
         };
-        let repaired_cut = applied.cut.unwrap();
+        let last_cut = applied.cut.unwrap();
         let request = client.request(lookup());
         let after = client.client.lookup_wakeup_layout(request).await.unwrap().into_inner();
-        assert_eq!(after.layout_generation, repaired_cut.position);
+        assert_eq!(after.layout_generation, last_cut.position);
         assert_eq!(after.lane_count, Some(8));
-        assert_eq!(publication_count(&running.server, repaired_cut.position).await, 3);
+        assert_eq!(count_apart(&running.server, last_cut.position).await, 2);
         running.stop().await;
     }
 
     #[tokio::test]
-    async fn staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc() {
-        use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
-        use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+    async fn a_submit_compares_its_admission_tag_and_replays_after_a_restore() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        use rtdb_wire::admission::v1::ClientAdmissionTag;
 
         let running = start_with_recorded_policy(true).await;
         let time = Arc::new(AtomicI64::new(10));
@@ -3073,269 +2952,41 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }));
         cell.create(DATABASE).await;
         let registers = crate::fixtures::cell::registers();
-        let stock = StockLimit { count: NonZeroU32::new(2).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
-            ports.reservation_policy = rtdb_writer::ReservationPolicy::Fixed(Some(ChargingLimits {
-                attempt_lease_micros: stock.lease_micros, stock,
-            }));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
-        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
             "tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 }, permit,
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let define = proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition(), None));
-        let submit_reply::Outcome::Applied(_) = send(&mut client, submit(1, vec![define], vec![])).await else {
-            panic!("table definition failed");
+        let tagged = |payload| proto::SubmitRequest {
+            client_admission_tag: Some(ClientAdmissionTag { version: 1, payload }),
+            ..define_and_put(1, &[Row { units: Default::default(), ..row(b"a", b"") }])
         };
-        let target = |key| proto::PublicationTarget {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
-            incarnation: Some(proto::publication_target::Incarnation::of(None)),
-        };
-        let stage = |publication, name: &'static [u8], row: Row| proto::AdmitPublicationPartRequest {
-            target: Some(target(publication)),
-            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part_name: Bytes::from_static(name),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)),
-            lease_until_micros: Some(STAGED_UNTIL_MICROS),
-            part: Some(proto::PublicationPart {
-                mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
-                    table: Some(table()), row: Some(0), terms: vec![], generation_units: vec![],
-                })) }],
-                rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&definition(), &[row], None).unwrap() }],
-                ..Default::default()
-            }),
-        };
-        let unprotected = |id| Row { units: Default::default(), ..row(id, b"") };
-        let protected = client.request(stage(2, b"protected", row(b"p", PRIVATE_UNIT)));
-        let mut manifest = client.client.admit_publication_part(protected).await.unwrap().into_inner().manifest;
-        for name in [b"a", b"b"] {
-            let request = client.request(stage(2, name, unprotected(name)));
-            let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-            assert_ne!(manifest, staged.manifest);
-            manifest = staged.manifest;
-        }
-        assert_eq!(publication_count(&running.server, None).await, 0);
+        let request = tagged(vec![0xff, 0, 3]);
+        let submit_reply::Outcome::Applied(applied) = send(&mut client, request.clone()).await else { panic!("the tagged Submit must apply") };
+        let changed = send(&mut client, tagged(vec![0xff, 0, 4])).await;
+        assert!(matches!(changed, submit_reply::Outcome::Refusal(refusal) if matches!(refusal.reason, Some(Reason::KeyConflict(_)))));
 
-        use rtdb_wire::admission::v1::ClientAdmissionTag;
-        let publish = proto::PublishRequest {
-            target: Some(target(2)), manifest,
-            client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 3] }),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
-        };
-        let invalid = client.request(proto::PublishRequest {
-            client_admission_tag: Some(ClientAdmissionTag { version: 2, payload: vec![1] }), ..publish.clone()
-        });
-        let status = client.client.publish(invalid).await.unwrap_err();
-        let refusal = decode_status_refusal(&status).unwrap();
-        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
-        assert!(matches!(refusal.reason, Some(Reason::ClientAdmissionTagInvalid(_))));
-        let wrong = client.request(proto::PublishRequest { manifest: vec![0; 32].into(), ..publish.clone() });
-        let failed = client.client.publish(wrong).await.unwrap_err();
-        assert!(matches!(decode_status_refusal(&failed).unwrap().reason,
-            Some(Reason::PublicationMoved(moved)) if moved.cause == proto::refusal::publication_moved::Cause::Manifest as i32));
-        assert_eq!(publication_count(&running.server, None).await, 0);
-        let mut cuts = Vec::new();
-        for _ in 0..2 {
-            let request = client.request(publish.clone());
-            let reply = client.client.publish(request).await.unwrap().into_inner();
-            let applied = match reply.outcome {
-                Some(submit_reply::Outcome::Applied(applied)) => applied,
-                other => panic!("expected an applied publication: {other:?}"),
-            };
-            cuts.push(applied.cut.unwrap());
-        }
-        assert_eq!(cuts[0], cuts[1]);
-        let commit_version = cuts[0].position.unwrap();
-        let read = proto::ReadRequest {
-            database: "tenant".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())),
-            selector: Some(proto::read_request::Selector::At(commit_version)),
-            queries: vec![proto::Query {
-                predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
-                shape: Some(proto::query::Shape::Rows(proto::query::Rows {
-                    project: Some(proto::Projection { projection: Some(proto::projection::Projection::All(proto::Empty {})) }),
-                    ..Default::default()
-                })),
-                staged: None,
-                section_after: None,
-            }],
-            ..Default::default()
-        };
-        let mut reader = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let read_reply::Outcome::Page(page) = reader.read_outcome(read).await else { panic!("expected a read page") };
-        drop(reader);
-        let decoded = rtdb_adapter_api::typed::answer(&definition(), &page.answers[0]).unwrap();
-        let rtdb_typed::query::Answer::Rows { rows, .. } = decoded.answer else { panic!("expected committed rows") };
-        assert_eq!(rows.len(), 3);
-        for (_, origin) in rows {
-            assert_eq!(origin, rtdb_typed::read::AdapterOrigin::Committed { database: None, position: commit_version });
-        }
-
-        let changed_tag = proto::PublishRequest {
-            client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 4] }), ..publish.clone()
-        };
-        let request = client.request(changed_tag.clone());
-        let refused = client.client.publish(request).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Refusal(refusal)) = &refused.outcome else {
-            panic!("the changed admission tag must be refused: {refused:?}");
-        };
-        assert!(matches!(refusal.reason, Some(Reason::KeyConflict(_))), "{refusal:?}");
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-
-        let request = client.request(changed_tag.clone());
-        let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
-        let page = pages.message().await.unwrap().unwrap();
-        let commitment = page.commitment.unwrap();
-        rtdb_adapter_api::evidence::publication::check_request(&commitment, &changed_tag).unwrap();
-        let paged = rtdb_adapter_api::evidence::publication::open(&commitment, page.payload).unwrap();
-        assert_eq!(paged, refused);
-        assert!(pages.message().await.unwrap().is_none());
-
-        let manifest = publish.manifest.clone();
-        let request = client.request(publish.clone());
-        let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
-        let first = pages.message().await.unwrap().unwrap();
-        let commitment = first.commitment.unwrap();
-        assert_eq!(first.offset, 0);
-        assert_eq!(commitment.manifest, manifest);
-        rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
-        let reply = rtdb_adapter_api::evidence::publication::open(&commitment, first.payload).unwrap();
-        assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(applied))
-            if applied.cut.as_ref() == Some(&cuts[0])));
-        assert!(pages.message().await.unwrap().is_none());
-
-        let request = client.request(stage(3, b"c", unprotected(b"c")));
-        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let publish = client.request(proto::PublishRequest {
-            target: Some(target(3)),
-            manifest: staged.manifest.clone(),
-            terminal: Some(proto::PublicationPart { mutations: erase(3, &[PRIVATE_UNIT]).mutations, ..Default::default() }),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
-        });
-        let status = client.client.publish(publish).await.unwrap_err();
-        let refusal = decode_status_refusal(&status).unwrap();
-        assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "publication-erase"));
-        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
-        assert_eq!(publication_count(&running.server, Some(commit_version)).await, 3);
-        assert_eq!(publication_count(&running.server, None).await, 3);
-        let request = client.request(proto::AbandonRequest { target: Some(target(3)), manifest: staged.manifest });
-        assert!(client.client.abandon(request).await.unwrap().into_inner().released_bytes > 0);
-
-        let request = client.request(stage(4, b"d", unprotected(b"d")));
-        let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let abandon = proto::AbandonRequest { target: Some(target(4)), manifest: held.manifest };
-        let request = client.request(abandon.clone());
-        let released = client.client.abandon(request).await.unwrap().into_inner();
-        let request = client.request(abandon);
-        assert!(released.released_bytes > 0);
-        assert_eq!(client.client.abandon(request).await.unwrap().into_inner(), released);
-        assert_eq!(publication_count(&running.server, None).await, 3);
-
-        let mut guarded = stage(5, b"e", unprotected(b"e"));
-        guarded.part.as_mut().unwrap().conditions = 1;
-        guarded.part.as_mut().unwrap().guards = vec![proto::Guard {
-            guard: Some(proto::guard::Guard::Absent(proto::Predicate {
-                table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
-            })), ..Default::default()
-        }];
-        let request = client.request(guarded);
-        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let offered = proto::PublishRequest {
-            target: Some(target(5)), manifest: staged.manifest,
-            reserve_dedicated_turn_before_micros: Some(200_000),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
-        };
-        let request = client.request(offered);
-        let reply = client.client.publish(request).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::AssertFailed(failed)), .. })) = reply.outcome else {
-            panic!("the first publish conflicts on its staged guard");
-        };
-        let grant = failed.dedicated_turn.unwrap();
-        assert!(grant.lease_micros > 0);
-        assert_eq!(publication_count(&running.server, None).await, 3);
-
-        let replacement = proto::AdmitPublicationPartRequest { replaces: Some(proto::admit_publication_part_request::Replaces::of(Some(staged.part_digest))), ..stage(5, b"e", unprotected(b"e")) };
-        let request = client.request(replacement);
-        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let ticketed = proto::PublishRequest {
-            target: Some(target(5)), manifest: staged.manifest, dedicated_turn: grant.ticket,
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
-        };
-        let request = client.request(ticketed.clone());
-        let reply = client.client.publish(request).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Applied(applied)) = reply.outcome else { panic!("expected an applied publication") };
-        let cut = applied.cut.unwrap();
-        let frame = applied.frame.unwrap();
-        assert_eq!(publication_count(&running.server, None).await, 4);
-
-        assert!(matches!(send(&mut client, puts(6, &[unprotected(b"undone")])).await, submit_reply::Outcome::Applied(_)));
-        let cap = cut.time_micros.unwrap();
+        let undone = puts(2, &[Row { units: Default::default(), ..row(b"undone", b"") }]);
+        assert!(matches!(send(&mut client, undone).await, submit_reply::Outcome::Applied(_)));
+        let cap = applied.cut.as_ref().unwrap().time_micros.unwrap();
         time.store(cap + 2_000, Ordering::SeqCst);
         logs.set_time(cap + 2_000);
         seat.maintenance().restore_to(Timestamp(cap)).await.unwrap();
-        let head = seat.maintenance().applied_head().await.unwrap();
-        let book = head.meta.reservation_register().clone();
-        assert_eq!(head.meta.staging_root().charged_bytes(), 0);
-
-        let publish_over = async |client: &mut Data, body: proto::PublishRequest, paged: bool| {
-            let request = client.request(body.clone());
-            if !paged {
-                return client.client.publish(request).await.map(|response| response.into_inner());
-            }
-            let mut pages = client.client.publish_pages(request).await?.into_inner();
-            let page = pages.message().await?.unwrap();
-            let commitment = page.commitment.unwrap();
-            rtdb_adapter_api::evidence::publication::check_request(&commitment, &body).unwrap();
-            assert!(pages.message().await?.is_none());
-            Ok(rtdb_adapter_api::evidence::publication::open(&commitment, page.payload).unwrap())
-        };
-        let vacant = proto::PublishRequest { target: Some(target(7)), ..ticketed.clone() };
-        let stale_epoch = |body: &proto::PublishRequest| {
-            let mut request = body.clone();
-            request.target.as_mut().unwrap().writer_epoch = Some(epoch + 1);
-            request
-        };
-        for paged in [false, true] {
-            for retry in [ticketed.clone(), stale_epoch(&ticketed)] {
-                let reply = publish_over(&mut client, retry, paged).await.unwrap();
-                assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(replayed))
-                    if replayed.cut.as_ref() == Some(&cut) && replayed.frame.as_ref() == Some(&frame)));
-            }
-            let refused = publish_over(&mut client, vacant.clone(), paged).await.unwrap_err();
-            let refused = decode_status_refusal(&refused).unwrap();
-            assert_eq!(refused.effect(), proto::refusal::Effect::MayHaveApplied);
-            assert!(matches!(refused.reason, Some(Reason::Undone(undone)) if undone.cap.as_ref().is_some_and(|cap| cap.position == cut.position)));
-            let refused = publish_over(&mut client, stale_epoch(&vacant), paged).await.unwrap_err();
-            let refused = decode_status_refusal(&refused).unwrap();
-            assert_eq!(refused.effect(), proto::refusal::Effect::MayHaveApplied);
-            assert!(matches!(refused.reason, Some(Reason::Fenced(fenced)) if fenced.epoch == Some(epoch)));
-        }
-        assert_eq!(publication_count(&running.server, None).await, 4);
-        let after = seat.maintenance().applied_head().await.unwrap();
-        assert_eq!(after.cut(), head.cut());
-        assert_eq!(after.meta.reservation_register(), &book);
-        assert_eq!(after.meta.staging_root().charged_bytes(), 0);
-
-        crate::fixtures::suspension::restrict_to_erasure(seat.maintenance()).await;
-        for paged in [false, true] {
-            let refused = publish_over(&mut client, ticketed.clone(), paged).await.unwrap_err();
-            let refused = decode_status_refusal(&refused).unwrap();
-            assert_eq!(refused.effect(), proto::refusal::Effect::MayHaveApplied);
-            assert!(matches!(refused.reason, Some(Reason::Suspended(_))));
-        }
+        let submit_reply::Outcome::Applied(replayed) = send(&mut client, request).await else { panic!("a retained key replays after the restore") };
+        assert_eq!((replayed.cut, replayed.frame), (applied.cut, applied.frame));
+        assert_eq!(count(&mut client, None).await, 1);
         running.stop().await;
     }
 
     #[tokio::test]
-    async fn stamped_submit_publish_and_erase_answer_the_admitted_cut_and_mask() {
+    async fn stamped_submit_and_erase_answer_the_admitted_cut_and_mask() {
         let running = start().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
@@ -3357,39 +3008,16 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let written = written.cut.unwrap().position.unwrap();
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
 
-        let target = proto::PublicationTarget {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
-        };
-        let definitions = definition();
-        let data = typed_rows::encode(&definitions, &[row(b"b", &kept_unit)], None).unwrap();
-        let request = client.request(proto::AdmitPublicationPartRequest {
-            target: Some(target.clone()), part_name: Bytes::from_static(b"put"),
-            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part: Some(proto::PublicationPart {
-                mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
-                    table: Some(table()), row: Some(0), terms: vec![], generation_units: vec![],
-                })) }],
-                rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: data }], ..Default::default()
-            }),
-            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
-        });
-        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, custody_edep: Some(41), within: Some(proto::HistoryWindow::open()), ..Default::default() };
-        let request = client.request(publish.clone());
-        let Some(submit_reply::Outcome::Applied(published)) = client.client.publish(request).await.unwrap().into_inner().outcome
-            else { panic!("stamped Publish must apply"); };
-        let published = published.cut.unwrap().position.unwrap();
+        let stamped = |edep| proto::SubmitRequest { custody_edep: Some(edep), ..puts(7, &[row(b"b", &kept_unit)]) };
+        let submit_reply::Outcome::Applied(second) = send(&mut client, stamped(41)).await else { panic!("a second stamped Submit must apply"); };
+        let second = second.cut.unwrap().position.unwrap();
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
-        assert_eq!(count_with_edep(&mut client, Some(published)).await, (2, Some(observed(41))));
+        assert_eq!(count_with_edep(&mut client, Some(second)).await, (2, Some(observed(41))));
 
-        let request = client.request(publish.clone());
-        let Some(submit_reply::Outcome::Applied(replayed)) = client.client.publish(request).await.unwrap().into_inner().outcome
-            else { panic!("a stamped Publish retry must answer"); };
-        assert_eq!(replayed.cut.unwrap().position.unwrap(), published);
-        let request = client.request(proto::PublishRequest { custody_edep: Some(42), ..publish });
-        let conflict = client.client.publish(request).await.unwrap().into_inner().outcome;
-        assert!(matches!(conflict, Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::KeyConflict(_)), .. }))));
+        let submit_reply::Outcome::Applied(replayed) = send(&mut client, stamped(41)).await else { panic!("a stamped retry must answer"); };
+        assert_eq!(replayed.cut.unwrap().position.unwrap(), second);
+        let conflict = send(&mut client, stamped(42)).await;
+        assert!(matches!(conflict, submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::KeyConflict(_)), .. })));
 
         let mut writer = Data::connect(&running.server, Some("writer:secret")).await;
         let request = writer.request(futures::stream::iter([proto::SubmitRequest {
@@ -3397,7 +3025,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }]));
         let status = writer.client.submit(request).await.unwrap_err();
         assert_eq!(status.code(), tonic::Code::PermissionDenied);
-        assert_eq!(count_with_edep(&mut client, Some(published)).await, (2, Some(observed(41))));
+        assert_eq!(count_with_edep(&mut client, Some(second)).await, (2, Some(observed(41))));
 
         cell.pass_writes();
         let submit_reply::Outcome::Applied(erased) = send(&mut client, proto::SubmitRequest {
@@ -3921,7 +3549,7 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
         let status = tonic::Status::from_header_map(response.headers()).unwrap();
         assert_eq!(status.code(), tonic::Code::PermissionDenied, "{method}");
         let failure = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
-        let keyed = matches!(method, "Submit" | "Publish" | "PublishPages");
+        let keyed = method == "Submit";
         let expected = if keyed { rtdb_value::error::OutcomeEffect::MayHaveApplied } else { rtdb_value::error::OutcomeEffect::NotApplied };
         assert_eq!(failure.effect(), expected, "{method}");
         assert_eq!(failure.message.as_deref(), Some("The request has no answer-egress fence"));
@@ -3931,49 +3559,6 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
 
 #[path = "strict_scan.rs"]
 mod strict_scan;
-
-#[tokio::test]
-async fn a_publish_refused_before_the_receipt_lookup_leaves_its_key_unsettled() {
-    use proto::refusal::{Effect, Reason};
-
-    let running = Running::start_with_data(
-        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
-    ).await;
-    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-    let target = proto::PublicationTarget {
-        database: "tenant".into(),
-        database_id: running.database_id("tenant").to_vec().into(),
-        bound: Some(proto::publication_target::Bound::WriterEpoch(running.seat("tenant").handle().adapter_writer().await.unwrap().epoch)),
-        publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }),
-        incarnation: Some(proto::publication_target::Incarnation::of(None)),
-    };
-    let publish = |target| proto::PublishRequest { target: Some(target), manifest: vec![0; 32].into(), within: Some(proto::HistoryWindow::open()), ..Default::default() };
-    let malformed = proto::PublishRequest {
-        dedicated_turn: Some(proto::DedicatedTurnTicket::default()), ..publish(target.clone())
-    };
-    let rebound = publish(proto::PublicationTarget { database_id: vec![9; 16].into(), ..target.clone() });
-    let unknown = publish(proto::PublicationTarget { database: "missing".into(), ..target });
-    for (request, invalid) in [(malformed, true), (rebound, false), (unknown, false)] {
-        let unary = client.request(request.clone());
-        let unary = client.client.publish(unary).await.unwrap_err();
-        let paged = client.request(request);
-        let paged = match client.client.publish_pages(paged).await {
-            Ok(response) => response.into_inner().message().await.unwrap_err(),
-            Err(error) => error,
-        };
-        for error in [unary, paged] {
-            let refusal = decode_status_refusal(&error).unwrap();
-            assert_eq!(refusal.effect(), Effect::MayHaveApplied);
-            assert!(refusal.appended_nothing);
-            assert!(match refusal.reason {
-                Some(Reason::InvalidRequest(_)) => invalid,
-                Some(Reason::Gone(_)) => !invalid,
-                _ => false,
-            });
-        }
-    }
-    running.stop().await;
-}
 
 #[tokio::test]
 async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an_authorized_retry() {
@@ -4078,71 +3663,46 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
 }
 
 #[tokio::test]
-async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary() {
-    use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
+async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new() {
+    use proto::{refusal::Reason, submit_reply::Outcome};
     use rtdb_trust::rights::{Right, RightSet};
-    use rtdb_value::error::{ForbiddenKind, Kind, OutcomeEffect};
 
     let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
     let mut fixture = strict_scan::ScanFixture::with_rights(1, rights).await;
-    let epoch = fixture.seat.handle().adapter_writer().await.unwrap().epoch;
-    let target = |key| proto::PublicationTarget {
+    let submit = |key: u8| proto::SubmitRequest {
         database: "tenant".into(), database_id: Bytes::from_static(&TENANT.0),
-        bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
+        retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
+        mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
+            key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
+        })) }],
+        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)),
+        incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
-    let request = fixture.request(proto::AdmitPublicationPartRequest {
-        target: Some(target(1)),
-        cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-        part_name: Bytes::from_static(b"global"),
-        part: Some(proto::PublicationPart {
-            mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
-                key: Bytes::from_static(b"publish-once"), value_digest: Bytes::from_static(&[8; 32]),
-            })) }],
-            ..Default::default()
-        }),
-        replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), lease_until_micros: Some(STAGED_UNTIL_MICROS), ..Default::default()
-    });
-    let staged = fixture.data.admit_publication_part(request).await.unwrap().into_inner();
-    let publish = proto::PublishRequest { target: Some(target(1)), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() };
-    let request = fixture.request(publish.clone());
-    let original = fixture.data.publish(request).await.unwrap().into_inner();
-    let Some(Outcome::Applied(applied)) = original.outcome else { panic!("expected an applied publication") };
-    let cut = applied.cut.unwrap();
+    let request = fixture.request(stream::iter([submit(1)]));
+    let original = fixture.data.submit(request).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    let Some(Outcome::Applied(applied)) = original.outcome else { panic!("expected an applied Submit") };
     let head = fixture.seat.maintenance().applied_head().await.unwrap();
 
     fixture.advance_writer_to_grant_expiry();
-    let request = fixture.request(publish.clone());
-    let replayed = fixture.data.publish(request).await.unwrap().into_inner();
-    assert!(matches!(replayed.outcome, Some(Outcome::Applied(applied)) if applied.cut.as_ref() == Some(&cut)));
-    let request = fixture.request(publish.clone());
-    let mut pages = fixture.data.publish_pages(request).await.unwrap().into_inner();
-    let page = pages.message().await.unwrap().unwrap();
-    let commitment = page.commitment.unwrap();
-    assert!(!commitment.seal.is_empty());
-    rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
-    let replayed = rtdb_adapter_api::evidence::publication::open(&commitment, page.payload).unwrap();
-    assert!(matches!(replayed.outcome, Some(Outcome::Applied(applied)) if applied.cut.as_ref() == Some(&cut)));
-    assert!(pages.message().await.unwrap().is_none());
+    let request = fixture.request(stream::iter([submit(1)]));
+    let replayed = fixture.data.submit(request).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    assert!(matches!(replayed.outcome, Some(Outcome::Applied(replayed)) if replayed.cut == applied.cut));
 
-    let vacant = proto::PublishRequest { target: Some(target(2)), ..publish };
-    let request = fixture.request(vacant.clone());
-    let unary = fixture.data.publish(request).await.unwrap_err();
-    let request = fixture.request(vacant);
-    let paged = match fixture.data.publish_pages(request).await {
-        Ok(response) => response.into_inner().message().await.unwrap_err(),
-        Err(error) => error,
+    let request = fixture.request(stream::iter([submit(2)]));
+    let vacant = match fixture.data.submit(request).await {
+        Ok(replies) => replies.into_inner().message().await,
+        Err(status) => Err(status),
     };
-    for error in [unary, paged] {
-        let refusal = decode_status_refusal(&error).unwrap();
-        assert_eq!(refusal.effect(), Effect::MayHaveApplied);
-        assert!(matches!(refusal.reason, Some(Reason::Unauthorized(_))));
-        let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
-        assert_eq!(anomaly.effect(), OutcomeEffect::MayHaveApplied);
-        assert_eq!(anomaly.kind, Kind::Forbidden(ForbiddenKind::PermissionDenied));
-    }
+    let refusal = match vacant {
+        Ok(reply) => match reply.unwrap().outcome {
+            Some(Outcome::Refusal(refusal)) => refusal,
+            other => panic!("expected a refusal, not {other:?}"),
+        },
+        Err(status) => decode_status_refusal(&status).unwrap(),
+    };
+    assert!(matches!(refusal.reason, Some(Reason::Unauthorized(_))), "{refusal:?}");
     let after = fixture.seat.maintenance().applied_head().await.unwrap();
     assert_eq!(after.cut(), head.cut());
-    assert_eq!(after.meta.staging_root().charged_bytes(), 0);
-    assert_eq!(after.meta.named_generation(b"publish-once", after.cut().basis.version()), Some(head.cut().basis.version()));
+    assert_eq!(after.meta.named_generation(b"submit-once", after.cut().basis.version()), Some(head.cut().basis.version()));
     fixture.stop().await;
 }

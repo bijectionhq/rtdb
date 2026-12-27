@@ -1,23 +1,12 @@
 //! What a client is told of a write that its writer answered.
 //!
-//! A Submit and a Publish have the same reply, so one table says for both which outcome each answer of the writer becomes. The
-//! Verus area `submit_told` proves that a change that stands is never told as a refusal, that a refusal is never told as
-//! anything else, and that an answer which its order cannot have is told as unknown.
+//! One table says which outcome each answer of the writer becomes. The Verus area `submit_told` proves that a change that
+//! stands is never told as a refusal, and that a refusal is never told as anything else.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// The order that a writer answered.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Ordered {
-    Submit,
-    /// It settles staged parts, so it neither erases nor writes only its fences.
-    Publication,
-}
 
 /// What the writer answered.
 #[derive(Clone, Copy)]
@@ -48,8 +37,6 @@ pub(super) enum Told {
     ErasedLate,
     RecordedRefusal,
     Refusal,
-    /// The writer answered what this order cannot have. The write may stand.
-    Unknown,
 }
 
 /// A durable refusal takes its evidence from the log. Otherwise the exchange speaks for itself.
@@ -83,29 +70,28 @@ pub(super) fn refusal_parts<C, E, D>(
         (Told::RecordedRefusal, Some(at)) => Some((Refusal::Recorded(at), details)),
         (Told::Refusal, None) => Some((Refusal::Unrecorded(exchange), details)),
         (Told::RecordedRefusal, None) | (Told::Refusal, Some(_)) => None,
-        (Told::Applied | Told::Fences | Told::Validated | Told::AnswerErased | Told::ErasedLate | Told::Unknown, _) => None,
+        (Told::Applied | Told::Fences | Told::Validated | Told::AnswerErased | Told::ErasedLate, _) => None,
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Applied == (answer is Applied),
-        out is Fences == (answer is FenceNoop && ordered is Submit),
+        out is Fences == (answer is FenceNoop),
         out is Validated == (answer is Validated),
         out is AnswerErased == (answer is AnswerErased),
-        out is ErasedLate == (answer is ErasedLate && ordered is Submit),
+        out is ErasedLate == (answer is ErasedLate),
         out is RecordedRefusal == (answer is RefusedAtCut),
         out is Refusal == (answer is Refused),
 ))]
-pub(super) fn told(ordered: Ordered, answer: Answer) -> Told {
-    match (answer, ordered) {
-        (Answer::Applied, _) => Told::Applied,
-        (Answer::Validated, _) => Told::Validated,
-        (Answer::AnswerErased, _) => Told::AnswerErased,
-        (Answer::RefusedAtCut, _) => Told::RecordedRefusal,
-        (Answer::Refused, _) => Told::Refusal,
-        (Answer::FenceNoop, Ordered::Submit) => Told::Fences,
-        (Answer::ErasedLate, Ordered::Submit) => Told::ErasedLate,
-        (Answer::FenceNoop | Answer::ErasedLate, Ordered::Publication) => Told::Unknown,
+pub(super) fn told(answer: Answer) -> Told {
+    match answer {
+        Answer::Applied => Told::Applied,
+        Answer::FenceNoop => Told::Fences,
+        Answer::Validated => Told::Validated,
+        Answer::AnswerErased => Told::AnswerErased,
+        Answer::ErasedLate => Told::ErasedLate,
+        Answer::RefusedAtCut => Told::RecordedRefusal,
+        Answer::Refused => Told::Refusal,
     }
 }

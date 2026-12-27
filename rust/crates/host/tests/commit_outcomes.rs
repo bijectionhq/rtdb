@@ -63,9 +63,6 @@ ends! {
     AdapterCannotAdmit: [
         ("adapter-server/src/verbs/tests.rs", stale_keyed_order_is_indeterminate_in_hosted_submit_and_status),
     ],
-    PublishBeforeComparison: [
-        ("adapter-server/src/protocol/status/tests.rs", every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status),
-    ],
     WriterGone: [("host/tests/commit_outcomes.rs", an_append_that_fails_is_told_as_its_log_shows)],
     StalePremise: [
         ("tx/src/ledger.rs", an_expired_key_leaves_its_prior_use_unknown),

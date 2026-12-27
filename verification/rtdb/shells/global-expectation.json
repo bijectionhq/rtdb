@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-api/src/typed/append.rs"
-      ],
-      "require": {
-        "the shared append envelope preserves publication rows and conditions": "(?s)fn into_append\\(.*?incarnation: Some\\(proto::submit_request::Incarnation::of\\(incarnation\\)\\),\\s*retry_identity: Some\\(key\\),\\s*guards: self\\.guards, mutations: self\\.mutations, alternative: self\\.alternative,\\s*rows: self\\.rows, fence_claims: self\\.fence_claims, expect_global: self\\.expect_global,\\s*conditions: self\\.conditions,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
@@ -65,18 +57,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter/publication.rs"
-      ],
-      "require": {
-        "stage and publish send global expectations through the shared append envelope (R94)": "(?s)let request = part\\.into_append\\(\\s*target\\.name\\.clone\\(\\), to_wire\\(target\\.database\\), target\\.writer_epoch,\\s*rtdb_adapter_api::typed::retry_key_to_wire\\(\\&target\\.key\\),\\s*target\\.expected_incarnation\\.map\\(\\|incarnation\\| Bytes::copy_from_slice\\(\\&incarnation\\.bytes\\(\\)\\)\\),\\s*\\);\\s*lower_publication_part\\(\\&request, wire_bytes, memory\\).*?let existing = terminal\\.as_ref\\(\\)\\.map_or\\(0, \\|part\\| part\\.conditions\\);\\s*if let Some\\(count\\) = terminal_update\\(existing, expectations\\.len\\(\\) as u64, incarnation\\.is_some\\(\\)\\) \\{\\s*let part = terminal\\.get_or_insert_with\\(Default::default\\);\\s*part\\.conditions = count;\\s*part\\.expect_global\\.extend\\(expectations\\);.*?publication_terminal\\(request\\.terminal, request\\.expect_global, target\\.expected_incarnation\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "even a conditionless staged fragment lowers all common expectations (R94)": "(?s)Some\\(continuation\\) if continuation\\.condition\\.is_none\\(\\) => \\{.*?let guards = lower_common_guards\\(request\\)\\?;\\s*Part::fragment\\(guards, primary, None, on_false\\).*?request\\.expect_global\\.iter\\(\\)\\.map\\(typed_wire::expect_global_from_wire\\)"
+        "Submit lowers its common global expectations with its guards (R94)": "(?s)fn lower_common_guards.*?request\\.expect_global\\.iter\\(\\)\\.map\\(typed_wire::expect_global_from_wire\\).*?guards: lower_common_guards\\(request\\)\\?,"
       }
     },
     {

@@ -349,8 +349,7 @@ entity PublicationStage {
 
 rule FoldOrderedPublicationRoot {
     -- Stage records have no row effects.
-    -- Hosted Stage, Publish and Abandon carry the same admitted publication target from routing into the writer binding.
-    -- Hosted Stage admits part framing under the transaction envelope before ordering.
+    -- No RPC reaches Stage, Publish or Abandon. The ordered writer alone still has them.
     -- A replacement compares its expected part digest at the keyed cell or cell range and name.
     -- The ordered StagingRootEdit folds directory, custody and stock at its exact staging-root predecessor.
     when: PublicationPartAcknowledged(stage)
@@ -402,10 +401,8 @@ rule ReleaseAbandonedPublication {
 -- Stage supplies the protected unit digests and their exact writing cells to the registration coordinator.
 -- A protected unit occurring in two cells of one place can require a marker at each cell's owner.
 -- Only Publish can carry an erase alongside staged writes.
--- Hosted Publish accepts one bounded terminal part whose guards and selected mutations join the exact staged manifest at the ordered predecessor.
+-- Publish accepts one terminal part whose guards and selected mutations join the exact staged manifest at the ordered predecessor.
 -- The original publication intent binds the terminal part, and a retry with a different terminal part conflicts before released parts are opened.
--- A paged reply commits to the complete encoded Publish request, including the terminal part, under the same commitment that authenticates its outcome.
--- A commitment that names no request digest is refused where it is sealed, verified and opened.
 -- Stage checks folded closures and freshly reads lineage masks before allocating a protected part body.
 -- Before installing the protected Stage after page I/O, it repeats the closure check and refuses an intervening closure.
 -- The authenticated protected part descriptor keeps the database erase mark, the closing copies folded above that mark, and the observed lineage mark at its attach grant.
@@ -416,9 +413,7 @@ rule ReleaseAbandonedPublication {
 -- The writer orders the prepared root edit with the closure and carries the retired payload references into purge custody.
 -- The actor accepts Stage, Publish and Abandon between append groups after any earlier flush cut completes.
 -- Stage growth is charged under the deployment's database staging stock at the ordered writer.
--- An ingress call cannot choose the database's staging-stock ceiling.
 -- Stage and Abandon check the admitted database, seated writer epoch and any scoped grant before opening the directory or consulting their terminal evidence.
--- Stage and Abandon check a named serving scope at ingress when opening their writer binding.
 -- Publish authenticates the key's database on the refreshed serving prefix before classifying a retained receipt.
 -- Only a vacant Publish receipt permits fresh checks of scope, grant expiry, bound epoch and dedicated-turn support.
 -- Submit and Publish carry generation evidence for one attempt outside the retained request identity and staged parts.
@@ -885,7 +880,7 @@ rule GroupCommitQueuedWrites {
     -- Only a selected-history UnknownTransaction without prior uncertainty projects to an empty lookup.
     -- Decided is advisory: a later terminal reply may report a withdrawal or an unknown outcome.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
-    -- A recorded Submit or Publish outcome exposes its original commit version in the cut position, including on replay and in a reconstructed paged Publish reply.
+    -- A recorded outcome exposes its original commit version in the cut position, including on replay.
     -- Embedded receipts expose that same coordinate as the version of the recorded cut.
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- Each completed writer burst reports monotonic staging, longest intake, capacity and outstanding-append waits.

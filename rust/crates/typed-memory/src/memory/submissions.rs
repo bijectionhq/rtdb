@@ -386,7 +386,7 @@ impl MemoryDatabase {
     /// Refuses a request that this engine takes from nobody, or not from this caller. No row is read before that.
     fn require_admission(&self, request: &Submit, visibility: &DecisionScope) -> Result<(), Refusal> {
         self.require_submit_scope(request)?;
-        request.require_wakeup_admission(false).map_err(|error| Refusal::Wakeup(Box::new(error)))?;
+        request.require_wakeup_admission().map_err(|error| Refusal::Wakeup(Box::new(error)))?;
         // The right comes before any row is read, so a refusal for it tells nothing of one.
         if request.has_wakeup_edits() {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Wakeup(Box::new(error)))?;

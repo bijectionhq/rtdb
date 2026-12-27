@@ -362,7 +362,7 @@ message ReactionEdit {
     reserved "lane_range";
     optional uint32 lane_count = 4;
   }
-  // Select in Publish or PublishPages. This is the only reaction edit for its ID in that arm.
+  // This is the only reaction edit for its ID in that arm.
   message Repartition {
     bytes id = 1;
     optional uint64 expected_generation = 2;

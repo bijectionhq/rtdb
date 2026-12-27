@@ -104,34 +104,6 @@ pub(super) fn binds_clock(
         && signed.2 == bounds.0 && signed.3 == bounds.1 && signed.4 == bounds.2
 }
 
-/// Widths of a publication commitment before it can be signed or opened.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (
-        database == 16 && receipt == 32 && manifest == 32 && reply == 32 && request == 32 && length > 0
-    ),
-))]
-pub(super) fn commitment_shape(
-    database: usize, receipt: usize, manifest: usize, reply: usize, request: usize, length: u64,
-) -> bool {
-    database == 16 && receipt == 32 && manifest == 32
-        && reply == 32 && request == 32 && length != 0
-}
-
-/// Both the full byte count and the digest must agree before protobuf decoding.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (declared == received && digest_matches),
-))]
-pub(super) fn complete_payload(declared: u64, received: usize, digest_matches: bool) -> bool {
-    declared == received as u64 && digest_matches
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same_database && has_outcome),
-))]
-pub(super) fn publication_reply(same_database: bool, has_outcome: bool) -> bool {
-    same_database && has_outcome
-}
-
 /// The cause of an End, with the time, order, successor and shared cut carried intact.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
