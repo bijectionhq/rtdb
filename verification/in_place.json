@@ -34148,6 +34148,7 @@
         "rtdb_fold_persisted::catalog::pages::codec::codec_step::paged_fault": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
         "rtdb_fold_persisted::catalog::pages::codec::codec_step::repeats": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
         "rtdb_fold_persisted::catalog::pages::codec::codec_step::rises": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
+        "rtdb_fold_persisted::catalog::pages::codec::codec_w50_step::anchor_fault": "rust/crates/fold-persisted/src/catalog/pages/codec_w50_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::is_recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
@@ -42844,6 +42845,12 @@
           "file": "rust/crates/fold-persisted/src/history/staging/body_w50_step.rs",
           "find": "    actual == declared\n}",
           "replace": "    actual <= declared\n}"
+        },
+        "w50-a08-codec-anchor-fault": {
+          "function": "rtdb_fold_persisted::catalog::pages::codec::codec_w50_step::anchor_fault",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/codec_w50_step.rs",
+          "find": "if remaining == 0 { AnchorFault::Retired }",
+          "replace": "if remaining == 1 { AnchorFault::Retired }"
         },
         "w50-a08-durable-roots-keep-searching": {
           "function": "rtdb_fold_persisted::durable_roots::durable_roots_w50_step::keep_searching",

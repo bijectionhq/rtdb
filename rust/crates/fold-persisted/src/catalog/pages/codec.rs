@@ -5,6 +5,9 @@ use rtdb_catalog::page_names::readback;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec_step;
+#[path = "codec_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod codec_w50_step;
 
 /// What makes the digest of a top page hide the page. The digest outlives the page: receipts, heads, forks, erase records
 /// and object names keep it. The page holds counter keys, group places and turn footprints, so an unsalted digest would
@@ -377,14 +380,16 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     if !readback::same_digest(&page.version_line, &page.database_id) {
         return Err(super::extension::missing_admission());
     }
-    decode_tail(&mut page, rest)?;
-    require_head_size(&page.head)?;
+    if codec_step::has_tail(rest.len()) {
+        read_top_tail(&mut page, rest)?;
+    }
+    require_top_head(&page)?;
     page.require_addresses()?;
     canonical(bytes, page, encode_top)
 }
 
-fn require_head_size(head: &TopMeta) -> Result<()> {
-    match head {
+fn require_top_head(page: &TopPage) -> Result<()> {
+    match &page.head {
         TopMeta::Inline(bytes) if codec_step::inline_fault(head::count(bytes.len())) =>
             return Err(corrupt("An inline checkpoint register entry exceeds the inline limit")),
         TopMeta::Paged(pages) if codec_step::paged_fault(pages.len(), head::count(isize::MAX as usize)) =>
@@ -394,31 +399,26 @@ fn require_head_size(head: &TopMeta) -> Result<()> {
     Ok(())
 }
 
-fn decode_tail(page: &mut TopPage, mut rest: &[u8]) -> Result<()> {
+fn read_top_tail(page: &mut TopPage, mut rest: &[u8]) -> Result<()> {
+    page.tail.frontier = read(&mut rest)?;
+    for _ in 0..2 {
+        let retired: Option<()> = read(&mut rest)?;
+        if !pages_step::absent_slot(retired) { return Err(super::extension::retired_layout()); }
+    }
     if codec_step::has_tail(rest.len()) {
-        page.tail.frontier = read(&mut rest)?;
-        for _ in 0..2 {
-            let retired: Option<()> = read(&mut rest)?;
-            if !pages_step::absent_slot(retired) { return Err(super::extension::retired_layout()); }
+        page.pruning_frontiers = read(&mut rest)?;
+        if !page.pruning_frontiers.is_sorted_by(|left, right| codec_step::rises(left.0, right.0)) {
+            return Err(corrupt("A top page's pruning frontiers are malformed"));
         }
         if codec_step::has_tail(rest.len()) {
-            page.pruning_frontiers = read(&mut rest)?;
-            if !page.pruning_frontiers.is_sorted_by(|left, right| codec_step::rises(left.0, right.0)) {
-                return Err(corrupt("A top page's pruning frontiers are malformed"));
-            }
-            reject_anchor(rest)?;
+            let _anchor: PageRef = read(&mut rest)?;
+            return Err(match codec_w50_step::anchor_fault(rest.len()) {
+                codec_w50_step::AnchorFault::TrailingBytes => corrupt("Bytes follow a top page's anchor table"),
+                codec_w50_step::AnchorFault::Retired => super::extension::retired_layout(),
+            });
         }
     }
     Ok(())
-}
-
-fn reject_anchor(mut rest: &[u8]) -> Result<()> {
-    if !codec_step::has_tail(rest.len()) { return Ok(()); }
-    let _: PageRef = read(&mut rest)?;
-    if codec_step::has_tail(rest.len()) {
-        return Err(corrupt("Bytes follow a top page's anchor table"));
-    }
-    Err(super::extension::retired_layout())
 }
 
 /// A schema page's bytes: the page, then its placements only where it places a table.
