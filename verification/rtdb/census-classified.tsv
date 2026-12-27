@@ -41773,7 +41773,9 @@ rust/crates/value/src/error/write_end.rs	from	shell	wraps the anomaly that MaySt
 rust/crates/value/src/errors.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source
 rust/crates/value/src/errors.rs	from	shell	names the three texts; by_refusal of the verified errors_step chooses, as it does the code
 rust/crates/value/src/exact_sum.rs	add_decimal	shell	addend_sign, scale_gap, product and widened make the addend that add_limbs adds
+rust/crates/value/src/exact_sum.rs	aligned	shell	Uses addend_sign for zero and polarity, then multiplies by the power of ten from scale_gap and widens the product.
 rust/crates/value/src/exact_sum.rs	average	shell	reads the double of the proved mean_bits
+rust/crates/value/src/exact_sum.rs	changed	shell	Applies changed_count and resets an empty sum. Otherwise composes scaled, weighted_negative, limb addition and sum_fits on a private copy.
 rust/crates/value/src/exact_sum.rs	decimal_mean	shell	divides the signed size by the scaled count through rounded_ratio
 rust/crates/value/src/exact_sum.rs	exact_text	shell	names the case that chosen gives; for a decimal, whole_digits splits the digits and shows_point judges the fraction
 rust/crates/value/src/exact_sum.rs	is_special	shell	asks the proved chosen and special

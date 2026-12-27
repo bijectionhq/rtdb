@@ -113,7 +113,10 @@
     "proof::laws::the_first_excess_pair_uses_the_last_slot": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::an_admitted_heap_can_stage_one_more_source": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::each_batch_precedes_the_next": "verification/verus/w20_c09_steps/laws.rs",
-    "proof::laws::sources_stay_within_the_kept_rows": "verification/verus/w20_c09_steps/laws.rs"
+    "proof::laws::sources_stay_within_the_kept_rows": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::sum_step::changed_count": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::weighted_negative": "rust/crates/value/src/exact_sum/sum_step.rs",
+    "proof::sum_step::sum_fits": "rust/crates/value/src/exact_sum/sum_step.rs"
   },
   "controls": {
     "w20_c09_forget_the_prefix_limit": {
@@ -1261,6 +1264,57 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
           "function": "scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-decimal-changed-count": {
+      "defect": "Rejects the finest legal scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "if scale > 38 || count < 0",
+          "replace": "if scale >= 38 || count < 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "changed_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-decimal-weighted-negative": {
+      "defect": "Reverses the sign of a weighted contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "negative != (delta < 0)",
+          "replace": "negative == (delta < 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "weighted_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-decimal-sum-fits": {
+      "defect": "Misses overflow when both operands have the same sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "find": "negative == is_negative(term) && negative != is_negative(after)",
+          "replace": "negative != is_negative(term) && negative != is_negative(after)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/sum_step.rs",
+          "function": "sum_fits",
           "category": "postcondition not satisfied"
         }
       ]

@@ -196,7 +196,7 @@ pub struct DecimalSum {
 }
 
 impl Default for DecimalSum {
-    fn default() -> Self { Self { contributors: 0, total: CoefficientSum::zero() } }
+    fn default() -> Self { Self::empty() }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -207,6 +207,14 @@ impl DecimalSum {
         coefficients::written(self.total.limbs@, 6)
     }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+impl DecimalSum {
+    #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec(out =>
+        ensures out.contributors == 0, out.total.stands(0),
+    ))]
+    fn empty() -> Self { Self { contributors: 0, total: CoefficientSum::zero() } }
 }
 
 impl DecimalSum {
@@ -229,20 +237,15 @@ impl DecimalSum {
     /// Apply a signed multiplicity without mutating the old sum on refusal.
     /// A 128-bit magnitude times 10^38 times a 64-bit weight occupies at most 319 bits.
     pub fn changed(mut self, unscaled: i128, scale: u8, delta: i64) -> Option<Self> {
-        if scale > DEC_SCALE { return None; }
-        self.contributors = self.contributors.checked_add_signed(delta)?;
+        self.contributors = sum_step::changed_count(self.contributors, scale, delta)?;
         if self.is_empty() { return Some(Self::default()); }
         let (subtract, size) = Self::aligned(unscaled, scale);
         let product = decimal_words::scaled(size, delta.unsigned_abs())?;
-        let term = if subtract != (delta < 0) { negated(product) } else { product };
-        let negative = sum_step::is_negative(self.total.limbs[DEC_LIMBS - 1]);
+        let term = if sum_step::weighted_negative(subtract, delta) { negated(product) } else { product };
+        let top = DEC_LIMBS - 1;
+        let before = self.total.limbs[top];
         state::add_limbs(&mut self.total.limbs, &term);
-        if negative == sum_step::is_negative(term[DEC_LIMBS - 1])
-            && negative != sum_step::is_negative(self.total.limbs[DEC_LIMBS - 1])
-        {
-            return None;
-        }
-        Some(self)
+        sum_step::sum_fits(before, term[top], self.total.limbs[top]).then_some(self)
     }
 
     /// Lower the fixed-scale coefficient exactly, before narrowing to any output width.

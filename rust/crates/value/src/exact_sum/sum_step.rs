@@ -70,6 +70,34 @@ pub(crate) fn contributors_of(held: u64, more: u64) -> u64 {
     if more > u64::MAX - held { u64::MAX } else { held + more }
 }
 
+/// A weight can retract only existing contributors and cannot exceed the count width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> scale <= 38 && 0 <= held + delta <= u64::MAX,
+        out matches Some(count) ==> count == held + delta,
+))]
+pub(crate) fn changed_count(held: u64, scale: u8, delta: i64) -> Option<u64> {
+    let count = held as i128 + delta as i128;
+    if scale > 38 || count < 0 || count > u64::MAX as i128 { None } else { Some(count as u64) }
+}
+
+/// Negating a negative addend for a retraction makes it positive again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (negative && delta >= 0 || !negative && delta < 0),
+))]
+pub(crate) fn weighted_negative(negative: bool, delta: i64) -> bool {
+    negative != (delta < 0)
+}
+
+/// Two's-complement addition overflows exactly when two equal signs give the opposite sign.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below_zero(before) != below_zero(term) || below_zero(after) == below_zero(before)),
+))]
+pub(crate) fn sum_fits(before: u64, term: u64, after: u64) -> bool {
+    let negative = is_negative(before);
+    !(negative == is_negative(term) && negative != is_negative(after))
+}
+
 /// The digits by which a decimal of `scale` moves to the fixed scale 38.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires scale <= 38,
