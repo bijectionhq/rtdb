@@ -4,8 +4,8 @@ set_option autoImplicit false
 See spec/history.allium.
 
 The lifecycle of the databases of one store, as their lineage registers decide it: birth, fork, declared-loss successor,
-refused birth, disposal and end. `rust/crates/lineage/src/lineage/membership.rs` makes each decision and
-`rust/crates/lineage/src/lineage.rs` writes it. A step below is one compare-and-swap of one register, so a run is any
+refused birth, disposal and end. `rust/crates/unit-store/src/lineage/membership.rs` makes each decision and
+`rust/crates/unit-store/src/lineage.rs` writes it. A step below is one compare-and-swap of one register, so a run is any
 interleaving of any number of attempts, and a crash is a run that takes no further step of one of them.
 
 * `never_born_again`: an ended id stays ended.

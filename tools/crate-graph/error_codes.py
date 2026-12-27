@@ -65,7 +65,7 @@ VOCABULARY = {
         'the names, statements and parameters of a plan'),
     'rtdb-schema-vocab': (('rtdb-format',),
         'the event data validity rules that the storage codecs report'),
-    'rtdb-store': (('rtdb-lineage',),
+    'rtdb-store': (('rtdb-unit-store',),
         'the keys and races of a register'),
     'rtdb-trust': (('rtdb-auth',),
         'the names of principals that authentication admits'),

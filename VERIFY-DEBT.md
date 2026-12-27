@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `fix(verification): follow unit-store lineage and current purge proof ownership (unverified)`
+  Run `python3 verification/rtdb/link/run.py --area lineage_chain`, `python3 verification/rtdb/link/run.py --area lineage_membership`, `python3 verification/rtdb/run_area.py w46_a13_steps` and `python3 verification/rtdb/run_area.py w22_c18_steps` with the pinned Logkeeper sources.
+
 - `fix(schemas): follow owner imports and published descriptor paths (unverified)`
   Run `cargo check --locked -p rtdb-tx-contract -p rtdb-fold-persisted` to qualify generated descriptors and the published proto directory.
 

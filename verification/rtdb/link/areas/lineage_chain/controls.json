@@ -1,28 +1,28 @@
 [
   {
     "name": "missing_when_nothing_needs_it",
-    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "file": "rust/crates/unit-store/src/lineage/chain.rs",
     "find": "-> bool { needed && !present }\n\n/// A database that another",
     "replace": "-> bool { !present }\n\n/// A database that another",
     "theorem": "link_missing"
   },
   {
     "name": "joins_a_spent_successor",
-    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "file": "rust/crates/unit-store/src/lineage/chain.rs",
     "find": "-> bool { recorded && !spent }",
     "replace": "-> bool { recorded }",
     "theorem": "link_joins"
   },
   {
     "name": "broken_when_spent",
-    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "file": "rust/crates/unit-store/src/lineage/chain.rs",
     "find": "{ listed && !spent && !recorded }",
     "replace": "{ listed && !recorded }",
     "theorem": "link_broken"
   },
   {
     "name": "asks_a_replacement",
-    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "file": "rust/crates/unit-store/src/lineage/chain.rs",
     "find": "-> bool { ancestors || (succeeds && !abroad) }\n\n/// The register of a database",
     "replace": "-> bool { ancestors || succeeds }\n\n/// The register of a database",
     "theorem": "link_born_here",
@@ -30,7 +30,7 @@
   },
   {
     "name": "takes_a_missing_record_for_a_founder",
-    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "file": "rust/crates/unit-store/src/lineage/chain.rs",
     "find": "-> bool { born_here(ancestors, !founded, abroad) }",
     "replace": "-> bool { born_here(ancestors, false, abroad) }",
     "theorem": "link_born_above"

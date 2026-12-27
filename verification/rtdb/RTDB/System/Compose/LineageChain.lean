@@ -5,7 +5,7 @@ set_option autoImplicit false
 /-!
 See spec/erasure.allium.
 
-Whose erase ledgers a database reads, as `rust/crates/lineage/src/lineage/chain.rs` decides it. An erase reaches a
+Whose erase ledgers a database reads, as `rust/crates/unit-store/src/lineage/chain.rs` decides it. An erase reaches a
 descendant only through the ledger of the database that issued it. A ledger that the descendant does not read hides
 nothing and reports nothing, so a chain that is short looks like one that is whole.
 

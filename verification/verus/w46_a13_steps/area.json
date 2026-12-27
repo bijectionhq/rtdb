@@ -1,9 +1,8 @@
 {
-  "summary": "PostgreSQL text readers and JSON-LD tags, inherited index coverage, replay conflicts and destruction under distributed custody.",
+  "summary": "PostgreSQL text readers and JSON-LD tags, inherited index coverage and replay conflicts.",
   "caller_sources": [
     "rust/crates/pg-codec/src/text.rs",
     "rust/crates/fold-persisted/src/history/index_rows.rs",
-    "rust/crates/typed-model/src/purge.rs",
     "rust/crates/typed-memory/src/memory/predecessor.rs"
   ],
   "flags": [
@@ -17,7 +16,6 @@
     "proof::text_w46_step::reader_for": "rust/crates/pg-codec/src/text_w46_step.rs",
     "proof::text_w46_step::json_tag_type": "rust/crates/pg-codec/src/text_w46_step.rs",
     "proof::index_rows_w46_step::whole": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
-    "proof::purge_w46_step::attests": "rust/crates/typed-model/src/purge_w46_step.rs",
     "proof::laws::tagged_text_has_a_native_reader": "verification/verus/w46_a13_steps/laws.rs",
     "proof::laws::tagged_timestamp_keeps_its_zone": "verification/verus/w46_a13_steps/laws.rs",
     "proof::predecessor_w46_step::replay_conflict": "rust/crates/typed-memory/src/memory/predecessor_w46_step.rs"
