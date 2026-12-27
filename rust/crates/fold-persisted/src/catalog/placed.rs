@@ -2,7 +2,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placed_step;
 
-pub const RETIRED_RESTORE_CAUSE: &str = "rtdb.history.RestoreCause";
+pub use placed_step::selects_placed;
+pub(crate) use placed_step::RETIRED_RESTORE_CAUSE;
 use rtdb_value::schema::SchemaId;
 
 use crate::history::DbHead;
@@ -10,14 +11,6 @@ use crate::history::DbHead;
 /// Whether the authenticated admissions select the placed runtime.
 pub fn placed<'a>(admissions: impl IntoIterator<Item = (&'a str, SchemaId)>) -> bool {
     admissions.into_iter().any(|(family, _)| selects_placed(family))
-}
-
-/// The persisted admission vocabulary used to select the runtime before any checkpoint is decoded.
-pub fn selects_placed(family: &str) -> bool {
-    matches!(family,
-        "rtdb.fold.PlacedHeadSnapshot" | "rtdb.fold.PlacementTrailSnapshot" | "rtdb.fold.PurgeLogged" | "rtdb.fold.PurgeFrontiers"
-        | RETIRED_RESTORE_CAUSE | "rtdb.fold.AnchorAttempts"
-    ) || placed_step::carry_family(family)
 }
 
 impl DbHead {

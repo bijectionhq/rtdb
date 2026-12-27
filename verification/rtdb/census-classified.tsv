@@ -14295,8 +14295,7 @@ rust/crates/fold-persisted/src/catalog/pages/tables.rs	top	shell	thin catalog ta
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	tries	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	tries_as_published	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	write_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
-rust/crates/fold-persisted/src/catalog/placed.rs	placed	shell	tells whether any admitted family is one that selects_placed names
-rust/crates/fold-persisted/src/catalog/placed.rs	selects_placed	shell	compares the family with the names of the retired admissions
+rust/crates/fold-persisted/src/catalog/placed.rs	placed	shell	Asks selects_placed about each admitted family, including the inherited admissions of a head.
 rust/crates/fold-persisted/src/catalog/retirement.rs	image_changes	shell	Resolves published keys and seals, then extends both sets with the staging graph differences.
 rust/crates/fold-persisted/src/catalog/retirement.rs	published	shell	gives back what `new`, `published_object_key` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/retirement.rs	root_changes	shell	Resolves the optional retired root and mandatory added root after applying image changes.

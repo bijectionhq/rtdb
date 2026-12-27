@@ -248,10 +248,10 @@ class HistoryShellTests(ShellCase):
              "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,",
              "if false {\n            return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,"),
             ("Either retired purge schema in the authenticated admissions selects the unsupported catalog",
-             ' | "rtdb.fold.PurgeLogged"', ""),
+             '|| same_name(family, "rtdb.fold.PurgeLogged")', ""),
             ("Either retired purge schema in the authenticated admissions selects the unsupported catalog",
-             ' | "rtdb.fold.PurgeFrontiers"', ""),
-            ("Either retired purge schema in the authenticated admissions selects the unsupported catalog",
+             '|| same_name(family, "rtdb.fold.PurgeFrontiers")', ""),
+            ("The head checks every admitted family through the placed selector",
              "placed(self.admitted_schemas().schemas())", "false"),
             ("An unreadable tail admission refuses before the entry advances the replay",
              "inventory.require_reads(admission)?;",
@@ -2562,7 +2562,7 @@ class HistoryShellTests(ShellCase):
                                              law, original, mutants)
         self.check_forbidden_replacements(
             "record-extension", "the shared operation family cannot select the placed runtime",
-            '| RETIRED_RESTORE_CAUSE | "rtdb.fold.AnchorAttempts"', ('| RETIRED_RESTORE_CAUSE | "rtdb.format.ShardOperation" | "rtdb.fold.AnchorAttempts"',),
+            '|| same_name(family, RETIRED_RESTORE_CAUSE)', ('|| same_name(family, "rtdb.format.ShardOperation")',),
         )
 
     def test_the_host_installs_the_placed_record_facts(self):

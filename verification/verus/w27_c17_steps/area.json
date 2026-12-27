@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::placed_step::selects_placed": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
     "proof::placed_step::same_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
     "proof::placed_step::folded_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
     "proof::placed_step::versioned_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
@@ -76,6 +77,23 @@
     "proof::laws::widening_preserves_candidates": "verification/verus/w27_c17_steps/laws.rs"
   },
   "controls": {
+    "fold-placed-step-selects-placed": {
+      "defect": "Ignores an authenticated purge frontier without a purge log.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "same_name(family, \"rtdb.fold.PurgeFrontiers\")",
+          "replace": "same_name(family, \"rtdb.fold.PurgeLogged\")"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "function": "selects_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c17_placed_same_name": {
       "defect": "Accepts a different family name.",
       "mutate": [

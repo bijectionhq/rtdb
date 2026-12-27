@@ -34309,6 +34309,7 @@
         "rtdb_fold_persisted::catalog::placed::placed_step::folded_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
         "rtdb_fold_persisted::catalog::placed::placed_step::same_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
         "rtdb_fold_persisted::catalog::placed::placed_step::selects": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+        "rtdb_fold_persisted::catalog::placed::placed_step::selects_placed": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
         "rtdb_fold_persisted::catalog::placed::placed_step::versioned": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
         "rtdb_fold_persisted::catalog::placed::placed_step::versioned_name": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::identity": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
@@ -37060,6 +37061,12 @@
           "file": "rust/crates/fold-persisted/src/head/head_step.rs",
           "find": "else if requested { Compaction::InspectSeries }",
           "replace": "else if requested { Compaction::Keep }"
+        },
+        "fold-placed-step-selects-placed": {
+          "function": "rtdb_fold_persisted::catalog::placed::placed_step::selects_placed",
+          "file": "rust/crates/fold-persisted/src/catalog/placed_step.rs",
+          "find": "same_name(family, \"rtdb.fold.PurgeFrontiers\")",
+          "replace": "same_name(family, \"rtdb.fold.PurgeLogged\")"
         },
         "fold-root-step-series-memory": {
           "function": "rtdb_fold_persisted::catalog::pages::root_step::series_memory",

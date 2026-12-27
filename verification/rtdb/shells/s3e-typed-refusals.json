@@ -13,7 +13,15 @@
         "rust/crates/fold-persisted/src/catalog/placed.rs"
       ],
       "require": {
-        "Either retired purge schema in the authenticated admissions selects the unsupported catalog": "admissions\\.into_iter\\(\\)\\.any\\(\\|\\(family, _\\)\\| selects_placed\\(family\\)\\)[\\s\\S]*?pub fn selects_placed\\(family: &str\\) -> bool \\{\\s*matches!\\(family,\\s*\"[^\\n]*?\\| \"rtdb\\.fold\\.PurgeLogged\" \\| \"rtdb\\.fold\\.PurgeFrontiers\"[\\s\\S]*?placed\\(self\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\)"
+        "The head checks every admitted family through the placed selector": "pub use placed_step::selects_placed;[\\s\\S]*?admissions\\.into_iter\\(\\)\\.any\\(\\|\\(family, _\\)\\| selects_placed\\(family\\)\\)[\\s\\S]*?placed\\(self\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/placed_step.rs"
+      ],
+      "require": {
+        "Either retired purge schema in the authenticated admissions selects the unsupported catalog": "pub fn selects_placed\\(family: &str\\) -> bool \\{[^}]*?\\|\\| same_name\\(family, \"rtdb\\.fold\\.PurgeLogged\"\\)\\s*\\|\\| same_name\\(family, \"rtdb\\.fold\\.PurgeFrontiers\"\\)"
       }
     },
     {

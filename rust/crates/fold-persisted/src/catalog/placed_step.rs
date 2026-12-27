@@ -1,4 +1,4 @@
-//! Exact admission names for the two retired carry formats.
+//! Exact catalog admissions that select the placed runtime.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -82,4 +82,26 @@ pub(super) fn selects(format: Carry) -> bool {
 ))]
 pub(super) fn carry_family(family: &str) -> bool {
     selects(carry_format(family))
+}
+
+pub(crate) const RETIRED_RESTORE_CAUSE: &str = "rtdb.history.RestoreCause";
+
+/// The persisted admission vocabulary used to select the runtime before any checkpoint is decoded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> family@ == "rtdb.fold.PlacedHeadSnapshot"@
+        || family@ == "rtdb.fold.PlacementTrailSnapshot"@
+        || family@ == "rtdb.fold.PurgeLogged"@
+        || family@ == "rtdb.fold.PurgeFrontiers"@
+        || family@ == "rtdb.history.RestoreCause"@
+        || family@ == "rtdb.fold.AnchorAttempts"@
+        || carries(family@),
+))]
+pub fn selects_placed(family: &str) -> bool {
+    same_name(family, "rtdb.fold.PlacedHeadSnapshot")
+        || same_name(family, "rtdb.fold.PlacementTrailSnapshot")
+        || same_name(family, "rtdb.fold.PurgeLogged")
+        || same_name(family, "rtdb.fold.PurgeFrontiers")
+        || same_name(family, RETIRED_RESTORE_CAUSE)
+        || same_name(family, "rtdb.fold.AnchorAttempts")
+        || carry_family(family)
 }
