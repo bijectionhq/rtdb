@@ -1,6 +1,6 @@
 //! Passive lifecycle for a surviving Cell to fence and import a declared regional loss.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
@@ -10,13 +10,14 @@ use rtdb_keys::family_head::recovery::{
     cell::{
         AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView,
         DeclaredLossBirth, KeeperClock, ReaderGrant, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence,
-        reader_live, verify_cell_cut, verify_fenced_database_cut,
+        WriterGeneration, reader_live, verify_cell_cut, verify_fenced_database_cut,
     },
+    failover::{FailedOver, Failover, FailoverEnd, MAX_FAILOVER_DATABASES, SignedFailover},
     replaced::{DestroyedRegion, RegionHoldDecision},
 };
 use rtdb_lineage::lineage_secrets::RegionDestruction;
 use rtdb_value::{
-    error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result},
+    error::{Anomaly, ConflictKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
 use rtdb_domain::{
@@ -49,11 +50,45 @@ pub mod source;
 
 pub use enrollment::CellWriterEnrollment;
 
-pub struct ImportRequest {
-    pub certificate: CellCertificate,
-    pub fence: WriterFence,
+/// How long this Cell may read the images of a lost one after an order. Each order for the same loss moves the end.
+const READER_GRANT_MICROS: i64 = 6 * 60 * 60 * 1_000_000;
+
+/// One database of a lost Cell, and the id under which it goes on here.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TakeOver {
     pub source: Uuid,
     pub replacement: Uuid,
+}
+
+/// An operator's order to take over databases of a lost Cell. The expected writer generation and the end of the reader's grant
+/// are read from the witness, so the order names neither.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FailoverRequest {
+    operation: Uuid,
+    source_cell: String,
+    manifest_digest: [u8; 32],
+    databases: Vec<TakeOver>,
+}
+
+impl FailoverRequest {
+    pub fn new(operation: Uuid, source_cell: String, manifest_digest: [u8; 32], databases: Vec<TakeOver>) -> Result<Self> {
+        let invalid = |message: &'static str| Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message));
+        if operation.is_nil() || source_cell.is_empty() { return invalid("A failover names its loss and the lost Cell"); }
+        if databases.is_empty() || databases.len() > MAX_FAILOVER_DATABASES { return invalid("A failover names 1 to 64 databases"); }
+        let ids: BTreeSet<Uuid> = databases.iter().flat_map(|named| [named.source, named.replacement]).collect();
+        if ids.len() < 2 * databases.len() || ids.contains(&Uuid::nil()) { return invalid("A failover names each database once"); }
+        Ok(Self { operation, source_cell, manifest_digest, databases })
+    }
+
+    pub fn databases(&self) -> &[TakeOver] { &self.databases }
+}
+
+/// The generation that a loss of the Cell has to expect: the serving one, or the one that a settled loss retired.
+fn expected_generation(writer: &WriterGeneration) -> NonZeroU64 {
+    match writer {
+        WriterGeneration::Serving { generation, .. } => *generation,
+        WriterGeneration::Retired(grant) => grant.fence.loss.expected_writer_generation,
+    }
 }
 
 pub struct SurvivingCertificateRequest {
@@ -79,15 +114,12 @@ pub trait RegionalRecovery: CellCoverageRead {
     async fn read_surviving_certificate(
         &self, request: SurvivingCertificateRequest,
     ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal>;
-    /// Admit Control's loss decision with its expiring partner reader grant, then fence the lost writer.
-    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<ReaderGrant>;
-    async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth>;
+    /// Fence the lost writer, then take every named database over or free it from an id that can never be born. It is signed only
+    /// when each has its end. A repeat of the same order goes on where the last one stopped.
+    async fn failover(&self, request: FailoverRequest) -> Result<SignedFailover>;
     /// Sign and record an operator's statement that a Cell this one replaced is destroyed, for a loss the family of
     /// `database` was imported from. The statement that stands is returned, an earlier one included.
     async fn record_destroyed(&self, request: DestroyedRegionRequest) -> Result<RegionDestruction>;
-    /// Free a source database from a replacement whose id was spent before its birth, so that it can be imported under another
-    /// id. It is refused when the witness names a replacement for the source or cannot be asked. A repeat finishes it.
-    async fn release_import(&self, order: installer::ReleaseOrder) -> Result<()>;
 }
 
 /// The words of an operator who saw to the destruction of a lost Cell.
@@ -251,6 +283,98 @@ impl RecoveryLifecycle {
         }
         Ok(())
     }
+
+    /// Imports one database. Where that fails because its id was spent before the birth, no import can ever end, and the source is
+    /// freed from the id. The release judges that by itself and changes nothing otherwise, so the failure of the import stands then.
+    async fn take_over(&self, certificate: &CellCertificate, fence: &WriterFence, named: TakeOver) -> Result<FailedOver> {
+        let TakeOver { source, replacement } = named;
+        let error = match self.import(certificate, fence, named).await {
+            Ok(birth) => return Ok(FailedOver::serves(birth)),
+            Err(error) => error,
+        };
+        let order = installer::ReleaseOrder {
+            source_cell: fence.loss.source_cell.clone(), operation: fence.loss.operation, source, replacement,
+        };
+        match self.installer.release(&order).await {
+            Ok(()) => {
+                tracing::warn!(%source, %replacement, "A database of a lost Cell was freed from an id that was spent before its birth");
+                Ok(FailedOver { source, replacement, end: FailoverEnd::IdSpent })
+            }
+            Err(held) => {
+                tracing::debug!(%source, %replacement, %held, "The database stays bound to its replacement");
+                Err(error)
+            }
+        }
+    }
+
+    /// Admit the loss with its expiring partner reader grant, then fence the lost writer.
+    async fn fence(&self, admitted: &AdmittedLoss, certificate: &CellCertificate) -> Result<ReaderGrant> {
+        let loss = &admitted.loss;
+        self.destination(loss)?;
+        let view = self.view.read_index(&certificate.manifest).await?;
+        let cut = verify_cell_cut(certificate, &loss.source_cell, &view)?;
+        loss.check(&cut)?;
+        if !loss_step::grant_live(view.now.0, admitted.reader_expires_at.0) {
+            return Err(Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::KeyExpired).code(), "The admitted loss's reader grant has already expired",
+            ));
+        }
+        let receipt = self.writer.fence(admitted).await?;
+        let verify = async {
+            if !loss_step::receipt_covers(receipt.fence.loss == *loss, admitted.reader_expires_at.0, receipt.expires_at.0) {
+                return Err(out_of_scope("The writer receipt belongs to a different declared loss"));
+            }
+            let view = self.view.read_index(cut.manifest()).await?;
+            receipt.fence.verify(&cut, &view).map(|_| ())
+        };
+        verify.await.map_err(Anomaly::with_prior_use_unknown)?;
+        Ok(receipt)
+    }
+
+    async fn import(&self, certificate: &CellCertificate, fence: &WriterFence, named: TakeOver) -> Result<DeclaredLossBirth> {
+        let TakeOver { source, replacement } = named;
+        self.destination(&fence.loss)?;
+        let view = self.view.read_index(&certificate.manifest).await?;
+        let selected = verify_fenced_database_cut(
+            certificate, &fence.loss.source_cell, fence.loss.manifest_digest, source, &view,
+        )?;
+        let cut = selected.cell_cut();
+        fence.verify(cut, &view)?;
+        let database = selected.database();
+        require_replacement(cut, replacement)?;
+        let intent = ImportIntent {
+            fence: fence.clone(),
+            source,
+            replacement,
+            covered_position: database.covered_position,
+            covered_version: database.covered_version,
+            database_certificate_digest: database.certificate_digest,
+        };
+        let proof = self.installer.install(&intent, cut).await?;
+        // Settlement may have raced a floor raise or lost its reply. Even an exact retry
+        // must re-open the witness before making this birth reachable through Control.
+        let admission = async {
+            let reopened = self.read_surviving_certificate(SurvivingCertificateRequest {
+                source_cell: CellName::try_from(intent.fence.loss.source_cell.clone())?,
+                source_database: source, manifest_digest: intent.fence.loss.manifest_digest,
+                replacement: Some(proof.clone()),
+            }).await.map_err(|error| match error {
+                CertificateReadRefusal::Unavailable(error) | CertificateReadRefusal::Integrity(error) => error,
+            })?;
+            let current = reopened.view;
+            let root = reopened.checked_root.ok_or_else(|| recovery_unavailable("The replacement root was not reopened"))?;
+            require_same_loss_view(&view, &current)?;
+            let fresh = verify_cell_cut(certificate, &intent.fence.loss.source_cell, &current)?;
+            let proof = self.installer.admit(&intent, &fresh, &current, root, proof).await?;
+            // Publication can outlive its reply. Confirm the source again before acknowledging it.
+            let after = self.view.read_index(&certificate.manifest).await?;
+            require_same_loss_view(&current, &after)?;
+            let final_cut = verify_cell_cut(certificate, &intent.fence.loss.source_cell, &after)?;
+            intent.fence.verify(&final_cut, &after)?;
+            Ok(proof)
+        };
+        admission.await.map_err(Anomaly::with_prior_use_unknown)
+    }
 }
 
 #[async_trait]
@@ -307,82 +431,49 @@ impl RegionalRecovery for RecoveryLifecycle {
         })
     }
 
-    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<ReaderGrant> {
-        let loss = &admitted.loss;
-        self.destination(loss)?;
-        let view = self.view.read_index(&certificate.manifest).await?;
-        let cut = verify_cell_cut(&certificate, &loss.source_cell, &view)?;
-        loss.check(&cut)?;
-        if !loss_step::grant_live(view.now.0, admitted.reader_expires_at.0) {
+    async fn failover(&self, request: FailoverRequest) -> Result<SignedFailover> {
+        let FailoverRequest { operation, source_cell, manifest_digest, databases } = request;
+        let (certificate, view) = self.latest(&source_cell).await?
+            .ok_or_else(|| recovery_unavailable("The lost Cell has no recovery certificate"))?;
+        let cut = verify_cell_cut(&certificate, &source_cell, &view)?;
+        if cut.digest() != manifest_digest {
             return Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::KeyExpired).code(), "The admitted loss's reader grant has already expired",
+                Kind::Conflict(ConflictKind::Conflict).code(), "The order does not name the newest certified cut of the Cell. Read the cut again",
             ));
         }
-        let receipt = self.writer.fence(&admitted).await?;
-        let verify = async {
-            if !loss_step::receipt_covers(receipt.fence.loss == *loss, admitted.reader_expires_at.0, receipt.expires_at.0) {
-                return Err(out_of_scope("The writer receipt belongs to a different declared loss"));
-            }
-            let view = self.view.read_index(cut.manifest()).await?;
-            receipt.fence.verify(&cut, &view).map(|_| ())
+        // An order that could never end fences nothing.
+        for named in &databases {
+            cut.database(named.source)?;
+            require_replacement(&cut, named.replacement)?;
+        }
+        let admitted = AdmittedLoss {
+            loss: RegionLoss {
+                operation, source_cell, replacement_cell: self.cell.clone(), partner_region: self.region.clone(), manifest_digest,
+                expected_writer_generation: expected_generation(&view.writer),
+            },
+            reader_expires_at: Timestamp(view.now.0.saturating_add(READER_GRANT_MICROS)),
         };
-        verify.await.map_err(Anomaly::with_prior_use_unknown)?;
-        Ok(receipt)
+        let grant = self.fence(&admitted, &certificate).await?;
+        // One after the other: each checks that nothing else moved the witness of the lost Cell while it read there.
+        let (mut ended, mut unsettled) = (Vec::with_capacity(databases.len()), None);
+        for named in databases {
+            match self.take_over(&certificate, &grant.fence, named).await {
+                Ok(end) => ended.push(end),
+                Err(error) => {
+                    tracing::warn!(source = %named.source, replacement = %named.replacement, %error, "A database was not taken over");
+                    unsettled.get_or_insert(error);
+                }
+            }
+        }
+        // The fence stands and other databases may be taken over, so no refusal of one database speaks for the whole order.
+        if let Some(error) = unsettled { return Err(error.with_prior_use_unknown()); }
+        self.installer.sign_failover(Failover { grant, databases: ended }).await.map_err(Anomaly::with_prior_use_unknown)
     }
 
     async fn record_destroyed(&self, request: DestroyedRegionRequest) -> Result<RegionDestruction> {
         let DestroyedRegionRequest { database, source_cell, loss, statement, holds } = request;
         let destroyed = DestroyedRegion { source_cell, loss, replacement_cell: self.cell.clone(), statement, holds, carried_from: None };
         self.partner.record_destroyed(database, self.installer.sign_destroyed(destroyed).await?).await
-    }
-
-    async fn release_import(&self, order: installer::ReleaseOrder) -> Result<()> {
-        self.installer.release(&order).await
-    }
-
-    async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth> {
-        let ImportRequest { certificate, fence, source, replacement } = request;
-        self.destination(&fence.loss)?;
-        let view = self.view.read_index(&certificate.manifest).await?;
-        let selected = verify_fenced_database_cut(
-            &certificate, &fence.loss.source_cell, fence.loss.manifest_digest, source, &view,
-        )?;
-        let cut = selected.cell_cut();
-        fence.verify(cut, &view)?;
-        let database = selected.database();
-        require_replacement(cut, replacement)?;
-        let intent = ImportIntent {
-            fence,
-            source,
-            replacement,
-            covered_position: database.covered_position,
-            covered_version: database.covered_version,
-            database_certificate_digest: database.certificate_digest,
-        };
-        let proof = self.installer.install(&intent, cut).await?;
-        // Settlement may have raced a floor raise or lost its reply. Even an exact retry
-        // must re-open the witness before making this birth reachable through Control.
-        let admission = async {
-            let reopened = self.read_surviving_certificate(SurvivingCertificateRequest {
-                source_cell: CellName::try_from(intent.fence.loss.source_cell.clone())?,
-                source_database: source, manifest_digest: intent.fence.loss.manifest_digest,
-                replacement: Some(proof.clone()),
-            }).await.map_err(|error| match error {
-                CertificateReadRefusal::Unavailable(error) | CertificateReadRefusal::Integrity(error) => error,
-            })?;
-            let current = reopened.view;
-            let root = reopened.checked_root.ok_or_else(|| recovery_unavailable("The replacement root was not reopened"))?;
-            require_same_loss_view(&view, &current)?;
-            let fresh = verify_cell_cut(&certificate, &intent.fence.loss.source_cell, &current)?;
-            let proof = self.installer.admit(&intent, &fresh, &current, root, proof).await?;
-            // Publication can outlive its reply. Confirm the source again before acknowledging it.
-            let after = self.view.read_index(&certificate.manifest).await?;
-            require_same_loss_view(&current, &after)?;
-            let final_cut = verify_cell_cut(&certificate, &intent.fence.loss.source_cell, &after)?;
-            intent.fence.verify(&final_cut, &after)?;
-            Ok(proof)
-        };
-        admission.await.map_err(Anomaly::with_prior_use_unknown)
     }
 }
 

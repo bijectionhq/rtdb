@@ -139,6 +139,11 @@ An order to create goes to the pool that the host configured as its entry.
 Every other order names its database by its id, as a read does, and the router of the cell finds the pool.
 The account is proved by the certificate of the connection or by a password. A capability administers nothing.
 
+`failover_region` is the exception to both. It takes databases of a lost cell over into this one ([storage.md](storage.md)), and only an operator can order it.
+So the connections of that client lead to the operator listener of the cell's Control, under the certificate of an operator. A pool does not have the call.
+It has no patience of its own, because the images of the databases are read meanwhile. HTTP/2 pings end a send whose connection is gone.
+`FailoverCertificate::verify` checks the signature under a key that the caller has from the trust history of the cell.
+
 Every order can be given again as it was and gets the first answer, so the client repeats it like a call that has the same effect however often it is sent.
 A create and a delete are told apart by their database, and the others by an `OrderKey`, which begins with its time and which RTDB forgets about a day after it.
 The caller writes the key down first, because only that key finds out what became of an order whose client is gone.

@@ -177,7 +177,7 @@ async fn run_parsed(command: &str, arguments: &Arguments, effects: rtdb_effects:
     match command {
         "help" | "--help" | "-h" => { print!("{}", help()); Ok(()) }
         "run" => run_process(arguments, effects).await,
-        "admin" | "members" | "move" | "drain" | "destroyed-region" | "release-import" => {
+        "admin" | "members" | "move" | "drain" | "destroyed-region" | "failover-region" => {
             run_operator_command(command, arguments, &effects).await
         }
         "due-signing-key" | "destroyed-keeper-store" | "ended-node-logs"
@@ -212,7 +212,7 @@ async fn run_operator_command(command: &str, arguments: &Arguments, effects: &rt
                 .drain(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?).await
         }
         "destroyed-region" => destroyed_region(arguments, effects).await,
-        "release-import" => release_import(arguments, effects).await,
+        "failover-region" => failover_region(arguments, effects).await,
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
@@ -479,18 +479,38 @@ async fn destroyed_region(arguments: &Arguments, effects: &rtdb_effects::Effects
     }))
 }
 
-/// `release-import`: frees a source database of a lost cell from an import whose id was spent before the birth. Prints what was
-/// looked at.
-async fn release_import(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let id = |flag: &str| Ok::<_, Anomaly>(parse_db_id(arguments.required(flag)?).map_err(|_| usage(format!("--{flag} must be a UUID")))?.0.to_vec());
-    let released = operator_dialer(arguments, effects).await?.release_region_import(arguments.required("control")?,
-        rtdb_adapter_api::operator::v1::ReleaseRegionImportRequest {
-            source_cell: arguments.required("lost-cell")?.to_owned(),
-            loss_operation_id: id("loss")?,
-            source_database_id: id("source")?,
-            replacement_database_id: id("db-id")?,
-        }).await?;
-    print(&serde_json::json!({ "freed": arguments.required("source")?, "from": arguments.required("db-id")?, "looked_at": released.looked_at }))
+/// `failover-region`: has Control take over databases of a lost cell. Prints the certificate, which is signed only when each of
+/// them has its end.
+async fn failover_region(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    use rtdb_adapter_api::admin_v1::{FailoverRegionRequest, TakeOver, failed_over_database::Outcome};
+    use rtdb_value::ordered_hex::parse_hex_bytes;
+    let id = |text: &str, flag: &str| Ok::<_, Anomaly>(parse_db_id(text).map_err(|_| usage(format!("--{flag} takes UUIDs")))?.0.to_vec());
+    let databases = arguments.required("databases")?.split(',').map(|pair| {
+        let (lost, replacement) = pair.split_once('=').ok_or_else(|| usage("--databases takes LOST=NEW pairs".into()))?;
+        Ok(TakeOver { lost_database_id: id(lost, "databases")?, replacement_database_id: id(replacement, "databases")? })
+    }).collect::<Result<_>>()?;
+    let certificate = operator_dialer(arguments, effects).await?.failover_region(arguments.required("control")?, FailoverRegionRequest {
+        operation_id: id(arguments.required("loss")?, "loss")?,
+        lost_cell: arguments.required("lost-cell")?.to_owned(),
+        manifest_digest: parse_hex_bytes::<32>(arguments.required("manifest")?)
+            .ok_or_else(|| usage("--manifest must be 64 hexadecimal digits".into()))?.to_vec(),
+        databases,
+    }).await?;
+    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    print(&serde_json::json!({
+        "lost_cell": certificate.lost_cell, "loss": hex(&certificate.operation_id), "replacement_cell": certificate.replacement_cell,
+        "manifest": hex(&certificate.manifest_digest), "writer_generation": certificate.writer_generation,
+        "images_readable_until_micros": certificate.images_readable_until_micros,
+        "databases": certificate.databases.iter().map(|database| serde_json::json!({
+            "lost": hex(&database.lost_database_id), "replacement": hex(&database.replacement_database_id),
+            "outcome": match &database.outcome {
+                Some(Outcome::Serves(serves)) => serde_json::json!({ "serves": { "covered_version": serves.covered_version } }),
+                Some(Outcome::IdSpent(_)) => serde_json::json!("id_spent"),
+                None => serde_json::Value::Null,
+            },
+        })).collect::<Vec<_>>(),
+        "control_spki": hex(&certificate.control_spki), "signature": hex(&certificate.signature),
+    }))
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.

@@ -25,6 +25,7 @@
         "rust/crates/adapter-server/src/data/service/fences.rs",
         "rust/crates/adapter-server/src/admin/mod.rs",
         "rust/crates/adapter-server/src/admin/operator.rs",
+        "rust/crates/adapter-server/src/admin/region_admin.rs",
         "rust/crates/adapter-server/src/admin/grant_roots.rs",
         "rust/crates/adapter-server/src/admin/maintenance.rs",
         "rust/crates/adapter-server/src/admin/cell_operator.rs"

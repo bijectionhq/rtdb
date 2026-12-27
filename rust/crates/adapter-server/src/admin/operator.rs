@@ -30,11 +30,11 @@ impl NamedService for OperatorService {
 
 crate::dispatch::http_service!(OperatorService);
 
-fn operator<M>(request: &Request<M>) -> Result<OperatorPeer, Status> {
+pub(super) fn operator<M>(request: &Request<M>) -> Result<OperatorPeer, Status> {
     request.extensions().get::<OperatorPeer>().cloned().ok_or_else(|| forbidden_status("Missing operator identity"))
 }
 
-fn digest<M: Message + prost::Name>(body: &M) -> [u8; 32] {
+pub(super) fn digest<M: Message + prost::Name>(body: &M) -> [u8; 32] {
     Sha256::new_with_prefix(b"rtdb.authz/operator-rpc/v1\0")
         .chain_update(M::full_name()).chain_update([0]).chain_update(body.encode_to_vec()).finalize().into()
 }
@@ -154,16 +154,8 @@ impl OperatorService {
                 |reads, r| reads.read_recovery(r.into_inner()).await),
             path::READ_SURVIVING_RECOVERY_CERTIFICATE => reads!(ReadSurvivingRecoveryCertificateRequest,
                 |b| Target::Recovery { source: b.source_cell.clone() }, |reads, r| reads.read_surviving_certificate(r.into_inner()).await),
-            path::FENCE_REGION_LOSS => authorized!(FenceRegionLossRequest, Write,
-                |b| Target::Recovery { source: b.loss.as_ref().ok_or_else(|| invalid_request_status("Missing loss"))?.source_cell.clone() },
-                |s, r, permit, peer| s.cell.fence_recovery(r.into_inner()).await),
-            path::IMPORT_REGION_LOSS => authorized!(RegionRecoveryImportRequest, Write,
-                |b| Target::Recovery { source: b.fence.as_ref().and_then(|f| f.loss.as_ref()).ok_or_else(|| invalid_request_status("Missing loss"))?.source_cell.clone() },
-                |s, r, permit, peer| s.cell.import_recovery(r.into_inner()).await),
             path::RECORD_DESTROYED_REGION => authorized!(RecordDestroyedRegionRequest, Write, |b| Target::Recovery { source: b.source_cell.clone() },
                 |s, r, permit, peer| s.cell.record_destroyed_region(r.into_inner()).await),
-            path::RELEASE_REGION_IMPORT => authorized!(ReleaseRegionImportRequest, Write, |b| Target::Recovery { source: b.source_cell.clone() },
-                |s, r, permit, peer| s.cell.release_region_import(r.into_inner()).await),
             path::READ_GRANT_ROOTS => reads!(ReadGrantRootsRequest, |b| Target::GrantRoots { root: None },
                 |reads, r| grant_roots::read(reads.grant_roots(), r.into_inner()).await),
             path::REGISTER_GRANT_ROOT => authorized!(RegisterGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },

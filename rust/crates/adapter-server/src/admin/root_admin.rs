@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status, transport::{Server, server::Connected}};
 
-use super::{cell_operator::CellOperatorService, grant_roots::GrantRootAdmin, operator::OperatorService};
+use super::{cell_operator::CellOperatorService, grant_roots::GrantRootAdmin, operator::OperatorService, region_admin::RegionAdminService};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_step;
@@ -98,10 +98,12 @@ impl OperatorDialer {
         self.client(addr).await?.record_destroyed_region(request).await.map(Response::into_inner).map_err(refusal)
     }
 
-    pub async fn release_region_import(
-        &self, addr: &str, request: proto::ReleaseRegionImportRequest,
-    ) -> rtdb_value::error::Result<proto::RegionImportReleased> {
-        self.client(addr).await?.release_region_import(request).await.map(Response::into_inner).map_err(refusal)
+    /// Has the Control at `addr` take over databases of a lost region ([`rtdb_adapter_api::RegionAdminClient`]).
+    pub async fn failover_region(
+        &self, addr: &str, request: rtdb_adapter_api::admin_v1::FailoverRegionRequest,
+    ) -> rtdb_value::error::Result<rtdb_adapter_api::admin_v1::FailoverCertificate> {
+        let mut client = rtdb_adapter_api::RegionAdminClient::new(connect_operator(self, addr).await?);
+        client.failover_region(request).await.map(Response::into_inner).map_err(refusal)
     }
 
     pub async fn read_store_admission(&self, addr: &str) -> rtdb_value::error::Result<proto::StoreAdmission> {
@@ -192,11 +194,13 @@ pub async fn serve_operator(
 ) -> rtdb_value::error::Result<()> {
     let (admitted, incoming) = tokio::sync::mpsc::channel(operator_step::queued_connections());
     let incoming = tokio_stream::wrappers::ReceiverStream::new(incoming).map(io::Result::Ok);
+    let cell = CellOperatorService { plane, home, recovery };
     let serving = Server::builder()
         .http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
         .max_concurrent_streams(operator_step::connection_streams())
         .concurrency_limit_per_connection(operator_step::connection_calls())
-        .add_service(WholeAnswers::of(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } }))
+        .add_service(WholeAnswers::of(RegionAdminService(cell.clone())))
+        .add_service(WholeAnswers::of(OperatorService { roots, cell }))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned());
     tokio::try_join!(admit(accept, admission, admitted), async { serving.await.map_err(transport_error) })?;
     Ok(())

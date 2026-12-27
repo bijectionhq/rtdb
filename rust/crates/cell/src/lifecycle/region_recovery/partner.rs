@@ -467,7 +467,7 @@ impl PartnerRecovery {
 
 fn spent_replacement(replacement: Uuid) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!(
-        "The id {replacement} is spent, so the import can never bear it; free its source with `rtdb release-import` and import it \
+        "The id {replacement} is spent, so the import can never bear it; repeat the failover, which frees its source, and import it \
          under another id",
     ))
 }

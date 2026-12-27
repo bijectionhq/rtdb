@@ -46,10 +46,7 @@ pub enum Verb {
     Capabilities,
     ReadCellRecovery,
     ReadSurvivingRecoveryCertificate,
-    FenceRegionLoss,
-    ImportRegionLoss,
     RecordDestroyedRegion,
-    ReleaseRegionImport,
     SetCellAccount,
     GetCellAccount,
     ListCellAccounts,
@@ -121,8 +118,8 @@ pub(crate) fn work(verb: Verb) -> Work {
     match verb {
         Verb::Submit => Work::ChangesUnderKey,
         Verb::SwapFenceLineage | Verb::PinFeed | Verb::ReleaseFeedPin
-        | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
-        | Verb::RecordDestroyedRegion | Verb::ReleaseRegionImport | Verb::SetCellAccount | Verb::RebuildFenceRegisters
+        | Verb::RaiseFloor
+        | Verb::RecordDestroyedRegion | Verb::SetCellAccount | Verb::RebuildFenceRegisters
         | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore

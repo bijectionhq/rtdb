@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The six gRPC services declare 101 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 32, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 102.
+The seven gRPC services declare 99 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 32, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 24, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 100.
 
 ## The six primitives
 
@@ -80,7 +80,8 @@ No primitive names a pool, a member, a shard or a route.
 | --- | --- |
 | `Rtdb`: `Query`, `Transact`, `TxStatus`, `Changes`, `Capabilities` | The SQL form of Read, Commit and Watch. `TxStatus` is the repeat of a Commit under its retry key. |
 | `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. `DeleteDatabase` with `cascade_forks` ends a database and all its forks in one idempotent call (built, unverified). |
-| `Operator`: all 27 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
+| `RegionAdmin.FailoverRegion` | It stays on the operator listener. It replaced the three calls that fenced a lost cell, imported a database of it and freed one from a spent id, and it answers one signed certificate (built, unverified). |
+| `Operator`: all 24 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
 | `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
 
 ## The router

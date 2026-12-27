@@ -27,7 +27,6 @@ use crate::{
         RaiseFloorRequest, ReadFootprint, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
         read_footprint::Dependency, scoped_unique::Holder, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
-    operator::v1::RegionRecoveryImportRequest,
 };
 
 /// The two ends of a stretch of time. An end that was left out is `None`, and one without a limit says so.
@@ -210,13 +209,6 @@ pub struct RegionLossForm<'a> {
     pub partner_region: &'a str,
     pub manifest_digest: &'a [u8],
     pub expected_writer_generation: u64,
-}
-
-/// The lost database of an import, and the database that its certified history goes into.
-#[derive(Clone, Copy)]
-pub struct ImportForm<'a> {
-    pub source: &'a [u8],
-    pub replacement: &'a [u8],
 }
 
 /// A restore that a feed crosses: back to the version `cap`, by the commit at `at`. `cap_time` is the time of `cap`, where it
@@ -655,14 +647,6 @@ pub fn region_loss(wire: &RegionLoss) -> RegionLossForm<'_> {
         operation: operation_id, source_cell: source_cell.as_str(), replacement_cell: replacement_cell.as_str(),
         partner_region: partner_region.as_str(), manifest_digest, expected_writer_generation: *expected_writer_generation,
     }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.source@ == wire.source_database_id@, out.replacement@ == wire.replacement_database_id@,
-))]
-pub fn import(wire: &RegionRecoveryImportRequest) -> ImportForm<'_> {
-    let RegionRecoveryImportRequest { fence: _, certificate: _, source_database_id, replacement_database_id } = wire;
-    ImportForm { source: source_database_id, replacement: replacement_database_id }
 }
 
 /// The restore that a marker names. A marker without its cap or its own position names none.

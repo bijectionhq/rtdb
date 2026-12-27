@@ -989,9 +989,7 @@ rust/crates/adapter-server/src/admin/cell_operator.rs	decode_holds	shell	region_
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_holds	shell	names each case of the decision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_record	shell	state_number decides; copies the revision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_surviving	shell	copies the opened certificate into its wire form
-rust/crates/adapter-server/src/admin/cell_operator.rs	fence_recovery	shell	names_expiry decides; decodes the evidence and makes one call
 rust/crates/adapter-server/src/admin/cell_operator.rs	get	shell	reads one account for a managing home; open callees: managing (this file)
-rust/crates/adapter-server/src/admin/cell_operator.rs	import_recovery	shell	decodes the evidence and makes one call
 rust/crates/adapter-server/src/admin/cell_operator.rs	invalid_evidence	shell	words the refusal of malformed evidence
 rust/crates/adapter-server/src/admin/cell_operator.rs	list	shell	reads one page of accounts for a managing home; open callees: managing (this file), encode_record (this file)
 rust/crates/adapter-server/src/admin/cell_operator.rs	managing	shell	refuses a call to a cell without a managing home
@@ -999,8 +997,6 @@ rust/crates/adapter-server/src/admin/cell_operator.rs	not_applied	shell	words th
 rust/crates/adapter-server/src/admin/cell_operator.rs	read_recovery	shell	names_cell decides; reads the latest cut and has its certificate verified
 rust/crates/adapter-server/src/admin/cell_operator.rs	read_surviving_certificate	shell	decodes the request, makes one call and names each answer
 rust/crates/adapter-server/src/admin/cell_operator.rs	record_destroyed_region	shell	decodes the request, makes one call and copies the record into its wire form
-rust/crates/adapter-server/src/admin/cell_operator.rs	release_region_import	shell	decodes the order, makes one call and words what was looked at
-rust/crates/adapter-server/src/admin/cell_operator.rs	required	shell	refuses a request without the field
 rust/crates/adapter-server/src/admin/cell_operator.rs	resolve_fence_actor	shell	named_stable_actor decides; decodes the identity and derives its digest
 rust/crates/adapter-server/src/admin/cell_operator.rs	set	shell	ordered decides the state; edits one account and words the outcome
 rust/crates/adapter-server/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
@@ -1076,7 +1072,6 @@ rust/crates/adapter-server/src/admin/root_admin.rs	read_store_admission	shell	ma
 rust/crates/adapter-server/src/admin/root_admin.rs	record_destroyed_region	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	refusal	shell	gives the encoded refusal and the words of the status to operator_step::worded
 rust/crates/adapter-server/src/admin/root_admin.rs	register	shell	makes one call and words its error
-rust/crates/adapter-server/src/admin/root_admin.rs	release_region_import	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	remove	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	request_admin	shell	encodes one request, makes one call and decodes its reply
 rust/crates/adapter-server/src/admin/root_admin.rs	serve_operator	shell	builds the server within the limits of operator_step and joins it with the admission of its connections
@@ -6402,7 +6397,6 @@ rust/crates/cell/src/lifecycle/region_recovery.rs	out_of_scope	shell	wraps the s
 rust/crates/cell/src/lifecycle/region_recovery.rs	read_surviving_certificate	shell	reads the settled signer and partner evidence, checks the reopened cut and verifies the paired root before returning the signer
 rust/crates/cell/src/lifecycle/region_recovery.rs	record_destroyed	shell	signs the statement of the operator and hands it to the partner
 rust/crates/cell/src/lifecycle/region_recovery.rs	recovery_unavailable	shell	wraps the supplied message in KEY_HOME
-rust/crates/cell/src/lifecycle/region_recovery.rs	release_import	shell	passes the order to the installer
 rust/crates/cell/src/lifecycle/region_recovery.rs	require_replacement	shell	projects the UUID and source manifest membership into fresh_replacement and returns the scope refusal
 rust/crates/cell/src/lifecycle/region_recovery.rs	require_same_loss_view	shell	projects the two witness reads into loss_step::recheck and renders its typed result
 rust/crates/cell/src/lifecycle/region_recovery.rs	service	shell	answers the qualified lifecycle, or the refusal of a disabled one
@@ -7325,7 +7319,6 @@ rust/crates/cli/src/main.rs	print	shell	prints one JSON value
 rust/crates/cli/src/main.rs	print_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	publish_ready	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	region_holds	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
-rust/crates/cli/src/main.rs	release_import	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run_grant_root_subcommand	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run_iam_policy	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step

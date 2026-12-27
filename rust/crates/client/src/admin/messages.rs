@@ -6,8 +6,8 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timest
 use rtdb_wire::admission::v1::{HoldDecision as WireHolds, hold_decision::{Decision, NoneStands, ParentEnd, Released, TargetOnly}};
 
 use super::{
-    CreateDatabase, DeleteDatabase, ErasureProof, ForkDatabase, HoldDecision, Holds, Restored, RestoreDatabase, ResumeDatabase, Resumed,
-    Rewind, Serving, Standing, SuspendDatabase, Suspension, proto,
+    CreateDatabase, DeleteDatabase, ErasureProof, FailoverCertificate, FailoverRegion, ForkDatabase, HoldDecision, Holds, Restored,
+    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Serving, Standing, SuspendDatabase, Suspension, TakeOverEnd, proto,
 };
 use crate::answers::malformed;
 
@@ -49,6 +49,15 @@ pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
     proto::DeleteDatabaseRequest {
         name: order.name.clone(), holds: Some(holds(&order.holds)), writer_epoch: order.writer_epoch,
         owed_counters_abandoned: order.owed_counters_abandoned, cascade_forks: order.cascade_forks,
+    }
+}
+
+pub(super) fn failover(order: &FailoverRegion) -> proto::FailoverRegionRequest {
+    proto::FailoverRegionRequest {
+        operation_id: order.loss.to_vec(), lost_cell: order.lost_cell.to_string(), manifest_digest: order.cut.to_vec(),
+        databases: order.databases.iter().map(|named| proto::TakeOver {
+            lost_database_id: named.lost.0.to_vec(), replacement_database_id: named.replacement.0.to_vec(),
+        }).collect(),
     }
 }
 
@@ -116,6 +125,24 @@ pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -
 pub(super) fn deleted(order: &DeleteDatabase, told: proto::ErasureProof) -> Result<ErasureProof, Anomaly> {
     if told.name != order.name || told.proof.is_empty() { return Err(malformed()); }
     Ok(ErasureProof { record: told.proof, unreadable_by: told.unreadable_by_micros.map(Timestamp) })
+}
+
+pub(super) fn failed_over(order: &FailoverRegion, told: proto::FailoverCertificate) -> Result<FailoverCertificate, Anomaly> {
+    use proto::failed_over_database::Outcome;
+    let same_loss = told.operation_id == order.loss && told.lost_cell == order.lost_cell.as_str() && told.manifest_digest == order.cut;
+    if !same_loss || told.databases.len() != order.databases.len() { return Err(malformed()); }
+    let databases = order.databases.iter().zip(&told.databases).map(|(named, ended)| {
+        if ended.lost_database_id != named.lost.0 || ended.replacement_database_id != named.replacement.0 { return Err(malformed()); }
+        Ok((*named, match ended.outcome.as_ref().ok_or_else(malformed)? {
+            Outcome::Serves(serves) => TakeOverEnd::Serves { covered: Version(serves.covered_version) },
+            Outcome::IdSpent(_) => TakeOverEnd::IdSpent,
+        }))
+    }).collect::<Result<_, Anomaly>>()?;
+    Ok(FailoverCertificate {
+        replacement_cell: CellName::try_from(told.replacement_cell.clone()).map_err(|_| malformed())?,
+        partner_region: told.partner_region.clone(), images_readable_until: Timestamp(told.images_readable_until_micros), databases,
+        signed: told,
+    })
 }
 
 fn serving(database: DatabaseId, told: Option<proto::ServingScope>) -> Result<Serving, Anomaly> {
@@ -195,6 +222,39 @@ mod tests {
         assert_eq!(restored(&restore(None), told(rewind(), Some(kept))), Err(malformed()));
         assert_eq!(restored(&restore(Some("undone")), told(rewind(), None)), Err(malformed()));
         assert_eq!(restored(&restore(Some("undone")), told(None, None)).unwrap().rewind, None);
+    }
+
+    #[test]
+    fn a_failover_certificate_is_about_the_order_and_ends_every_database_of_it() {
+        use proto::failed_over_database::{IdSpent, Outcome, Serves};
+        use crate::admin::TakeOver;
+        let id = |byte| DatabaseId([byte; 16]);
+        let order = FailoverRegion {
+            loss: [1; 16], lost_cell: CellName::try_from("lost".to_owned()).unwrap(), cut: [2; 32],
+            databases: vec![TakeOver { lost: id(3), replacement: id(4) }, TakeOver { lost: id(5), replacement: id(6) }],
+        };
+        let sent = failover(&order);
+        assert_eq!((sent.databases[1].lost_database_id.as_slice(), sent.databases[1].replacement_database_id.as_slice()), (&[5; 16][..], &[6; 16][..]));
+        let ended = |lost: u8, replacement: u8, outcome| proto::FailedOverDatabase {
+            lost_database_id: vec![lost; 16], replacement_database_id: vec![replacement; 16], outcome,
+        };
+        let serves = Some(Outcome::Serves(Serves { covered_version: 9, ..Default::default() }));
+        let told = proto::FailoverCertificate {
+            operation_id: vec![1; 16], lost_cell: "lost".into(), manifest_digest: vec![2; 32], replacement_cell: "partner".into(),
+            databases: vec![ended(3, 4, serves), ended(5, 6, Some(Outcome::IdSpent(IdSpent {})))], ..Default::default()
+        };
+        let read = failed_over(&order, told.clone()).unwrap();
+        assert_eq!(read.databases[0].1, TakeOverEnd::Serves { covered: Version(9) });
+        assert_eq!(read.databases[1], (order.databases[1], TakeOverEnd::IdSpent));
+        for other in [
+            proto::FailoverCertificate { operation_id: vec![7; 16], ..told.clone() },
+            proto::FailoverCertificate { manifest_digest: vec![7; 32], ..told.clone() },
+            proto::FailoverCertificate { databases: told.databases[..1].to_vec(), ..told.clone() },
+            proto::FailoverCertificate { databases: told.databases.iter().rev().cloned().collect(), ..told.clone() },
+            proto::FailoverCertificate { databases: vec![told.databases[0].clone(), ended(5, 6, None)], ..told.clone() },
+        ] {
+            assert_eq!(failed_over(&order, other), Err(malformed()));
+        }
     }
 
     #[test]

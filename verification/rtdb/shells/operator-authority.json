@@ -74,6 +74,14 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/admin/region_admin.rs"
+      ],
+      "require": {
+        "a failover runs under the write permit of an operator and advances it before release": "(?s)target: OperatorTarget::Recovery \\{ source: request\\.get_ref\\(\\)\\.lost_cell\\.clone\\(\\) \\}, effect: OperatorEffect::Write,\\s*request: digest\\(request\\.get_ref\\(\\)\\).*?authorize_operator\\(peer\\.actor, operation\\)\\.await.*?port\\.failover\\(order\\)\\.await.*?advance_operator\\(&permit\\)\\.await.*?ended\\.map\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/admin/operator.rs"
       ],
       "require": {

@@ -23,6 +23,7 @@ pub mod buckets;
 pub mod cell;
 pub mod family_state;
 pub mod custody;
+pub mod failover;
 pub mod image;
 pub mod replaced;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

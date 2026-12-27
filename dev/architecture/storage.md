@@ -582,13 +582,22 @@ A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
 `ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
-The certificate travels as a `RecoveryCertificateEnvelope`: a proof kind and bytes that RTDB alone reads. `FenceRegionLoss` and `ImportRegionLoss` take the same envelope back verbatim.
+The certificate travels as a `RecoveryCertificateEnvelope`: a proof kind and bytes that RTDB alone reads. A failover names it by the digest of its manifest.
 A caller verifies it with `verify_recovery_certificate` (`rtdb_adapter_api::evidence::recovery_envelope`) against trust roots that it obtained apart from the envelope, and learns the certified digest and each database's recovery point.
 The same entry point judges a hosted quorum's certificate under the key-home view, and an embedded database's committed frame under the authority that certifies its writer. A proof of one kind is refused under the root of the other.
 The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence with the current expiry of its grant.
 Control reads the expected generation there; no operator supplies it.
-`FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), and only if the loss names the newest certified cut, then compares the admitted loss and the enrolled Cell-wide writer generation.
-The same admitted loss may renew its reader grant, before its fence settles and after it: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`). So a grant that ended strands neither the loss nor a database that is still to be imported.
+
+`rtdb.admin.v1.RegionAdmin/FailoverRegion` is the one call that takes a lost Cell over. It carries the id of the loss, the lost Cell, the digest of the cut that the caller read, and 1 to 64 databases, each with the id under which it goes on.
+Control of the replacement Cell runs it on its operator listener (`RecoveryLifecycle::failover`):
+1. It reads the newest certified cut. Another digest than the one named is refused, and so is a database that the cut cannot restore or a replacement id that the cut names. Nothing is fenced then.
+2. It admits the loss with a reader grant of six hours, and fences the lost writer. Each repeat moves the end of the grant.
+3. It imports the databases one after the other. One whose replacement id was spent before its birth is freed from that id instead.
+4. It signs a `FailoverCertificate` once every database has its end, which is that the replacement serves or that its id was spent. The certificate names the loss, both writer generations, and for each database the covered version and its signed birth. Its COSE domain is `rtdb/recovery/region-failover/v1`, and `verify_failover_certificate` checks it under the key of that Control.
+
+If a database has no end yet, the call answers its error and says that it may have had an effect, because the fence stands by then. The other databases are taken over all the same. A repeat finds what stands and goes on.
+The admission carries Control's loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), and only if the loss names the newest certified cut, then compares the admitted loss and the enrolled Cell-wide writer generation.
+The same admitted loss may renew its reader grant, before its fence settles and after it: an admission naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`). So a grant that ended strands neither the loss nor a database that is still to be imported.
 The fence itself (`WriterFence`) carries no expiry and never changes, so a birth, an import record and an exposure that name it stay valid across a renewal. The end of the grant is in the witness alone (`ReaderGrant`), and each reader takes it from there.
 An import reads only the newest cut, and only if the loss names it. So a loss that names an older one is refused with a conflict, and the caller reads the certificate again. Once a loss is admitted, the source Cell publishes no further cut, even while it still runs. Lean `RTDB.System.RegionReturn` proves from the two that a fenced Cell always brings back its newest point.
 Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and any other loss is fenced.
@@ -603,7 +612,7 @@ The response carries the signed certificate and checked heads for that request o
 Import independently reopens its evidence and registers exposure.
 The operator read answers unavailable while E2 is disabled.
 
-`ImportRegionLoss` takes the fence, certificate and exact source-to-replacement database mapping.
+The import of a database takes the fence, certificate and exact source-to-replacement database mapping.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
 Reader admission is a keeper judgement, never a host-clock one (Phase 20 G20).
 The designated recovery node takes a fresh cell-clock round of its own pool's keepers (`rtdb_cell` `PoolKeeperClock` over `rtdb_log::KeeperTime::scope_round`).
@@ -625,7 +634,7 @@ The verifier needs an independently authenticated replacement signer and birth d
 `OperatorRecovery::commissioned` assembles that lifecycle with `CertifiedImageBuilder` and `RegionalReplacementInstaller` (`rtdb-cell` `lifecycle/region_recovery/installer.rs`).
 The installer refuses an image whose cut disagrees with the certified database cut, then claims the replacement and the source database's import in the `region-import` Control registers.
 `region_recovery/import_run.rs` decides the order of these acts.
-The source's import record names one replacement, and only an operator frees it from one that can never be born. So it is created last: the replacement's claim names the source, its route is reserved in the recovery pool, its id is looked at once more, and the claim vouches for it.
+The source's import record names one replacement, and only a repeated order of an operator frees it from one that can never be born. So it is created last: the replacement's claim names the source, its route is reserved in the recovery pool, its id is looked at once more, and the claim vouches for it.
 An id that a database of the Cell has or had is refused (`rtdb.multi/claimed-id-taken`), its claim is given back, its route is given up, and the source can be imported under another id.
 The loser of two imports of one source gives its id back in the same way.
 At most one of a birth and an import writes anything under an id (`claim_run.rs`, `verification/verus/id_claim`).
@@ -653,16 +662,16 @@ The timer of a refused attempt fences its head slot once the images have ended a
 Until then a repeat of the same import finishes it. After that an operator without a grant suspends it and drops it by its id.
 The disposal of a database gives up a route that was reserved for it and never published, so that its pool can retire.
 
-What an operator does about an import that does not end:
+What an operator does about a failover that does not end:
 
-1. Repeat the same import, with the same replacement ID, while the images of the source last. It goes on where it stopped, or returns the receipt that stands.
-2. If it answers that the source is bound to another import, ask which replacement ID the first attempt used, and repeat with that one.
-3. If it answers that the ID is spent, run `rtdb release-import` with the lost cell, the loss, the source and that ID. No other import of the source may run meanwhile. Then import the source under a new ID.
-4. If the release is refused because the witness names a replacement, that one was born from the source's image or can still be. RTDB opens the image for no other one. Only the database that was born from it can continue the source.
+1. Repeat the same `rtdb failover-region`, with the same replacement IDs, while the images of the databases last. It goes on where it stopped, or returns what stands.
+2. If it answers that a source is bound to another import, ask which replacement ID the first attempt used, and repeat with that one.
+3. If the certificate says `id_spent` for a database, name that database again with a new ID, under the same loss.
+4. If the ID is spent and the call still answers an error, the witness of the lost cell names the replacement or cannot be read. A named one was born from the source's image or can still be. RTDB opens the image for no other one. Only the database that was born from it can continue the source.
 5. If an incident says that an imported database is unfinished after its images have ended, no import can finish it. It has no name, so suspend it by its ID and drop it by its ID, and name its pool in both orders. The suspend seats the first writer where none ever opened. Drop only what nobody needs: with the image gone, this database is the only copy.
 
-`rtdb release-import` (`Operator.ReleaseRegionImport`) frees the source only after three steps in this order: the import record names this replacement without a receipt, the ID is spent, and the witness of the lost cell gives the replacement up and names no other one (`region_recovery/release_run.rs`, `verification/verus/release_run`).
-A read that fails counts as a refusal, and the answer says what was looked at. Control logs the operator, and the record keeps the release until the next import binds the source.
+A failover frees a source only after its import failed, and then in this order: the import record names this replacement without a receipt, the ID is spent, and the witness of the lost cell gives the replacement up and names no other one (`region_recovery/release_run.rs`, `verification/verus/release_run`).
+A read that fails counts as a refusal, and then the call answers the error of the import. Control logs each source that it freed, and the record keeps the release until the next import binds the source.
 The recovery node looks at the ID before it opens the source's image, so an attempt under a spent ID does not make the witness name it.
 An attempt that looked just before the ID was spent can still be named before the release. The witness takes that name back only if the head slot of the ID is fenced, because then nothing was ever born under it. It never names a replacement again that it gave up, so a late attempt is refused after the release (`witness/exposure_slot.rs`, `verification/verus/exposure_slot`).
 

@@ -311,7 +311,13 @@
 -- The owning pool reads the committed fold at or beyond the drain frontier and pages the stamp contents at one edition.
 
 -- An E2 regional loss is declared by Control and binds a source Cell, a replacement Cell in the partner region, a certified manifest digest, and the expected Cell writer generation.
--- The surviving operator listener authorizes the fence and import using a same-cell operator certificate and a live permit.
+-- The surviving operator listener authorizes a failover using a same-cell operator certificate and a live permit.
+-- One order, rtdb.admin.v1.RegionAdmin.FailoverRegion, fences the source Cell and takes over every database that it names, one after the other.
+-- It names the certified manifest digest, and Control supplies the expected generation, the replacement Cell, the region and the end of the reader grant.
+-- An order that names another digest than the newest certified cut, a database without a live image in it, or a replacement identity that the cut names fences nothing.
+-- A database whose replacement identity was spent before its birth is freed from it, once the witness names no replacement for that database.
+-- Control signs a FailoverCertificate only when every named database is served by its replacement or was freed from a spent identity.
+-- Until then the order ends in an error that leaves its effect unknown, and an exact repeat goes on from what stands.
 -- Whole-Cell recovery shares one qualified lifecycle and one independent coverage witness.
 -- With recovery activation closed, Control returns typed unavailability for those routes.
 -- A process of a deployment that configures region recovery still starts while activation is closed, and reports at error level that no recovery runs.
@@ -4090,9 +4096,10 @@ entity ScopeDueAdvance {
 -- Recovery retains the keyed outcome across expiry and answers no fresh order on the caller's behalf.
 
 -- Only Control serves rtdb.operator.v1, on process.control.operator and separately from process.control.peer.
--- A package belongs to exactly one plane.
--- Tenant lifecycle under configured account or capability authority stays on the client plane, including every call of rtdb.admin.v1.
--- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, fence recovery, forced swaps, region loss and recovery, retirement, reservation limits and store admission require operator authority.
+-- A service belongs to exactly one plane.
+-- Control also serves rtdb.admin.v1.RegionAdmin there, and no pool serves it.
+-- Tenant lifecycle under configured account or capability authority stays on the client plane, including every call of rtdb.admin.v1.Admin.
+-- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, fence recovery, forced swaps, region failover and recovery reads, retirement, reservation limits and store admission require operator authority.
 -- StoreAdmission: Control alone records which RTDB commits may write in a cell, as a generation, a set of one to eight commits and a floor.
 -- An absent record is generation 0 and admits every build; a build that states no commit is in no set.
 -- An edit is the next generation by compare-and-set; repeating it answers its record, and an edit naming an older generation changes nothing.

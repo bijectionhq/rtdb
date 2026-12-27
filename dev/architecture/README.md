@@ -439,7 +439,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 It also owns the client half of gRPC over one connected `NetStream` (`client::channel`): every relay, ingress and operator client opens its channel there, and the stream's leaf (dial, TLS, relay) stays with its caller.
 `rtdb-adapter-api::whole_stream` owns the check of the end of a gRPC stream, for every answer that is sent or read and for every request that is received.
 That listener accepts connections from its own socket, a pool member's relay or the cell ingress, fences each one's answer egress, and dispatches every call through the router.
-The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and, when configured, Flight SQL.
+The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and, when configured, Flight SQL. `rtdb.admin.v1.RegionAdmin` is not among them: Control serves it to operators.
 `rtdb-flight-sql` is a protocol service (its `FlightService`, sessions and tickets) that registers itself on that router and owns no listener.
 Request origin and the per-connection answer-egress fence travel as separate request extensions.
 Data, Native and Flight SQL require the fence before dispatch.

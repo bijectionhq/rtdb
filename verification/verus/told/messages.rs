@@ -137,14 +137,6 @@ pub mod data {
     }
 }
 
-pub mod operator {
-    pub mod v1 {
-        pub struct RegionRecoveryImportRequest {
-            pub fence: u8, pub certificate: u8, pub source_database_id: Vec<u8>, pub replacement_database_id: Vec<u8>,
-        }
-    }
-}
-
 pub mod cell {
     pub mod v1 {
         use crate::messages::data::v1::{Cut, Empty, NamedCut};

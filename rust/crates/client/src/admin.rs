@@ -2,11 +2,13 @@
 //!
 //! [`AdminClient`] speaks `rtdb.admin.v1`. Every order names its database by its id, and the router of the cell finds the pool.
 //! An order can be sent again as it was, and then gets the same answer, so a lost answer is asked for once more here.
+//! [`AdminClient::failover_region`] is the one order that goes to the operator listener of a cell.
 mod messages;
 
 use std::{future::Future, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use rtdb_crypto::PublicKey;
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -210,6 +212,58 @@ pub struct ErasureProof {
     pub unreadable_by: Option<Timestamp>,
 }
 
+/// A database of a lost cell, and the id under which it goes on in the cell that takes it over.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TakeOver {
+    pub lost: DatabaseId,
+    /// No database of the cell that takes over has this id or had it.
+    pub replacement: DatabaseId,
+}
+
+/// Declares a cell lost, and brings databases of it back.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FailoverRegion {
+    /// Names the loss. A cell is lost once, so every order about it carries the same one. Write it down before the first.
+    pub loss: [u8; 16],
+    pub lost_cell: CellName,
+    /// The digest of the certified cut that the caller read. The order is refused once the cell has a newer one.
+    pub cut: [u8; 32],
+    /// 1 to 64, each id once.
+    pub databases: Vec<TakeOver>,
+}
+
+/// What the takeover of one database came to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TakeOverEnd {
+    /// The replacement serves. It has the lost database up to this version, and what came after it is lost.
+    Serves { covered: Version },
+    /// The id of the replacement was spent before its birth. The lost database can be taken over under another id.
+    IdSpent,
+}
+
+/// Every named database has its end. The Control of the replacement cell signed it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FailoverCertificate {
+    pub replacement_cell: CellName,
+    pub partner_region: String,
+    /// Until when the cell may read the images of the lost one. Each order about the loss moves it.
+    pub images_readable_until: Timestamp,
+    /// In the order in which they were named.
+    pub databases: Vec<(TakeOver, TakeOverEnd)>,
+    signed: proto::FailoverCertificate,
+}
+
+impl FailoverCertificate {
+    /// Checks the signature. Take the key from the trust history of the replacement cell: a certificate proves nothing under a key
+    /// that it names itself.
+    pub fn verify(&self, control: &PublicKey) -> Result<(), Anomaly> {
+        rtdb_adapter_api::evidence::failover::verify_failover_certificate(&self.signed, control).map(drop)
+    }
+
+    /// The signed `rtdb.admin.v1.FailoverCertificate`, to keep or to hand on.
+    pub fn signed(&self) -> &proto::FailoverCertificate { &self.signed }
+}
+
 /// Gives the orders of one account to one cell.
 pub struct AdminClient {
     connections: Arc<Connections>,
@@ -284,6 +338,25 @@ impl AdminClient {
             self.send(request, |mut client, request| async move { client.delete_database(request).await })
         }).await?;
         messages::deleted(order, told)
+    }
+
+    /// Fences the lost cell for good, and takes the named databases over into the cell of this client.
+    ///
+    /// The connections have to lead to the operator listener of that cell's Control, under the certificate of an operator. A pool
+    /// refuses the order. The login, the entry and the patience of the client have no part in it: the images of the databases are
+    /// read meanwhile, which can take long, and a connection that is lost ends the send.
+    ///
+    /// After an error give the same order again. The lost cell can be fenced by then, and some of the databases taken over.
+    pub async fn failover_region(&self, order: &FailoverRegion) -> Result<FailoverCertificate, Anomaly> {
+        let message = messages::failover(order);
+        let first = order.databases.first().ok_or_else(|| invalid("A failover names at least one database"))?;
+        let session = DatabaseSession::new(first.lost);
+        let told = self.ordered(&session, || {
+            let request = Request::new(message.clone());
+            let mut client = self.connections.region_admin(self.connections.turn());
+            async move { client.failover_region(request).await.map(Response::into_inner).map_err(answers::failed) }
+        }).await?;
+        messages::failed_over(order, told)
     }
 
     async fn ordered<T, F>(&self, session: &DatabaseSession, send: impl Fn() -> F) -> Result<T, Anomaly>

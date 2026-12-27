@@ -105,14 +105,17 @@ pub mod admin_paths {
     pub const RESUME_DATABASE: &str = "/rtdb.admin.v1.Admin/ResumeDatabase";
 }
 
+/// gRPC paths of `rtdb.admin.v1.RegionAdmin`, which Control serves to operators.
+pub mod region_admin_paths {
+    pub const SERVICE: &str = "rtdb.admin.v1.RegionAdmin";
+    pub const FAILOVER_REGION: &str = "/rtdb.admin.v1.RegionAdmin/FailoverRegion";
+}
+
 pub mod operator_paths {
     pub const SERVICE: &str = "rtdb.operator.v1.Operator";
     pub const READ_CELL_RECOVERY: &str = "/rtdb.operator.v1.Operator/ReadCellRecovery";
     pub const READ_SURVIVING_RECOVERY_CERTIFICATE: &str = "/rtdb.operator.v1.Operator/ReadSurvivingRecoveryCertificate";
-    pub const FENCE_REGION_LOSS: &str = "/rtdb.operator.v1.Operator/FenceRegionLoss";
-    pub const IMPORT_REGION_LOSS: &str = "/rtdb.operator.v1.Operator/ImportRegionLoss";
     pub const RECORD_DESTROYED_REGION: &str = "/rtdb.operator.v1.Operator/RecordDestroyedRegion";
-    pub const RELEASE_REGION_IMPORT: &str = "/rtdb.operator.v1.Operator/ReleaseRegionImport";
     pub const SET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/SetCellAccount";
     pub const GET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/GetCellAccount";
     pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.operator.v1.Operator/ListCellAccounts";
@@ -426,6 +429,21 @@ where
 }
 
 client!(
+    /// The client of `rtdb.admin.v1.RegionAdmin`, on the operator listener of Control.
+    RegionAdminClient, CheckedReplyCodec, CheckedReplyCodec::new
+);
+
+impl<T> RegionAdminClient<T>
+where
+    T: GrpcService<tonic::body::Body>,
+    T::Error: Into<StdError>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+{
+    unary!(failover_region, region_admin_paths::FAILOVER_REGION, admin::FailoverRegionRequest, admin::FailoverCertificate);
+}
+
+client!(
     /// The operator plane client, authenticated by Control.
     OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
@@ -439,10 +457,7 @@ where
 {
     unary!(read_cell_recovery, operator_paths::READ_CELL_RECOVERY, operator::ReadCellRecoveryRequest, operator::ReadCellRecoveryReply);
     unary!(read_surviving_recovery_certificate, operator_paths::READ_SURVIVING_RECOVERY_CERTIFICATE, operator::ReadSurvivingRecoveryCertificateRequest, operator::ReadSurvivingRecoveryCertificateReply);
-    unary!(fence_region_loss, operator_paths::FENCE_REGION_LOSS, operator::FenceRegionLossRequest, cell::RegionLossReaderGrant);
-    unary!(import_region_loss, operator_paths::IMPORT_REGION_LOSS, operator::RegionRecoveryImportRequest, cell::DeclaredLossBirth);
     unary!(record_destroyed_region, operator_paths::RECORD_DESTROYED_REGION, operator::RecordDestroyedRegionRequest, operator::DestroyedRegion);
-    unary!(release_region_import, operator_paths::RELEASE_REGION_IMPORT, operator::ReleaseRegionImportRequest, operator::RegionImportReleased);
     unary!(set_cell_account, operator_paths::SET_CELL_ACCOUNT, operator::SetCellAccountRequest, operator::SetCellAccountReply);
     unary!(get_cell_account, operator_paths::GET_CELL_ACCOUNT, operator::GetCellAccountRequest, operator::GetCellAccountReply);
     unary!(list_cell_accounts, operator_paths::LIST_CELL_ACCOUNTS, operator::ListCellAccountsRequest, operator::ListCellAccountsReply);
@@ -602,10 +617,7 @@ mod tests {
         let mut client = OperatorClient::new(service);
         client.read_cell_recovery(operator::ReadCellRecoveryRequest::default()).await.unwrap_err();
         client.read_surviving_recovery_certificate(operator::ReadSurvivingRecoveryCertificateRequest::default()).await.unwrap_err();
-        client.fence_region_loss(operator::FenceRegionLossRequest::default()).await.unwrap_err();
-        client.import_region_loss(operator::RegionRecoveryImportRequest::default()).await.unwrap_err();
         client.record_destroyed_region(operator::RecordDestroyedRegionRequest::default()).await.unwrap_err();
-        client.release_region_import(operator::ReleaseRegionImportRequest::default()).await.unwrap_err();
         client.set_cell_account(operator::SetCellAccountRequest::default()).await.unwrap_err();
         client.get_cell_account(operator::GetCellAccountRequest::default()).await.unwrap_err();
         client.list_cell_accounts(operator::ListCellAccountsRequest::default()).await.unwrap_err();

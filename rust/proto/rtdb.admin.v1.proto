@@ -169,3 +169,80 @@ message ErasureProof {
   // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
   optional sint64 unreadable_by_micros = 3;
 }
+
+// The takeover of a lost region. Control of the replacement cell serves it on its operator listener, and only to the
+// certificate of an operator of that cell. A pool does not serve it, and no account or capability can call it.
+service RegionAdmin {
+  // Declares that lost_cell is lost, and brings the named databases back in this cell under new ids. One call does all
+  // of it: it retires every writer of the lost cell for good, takes each database over from the certified cut, and frees a
+  // database whose new id was spent before the replacement was born.
+  //
+  // It cannot be undone. Whatever the lost cell acknowledged after the certified cut stays lost.
+  //
+  // Repeat the same call until it answers a certificate. A repeat goes on where the last one stopped, and a database that
+  // was taken over keeps its first answer. Each named database has to have a live image, so finish before the images end.
+  // An error says that at least one database is not settled: the others can be, and the lost cell can already be fenced.
+  // More databases of the same loss take another call under the same operation_id. A call can take as long as the images of
+  // its databases take to be read, so give it no short deadline.
+  rpc FailoverRegion(FailoverRegionRequest) returns (FailoverCertificate);
+}
+
+message FailoverRegionRequest {
+  // Names the loss, 16 bytes of the caller's choice. A cell is lost once: any other operation is refused afterwards.
+  bytes operation_id = 1;
+  string lost_cell = 2;
+  // The certified cut that the caller read, by the 32-byte digest of its manifest. The call is refused and fences nothing if the
+  // cell has a newer one: read that cut, and decide again what would be lost.
+  bytes manifest_digest = 3;
+  // 1 to 64. Each id stands in the list once.
+  repeated TakeOver databases = 4;
+}
+
+message TakeOver {
+  // The 16-byte id of a database that the certified cut names.
+  bytes lost_database_id = 1;
+  // The 16-byte id under which it goes on. No database of this cell has it or had it.
+  bytes replacement_database_id = 2;
+}
+
+// What a failover came to. Control signs it only once every named database has its end.
+message FailoverCertificate {
+  bytes operation_id = 1;
+  string lost_cell = 2;
+  string replacement_cell = 3;
+  string partner_region = 4;
+  bytes manifest_digest = 5;
+  // The writer generation of the lost cell that this loss retired, and the one that has stood since then.
+  uint64 expected_writer_generation = 6;
+  uint64 writer_generation = 7;
+  // Until when this cell may read the images of the lost cell. Every call for the same loss moves it.
+  sint64 images_readable_until_micros = 8;
+  // In the order of the request.
+  repeated FailedOverDatabase databases = 9;
+  // The public key of the signer, to choose among keys that the caller already trusts. It proves nothing by itself.
+  bytes control_spki = 10;
+  // Detached COSE_Sign1 of Control over everything above but control_spki, under rtdb/recovery/region-failover/v1.
+  bytes signature = 11;
+}
+
+message FailedOverDatabase {
+  // The replacement serves.
+  message Serves {
+    // The version of the lost database at the certified cut. The replacement begins after it.
+    uint64 covered_version = 1;
+    uint64 covered_position = 2;
+    bytes database_certificate_digest = 3;
+    bytes replacement_birth_digest = 4;
+    // Detached COSE_Sign1 over the birth, by the Control that recorded it.
+    bytes birth_signature = 5;
+  }
+  // The replacement id was spent before its birth, so nothing can be born under it. The lost database is free: take it over
+  // under another id in a further call.
+  message IdSpent {}
+  bytes lost_database_id = 1;
+  bytes replacement_database_id = 2;
+  oneof outcome {
+    Serves serves = 3;
+    IdSpent id_spent = 4;
+  }
+}

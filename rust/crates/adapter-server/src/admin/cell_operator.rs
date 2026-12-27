@@ -2,13 +2,12 @@
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::{carried::{self, ImportForm}, operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::{field_refused, invalid_request_status}};
+use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::{field_refused, invalid_request_status}};
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read, recovery_envelope::RecoveryCertificateEnvelope};
 use rtdb_cell::control::ControlPlane;
 use rtdb_keys::family_head::recovery::replaced::RegionHoldDecision;
-use rtdb_cell::lifecycle::region_recovery::installer::ReleaseOrder;
-use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
-use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::{AdmittedLoss, CellCertificate}};
+use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, OperatorRecovery, SurvivingCertificateRequest};
+use rtdb_keys::family_head::recovery::CertificateReadRefusal;
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::told::holds::{RegionForm, RegionRuling, region_of};
@@ -54,37 +53,6 @@ impl CellOperatorService {
         Ok(proto::SetCellAccountReply { outcome: Some(answer) })
     }
 
-    pub(super) async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<cell::RegionLossReaderGrant, WriteStatus> {
-        let (port, admitted, certificate) = told(|| {
-            let port = self.recovery.service().map_err(not_applied)?;
-            let loss = recovery_certificate::decode_loss(required(body.loss.as_ref())?).map_err(invalid_evidence)?;
-            if !order_step::names_expiry(body.reader_expires_at_micros) {
-                return Err(invalid_request_status("A region loss fence names its partner reader expiry"));
-            }
-            let admitted = AdmittedLoss { loss, reader_expires_at: Timestamp(body.reader_expires_at_micros) };
-            let certificate = open_certificate(body.certificate.as_ref())?;
-            Ok((port, admitted, certificate))
-        })?;
-        let grant = port.fence(admitted, certificate).await.map_err(WriteStatus::edited)?;
-        Ok(recovery_certificate::encode_grant(&grant))
-    }
-
-    pub(super) async fn import_recovery(&self, body: proto::RegionRecoveryImportRequest) -> Result<cell::DeclaredLossBirth, WriteStatus> {
-        let (port, request) = told(|| {
-            let port = self.recovery.service().map_err(not_applied)?;
-            let fence = recovery_certificate::decode_fence(required(body.fence.as_ref())?).map_err(invalid_evidence)?;
-            let certificate = open_certificate(body.certificate.as_ref())?;
-            let ImportForm { source, replacement } = carried::import(&body);
-            let source = uuid::Uuid::from_slice(source)
-                .map_err(|_| invalid_request_status("A source database ID is required"))?;
-            let replacement = uuid::Uuid::from_slice(replacement)
-                .map_err(|_| invalid_request_status("A replacement database ID is required"))?;
-            Ok((port, ImportRequest { certificate, fence, source, replacement }))
-        })?;
-        let receipt = port.import(request).await.map_err(WriteStatus::edited)?;
-        Ok(recovery_certificate::encode_birth(&receipt))
-    }
-
     pub(super) async fn record_destroyed_region(&self, body: proto::RecordDestroyedRegionRequest) -> Result<proto::DestroyedRegion, WriteStatus> {
         let (port, request) = told(|| {
             let port = self.recovery.service().map_err(not_applied)?;
@@ -107,27 +75,6 @@ impl CellOperatorService {
             recorded_micros: recorded.recorded_at.0,
             holds: Some(encode_holds(destroyed.holds)),
         })
-    }
-
-    pub(super) async fn release_region_import(&self, body: proto::ReleaseRegionImportRequest) -> Result<proto::RegionImportReleased, WriteStatus> {
-        let (port, order) = told(|| {
-            let port = self.recovery.service().map_err(not_applied)?;
-            let id = |bytes: &[u8], what: &'static str| uuid::Uuid::from_slice(bytes).map_err(|_| invalid_request_status(what));
-            Ok((port, ReleaseOrder {
-                operation: id(&body.loss_operation_id, "The operation ID of the declared loss is required")?,
-                source: id(&body.source_database_id, "A source database ID is required")?,
-                replacement: id(&body.replacement_database_id, "A replacement database ID is required")?,
-                source_cell: body.source_cell,
-            }))
-        })?;
-        port.release_import(order.clone()).await.map_err(WriteStatus::edited)?;
-        let ReleaseOrder { source_cell, source, replacement, .. } = order;
-        let looked_at = format!(
-            "The import record of {source} named {replacement} without a receipt, the ID {replacement} was spent without a birth from \
-             this import, and the witness of {source_cell} named no replacement for {source}",
-        );
-        tracing::warn!(%source, %replacement, source_cell, "An operator freed a source database from its import: {looked_at}");
-        Ok(proto::RegionImportReleased { looked_at })
     }
 }
 
@@ -266,15 +213,6 @@ fn resolve_fence_actor(
 /// The account that owns the cell, for a call about the accounts that it manages.
 fn managing<'a>(home: Option<&'a AccountId>, method: &'static str) -> Result<&'a AccountId, Status> {
     home.ok_or_else(|| unsupported_status(method, "This cell does not manage AWS cell accounts"))
-}
-
-fn required<T>(field: Option<&T>) -> Result<&T, Status> {
-    field.ok_or_else(|| invalid_request_status("Regional recovery evidence is required"))
-}
-
-/// The Cell certificate of a request. The control plane judges it against the live key home.
-fn open_certificate(wire: Option<&data::RecoveryCertificateEnvelope>) -> Result<CellCertificate, Status> {
-    RecoveryCertificateEnvelope::from_wire(required(wire)?).and_then(|envelope| envelope.open_hosted_quorum()).map_err(invalid_evidence)
 }
 
 fn invalid_evidence(_: Anomaly) -> Status {

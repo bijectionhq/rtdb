@@ -15,10 +15,7 @@ import "rtdb.admission.v1.proto";
 service Operator {
   rpc ReadCellRecovery(ReadCellRecoveryRequest) returns (ReadCellRecoveryReply);
   rpc ReadSurvivingRecoveryCertificate(ReadSurvivingRecoveryCertificateRequest) returns (ReadSurvivingRecoveryCertificateReply);
-  rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossReaderGrant);
-  rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (rtdb.cell.v1.DeclaredLossBirth);
   rpc RecordDestroyedRegion(RecordDestroyedRegionRequest) returns (DestroyedRegion);
-  rpc ReleaseRegionImport(ReleaseRegionImportRequest) returns (RegionImportReleased);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
   rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
   rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);
@@ -192,16 +189,6 @@ message PrincipalRevoked {
   bytes revocation_id = 2;
 }
 
-message FenceRegionLossRequest {
-  reserved 2;
-  rtdb.cell.v1.RegionLoss loss = 1;
-  // As ReadCellRecovery returned it.
-  rtdb.data.v1.RecoveryCertificateEnvelope certificate = 4;
-  // Control's admitted decision: the expiry of the partner-region reader grant for this loss operation.
-  // The same loss with a later expiry renews the grant, also after its fence has settled.
-  int64 reader_expires_at_micros = 3;
-}
-
 message ReadCellRecoveryRequest {
   string source_cell = 1;
 }
@@ -241,15 +228,6 @@ message ReadSurvivingRecoveryCertificateReply {
     rtdb.data.v1.Empty recovery_certificate_unavailable = 2;
     rtdb.data.v1.Empty recovery_certificate_integrity = 3;
   }
-}
-
-message RegionRecoveryImportRequest {
-  reserved 2;
-  rtdb.cell.v1.RegionLossWriterFence fence = 1;
-  // As ReadCellRecovery returned it.
-  rtdb.data.v1.RecoveryCertificateEnvelope certificate = 5;
-  bytes source_database_id = 3;
-  bytes replacement_database_id = 4;
 }
 
 // An operator states that everything a lost cell stored is destroyed: its
@@ -314,28 +292,6 @@ message DestroyedRegion {
   // When the cell recorded it, by the keepers' clock.
   sint64 recorded_micros = 6;
   RegionHoldDecision holds = 7;
-}
-
-// ReleaseRegionImport. An import binds a source database of a lost cell to one
-// replacement ID for good. If that ID was spent before the replacement was
-// born, no import of the source can end. This call then frees the source, and
-// it can be imported under another ID.
-//
-// It is refused, and changes nothing, while the ID can still be born, once the
-// witness of the lost cell names a replacement for the source, and when either
-// cannot be read. Repeating it finishes a call that failed.
-message ReleaseRegionImportRequest {
-  string source_cell = 1;
-  // The operation of the declared loss.
-  bytes loss_operation_id = 2;
-  bytes source_database_id = 3;
-  // The replacement that the source is bound to.
-  bytes replacement_database_id = 4;
-}
-
-message RegionImportReleased {
-  // What was read before the source was freed.
-  string looked_at = 1;
 }
 
 // SetCellAccount. Control records the AWS account after provisioning it, or

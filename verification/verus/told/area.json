@@ -144,7 +144,6 @@
     "proof::carried::add": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::region_loss": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::import": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restored": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restored_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::guarded": "rust/crates/adapter-api/src/carried.rs",
@@ -2327,23 +2326,6 @@
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
           "function": "region_loss",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_import_swaps_its_databases": {
-      "defect": "The database of an import is read from its replacement.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "ImportForm { source: source_database_id, replacement: replacement_database_id }",
-          "replace": "ImportForm { source: replacement_database_id, replacement: source_database_id }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "import",
           "category": "postcondition not satisfied"
         }
       ]

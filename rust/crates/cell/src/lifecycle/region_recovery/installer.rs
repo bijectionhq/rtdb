@@ -20,6 +20,7 @@ use rtdb_effects::plan::drive;
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
     cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
+    failover::{Failover, SignedFailover},
     image::{CertifiedImage, ImageBinding},
     replaced::{CertifiedControl, DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
@@ -541,11 +542,22 @@ impl RegionalReplacementInstaller {
         })
     }
 
-    async fn settle_birth(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, bound: Tag, born: [u8; 32]) -> Result<Heard<[u8; 32]>> {
+    /// This Control as the trust history of its Cell names it, which is under the key that it signs with.
+    async fn certified(&self) -> Result<CertifiedControl> {
         let control = self.history.certify().await?;
         if control.spki != self.signer.spki() {
-            return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The birth receipt has another signer than this Control"));
+            return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The trust history names another key than that of this Control"));
         }
+        Ok(control)
+    }
+
+    pub(super) async fn sign_failover(&self, failover: Failover) -> Result<SignedFailover> {
+        self.certified().await?;
+        failover.sign(self.signer.as_ref())
+    }
+
+    async fn settle_birth(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, bound: Tag, born: [u8; 32]) -> Result<Heard<[u8; 32]>> {
+        let control = self.certified().await?;
         let proof = intent.bind_birth(born).sign(cut, self.signer.as_ref())?;
         Ok(Told::Settled(self.imports.settle(intent, &bound, InstalledBirth { proof, control }).await?))
     }
