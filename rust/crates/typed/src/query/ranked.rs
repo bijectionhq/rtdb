@@ -21,12 +21,10 @@ pub use ranked_step::RankedPageOrder;
 use super::answer_admission as admission;
 use super::{Projection, binding::{self, Ranking, Taken, at_cut, same_digest}, leaf_walk::LeafPlace};
 use crate::{
-    errors::read_page_bytes_exceeded,
-    filter::{Keyset, Predicate},
-    maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
-    model::{ColumnDef, F64, IndexDef, MAX_ANSWER_ROWS, Row, TableName},
-    read::{Admission, Described, DescribedStage},
+    errors::read_page_bytes_exceeded, filter::{Keyset, Predicate}, maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
+    model::{ColumnDef, F64, IndexDef, MAX_ANSWER_ROWS, Row, TableName}, read::{Described, DescribedStage},
 };
+use rtdb_budget::admission::Admission;
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
 pub(super) const MAX_RANKED_HITS: usize = 128;

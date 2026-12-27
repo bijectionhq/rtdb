@@ -3,7 +3,9 @@
 use std::{borrow::Cow, collections::BTreeSet};
 
 use bincode::Options;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, key_id::{GenerationUnit, held_source, held_unit, is_held_preparation, is_held_source, is_held_unit}};
+use rtdb_value::{error::{Anomaly, Result}, key_id::{GenerationUnit, held_source, held_unit, is_held_preparation, is_held_source, is_held_unit}};
+
+use rtdb_domain::typed_tables::{HELD_IMAGE, HOLD_ID, hold_unit};
 
 use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row_units};
 
@@ -21,27 +23,10 @@ pub mod hold_cover;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod open_units;
 pub mod parts;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod erase_w29_step;
 
 const IMAGE_ENCODING: &[u8] = b"rtdb.retention-hold.row\x01";
 
-pub const HELD_IMAGE: &str = "image";
-pub const HOLD_ID: &str = "hold";
 pub const SOURCE_ID: &str = "source_id";
-pub const HELD_POSTING_UNITS: &str = "erasure_unit_digests";
-
-/// The columns required to match a stored put against a closure.
-pub fn unit_columns(table: &TableRef) -> &'static [&'static str] {
-    erase_w29_step::matched_column(crate::seek::is_held_units(table), &[HELD_POSTING_UNITS], &[crate::model::UNITS])
-}
-
-/// Every copy under a hold has the same independently erasable attachment.
-pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
-    use sha2::Digest as _;
-    let digest = sha2::Sha256::new_with_prefix(b"rtdb.retention-hold.unit/v1\0").chain_update(hold).finalize();
-    [b"hold:".as_slice(), digest.as_slice()].concat()
-}
 
 /// Whether `unit` has the form of a unit that a filter sees on a copy under a hold ([`row_units`]).
 pub(crate) fn is_shown_on_a_copy(unit: &[u8]) -> bool {

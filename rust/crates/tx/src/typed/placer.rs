@@ -87,7 +87,7 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
     }
     let table = table.table_ref();
     if !step::table_known(
-        head.snapshot().contains_table(&table), rtdb_typed::bound::is_parent_table(&table),
+        head.snapshot().contains_table(&table), rtdb_domain::typed_tables::is_parent_table(&table),
         || head.meta.definition(&table, head.meta.head().basis).is_some(),
     ) {
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")).with_table(&table));

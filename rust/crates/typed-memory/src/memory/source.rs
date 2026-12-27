@@ -12,7 +12,11 @@ use rtdb_value::{
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
-use rtdb_typed::{model::{Defined, Row, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting}};
+use rtdb_typed::{
+    model::{Defined, Row, TableName, ValidTime},
+    read::{AdapterRow, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting},
+};
+use rtdb_budget::admission::Admission;
 
 use super::{CarryBook, Event, MemoryDatabase, State, Table, source_step, visible_slices, visible_slices_of};
 

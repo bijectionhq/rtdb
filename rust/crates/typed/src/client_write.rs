@@ -9,29 +9,23 @@
 mod client_write_step;
 use client_write_step::{self as step, Reach};
 
+use rtdb_domain::typed_tables::{engine_table, is_typed_schema, untyped_may_write};
 use rtdb_value::{hash::Digest, id::TableRef, key_id::names_receipt_dependency};
 
 use crate::erase::binding::{BoundUnit, is_system_table};
-use crate::model::{OWN, TableName, is_application_schema, is_own_table, typed_table};
+use crate::model::{OWN, TableName, typed_table};
 use crate::submit::{Branch, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSite, supplied_units};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gate;
 use gate::{Act, Caller, Named, Owner, UnitName, UnitUse, may_maintain, may_name, may_touch, owner_of};
 
-/// Whether only the engine writes `schema.name`, and it is no typed table, no index table of one and not their registry.
-/// [`TableRef::engine_schema`] asks about the schema alone, and `rtdb` has tables of both kinds.
-pub fn engine_table(schema: &str, name: &str) -> bool {
-    let typed_storage = schema == OWN && (name.starts_with('_') || is_own_table(name.split('$').next().unwrap_or(name)));
-    (TableRef::engine_schema(schema) && !typed_storage) || TableRef::retired_owned_schema(schema)
-}
-
 /// Who writes the rows of `schema.name`.
 pub fn owner(schema: &str, name: &str) -> Owner {
     let own = (schema == OWN).then(|| TableName { schema: schema.to_owned(), name: name.to_owned() });
     owner_of(Named {
         engine: engine_table(schema, name),
-        typed_schema: schema == OWN || is_application_schema(schema),
+        typed_schema: is_typed_schema(schema),
         registry: name.starts_with('_'),
         declared: typed_table(schema, name),
         hold: rtdb_value::id::matches_retention_hold_table(schema, name),
@@ -131,12 +125,6 @@ pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal
     Ok(Admitted { principal, submit })
 }
 
-/// Whether an untyped write may name `table`. The answer rests on the name alone: guards, erasure by unit and feeds read
-/// the index entries of a typed table, and only the judge of a typed submission writes them beside each row.
-pub fn untyped_may_write(table: &TableRef) -> bool {
-    may_touch(Caller::Untyped, owner(&table.schema, &table.table), Act::Put)
-}
-
 /// Whether the rows of `table` have their units in a unit index. Elsewhere no row carries a unit: an erase would hide the
 /// row, and neither a ledger entry nor a feed would tell of it.
 pub fn posts_units(table: &TableRef) -> bool { gate::posts_units(owner(&table.schema, &table.table)) }
@@ -169,7 +157,7 @@ mod tests {
         ] {
             assert_eq!(owner(schema, name), expected, "{schema}.{name}");
             let table = TableRef::new(schema, name);
-            assert_eq!(clear_untyped([&table]).is_some(), expected == Owner::Untyped, "{schema}.{name}");
+            assert_eq!(clear_untyped([&table]).is_some(), may_touch(Caller::Untyped, expected, Act::Put), "{schema}.{name}");
             assert_eq!(keeps_version(&table), matches!(expected, Owner::Hold | Owner::Typed | Owner::Untyped), "{schema}.{name}");
         }
     }

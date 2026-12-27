@@ -33,6 +33,7 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_domain::typed_tables::UNITS_SUFFIX;
 use rtdb_index::section::SectionKey;
 use rtdb_index_witness::witness::DerivedFootprint;
 use rtdb_value::index_key::{
@@ -70,7 +71,7 @@ impl Index {
     fn suffix(self) -> &'static str {
         match self {
             Self::Places => "places",
-            Self::Units => "units",
+            Self::Units => UNITS_SUFFIX,
             Self::Expires => "expires",
             Self::Changes => "changes",
         }
@@ -115,19 +116,9 @@ pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { posted_key(&KeyId::of(uni
 /// The `units` entry of the unit whose digest is `digest` on the row at storage key `key`.
 pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(digest, key) }
 
-/// Whether `table` holds the `units` entries of a typed table.
-pub fn is_units(table: &TableRef) -> bool {
-    table.table.rsplit_once('$').is_some_and(|(_, suffix)| suffix == Index::Units.suffix())
-}
-
 /// Whether `table` holds the `changes` entries of a typed table.
 pub fn is_changes(table: &TableRef) -> bool {
     table.table.rsplit_once('$').is_some_and(|(_, suffix)| suffix == Index::Changes.suffix())
-}
-
-/// The held-image postings also carry the hold's erasure attachments.
-pub fn is_held_units(table: &TableRef) -> bool {
-    table.table.strip_suffix("$units").is_some_and(|name| rtdb_value::id::matches_retention_hold_table(&table.schema, name))
 }
 
 /// The `units` entries of `unit`.

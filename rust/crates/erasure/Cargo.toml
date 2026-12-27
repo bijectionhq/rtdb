@@ -15,6 +15,7 @@ verus = [
     "logkeeper-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
+    "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-fold-core/verus",
@@ -22,8 +23,8 @@ verus = [
     "rtdb-format/verus",
     "rtdb-history/verus",
     "rtdb-log/verus",
-    "rtdb-reclaim/verus",
     "rtdb-reclaim-ledger/verus",
+    "rtdb-reclaim/verus",
     "rtdb-store/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
@@ -31,6 +32,7 @@ verus = [
 
 [dependencies]
 logkeeper-effects.workspace = true
+rtdb-domain.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true

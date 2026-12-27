@@ -51,7 +51,7 @@ impl Values for InstantSeriesManifest {
     async fn load(&self, id: [u8; 32], length: u64) -> Result<Bytes> { self.pages.load(id, length).await }
 
     async fn load_prefix(
-        &self, id: [u8; 32], length: u64, scratch: &mut impl rtdb_typed::read::Admission,
+        &self, id: [u8; 32], length: u64, scratch: &mut impl rtdb_budget::admission::Admission,
         keep: impl FnOnce(&[u8]) -> Result<usize> + Send,
     ) -> Result<Bytes> {
         let width = crate::catalog::SeriesPages::WIDTH as u64;

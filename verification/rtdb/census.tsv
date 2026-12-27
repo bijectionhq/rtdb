@@ -1301,6 +1301,7 @@ rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	9	0	0	1	0	0	0	5	3
 rust/crates/domain/src/claim_step.rs	rust/crates/domain	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c14_steps
 rust/crates/domain/src/erase_observation.rs	rust/crates/domain	kernel	5	3	0	0	0	0	0	0	0	2	3	0	analytical_admission;erase_evidence;w20_c01_steps
 rust/crates/domain/src/erasure_assurance.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
+rust/crates/domain/src/liveness.rs	rust/crates/domain	kernel+test	6	2	3	0	0	0	0	0	1	0	5	0	change_images;claim_step;contributor_page
 rust/crates/domain/src/name_validation_step.rs	rust/crates/domain	kernel	10	10	0	0	0	0	0	0	0	0	10	0	operator_names;w19_c14_steps
 rust/crates/domain/src/names.rs	rust/crates/domain	kernel+test	33	0	0	15	0	0	0	16	2	0	0	0	-
 rust/crates/domain/src/names/syntax.rs	rust/crates/domain	kernel	13	11	1	0	0	0	0	0	0	1	12	0	operator_names
@@ -1318,6 +1319,9 @@ rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	49	0	0	10	0	0	0	
 rust/crates/domain/src/tenant/layout.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/tenant/renaming.rs	rust/crates/domain	kernel	4	1	0	0	0	0	0	0	0	3	1	0	audience_renaming
 rust/crates/domain/src/tenant/tenant_step.rs	rust/crates/domain	kernel	17	9	6	0	0	0	0	0	0	2	15	0	w15_c02_steps
+rust/crates/domain/src/typed_tables/declared_name.rs	rust/crates/domain	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	declared_name;table_names
+rust/crates/domain/src/typed_tables/table_name.rs	rust/crates/domain	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	named_keys
+rust/crates/domain/src/typed_tables/table_names.rs	rust/crates/domain	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	table_names
 rust/crates/effects/src/act.rs	rust/crates/effects	kernel+test	15	0	0	0	0	1	1	8	4	1	0	0	-
 rust/crates/effects/src/actor.rs	rust/crates/effects	kernel+test	15	0	0	0	0	3	3	0	9	0	0	0	-
 rust/crates/effects/src/actor/exclusive.rs	rust/crates/effects	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
@@ -4684,7 +4688,6 @@ rust/crates/typed/src/judge/woken.rs	rust/crates/typed	kernel+test	2	0	1	0	0	0	0
 rust/crates/typed/src/judge/write_gate.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	write_gate
 rust/crates/typed/src/key_walk.rs	rust/crates/typed	kernel+test	19	4	10	0	0	0	0	0	3	2	14	0	change_reach;primary_walk;walk_ranges;window_rows
 rust/crates/typed/src/lib.rs	rust/crates/typed	kernel	16	0	0	1	0	0	0	15	0	0	0	0	-
-rust/crates/typed/src/liveness.rs	rust/crates/typed	kernel+test	6	2	3	0	0	0	0	0	1	0	5	0	change_images;claim_step;contributor_page
 rust/crates/typed/src/maintained.rs	rust/crates/typed	kernel+test	97	0	0	7	0	0	0	69	18	3	0	0	-
 rust/crates/typed/src/maintained/bags.rs	rust/crates/typed	kernel	7	6	0	0	0	0	0	0	0	1	6	0	counted_bag;keyed_bags;shown_rows
 rust/crates/typed/src/maintained/byte_sums.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	byte_budget
@@ -4731,11 +4734,8 @@ rust/crates/typed/src/maintained/window_step.rs	rust/crates/typed	kernel	3	2	0	0
 rust/crates/typed/src/model.rs	rust/crates/typed	kernel+test	144	0	0	12	0	1	0	100	26	5	0	0	-
 rust/crates/typed/src/model/charge.rs	rust/crates/typed	kernel+test	10	8	0	0	0	0	0	0	2	0	8	0	w22_c04_steps
 rust/crates/typed/src/model/decimal_type.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	stored_column_types;stored_values
-rust/crates/typed/src/model/declared_name.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	declared_name;table_names
 rust/crates/typed/src/model/index_value.rs	rust/crates/typed	kernel	2	2	0	0	0	0	0	0	0	0	2	0	typed_value_order
 rust/crates/typed/src/model/model_step.rs	rust/crates/typed	kernel	23	17	0	0	0	0	0	0	0	6	17	0	w7_typed_mem_steps
-rust/crates/typed/src/model/table_name.rs	rust/crates/typed	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	named_keys
-rust/crates/typed/src/model/table_names.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	table_names
 rust/crates/typed/src/model/valid_time.rs	rust/crates/typed	kernel+test	14	4	7	0	0	0	0	0	3	0	11	0	series_window;time_spans;valid_selection;w25_c06_steps;w26_c07_steps
 rust/crates/typed/src/optimizer.rs	rust/crates/typed	kernel+test	20	0	0	3	0	0	0	6	8	3	0	0	-
 rust/crates/typed/src/optimizer_step.rs	rust/crates/typed	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w21_c09_steps

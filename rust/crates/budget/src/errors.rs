@@ -22,6 +22,8 @@ pub const MEMORY_BUDGET_EXCEEDED: Code = Code::new(
     "rtdb/memory-budget-exceeded",
     Kind::Busy(BusyKind::ResourceExhausted),
 );
+/// Refusal of a charge past the ceiling a speculative step set on the read's admission.
+pub const SPECULATION_ALLOWANCE: Code = Code::new("rtdb/speculation-allowance", Kind::Busy(BusyKind::ResourceExhausted));
 /// One erase reads more than `memory::ERASE_READ_BYTES`. The writer answers it as a fault of its own.
 pub const ERASE_READS_TOO_LONG: Code = Code::new("rtdb/erase-reads-too-long", Kind::Busy(BusyKind::ResourceExhausted));
 /// One page that an erase goes through takes more than `memory::ERASE_PAGE_BYTES`. The writer answers it as a fault of its own.

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::erase_ledger::Entry;
 use rtdb_lineage::lineage::{self, Birth};
-use rtdb_typed::seek::is_units;
+use rtdb_domain::typed_tables::is_units;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

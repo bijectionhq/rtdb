@@ -2281,7 +2281,7 @@ impl MemoryDatabase {
         let state = self.retained(at)?;
         let from = after.map_or(Unbounded, |entry| Excluded((entry.expires, entry.table.clone(), entry.key.clone())));
         Ok(state.expiries.range((from, Unbounded))
-            .take_while(|(expires, _, _)| !rtdb_typed::model::expiry_live_at(Some(*expires), through.0))
+            .take_while(|(expires, _, _)| !rtdb_domain::liveness::expiry_live_at(Some(*expires), through.0))
             .take(SWEEP_PAGE_SIZE)
             .map(|(expires, table, key)| ExpiryEntry { table: table.clone(), key: key.clone(), expires: *expires })
             .collect())

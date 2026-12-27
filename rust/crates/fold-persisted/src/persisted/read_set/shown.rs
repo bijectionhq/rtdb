@@ -4,7 +4,7 @@
 //! shown and for the place where they stood. The read goes through the whole history and holds one version of each answer.
 
 use rtdb_format::SystemColumn;
-use rtdb_typed::erase::unit_columns;
+use rtdb_domain::typed_tables::unit_columns;
 
 use super::{*, later::{self, Precedence, is_later}};
 

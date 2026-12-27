@@ -24,9 +24,12 @@ pub open spec fn witness_held_spec(instant: Option<i64>, expiry: i64) -> bool {
 }
 }
 
+/// The system cell of a typed row that holds its expiry.
+pub const EXPIRES: &str = "_expires";
+
 /// An admitted row has already passed the cut. Only a later read clock can exclude its withdrawal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == witness_held_spec(instant, expiry)))]
-pub(crate) fn witness_held(instant: Option<i64>, expiry: i64) -> bool {
+pub fn witness_held(instant: Option<i64>, expiry: i64) -> bool {
     match instant {
         None => true,
         Some(clock) => expiry_live_at(Some(expiry), clock),
@@ -35,9 +38,9 @@ pub(crate) fn witness_held(instant: Option<i64>, expiry: i64) -> bool {
 
 /// A row projection is sufficient even in a footprint that also names index sections.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out == (!places && !rows)))]
-pub(crate) fn expiry_by_row(places: bool, rows: bool) -> bool { places || rows }
+pub fn expiry_by_row(places: bool, rows: bool) -> bool { places || rows }
 
-/// Whether a row with an optional expiry is live at `at` ([`crate::model::Row::live_at`]).
+/// Whether a row with an optional expiry is live at `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == live(expires, at),
 ))]

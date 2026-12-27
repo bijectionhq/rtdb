@@ -424,7 +424,7 @@ impl BoundedAdd {
 
 /// A standing retention hold an erase copies its versions into `rtdb.held` under.
 /// The hold ID is the copy's read label.
-/// Release its copies by erasing [`crate::erase::hold_unit`] of the ID.
+/// Release its copies by erasing [`rtdb_domain::typed_tables::hold_unit`] of the ID.
 ///
 /// The hold names the units that it is `on`. Of the versions that the erase closes, those that carry one of them are copied, and
 /// every other one goes without a copy in the same commit. A version from before its row had a unit of its own carries none that
@@ -1170,7 +1170,7 @@ pub fn new_units<'a>(
 /// closes.
 fn held_unit(op: &Mutation) -> Option<Vec<u8>> {
     match op {
-        Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| crate::erase::hold_unit(&hold.id)),
+        Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| rtdb_domain::typed_tables::hold_unit(&hold.id)),
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
         | Mutation::Add(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)

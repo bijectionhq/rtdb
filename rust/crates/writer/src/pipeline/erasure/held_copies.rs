@@ -9,9 +9,10 @@ use std::collections::BTreeSet;
 
 use rtdb_tx::{request::{HeldCopies, HeldCopiesWork}, transact::{GuardedWrite, HeldCopiesAhead}};
 use rtdb_typed::{
-    erase::{HELD_IMAGE, binding::is_system_table, parts::ERASE_PART_BYTES}, judge::held_copy, model::{Row, Value},
+    erase::{binding::is_system_table, parts::ERASE_PART_BYTES}, judge::held_copy, model::{Row, Value},
     submit::{Branch, EraseUnits, FamilyHoldVersion, Mutation},
 };
+use rtdb_domain::typed_tables::HELD_IMAGE;
 use rtdb_value::{error::{Anomaly, Result}, key_id::{KeyId, held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 

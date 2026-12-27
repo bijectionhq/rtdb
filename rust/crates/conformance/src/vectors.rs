@@ -2775,7 +2775,7 @@ impl Fixture {
             },
             ..shape(&def, Shape::Count)
         };
-        let held = held(rtdb_typed::erase::hold_unit(&hold));
+        let held = held(rtdb_domain::typed_tables::hold_unit(&hold));
         let erase = |units: Vec<u8>, hold| Mutation::Erase(EraseUnits { units: [units].into(), permit: [1; 32], hold, requested_at: None });
         Vector {
             name: "an erase's held copy survives its subject and disappears when the hold unit is erased",
@@ -2788,7 +2788,7 @@ impl Fixture {
                 }))]), "held"),
                 read(Some("held"), held.clone(), Expected::Read(ReadAnswer::Count(1))),
                 read(Some("held"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(0))),
-                applied(self.batch(4, vec![erase(rtdb_typed::erase::hold_unit(&hold), None)]), "released"),
+                applied(self.batch(4, vec![erase(rtdb_domain::typed_tables::hold_unit(&hold), None)]), "released"),
                 read(Some("released"), held, Expected::Read(ReadAnswer::Count(0))),
             ],
         }

@@ -15,8 +15,7 @@ pub mod client_write;
 pub mod errors;
 pub mod index_projection;
 mod expiry;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod liveness;
+use rtdb_domain::liveness;
 pub mod filter;
 pub mod model;
 pub mod maintained;

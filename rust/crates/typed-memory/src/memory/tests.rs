@@ -419,7 +419,8 @@ fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
 
 #[test]
 fn an_expired_winner_masks_its_predecessor_without_charging_the_page() {
-    use rtdb_typed::read::{Admission, SectionSource};
+    use rtdb_typed::read::SectionSource;
+    use rtdb_budget::admission::Admission;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -2904,7 +2905,7 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     let observe = |hold: &[u8]| {
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.table = retention_hold_definition().table;
-        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(hold)) });
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(rtdb_domain::typed_tables::hold_unit(hold)) });
         let mut read = complete(child.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, child.cut().system_time, None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(1));
         read.recorded_answers.pop().unwrap().unwrap()
@@ -3047,7 +3048,7 @@ fn held_count(db: &MemoryDatabase) -> Answer<rtdb_typed::read::AdapterRow> {
     let mut query = Query { shape: Shape::Count, ..text() };
     query.predicate.table = retention_hold_definition().table;
     query.predicate.filter = Some(Filter::Contains {
-        column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(b"legal")),
+        column: Column::Units, value: Value::Binary(rtdb_domain::typed_tables::hold_unit(b"legal")),
     });
     complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None))
         .unwrap().result.answers.remove(0).answer
@@ -3090,7 +3091,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
         assert_eq!(answer, Answer::Count(0));
     }
 
-    let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
+    let hold_unit = rtdb_domain::typed_tables::hold_unit(b"legal");
     let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
     held.predicate.table = retention_hold_definition().table;
     held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
@@ -3104,7 +3105,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"legal".to_vec()].into(), ..Default::default() });
     let rows = read(&scope);
     assert_eq!(rows.len(), 4);
-    assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
+    assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_domain::typed_tables::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
     for (row, _) in rows {
         assert_eq!(row.place.as_slice(), b"one");
         assert_eq!(row.units, BTreeSet::from([
@@ -3157,7 +3158,7 @@ fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     let child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(held_count(&child), Answer::Count(1));
 
-    apply(&mut db, 5, vec![erase(&rtdb_typed::erase::hold_unit(b"legal"), None)]);
+    apply(&mut db, 5, vec![erase(&rtdb_domain::typed_tables::hold_unit(b"legal"), None)]);
     assert_eq!(held_count(&db), Answer::Count(0));
     db.restore(cap, Timestamp(6)).unwrap();
     assert_eq!(held_count(&db), Answer::Count(0), "a release is final");
@@ -3276,7 +3277,7 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
     db.purge(Timestamp(4)).unwrap();
     assert_eq!(held_count(&db), Answer::Count(1));
     apply(&mut db, 5, vec![Mutation::Erase(EraseUnits {
-        units: [rtdb_typed::erase::hold_unit(b"legal")].into(), permit: [2; 32], hold: None,
+        units: [rtdb_domain::typed_tables::hold_unit(b"legal")].into(), permit: [2; 32], hold: None,
         requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(0));
@@ -3326,7 +3327,7 @@ fn the_copies_of_one_record_are_found_at_every_place_and_under_every_hold() {
     assert_eq!(copies(&db, 2), [copy(b"one", b"first")].into());
     assert_eq!(copies(&db, 3), BTreeSet::new());
 
-    apply(&mut db, 4, vec![erase(rtdb_typed::erase::hold_unit(b"first"), None)]);
+    apply(&mut db, 4, vec![erase(rtdb_domain::typed_tables::hold_unit(b"first"), None)]);
     assert_eq!(copies(&db, 1), [copy(b"two", b"second")].into());
     assert_eq!(copies(&db, 2), BTreeSet::new());
     db.restore(before, Timestamp(5)).unwrap();
@@ -3370,7 +3371,7 @@ fn a_copy_outlasts_a_plain_erase_until_its_lift_and_no_copy_outlasts_an_erase_of
             request += 1;
         }
         assert_eq!(held_count(&db), Answer::Count(kept));
-        apply(&mut db, request, vec![erase(vec![rtdb_typed::erase::hold_unit(b"legal")], 3, None)]);
+        apply(&mut db, request, vec![erase(vec![rtdb_domain::typed_tables::hold_unit(b"legal")], 3, None)]);
         assert_eq!(held_count(&db), Answer::Count(0), "no copy outlives the lift");
     }
 }
@@ -3406,7 +3407,7 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
         .filter_map(|event| event.read_row(&source.def))
         .map(|row| Value::Binary(rtdb_typed::erase::held_image(&row))).collect::<BTreeSet<_>>();
 
-    let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
+    let hold_unit = rtdb_domain::typed_tables::hold_unit(b"legal");
     let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
     held.predicate.table = retention_hold_definition().table;
     held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
@@ -3420,7 +3421,7 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
     };
     let mut previous = held.clone();
     previous.predicate.filter = Some(Filter::Contains {
-        column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(b"other-hold")),
+        column: Column::Units, value: Value::Binary(rtdb_domain::typed_tables::hold_unit(b"other-hold")),
     });
 
     let before = db.cut().basis.position();
@@ -3440,7 +3441,7 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
     db.purge(Timestamp(6)).unwrap();
     let rows = held_rows(&db, &scope(b"legal"));
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
+    assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_domain::typed_tables::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
     for (row, _) in rows {
         assert_eq!(row.units, BTreeSet::from([
             hold_unit.clone(), open.clone(), rtdb_value::key_id::held_unit(b"unit/subject"), rtdb_value::key_id::held_source(&[1]),

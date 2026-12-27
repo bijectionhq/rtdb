@@ -7,7 +7,7 @@ mod lex;
 
 #[path = "../../../rust/crates/typed/src/expiry.rs"]
 mod expiry;
-#[path = "../../../rust/crates/typed/src/liveness.rs"]
+#[path = "../../../rust/crates/domain/src/liveness.rs"]
 mod liveness;
 #[path = "../../../rust/crates/typed/src/primary_order.rs"]
 mod primary_order;

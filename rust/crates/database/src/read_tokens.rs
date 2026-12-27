@@ -151,7 +151,7 @@ impl ReadTokens {
     }
 
     pub(crate) async fn open_count_answer(
-        &self, request: &rtdb_typed::count_contributors::Request, budget: &mut impl rtdb_typed::read::Admission,
+        &self, request: &rtdb_typed::count_contributors::Request, budget: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<RecordedAnswer> {
         let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&request.handle)?).await?;
         let handle = AnswerHandle::from_bytes(&address)?;

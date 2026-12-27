@@ -370,7 +370,7 @@ mod tests {
             assert_eq!(unmet(&held, Filter::And(vec![Filter::IsNull(Column::ValidTo), unit(other.clone())])), Some(Unmet::HeldUnit));
             assert_eq!(unmet(&held, Filter::Not(Box::new(unit(other)))), None);
         }
-        assert_eq!(unmet(&held, unit(crate::erase::hold_unit(b"case"))), None);
+        assert_eq!(unmet(&held, unit(rtdb_domain::typed_tables::hold_unit(b"case"))), None);
         assert_eq!(unmet(&held, unit(rtdb_value::key_id::held_source(b"record"))), None);
         assert_eq!(unmet(&def(), unit(subject)), None, "a row of another table shows each unit that it carries");
     }

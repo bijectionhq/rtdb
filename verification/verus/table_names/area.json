@@ -1,7 +1,7 @@
 {
   "summary": "Which tables are typed: those with a declared name in a declared schema that is not reserved, and the eight typed tables of the engine in rtdb. Every table that a request, a record or a fired deadline names is asked for this before it is read or written as a typed one.",
   "caller_sources": [
-    "rust/crates/typed/src/model.rs",
+    "rust/crates/domain/src/typed_tables.rs",
     "rust/crates/typed/src/client_write.rs",
     "rust/crates/tx/src/typed/placer.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
@@ -14,9 +14,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::table_names::is_application_schema": "rust/crates/typed/src/model/table_names.rs",
-    "proof::table_names::is_own_table": "rust/crates/typed/src/model/table_names.rs",
-    "proof::table_names::typed_table": "rust/crates/typed/src/model/table_names.rs",
+    "proof::table_names::is_application_schema": "rust/crates/domain/src/typed_tables/table_names.rs",
+    "proof::table_names::is_own_table": "rust/crates/domain/src/typed_tables/table_names.rs",
+    "proof::table_names::typed_table": "rust/crates/domain/src/typed_tables/table_names.rs",
     "proof::laws::a_typed_table_has_a_name": "verification/verus/table_names/laws.rs"
   },
   "controls": {
@@ -24,14 +24,14 @@
       "defect": "A table of the schema public is taken for a typed one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/table_names.rs",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
           "find": "!(schema == \"public\" || schema == \"store\"",
           "replace": "!(schema == \"store\" || schema == \"store\""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/table_names.rs",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
           "function": "is_application_schema",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "A receipt or a batch time is taken for a typed table.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/table_names.rs",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
           "find": "(schema == OWN && is_own_table(name))",
           "replace": "schema == OWN"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/table_names.rs",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
           "function": "typed_table",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "A table of the right schema passes with any name.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/table_names.rs",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
           "find": " && is_declared(name.as_bytes(), MAX_NAME_BYTES)",
           "replace": " || is_declared(name.as_bytes(), MAX_NAME_BYTES)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/table_names.rs",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
           "function": "typed_table",
           "category": "postcondition not satisfied"
         }

@@ -12,7 +12,12 @@ use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_liv
 use crate::submit::{edit_time::written, interest::InterestEdit, sorts::Ask};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, retention_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{
+    erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, SOURCE_ID, held_attachments, held_image, valid_held_attachments},
+    filter::{Predicate, ValidSelect, places::each_pair},
+    model::{valid_time::{gap_at, kept_parts}, retention_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value},
+};
+use rtdb_domain::{typed_tables::{HELD_IMAGE, HOLD_ID}, liveness::expiry_live_at};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, key_id::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 

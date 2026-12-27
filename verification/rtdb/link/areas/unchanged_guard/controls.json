@@ -1,7 +1,7 @@
 [
   {
     "name": "the_read_at_expiry_still_sees_the_row",
-    "file": "rust/crates/typed/src/liveness.rs",
+    "file": "rust/crates/domain/src/liveness.rs",
     "find": "Some(clock) => clock < expiry,",
     "replace": "Some(clock) => clock <= expiry,",
     "theorem": "link_witness_held_spec"

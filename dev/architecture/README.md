@@ -118,7 +118,9 @@ Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads
 Its `claim::evidence` module owns the claim that a query's caller carries and the evidence behind it. `rtdb-unit-store` seals and opens the token.
 Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
 Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-log` alone calls `admit_region`, over what the cell's write fence says, and `rtdb-delivery` and the readers only take the value.
+Its `liveness` module owns the rule of when a row with an expiry is live, and `typed_tables` the names of the typed tables and what a name alone decides, for the layers that read a page or a catalog entry without its typed definition.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
+Its `admission` module owns the port through which the operators of a read charge their memory.
 `rtdb-arrow-ipc` is RTDB's reader and writer of Arrow IPC: Apache's `arrow-ipc` 58.4.1 with the changes that its [RTDB-PATCHES.adoc](../../rust/crates/arrow-ipc/RTDB-PATCHES.adoc) lists.
 It allocates what it decodes through its caller's `BufferAllocator`, and a corrupt message is an error in it and not a panic.
 It has a name of its own, so a workspace that links RTDB keeps the `arrow-ipc` of crates.io, and production code of RTDB may not use that one (`third_party.json`).
@@ -375,7 +377,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-sql` uses `rtdb-lang` for language definitions, `rtdb-plan` for plan binding and `rtdb-xtql` for embedded queries.
 - `rtdb-xtql` binds EDN forms using `rtdb-lang` and `rtdb-plan`.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
-- `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-columnar` for batch access and `rtdb-typed` for the expiry rule.
+- `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-columnar` for batch access and `rtdb-domain` for the expiry rule.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 

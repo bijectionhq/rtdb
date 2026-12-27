@@ -7,9 +7,6 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-/// Whether a SQL statement may name a table for a write. The writer clears the same names again before it stages any.
-pub use rtdb_typed::client_write::untyped_may_write;
-
 #[derive(Clone, Debug)]
 pub struct UserMetadata { value: Arc<Value>, _reservation: Arc<MemoryReservation> }
 impl UserMetadata {

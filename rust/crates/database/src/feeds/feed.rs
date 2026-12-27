@@ -216,7 +216,7 @@ pub fn append_change_rows(
 
 /// Whether the lifetime of a stored row goes on at `at`.
 fn live_at(cells: &StructFields<Value>, at: Timestamp) -> Result<bool> {
-    Ok(rtdb_typed::model::expiry_live_at(rtdb_fold_persisted::persisted::stored_expiry(cells)?, at.0))
+    Ok(rtdb_domain::liveness::expiry_live_at(rtdb_fold_persisted::persisted::stored_expiry(cells)?, at.0))
 }
 
 /// The image that `written` opens: that of a put whose lifetime goes on at its own batch.

@@ -824,10 +824,10 @@ async fn open_typed_sections<'a>(
         admission.charge(entry.charge_bytes)?;
         (*entry.definitions).clone()
     } else {
-        let charged_before = rtdb_typed::read::Admission::charged(admission);
+        let charged_before = rtdb_budget::admission::Admission::charged(admission);
         let definitions = registered(&captured, admission).await?;
         if memoizable_defs {
-            let charged_delta = rtdb_typed::read::Admission::charged(admission).saturating_sub(charged_before);
+            let charged_delta = rtdb_budget::admission::Admission::charged(admission).saturating_sub(charged_before);
             store_cached_definitions(snap, pool, &defs_table, cut_key, &definitions, charged_delta)?;
         }
         definitions
@@ -1949,7 +1949,7 @@ impl ColumnarPut {
     }
 
     fn live_at(&self, now: i64) -> bool {
-        rtdb_typed::model::expiry_live_at(self.expires, now)
+        rtdb_domain::liveness::expiry_live_at(self.expires, now)
     }
 }
 
@@ -2899,7 +2899,7 @@ fn release_unused_window_charge(
             let slot = std::mem::size_of::<ColumnarSlice>().saturating_add(slice.key.len());
             bytes.saturating_add(slot.saturating_add(columnar_put_bytes(&slice.put)) as u64)
         });
-    read::Admission::release(budget, window_charge.saturating_sub(kept));
+    rtdb_budget::admission::Admission::release(budget, window_charge.saturating_sub(kept));
 }
 
 fn record_window_erasure(
@@ -2953,13 +2953,13 @@ async fn eval_primary_columnar(
     let mut following = None;
     let (resume, row_erasure) = loop {
         let plan = following.as_ref().unwrap_or(first);
-        let charged = read::Admission::charged(budget);
+        let charged = rtdb_budget::admission::Admission::charged(budget);
         let mut walk = plan.walk()?;
         let slices = match columnar_window(source, plan, &mut walk, visibility, access, &needed_cols, budget).await {
             Ok(slices) => slices,
             Err(error) => break page_before(plan, error, track_erasure.then_some(erasure))?,
         };
-        let window_charge = read::Admission::charged(budget).saturating_sub(charged);
+        let window_charge = rtdb_budget::admission::Admission::charged(budget).saturating_sub(charged);
         let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols, plan.include_system_from())?;
         let window = plan.prefix(&batch, walk)?;
         examined = examined.saturating_add(window.examined_end as u64);

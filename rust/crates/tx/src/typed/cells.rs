@@ -561,7 +561,8 @@ mod tests {
 
     #[test]
     fn a_change_scan_admits_only_needed_defaults_before_copying_them() {
-        use rtdb_typed::{read::Admission, workspace::{Workspace, checked_field_bytes}};
+        use rtdb_typed::workspace::{Workspace, checked_field_bytes};
+        use rtdb_budget::admission::Admission;
         let mut defined = backfilled();
         let key = rtdb_value::place::row_key(b"p", b"k");
         let selected = BTreeSet::from(["owner".to_owned(), "count".to_owned()]);

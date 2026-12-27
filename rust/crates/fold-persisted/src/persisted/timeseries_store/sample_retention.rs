@@ -40,7 +40,7 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
     }
 
     fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
-        scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission)
+        scratch: &mut u64, budget: &mut impl rtdb_budget::admission::Admission)
         -> Result<Option<(Version, &'a Sample)>>
     {
         self.sample = None;
@@ -65,7 +65,7 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
 impl Cursor<'_> {
     fn open_sample_block(
         &mut self, index: usize, lo: i64, hi: i64, reverse: bool,
-        scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission,
+        scratch: &mut u64, budget: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<Option<(&super::TimeSeriesBlock, Version)>> {
         let block = self.store.block(index);
         let opened = match self.decoded.take() {
@@ -104,7 +104,7 @@ impl DisplacedSamples<'_> {
     /// is decoded.
     pub fn of(
         &mut self, at: Version, edit: &rtdb_typed::instant::Edit, closed: Option<impl Fn(&KeyId) -> bool>,
-        admission: &mut impl rtdb_typed::read::Admission,
+        admission: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<Displaced> {
         let Some((first, last)) = edit.op.extent() else { return Ok(Displaced::Nothing) };
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
@@ -128,7 +128,7 @@ impl DisplacedSamples<'_> {
 
     fn erased_slots(
         &mut self, held: &(InstantSeriesKey, usize), block: &PersistedTimeSeriesBlock, extent: &super::InlineExtent,
-        closed: Option<&impl Fn(&KeyId) -> bool>, admission: &mut impl rtdb_typed::read::Admission,
+        closed: Option<&impl Fn(&KeyId) -> bool>, admission: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<Option<&RoaringBitmap>> {
         if let Some(closed) = closed && !self.erased.contains_key(held) {
             let samples = block.versioned_samples(|need| admission.charge(sample_retention_step::decode_charge(extent.decode_bytes, need as u64)))?;

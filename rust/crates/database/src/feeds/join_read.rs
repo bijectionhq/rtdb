@@ -4,11 +4,10 @@
 //! checked for visibility as any other row of a typed read. The caller fences the delivery of the answer.
 
 use rtdb_typed::{
-    model::Row,
-    query::{Answer, Query, join_read::{JoinAnswer, JoinPage, JoinPages, JoinQuery, read_join}},
-    read::{Admission, ReadReport},
+    model::Row, query::{Answer, Query, join_read::{JoinAnswer, JoinPage, JoinPages, JoinQuery, read_join}}, read::ReadReport,
     workspace::Account,
 };
+use rtdb_budget::admission::Admission;
 use rtdb_value::{coord::TimedCut as Cut, error::Result, scope::ScopeFilter};
 
 use super::{TypedReadOptions, read_typed_at};

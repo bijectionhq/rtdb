@@ -234,7 +234,7 @@ impl WriterCore {
         let version = state.stream.version(end)?;
         let applied = self.erasure().masked(state.transactions.head())?;
         // No writer resolves a pending family erase before this root, so its files keep what the resolution must name.
-        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);
+        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_domain::typed_tables::is_units);
         let applied = applied.with_lineage_erasures(Arc::new(masks));
         let meta = Arc::clone(&applied.meta);
         // The segment can end in records that decide nothing, such as an idle Beacon, and the root covers those too.

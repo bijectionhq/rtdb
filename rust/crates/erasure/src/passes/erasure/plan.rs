@@ -15,7 +15,7 @@ use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
 use rtdb_index::generation::{router_models_table, router_section_identity};
-use rtdb_typed::client_write::untyped_may_write;
+use rtdb_domain::typed_tables::untyped_may_write;
 use rtdb_value::key_id::KeyId;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
@@ -315,7 +315,7 @@ impl Erased<'_> {
     ) -> Result<()> {
         let restored = head.undid_versions();
         for table in catalog.table_catalog().tables().keys() {
-            let posting = rtdb_typed::seek::is_units(table);
+            let posting = rtdb_domain::typed_tables::is_units(table);
             let rows = rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some();
             // A restore undoes no receipt and no held copy, and each is searched in every root anyway.
             if !plan_w34_step::is_searched(rtdb_value::id::survives_restore(table), posting, rows) { continue; }
@@ -509,7 +509,7 @@ impl Erased<'_> {
         if !routers.is_empty() {
             Self::add_retired_router_tables(plan, members, &routers, &mut tables).await?;
         }
-        if self.leaves_postings { tables.retain(|table| !rtdb_typed::seek::is_units(table)); }
+        if self.leaves_postings { tables.retain(|table| !rtdb_domain::typed_tables::is_units(table)); }
         Ok(Visited { tables: tables.into_iter().collect(), unnamed: unnamed.into_values().flatten().collect(), unseen })
     }
 
@@ -816,7 +816,7 @@ impl ReceiptDependencies {
 pub(super) fn searched_by_attachment(table: &TableRef) -> bool {
     plan_step::searched_by_attachment_kind(
         table.is_retention_hold(),
-        rtdb_typed::seek::is_held_units(table),
+        rtdb_domain::typed_tables::is_held_units(table),
         *table == receipts_table(),
         untyped_may_write(table),
     )

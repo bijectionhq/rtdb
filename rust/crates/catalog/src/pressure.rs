@@ -234,7 +234,7 @@ impl Admission {
             ),
         })?;
         if pressure_step::above_ceiling(charged, self.ceiling) {
-            return Err(rtdb_typed::optimizer::over_allowance());
+            return Err(rtdb_budget::admission::over_allowance());
         }
         if charged > self.reserved() {
             match &self.scope {
@@ -337,7 +337,7 @@ impl Admission {
     }
 }
 
-impl rtdb_typed::read::Admission for Admission {
+impl rtdb_budget::admission::Admission for Admission {
     fn admit(&mut self, bytes: u64) -> Result<()> { Admission::charge(self, bytes) }
     fn charged(&self) -> u64 { self.charged }
     fn release(&mut self, bytes: u64) { Admission::release(self, bytes) }
@@ -555,15 +555,15 @@ mod tests {
     fn a_speculative_ceiling_bounds_the_rows_a_typed_read_fetches() {
         let mut typed = Admission::typed_read(&MemoryBudget::new(100)).unwrap();
         typed.charge(10).unwrap();
-        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(90));
+        assert_eq!(rtdb_budget::admission::Admission::headroom(&typed), Some(90));
         typed.ceiling = Some(20);
-        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(10));
+        assert_eq!(rtdb_budget::admission::Admission::headroom(&typed), Some(10));
         assert!(typed.hold_prefetched(11).is_err());
         typed.hold_prefetched(10).unwrap();
-        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(0));
+        assert_eq!(rtdb_budget::admission::Admission::headroom(&typed), Some(0));
         typed.ceiling = None;
         typed.hold_prefetched(80).unwrap();
         assert_eq!(typed.charged(), 100);
-        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(0));
+        assert_eq!(rtdb_budget::admission::Admission::headroom(&typed), Some(0));
     }
 }

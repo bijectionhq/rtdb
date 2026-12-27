@@ -1205,7 +1205,7 @@ fn stage_over(
 pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
     if !effect.row_change().is_some_and(RowChange::stages_event) { return None; }
     let table = effect.written_table()?;
-    (!rtdb_typed::client_write::engine_table(&table.schema, &table.table)
+    (!rtdb_domain::typed_tables::engine_table(&table.schema, &table.table)
         && *table != receipts_table()).then_some(table)
 }
 
@@ -1247,7 +1247,7 @@ fn addressed_event<'a, S: TransactionBase>(
     buffer: &TransactionBuffer<S>, effect: &'a Effect,
 ) -> Result<Option<(&'a TableRef, rtdb_value::time::EventHeader)>> {
     let Some((table, _)) = keyed_slice(effect) else { return Ok(None) };
-    if rtdb_typed::client_write::engine_table(&table.schema, &table.table) {
+    if rtdb_domain::typed_tables::engine_table(&table.schema, &table.table) {
         return Ok(None);
     }
     let header = buffer.last_buffered_event(table).ok_or_else(crate::errors::invalid_record)?;

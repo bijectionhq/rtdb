@@ -10258,7 +10258,7 @@ async fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     assert_eq!(retention_hold_sources(&root).await, copy, "a rewrite takes its cap from the same function");
 
     cell.at(4_000_000);
-    let release = submission(&cell, &root, 3, vec![], vec![erase_unit(&rtdb_typed::erase::hold_unit(b"retention-hold"))]);
+    let release = submission(&cell, &root, 3, vec![], vec![erase_unit(&rtdb_domain::typed_tables::hold_unit(b"retention-hold"))]);
     assert!(matches!(submit(&mut root, epoch, release).await.adapter, Some(Evidence::Applied { .. })));
     let table = rtdb_typed::model::retention_hold_definition().table.table_ref();
     assert!(stored_table_rows_at(&root, table.clone(), root.head().cut()).await.is_empty());

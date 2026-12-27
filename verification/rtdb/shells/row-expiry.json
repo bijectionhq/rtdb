@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/liveness.rs"
+        "rust/crates/domain/src/liveness.rs"
       ],
       "require": {
         "a row is live strictly before its expiry and always without one, by one rule": "pub\\s+fn\\s+expiry_live_at\\(expires:\\s*Option<i64>,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*match\\s+expires\\s*\\{\\s*Some\\(end\\)\\s*=>\\s*end\\s*>\\s*at,\\s*None\\s*=>\\s*true,\\s*\\}\\s*\\}"

@@ -4,7 +4,8 @@ use rtdb_index::{projection::{vector_cell_prefix, vector_flat_range}, section::{
 use rtdb_value::{index_key::{prefix_range, split_ordered_place}, place::row_key};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}, read::Admission};
+use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}};
+use rtdb_budget::admission::Admission;
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedPageMeta, RankedWindow, ReadFootprint, Staged, VectorServed};

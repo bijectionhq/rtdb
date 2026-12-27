@@ -12,14 +12,15 @@ verify = true
 [features]
 test-support = []
 verus = [
+    "rtdb-budget/verus",
     "rtdb-columnar/verus",
     "rtdb-domain/verus",
     "rtdb-geometry/verus",
     "rtdb-history/verus",
-    "rtdb-index/verus",
     "rtdb-index-witness/verus",
-    "rtdb-text/verus",
+    "rtdb-index/verus",
     "rtdb-text-epochs/verus",
+    "rtdb-text/verus",
     "rtdb-value/verus",
 ]
 
@@ -29,6 +30,7 @@ arrow-buffer.workspace = true
 arrow-ord = "=58.4.1"
 arrow-schema.workspace = true
 arrow-select.workspace = true
+rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-domain.workspace = true
 rtdb-geometry.workspace = true

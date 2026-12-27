@@ -2009,9 +2009,9 @@ pub async fn held_versions_of(
 ) -> Result<HeldVersions> {
     if units.is_empty() { return HeldVersions::none(memory); }
     let wanted: BTreeSet<_> = units.iter().collect();
-    let mode = reader_step::held_version_mode(rtdb_typed::seek::is_units(table), rtdb_typed::seek::is_held_units(table));
+    let mode = reader_step::held_version_mode(rtdb_domain::typed_tables::is_units(table), rtdb_domain::typed_tables::is_held_units(table));
     let posting = matches!(mode, reader_step::HeldVersionMode::PostingId);
-    let selected: &[&str] = if posting { &[rtdb_typed::model::ID] } else { rtdb_typed::erase::unit_columns(table) };
+    let selected: &[&str] = if posting { &[rtdb_typed::model::ID] } else { rtdb_domain::typed_tables::unit_columns(table) };
     let columns: Vec<_> = selected.iter().map(|column| (*column).to_owned()).collect();
     let puts_alone = pages_of_puts(storage, memory, trie).await?;
     let skips = |file: &PageReader, page: usize| skip_units_page(posting, file, page, units);
@@ -2176,7 +2176,7 @@ pub async fn first_refused_row(
     erased: &rtdb_fold_core::erasure::LineageErasures, indexed: bool, dropped_below: Option<rtdb_value::coord::Version>,
 ) -> Result<Option<(usize, Iid, Option<String>)>> {
     let routed = route_pages(storage, memory, || Ok(()), slug, trie, |_, _| true).await?;
-    let columns: Vec<_> = rtdb_typed::erase::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
+    let columns: Vec<_> = rtdb_domain::typed_tables::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
     let mut found = None;
     let cancellation = tokio_util::sync::CancellationToken::new();
     visit_routed_pages(routed, memory, &cancellation, (!indexed).then_some(&columns[..]), None, PrefetchConfig::default(), |page, events| {

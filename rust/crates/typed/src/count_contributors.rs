@@ -12,13 +12,12 @@ use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, scope::{Sc
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    filter::WitnessSelection,
-    model::{Defined, Row, Value},
+    filter::WitnessSelection, model::{Defined, Row, Value},
     query::{AggregateFragment, Answer, Query, SectionCursor, SectionPosition, Shape},
-    read::{AdapterOrigin, Admission, PrimaryWalk, RowRange, SectionSource, TypedAnswer, admitted_staged_rows, owed_ranges, primary_cmp},
-    recorded_answer::RecordedAnswer,
-    seek,
+    read::{AdapterOrigin, PrimaryWalk, RowRange, SectionSource, TypedAnswer, admitted_staged_rows, owed_ranges, primary_cmp},
+    recorded_answer::RecordedAnswer, seek,
 };
+use rtdb_budget::admission::Admission;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

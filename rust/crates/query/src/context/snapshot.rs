@@ -726,7 +726,7 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
                 let table = TableRef::new(schema, table);
                 if Self::relation_oid_in(snapshot, &table)? == oid {
                     found = Some(snapshot_step::relation_writable(
-                        self.writes_in(database), SystemCatalog::rtdb().lookup(&table).is_some(), rtdb_catalog::untyped_may_write(&table),
+                        self.writes_in(database), SystemCatalog::rtdb().lookup(&table).is_some(), rtdb_domain::typed_tables::untyped_may_write(&table),
                     ));
                 }
             }
@@ -747,7 +747,7 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
                 };
                 if asked {
                     found = Some(snapshot_step::relation_writable(
-                        self.writes_in(database), system.contains(name), rtdb_catalog::untyped_may_write(&TableRef::new(name, "")),
+                        self.writes_in(database), system.contains(name), rtdb_domain::typed_tables::untyped_may_write(&TableRef::new(name, "")),
                     ));
                 }
             }

@@ -54,11 +54,11 @@ struct SignedRanks<'a> {
 
 struct Budget<'a>(&'a mut Admission);
 
-impl read::Admission for Budget<'_> {
+impl rtdb_budget::admission::Admission for Budget<'_> {
     fn admit(&mut self, bytes: u64) -> Result<()> { self.0.charge(bytes) }
-    fn charged(&self) -> u64 { read::Admission::charged(&*self.0) }
-    fn release(&mut self, bytes: u64) { read::Admission::release(&mut *self.0, bytes) }
-    fn ceiling(&mut self) -> &mut Option<u64> { read::Admission::ceiling(&mut *self.0) }
+    fn charged(&self) -> u64 { rtdb_budget::admission::Admission::charged(&*self.0) }
+    fn release(&mut self, bytes: u64) { rtdb_budget::admission::Admission::release(&mut *self.0, bytes) }
+    fn ceiling(&mut self) -> &mut Option<u64> { rtdb_budget::admission::Admission::ceiling(&mut *self.0) }
 }
 
 /// The position at which the version that `event` put was written.

@@ -12,17 +12,15 @@
 //! released when a costed alternative loses, so speculation never consumes what the winner executes with and never refuses.
 //! Intermediate copies (range buffers, retained entries) and the winner's execution are charged to the read's admission.
 
-use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
-use crate::{read::Admission, seek::MAX_ORDERED_PREFIXES};
+use crate::seek::MAX_ORDERED_PREFIXES;
+use rtdb_budget::admission::Admission;
 
 #[path = "optimizer_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod optimizer_step;
 use optimizer_step::Ended;
-
-/// Refusal of a charge past the ceiling a speculative step set on the read's admission.
-pub const SPECULATION_ALLOWANCE: Code = Code::new("rtdb.typed/speculation-allowance", Kind::Busy(BusyKind::ResourceExhausted));
 
 /// Range slots that costing alternatives after the static candidate may examine.
 pub const SPECULATIVE_RANGES: usize = MAX_ORDERED_PREFIXES;
@@ -158,15 +156,10 @@ impl Speculation {
     }
 }
 
-/// The refusal a capped admission returns, with nothing charged.
-pub fn over_allowance() -> Anomaly {
-    Anomaly::from_code(SPECULATION_ALLOWANCE, "Costing an alternative exceeds the speculative allowance")
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Cost, Speculation, SPECULATIVE_BYTES, SPECULATIVE_RANGES};
-    use crate::read::Admission;
+    use rtdb_budget::admission::Admission;
     use rtdb_value::error::Result;
 
     #[derive(Default)]
@@ -175,7 +168,7 @@ mod tests {
     impl Admission for Ledger {
         fn admit(&mut self, bytes: u64) -> Result<()> {
             let next = self.charged + bytes;
-            if next > self.limit { return Err(super::over_allowance()); }
+            if next > self.limit { return Err(rtdb_budget::admission::over_allowance()); }
             self.charged = next;
             Ok(())
         }

@@ -1,4 +1,4 @@
-use rtdb_tx::transaction_api::submission::untyped_may_write;
+use rtdb_domain::typed_tables::untyped_may_write;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;

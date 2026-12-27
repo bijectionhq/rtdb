@@ -6,7 +6,7 @@ mod writer_w29_step;
 mod decided_w29_step;
 #[path = "../../../rust/crates/session/src/settings/settings_w29_step.rs"]
 mod settings_w29_step;
-#[path = "../../../rust/crates/typed/src/erase/erase_w29_step.rs"]
+#[path = "../../../rust/crates/domain/src/typed_tables/erase_w29_step.rs"]
 mod erase_w29_step;
 
 mod laws;

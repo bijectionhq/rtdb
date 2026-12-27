@@ -1112,7 +1112,7 @@ fn a_held_unit_that_stands_and_is_not_found_refuses_the_erase() {
 
     let (held, source_unit) = (rtdb_value::key_id::held_unit(b"unit/row"), rtdb_value::key_id::held_source(b"a"));
     let generation = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 1 }.to_unit();
-    let hold = rtdb_typed::erase::hold_unit(b"hold");
+    let hold = rtdb_domain::typed_tables::hold_unit(b"hold");
     assert_eq!(decide(&view, &erase(&[])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 }, "a hold is on something");
     for unit in [held, source_unit, generation, hold] {
         assert_eq!(decide(&view, &erase(&[(b"unit/row".as_slice(), HeldUnit::Stands), (unit.as_slice(), HeldUnit::MayBeGone)])).unwrap_err(),
@@ -1172,7 +1172,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     for row in copies {
         assert_eq!(row.columns["source_place"], Value::Binary(row.place.clone()));
         assert_eq!(row.units, BTreeSet::from([
-            rtdb_typed::erase::hold_unit(b"hold"), rtdb_value::key_id::held_unit(b"unit/subject"),
+            rtdb_domain::typed_tables::hold_unit(b"hold"), rtdb_value::key_id::held_unit(b"unit/subject"),
             rtdb_value::key_id::held_source(&source_of(row)),
         ]));
         assert_eq!(row.expires, None);

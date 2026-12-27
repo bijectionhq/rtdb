@@ -23,12 +23,10 @@ use super::{
     tuple_predicate::TuplePredicate,
 };
 use crate::{
-    errors::INVALID_PREDICATE,
-    model::{ColumnType, MAX_DECIMAL_PRECISION, Value},
-    planning::{JoinMatches, JoinStrategy, Run, run_workspace},
-    read::Admission,
+    errors::INVALID_PREDICATE, model::{ColumnType, MAX_DECIMAL_PRECISION, Value}, planning::{JoinMatches, JoinStrategy, Run, run_workspace},
     workspace::{checked_add_bytes, checked_fields_bytes, exhausted, with_scratch},
 };
+use rtdb_budget::admission::Admission;
 use rtdb_value::{error::{Anomaly, Result}, exact_sum::LinearSum};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, ops::Range};
 
@@ -1206,9 +1204,8 @@ mod tests {
     use super::{Column, ComputedMeasure, Fold, JoinReduction, JoinedGroup, JoinedMeasure, Mode, Pair, Receipt, Resume, SIDE_LIMIT, Side, page, probes};
     use crate::query::tuple_expr::{ScalarExpr, ScalarOp};
     use crate::{filter::Compare, query::{Group, tuple_predicate::{Operand, TuplePredicate}}};
-    use crate::{
-        model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}, read::Admission, workspace::{OPERATOR_STATE_BYTES, Workspace},
-    };
+    use crate::{model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}, workspace::{OPERATOR_STATE_BYTES, Workspace}};
+    use rtdb_budget::admission::Admission;
     use rtdb_value::error::{BusyKind, Kind};
     use std::collections::BTreeMap;
 

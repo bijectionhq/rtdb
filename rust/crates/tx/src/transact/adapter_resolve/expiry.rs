@@ -9,7 +9,7 @@ use expiry_step as step;
 
 pub(super) fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
-    let Some(deadline) = cells::expiry(stored)?.filter(|expiry| !rtdb_typed::model::expiry_live_at(Some(*expiry), at.0)) else { return Ok(None); };
+    let Some(deadline) = cells::expiry(stored)?.filter(|expiry| !rtdb_domain::liveness::expiry_live_at(Some(*expiry), at.0)) else { return Ok(None); };
     let version = expiry_event_version(event);
     Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline, group: None }))
 }
@@ -93,7 +93,7 @@ pub(super) fn expiring_rows(
         let history = unmasked(view, &table, events);
         let at_basis = history.iter().map(Cow::as_ref).filter(|event| basis.is_none_or(|basis| !event_after(event, basis)));
         rows.extend(cells::visible_versions(defined, &id, at_basis, |_| true)?.into_iter()
-            .filter(|(_, row)| predicate.admits_place(&row.place) && typed::ends_by_time(row.expires, live_at.0))
+            .filter(|(_, row)| predicate.admits_place(&row.place) && rtdb_domain::liveness::ends_by_time(row.expires, live_at.0))
             .map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
     }
     Ok(rows)

@@ -34,11 +34,11 @@
     "proof::row_changes::lost_one": "rust/crates/index/src/derive/row_changes.rs",
     "proof::row_changes::row_changes": "rust/crates/index/src/derive/row_changes.rs",
     "proof::laws::a_rows_images_are_all_that_its_history_changed": "verification/verus/change_images/laws.rs",
-    "proof::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
-    "proof::liveness::witness_held": "rust/crates/typed/src/liveness.rs",
-    "proof::liveness::expiry_by_row": "rust/crates/typed/src/liveness.rs",
+    "proof::liveness::expiry_live_at": "rust/crates/domain/src/liveness.rs",
+    "proof::liveness::witness_held": "rust/crates/domain/src/liveness.rs",
+    "proof::liveness::expiry_by_row": "rust/crates/domain/src/liveness.rs",
     "proof::laws::a_later_clock_cannot_add_a_withdrawal": "verification/verus/change_images/laws.rs",
-    "proof::liveness::ends_by_time": "rust/crates/typed/src/liveness.rs",
+    "proof::liveness::ends_by_time": "rust/crates/domain/src/liveness.rs",
     "proof::row_history::one_more": "rust/crates/typed/src/judge/row_history.rs",
     "proof::row_history::join": "rust/crates/typed/src/judge/row_history.rs",
     "proof::row_history::Masks::read": "rust/crates/typed/src/judge/row_history.rs",
@@ -52,13 +52,13 @@
   "controls": {
     "a_late_read_counts_a_dead_row": {
       "defect": "The clock filter loses the row's expiry.",
-      "mutate": [{"file":"rust/crates/typed/src/liveness.rs", "find":"Some(clock) => expiry_live_at(Some(expiry), clock),", "replace":"Some(clock) => expiry_live_at(None, clock),"}],
-      "expect": [{"file":"rust/crates/typed/src/liveness.rs", "function":"witness_held", "category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/liveness.rs", "find":"Some(clock) => expiry_live_at(Some(expiry), clock),", "replace":"Some(clock) => expiry_live_at(None, clock),"}],
+      "expect": [{"file":"rust/crates/domain/src/liveness.rs", "function":"witness_held", "category":"postcondition not satisfied"}]
     },
     "a_row_scope_needs_an_index_hit": {
       "defect": "A footprint over rows also requires the withdrawal to match an index.",
-      "mutate": [{"file":"rust/crates/typed/src/liveness.rs", "find":"{ places || rows }", "replace":"{ places }"}],
-      "expect": [{"file":"rust/crates/typed/src/liveness.rs", "function":"expiry_by_row", "category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/liveness.rs", "find":"{ places || rows }", "replace":"{ places }"}],
+      "expect": [{"file":"rust/crates/domain/src/liveness.rs", "function":"expiry_by_row", "category":"postcondition not satisfied"}]
     },
     "a_basis_shows_no_slice": {
       "defect": "no slice is told at a basis",

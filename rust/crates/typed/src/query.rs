@@ -4,7 +4,8 @@
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
 use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
-use crate::{ordered_merge::position::Ties, read::Admission, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
+use crate::{ordered_merge::position::Ties, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
+use rtdb_budget::admission::Admission;
 
 use rtdb_index::total::TotalFrame;
 

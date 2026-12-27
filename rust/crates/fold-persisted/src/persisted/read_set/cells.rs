@@ -54,7 +54,7 @@ pub(super) fn folded_table(groups: &TableRef, table: &TableRef, cells: &StructFi
 /// Adds the units of a row's attachment cell to `read`. A cell that does not list them leaves the unit unknown, so what reads the
 /// row depends on every erase.
 pub(super) fn depend_on_units(read: &mut Dependencies, table: &TableRef, cells: &StructFields<Value>) {
-    for column in rtdb_typed::erase::unit_columns(table) {
+    for column in rtdb_domain::typed_tables::unit_columns(table) {
         match attached(cells.get(*column), <[u8]>::to_vec) {
             Some(units) => read.units(units),
             None => read.any(),

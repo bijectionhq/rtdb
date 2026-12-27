@@ -25,16 +25,11 @@ use super::{
     window::PartitionWindow,
 };
 use crate::{
-    algebra::AccessPredicate,
-    errors::INVALID_PREDICATE,
-    model::{ColumnType, Value},
-    planning::{
-        JOIN_SCRATCH_BYTES, JoinMatches, ProbeAccess, ProbeInputs, Run, plan_probe_access,
-        run_workspace,
-    },
-    read::Admission,
+    algebra::AccessPredicate, errors::INVALID_PREDICATE, model::{ColumnType, Value},
+    planning::{JOIN_SCRATCH_BYTES, JoinMatches, ProbeAccess, ProbeInputs, Run, plan_probe_access, run_workspace},
     workspace::{Account, Hold, HoldAdmission, checked_fields_bytes, fields_bytes, with_scratch},
 };
+use rtdb_budget::admission::Admission;
 use rtdb_value::error::{Anomaly, Result};
 use std::collections::BTreeSet;
 
@@ -1889,7 +1884,7 @@ mod tests {
         tables: &mut [Option<MockTable>],
         account: &Account,
         consumer: &mut impl JoinConsumer,
-        consumer_budget: &mut impl crate::read::Admission,
+        consumer_budget: &mut impl rtdb_budget::admission::Admission,
         early_stop_after_progress: Option<usize>,
     ) -> Result<DriveSummary> {
         let mut summary = DriveSummary::default();

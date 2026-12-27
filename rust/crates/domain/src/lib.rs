@@ -14,6 +14,8 @@ pub mod claim;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod erase_observation;
 pub mod erasure_assurance;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod liveness;
 pub mod names;
 pub mod placement;
 pub mod pool;
@@ -24,3 +26,4 @@ pub mod region_answer;
 pub mod rendezvous;
 pub mod revision;
 pub mod tenant;
+pub mod typed_tables;

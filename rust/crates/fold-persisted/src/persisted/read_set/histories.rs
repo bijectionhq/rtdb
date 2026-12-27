@@ -44,7 +44,7 @@ pub async fn label_index_versions(
 
 fn label_live(cells: &StructFields<Value>, live_at: Option<Timestamp>) -> Result<bool> {
     match live_at {
-        Some(at) => Ok(rtdb_typed::model::expiry_live_at(stored_expiry(cells)?, at.0)),
+        Some(at) => Ok(rtdb_domain::liveness::expiry_live_at(stored_expiry(cells)?, at.0)),
         None => Ok(true),
     }
 }

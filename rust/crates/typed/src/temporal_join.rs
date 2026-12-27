@@ -5,7 +5,8 @@
 //! writes before constructing the timeline. Never reconstruct it from a
 //! filtered version history. Offsets are local to those inputs, not cursors.
 
-use crate::{model::ValidTime, query::equijoin::{Mode, left_alone, shows_right}, read::Admission};
+use crate::{model::ValidTime, query::equijoin::{Mode, left_alone, shows_right}};
+use rtdb_budget::admission::Admission;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use std::ops::Range;
 

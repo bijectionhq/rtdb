@@ -551,7 +551,7 @@ pub async fn models_under(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, masks: &rtdb_fold_core::erasure::LineageErasures,
 ) -> Result<BTreeSet<RouterGenerationId>> {
     standing_models(head, buffers, memory, |id| {
-        rtdb_typed::client_write::untyped_may_write(&id.scope.table) && masks.inherits_erase_of(&id.scope.table)
+        rtdb_domain::typed_tables::untyped_may_write(&id.scope.table) && masks.inherits_erase_of(&id.scope.table)
     }).await
 }
 

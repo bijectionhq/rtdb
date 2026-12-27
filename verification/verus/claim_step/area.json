@@ -22,7 +22,7 @@
     "proof::laws::a_quiet_span_shows_the_same_version": "verification/verus/claim_step/laws.rs",
     "proof::laws::spans_compose": "verification/verus/claim_step/laws.rs",
     "proof::claim_step::unchanged": "rust/crates/tx/src/claim_step.rs",
-    "proof::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
+    "proof::liveness::expiry_live_at": "rust/crates/domain/src/liveness.rs",
     "proof::laws::a_claim_that_holds_reads_the_same_rows": "verification/verus/claim_step/laws.rs",
     "proof::claim_step::entry_after": "rust/crates/tx/src/claim_step.rs",
     "proof::claim_step::erase_after": "rust/crates/tx/src/claim_step.rs",

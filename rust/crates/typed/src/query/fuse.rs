@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
-use crate::{read::Admission, workspace};
+use crate::workspace;
+use rtdb_budget::admission::Admission;
 use super::{Answer, Nearness, Projection, Query, RankedPage, ReadFootprint, Shape, Staged};
 use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
 use rtdb_index::router::cosine_distance;

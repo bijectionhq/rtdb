@@ -550,7 +550,7 @@ impl Writes<'_> {
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
         // An order that takes rows away finds them behind the masks that hide them. One that puts copies is judged by those masks.
         let head = if matches!(&kernel, Request::HeldCopies(record) if !record.removes()) { head } else {
-            let masks = head.snapshot().lineage_erasures().for_family_resolution_reads(rtdb_typed::seek::is_units);
+            let masks = head.snapshot().lineage_erasures().for_family_resolution_reads(rtdb_domain::typed_tables::is_units);
             head.with_lineage_erasures(Arc::new(masks))
         };
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()))

@@ -726,7 +726,7 @@ impl InstantSeriesManifest {
     pub fn select_samples(
         &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
         access: rtdb_value::scope::RowAccess<'_>, visibility: Option<&str>,
-        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_typed::read::Admission,
+        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
         purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
         rtdb_typed::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
@@ -735,7 +735,7 @@ impl InstantSeriesManifest {
     pub async fn read_samples(
         &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
         access: rtdb_value::scope::RowAccess<'_>, visibility: Option<&str>,
-        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_typed::read::Admission,
+        closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
         purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
         let at = self.check_retained_version(at)?;

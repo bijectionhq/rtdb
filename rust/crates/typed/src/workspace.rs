@@ -13,7 +13,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
-use crate::{model::Value, read::Admission};
+use crate::model::Value;
+use rtdb_budget::admission::Admission;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod meter;
@@ -30,7 +31,7 @@ pub(crate) fn exhausted() -> Anomaly {
     Anomaly::from_code(kind.code(), "The operators of this request exceed its state budget")
 }
 
-fn admitted(charge: Charge) -> Result<()> { meter::settled(charge, crate::optimizer::over_allowance, exhausted) }
+fn admitted(charge: Charge) -> Result<()> { meter::settled(charge, rtdb_budget::admission::over_allowance, exhausted) }
 
 /// An in-memory [`Admission`] for operators that run outside a native read.
 #[derive(Debug)]
@@ -585,7 +586,7 @@ pub fn with_scratch<B: Admission, T>(budget: &mut B, bytes: usize, step: impl Fn
 #[cfg(test)]
 mod tests {
     use super::{Account, RetainedBudget, Workspace, with_scratch};
-    use crate::read::Admission;
+    use rtdb_budget::admission::Admission;
     use rtdb_value::error::{BusyKind, Kind};
 
     #[test]
@@ -691,7 +692,7 @@ mod tests {
             *scoped.ceiling() = Some(35);
             assert_eq!(scoped.headroom(), Some(10));
             let err = scoped.charge(11).unwrap_err();
-            assert_eq!(err.code, crate::optimizer::SPECULATION_ALLOWANCE);
+            assert_eq!(err.code, rtdb_budget::errors::SPECULATION_ALLOWANCE);
             assert_eq!((scoped.charged(), parent.charged()), (25, 55));
             scoped.charge(10).unwrap();
             assert_eq!((scoped.charged(), parent.charged(), parent.peak()), (35, 65, 65));

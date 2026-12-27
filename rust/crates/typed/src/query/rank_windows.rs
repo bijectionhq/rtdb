@@ -2,7 +2,8 @@
 
 use rtdb_value::{coord::{Cut, TimedCut}, error::{Anomaly, Result}};
 
-use crate::{model::{IndexKind, Row, TableDef, TableName}, read::Admission};
+use crate::model::{IndexKind, Row, TableDef, TableName};
+use rtdb_budget::admission::Admission;
 use super::{
     Answer, FusedHit, Nearness, Projection, Query, RankedPage, RankedWindow, ReadFootprint, Shape, VectorCandidates, VectorRanking,
     fuse::{FuseLegs, collect_fuse_legs, fused_side_bytes, invalid_fuse_legs, largest_fuse_key, scored_candidates}, other_shape, ranked::RankOrder,

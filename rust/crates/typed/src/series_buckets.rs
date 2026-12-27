@@ -25,7 +25,7 @@
 //! Every state is charged to the caller's [`Admission`] before it is allocated.
 
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
-use crate::read::Admission;
+use rtdb_budget::admission::Admission;
 use crate::series_axis::{Cut, NoCut};
 use crate::series_frames::Sample;
 use rtdb_value::decimal_float::decimal_i128_to_f64;
@@ -603,7 +603,7 @@ mod tests {
     impl Admission for Ledger {
         fn admit(&mut self, bytes: u64) -> Result<()> {
             let next = self.charged + bytes;
-            if self.limit.is_some_and(|limit| next > limit) { return Err(crate::optimizer::over_allowance()); }
+            if self.limit.is_some_and(|limit| next > limit) { return Err(rtdb_budget::admission::over_allowance()); }
             self.charged = next;
             self.peak = self.peak.max(next);
             Ok(())

@@ -12,7 +12,7 @@
 //! The walk answers the samples of a half-open range. A frame that starts before the range can reach into it, so the
 //! caller selects from the longest frame's length before the range.
 
-use crate::read::Admission;
+use rtdb_budget::admission::Admission;
 use crate::series_axis::{self, Misplaced};
 use crate::workspace::{entry_bytes, exhausted};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};

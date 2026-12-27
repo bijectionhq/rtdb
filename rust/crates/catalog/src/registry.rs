@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_value::{built_in_schema::BuiltInSchema, error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, key_id::UNITS};
-use rtdb_typed::{client_write::untyped_may_write, seek::is_units};
+use rtdb_domain::typed_tables::{is_parent_table, is_units, untyped_may_write};
 use serde::{Deserialize, Serialize};
 use id_rule::Adoption;
 
@@ -301,7 +301,7 @@ impl TableCatalog {
         static BOUND_PARENT: std::sync::LazyLock<PlacementClass> = std::sync::LazyLock::new(|| {
             PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() }
         });
-        if rtdb_typed::bound::is_parent_table(table) {
+        if is_parent_table(table) {
             return &BOUND_PARENT;
         }
         self.placements.get(table).unwrap_or(&HOME)

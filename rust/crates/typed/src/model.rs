@@ -20,21 +20,15 @@ use rtdb_index::total::Overflow;
 pub(crate) mod charge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_type;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod declared_name;
 mod index_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod model_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod table_name;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod table_names;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid_time;
 
 pub use decimal_type::{decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
-pub use table_name::TableName;
-pub use table_names::{is_application_schema, is_own_table, typed_table, MAX_NAME_BYTES, OWN};
+pub(crate) use rtdb_domain::typed_tables::table_name;
+pub use rtdb_domain::typed_tables::{ID, MAX_NAME_BYTES, OWN, TableName, declared_identifier, is_application_schema, is_own_table, typed_table};
 pub use valid_time::ValidTime;
 
 /// The stored cell that says when a row version was written. An erase that cannot decode it names it among the columns a row does
@@ -57,16 +51,10 @@ pub use rtdb_value::MAX_ANSWER_ROWS;
 /// The most queries one read carries.
 pub const MAX_QUERIES: usize = 64;
 
-/// A declared identifier: lowercase, at most [`MAX_NAME_BYTES`], and never starting with `_`.
-pub fn declared_identifier(name: &str) -> bool {
-    declared_name::is_declared(name.as_bytes(), MAX_NAME_BYTES)
-}
-
 /// The system cells of a typed row.
-pub const ID: &str = "_id";
 pub const PLACE: &str = "_place";
+pub use rtdb_domain::liveness::EXPIRES;
 pub use rtdb_value::key_id::UNITS;
-pub const EXPIRES: &str = "_expires";
 /// The column that holds the amount of a counter row.
 pub const COUNT: &str = "n";
 pub const VALID_FROM: &str = "_valid_from";
@@ -672,35 +660,6 @@ impl StagedIndex {
     }
 }
 
-impl TryFrom<String> for TableName {
-    type Error = &'static str;
-
-    fn try_from(qualified: String) -> Result<Self, Self::Error> {
-        let (schema, name) = qualified.split_once('.').ok_or("A typed table is schema.name")?;
-        Self::new(schema, name).ok_or("A typed table is <schema>.<name>, both lowercase identifiers, outside the reserved schemas")
-    }
-}
-
-impl From<TableName> for String {
-    fn from(table: TableName) -> Self { table.to_string() }
-}
-
-impl TableName {
-    pub fn is_retention_hold(&self) -> bool { rtdb_value::id::matches_retention_hold_table(&self.schema, &self.name) }
-
-    pub fn new(schema: &str, name: &str) -> Option<Self> {
-        rtdb_value::walks::run_where(typed_table(schema, name), || Self { schema: schema.to_owned(), name: name.to_owned() })
-    }
-
-    pub fn table_ref(&self) -> rtdb_value::id::TableRef { rtdb_value::id::TableRef::new(&self.schema, &self.name) }
-}
-
-impl std::fmt::Display for TableName {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}.{}", self.schema, self.name)
-    }
-}
-
 /// A typed table whose keys determine its placement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1064,7 +1023,6 @@ impl Default for ValidTime {
     fn default() -> Self { Self::ALWAYS }
 }
 
-pub use crate::liveness::{ends_by_time, expiry_live_at, judged_at};
 
 /// One row version: its system cells and its declared columns. An absent declared column reads as `Null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1087,7 +1045,7 @@ impl Row {
         if column == PLACE { return Some(&self.place); }
         match self.columns.get(column) {
             Some(Value::Binary(label)) => Some(label),
-            Some(Value::Id(label)) if column == crate::erase::HOLD_ID => Some(label),
+            Some(Value::Id(label)) if column == rtdb_domain::typed_tables::HOLD_ID => Some(label),
             _ => None,
         }
     }

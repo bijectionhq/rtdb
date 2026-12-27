@@ -13,19 +13,12 @@ use rtdb_index::{derive::signed, projection::VersionId, read_token::{AnswerHandl
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
 use crate::filter::{NamedPlaces, ValidSelect, WitnessSelection};
 use crate::{
-    filter::Keyset,
-    index_projection::{Image, index_targets, section_key},
-    model::{Defined, F64, IndexKind, Row, TableDef, TableName},
-    query::{
-        AggregateFragment, Answer, Group, LeafOrder, Met, Nearness, Query, RankQuery, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe,
-        leaf_place, leaf_walk::{self, LeafHead},
-    },
-    read::{Admission, KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
-    seek,
-    total_basis::TotalBasis,
-    total_rule::Carry,
-    workspace::Workspace,
+    filter::Keyset, index_projection::{Image, index_targets, section_key}, model::{Defined, F64, IndexKind, Row, TableDef, TableName},
+    query::{AggregateFragment, Answer, Group, LeafOrder, Met, Nearness, Query, RankQuery, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, leaf_place, leaf_walk::{self, LeafHead}},
+    read::{KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
+    seek, total_basis::TotalBasis, total_rule::Carry, workspace::Workspace,
 };
+use rtdb_budget::admission::Admission;
 
 mod early_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -562,7 +555,7 @@ impl RecordedAnswer {
         Ok(())
     }
 
-    fn collect_membership_keys<B: crate::read::Admission>(
+    fn collect_membership_keys<B: rtdb_budget::admission::Admission>(
         membership: &rtdb_index_witness::witness::MembershipRange,
         sections: &rtdb_index::section::IndexRead<'_>,
         at: Timestamp,
@@ -576,7 +569,7 @@ impl RecordedAnswer {
         Ok(keys)
     }
 
-    fn admit_membership_erasure<B: crate::read::Admission>(
+    fn admit_membership_erasure<B: rtdb_budget::admission::Admission>(
         table: &TableRef,
         window: Option<(i64, i64)>,
         rows: Vec<crate::read::RowUnits>,

@@ -48,12 +48,12 @@ impl ReadBudget {
     pub fn limit_bytes(&self) -> u64 { read_files_step::reported_bytes(self.0.reservation().budget().limit_bytes()) }
 }
 
-impl rtdb_typed::read::Admission for ReadBudget {
+impl rtdb_budget::admission::Admission for ReadBudget {
     fn admit(&mut self, bytes: u64) -> Result<()> { ReadBudget::charge(self, bytes) }
-    fn charged(&self) -> u64 { rtdb_typed::read::Admission::charged(&self.0) }
-    fn release(&mut self, bytes: u64) { rtdb_typed::read::Admission::release(&mut self.0, bytes) }
-    fn ceiling(&mut self) -> &mut Option<u64> { rtdb_typed::read::Admission::ceiling(&mut self.0) }
-    fn headroom(&self) -> Option<u64> { rtdb_typed::read::Admission::headroom(&self.0) }
+    fn charged(&self) -> u64 { rtdb_budget::admission::Admission::charged(&self.0) }
+    fn release(&mut self, bytes: u64) { rtdb_budget::admission::Admission::release(&mut self.0, bytes) }
+    fn ceiling(&mut self) -> &mut Option<u64> { rtdb_budget::admission::Admission::ceiling(&mut self.0) }
+    fn headroom(&self) -> Option<u64> { rtdb_budget::admission::Admission::headroom(&self.0) }
 }
 
 /// The file capability of one captured placement.

@@ -8,16 +8,13 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed::{
-    erase::{binding::{self, BindingIntent, BindingRef, BoundUnit}, hold_unit},
-    fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite},
-    instant,
+    erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
+    fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite}, instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
-    submit::{
-        Alternative, BoundDebits, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta,
-        HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term,
-    },
+    submit::{Alternative, BoundDebits, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta, HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term},
 };
+use rtdb_domain::typed_tables::hold_unit;
 use rtdb_value::{
     coord::{DatabaseId, HOME_OWNER}, scope::ScopeTagColumn, place::row_key, timestamp::Timestamp, key_id::GenerationUnit,
 };

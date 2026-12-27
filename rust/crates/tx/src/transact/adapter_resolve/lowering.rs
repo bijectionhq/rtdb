@@ -281,7 +281,7 @@ fn entry_op(entry: index::Entry, note: Placing<'_>) -> Result<LoweredOp> {
     let put_entry = |index, key: Vec<u8>, row, place| {
         let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
         if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
-        if let Some(held) = named_source(held, index::is_held_units(&index)) { name_source(&mut cells, held)?; }
+        if let Some(held) = named_source(held, rtdb_domain::typed_tables::is_held_units(&index)) { name_source(&mut cells, held)?; }
         Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
     };
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
@@ -308,7 +308,7 @@ fn name_source(cells: &mut StructFields<Value>, held: &typed::Row) -> Result<()>
             cells.insert(column.to_owned(), cells::stored(value)?);
         }
     }
-    cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
+    cells.insert(rtdb_domain::typed_tables::HELD_POSTING_UNITS.to_owned(),
         Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::key_id::KeyId::of(unit).0.to_vec())).collect()));
     Ok(())
 }

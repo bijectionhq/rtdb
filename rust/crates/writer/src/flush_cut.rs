@@ -356,7 +356,7 @@ fn tell_unread(table: &TableRef, data: rtdb_value::object::PhysicalObjectName, u
     if let Some((page, iid)) = unread.first() {
         // The row is stored as it is. A flush that refused it would stop every table of the database, and each erase with it.
         tracing::error!(target: "rtdb::incident", %table, file = %rtdb_value::object::published_object_key(data.history_name())?,
-            columns = ?rtdb_typed::erase::unit_columns(table), page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
+            columns = ?rtdb_domain::typed_tables::unit_columns(table), page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
             "A flushed file holds rows whose units cannot be read, this one first. Erase each by its id. Until then an erase by unit that searches the file stays open");
     }
     Ok(())

@@ -10,9 +10,9 @@ mod visibility_step;
 use std::collections::BTreeSet;
 
 use rtdb_columnar::ArrowCell;
+use rtdb_domain::liveness::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_typed::model::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_value::{
     error::{Anomaly, Result}, id::TableRef, scope::{StatementScope, ScopeFilter, RowAccess},
     time::{EventOp, TemporalBounds}, timestamp::Timestamp,

@@ -31329,6 +31329,11 @@
         "rtdb_domain::erase_observation::agrees": "rust/crates/domain/src/erase_observation.rs",
         "rtdb_domain::erase_observation::looked_to": "rust/crates/domain/src/erase_observation.rs",
         "rtdb_domain::erase_observation::observed": "rust/crates/domain/src/erase_observation.rs",
+        "rtdb_domain::liveness::ends_by_time": "rust/crates/domain/src/liveness.rs",
+        "rtdb_domain::liveness::expiry_by_row": "rust/crates/domain/src/liveness.rs",
+        "rtdb_domain::liveness::expiry_live_at": "rust/crates/domain/src/liveness.rs",
+        "rtdb_domain::liveness::judged_at": "rust/crates/domain/src/liveness.rs",
+        "rtdb_domain::liveness::witness_held": "rust/crates/domain/src/liveness.rs",
         "rtdb_domain::names::AvailabilityZoneId::as_str": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::AvailabilityZoneId::parse": "rust/crates/domain/src/names.rs",
         "rtdb_domain::names::CellName::admitted": "rust/crates/domain/src/names.rs",
@@ -31458,7 +31463,17 @@
         "rtdb_domain::tenant::tenant_step::recordable": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::spells_key": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::subject_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
-        "rtdb_domain::tenant::tenant_step::take_right": "rust/crates/domain/src/tenant/tenant_step.rs"
+        "rtdb_domain::tenant::tenant_step::take_right": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "rtdb_domain::typed_tables::declared_name::is_declared": "rust/crates/domain/src/typed_tables/declared_name.rs",
+        "rtdb_domain::typed_tables::erase_w29_step::matched_column": "rust/crates/domain/src/typed_tables/erase_w29_step.rs",
+        "rtdb_domain::typed_tables::table_name::TableName::cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_name::TableName::eq": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_name::TableName::partial_cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_name::names_are_ordered": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_name::two_names": "rust/crates/domain/src/typed_tables/table_name.rs",
+        "rtdb_domain::typed_tables::table_names::is_application_schema": "rust/crates/domain/src/typed_tables/table_names.rs",
+        "rtdb_domain::typed_tables::table_names::is_own_table": "rust/crates/domain/src/typed_tables/table_names.rs",
+        "rtdb_domain::typed_tables::table_names::typed_table": "rust/crates/domain/src/typed_tables/table_names.rs"
       },
       "controls": {
         "a_AvailabilityZoneId_has_no_text": {
@@ -32485,6 +32500,24 @@
           "find": "        return Room::Stale;",
           "replace": "        return Room::Unbounded;",
           "defect": "Lets a pool grow without bound on an old summary."
+        },
+        "a_place_selection_needs_a_row_projection": {
+          "function": "rtdb_domain::liveness::expiry_by_row",
+          "file": "rust/crates/domain/src/liveness.rs",
+          "find": "{ places || rows }",
+          "replace": "{ rows }"
+        },
+        "a_witness_requires_an_explicit_clock": {
+          "function": "rtdb_domain::liveness::witness_held",
+          "file": "rust/crates/domain/src/liveness.rs",
+          "find": "None => true,\n        Some(clock) => expiry_live_at",
+          "replace": "None => false,\n        Some(clock) => expiry_live_at"
+        },
+        "w29_c19_erase_matched_column": {
+          "function": "rtdb_domain::typed_tables::erase_w29_step::matched_column",
+          "file": "rust/crates/domain/src/typed_tables/erase_w29_step.rs",
+          "find": "    if posting { held } else { plain }\n",
+          "replace": "    if posting { plain } else { plain }\n"
         }
       }
     },
@@ -109509,7 +109542,6 @@
         "rtdb_typed::erase::dated_work::earliest_end::finite": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
         "rtdb_typed::erase::dated_work::earliest_end::fixed_expiry": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
         "rtdb_typed::erase::dated_work::earliest_end::request_window": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
-        "rtdb_typed::erase::erase_w29_step::matched_column": "rust/crates/typed/src/erase/erase_w29_step.rs",
         "rtdb_typed::erase::hold_cover::copy_attachments": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::copy_identity": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::copy_member": "rust/crates/typed/src/erase/hold_cover.rs",
@@ -109937,11 +109969,6 @@
         "rtdb_typed::judge::woken::first_woken": "rust/crates/typed/src/judge/woken.rs",
         "rtdb_typed::judge::write_gate::authorized": "rust/crates/typed/src/judge/write_gate.rs",
         "rtdb_typed::judge::write_gate::may_change": "rust/crates/typed/src/judge/write_gate.rs",
-        "rtdb_typed::liveness::ends_by_time": "rust/crates/typed/src/liveness.rs",
-        "rtdb_typed::liveness::expiry_by_row": "rust/crates/typed/src/liveness.rs",
-        "rtdb_typed::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
-        "rtdb_typed::liveness::judged_at": "rust/crates/typed/src/liveness.rs",
-        "rtdb_typed::liveness::witness_held": "rust/crates/typed/src/liveness.rs",
         "rtdb_typed::maintained::bags::a_count_fits": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::adjust": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::an_entry_has_the_copies": "rust/crates/typed/src/maintained/bags.rs",
@@ -110324,7 +110351,6 @@
         "rtdb_typed::model::charge::vector": "rust/crates/typed/src/model/charge.rs",
         "rtdb_typed::model::decimal_type::decimal_digits": "rust/crates/typed/src/model/decimal_type.rs",
         "rtdb_typed::model::decimal_type::decimal_scale": "rust/crates/typed/src/model/decimal_type.rs",
-        "rtdb_typed::model::declared_name::is_declared": "rust/crates/typed/src/model/declared_name.rs",
         "rtdb_typed::model::model_step::added_column_evolution_ok": "rust/crates/typed/src/model/model_step.rs",
         "rtdb_typed::model::model_step::column_has_stored_label_key": "rust/crates/typed/src/model/model_step.rs",
         "rtdb_typed::model::model_step::column_predates_version": "rust/crates/typed/src/model/model_step.rs",
@@ -110342,14 +110368,6 @@
         "rtdb_typed::model::model_step::valid_mode_from_bool": "rust/crates/typed/src/model/model_step.rs",
         "rtdb_typed::model::model_step::valid_mode_from_i32": "rust/crates/typed/src/model/model_step.rs",
         "rtdb_typed::model::model_step::vector_dims_valid": "rust/crates/typed/src/model/model_step.rs",
-        "rtdb_typed::model::table_name::TableName::cmp": "rust/crates/typed/src/model/table_name.rs",
-        "rtdb_typed::model::table_name::TableName::eq": "rust/crates/typed/src/model/table_name.rs",
-        "rtdb_typed::model::table_name::TableName::partial_cmp": "rust/crates/typed/src/model/table_name.rs",
-        "rtdb_typed::model::table_name::names_are_ordered": "rust/crates/typed/src/model/table_name.rs",
-        "rtdb_typed::model::table_name::two_names": "rust/crates/typed/src/model/table_name.rs",
-        "rtdb_typed::model::table_names::is_application_schema": "rust/crates/typed/src/model/table_names.rs",
-        "rtdb_typed::model::table_names::is_own_table": "rust/crates/typed/src/model/table_names.rs",
-        "rtdb_typed::model::table_names::typed_table": "rust/crates/typed/src/model/table_names.rs",
         "rtdb_typed::model::valid_time::ValidTime::beside": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::ValidTime::contains": "rust/crates/typed/src/model/valid_time.rs",
         "rtdb_typed::model::valid_time::ValidTime::from": "rust/crates/typed/src/model/valid_time.rs",
@@ -111920,12 +111938,6 @@
           "find": "    out\n}",
           "replace": "    { let _ = out; Some(JoinedPage { pairs: Vec::new(), omitted: 0, has_more: false }) }\n}"
         },
-        "a_place_selection_needs_a_row_projection": {
-          "function": "rtdb_typed::liveness::expiry_by_row",
-          "file": "rust/crates/typed/src/liveness.rs",
-          "find": "{ places || rows }",
-          "replace": "{ rows }"
-        },
         "a_placed_write_loses_its_schema_conflict": {
           "function": "rtdb_typed::submit::order::route",
           "file": "rust/crates/typed/src/submit/order.rs",
@@ -112177,12 +112189,6 @@
           "file": "rust/crates/typed/src/judge/staging.rs",
           "find": "    Ok(Renewal { fates, seeds, added })",
           "replace": "    if withdraws && held.len() > 0 && !held[0].own { fates[0] = Fate::Withdrawn; }\n    Ok(Renewal { fates, seeds, added })"
-        },
-        "a_witness_requires_an_explicit_clock": {
-          "function": "rtdb_typed::liveness::witness_held",
-          "file": "rust/crates/typed/src/liveness.rs",
-          "find": "None => true,\n        Some(clock) => expiry_live_at",
-          "replace": "None => false,\n        Some(clock) => expiry_live_at"
         },
         "address_cmp_ignores_key": {
           "function": "rtdb_typed::owner_counter::address::Address::cmp",
@@ -119496,12 +119502,6 @@
           "file": "rust/crates/typed/src/read/read_w29_step.rs",
           "find": "    ranges == 0\n",
           "replace": "    ranges <= 1\n"
-        },
-        "w29_c19_erase_matched_column": {
-          "function": "rtdb_typed::erase::erase_w29_step::matched_column",
-          "file": "rust/crates/typed/src/erase/erase_w29_step.rs",
-          "find": "    if posting { held } else { plain }\n",
-          "replace": "    if posting { plain } else { plain }\n"
         },
         "w30_c01_read_charged_since": {
           "function": "rtdb_typed::read::read_w30_step::charged_since",

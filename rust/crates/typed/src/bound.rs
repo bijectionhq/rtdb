@@ -64,7 +64,7 @@ use crate::{
 /// The logical place both tables key their rows at.
 pub const BOUND_PLACE: &[u8] = b"bound";
 
-pub(crate) const PARENTS: &str = "bounds";
+pub(crate) use rtdb_domain::typed_tables::BOUND_PARENTS as PARENTS;
 pub(crate) const BLOCKS: &str = "bound_blocks";
 pub(crate) const TIMES: &str = "bound_times";
 pub(crate) const ENDS: &str = "bound_ends";
@@ -96,9 +96,6 @@ pub fn bounds_table() -> TableDef {
     def.place_by = Some(PlaceBy::place());
     def
 }
-
-/// Whether this reference names the intrinsic parent table.
-pub fn is_parent_table(table: &rtdb_value::id::TableRef) -> bool { table.schema == crate::model::OWN && table.table == PARENTS }
 
 /// Every owner's block of every bound, each at the shard that owns it.
 pub fn bound_blocks_table() -> TableDef {

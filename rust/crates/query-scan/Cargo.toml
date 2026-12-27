@@ -15,11 +15,11 @@ verus = [
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
     "rtdb-columnar/verus",
+    "rtdb-domain/verus",
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format/verus",
     "rtdb-plan/verus",
-    "rtdb-typed/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
 ]
@@ -27,6 +27,7 @@ verus = [
 [dependencies]
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
+rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-data.workspace = true
@@ -47,7 +48,6 @@ rtdb-fold-core.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-text.workspace = true
-rtdb-typed.workspace = true
 
 [dev-dependencies]
 rtdb-keys.workspace = true

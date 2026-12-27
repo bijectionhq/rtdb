@@ -13,9 +13,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use rtdb_typed::model::live;
+use rtdb_domain::liveness::live;
 
-use rtdb_typed::model::expiry_live_at;
+use rtdb_domain::liveness::expiry_live_at;
 use std::cmp::Ordering;
 
 /// The cut of a claim, the instants its statements judged rows at, and the commit time.
