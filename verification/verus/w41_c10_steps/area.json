@@ -26,7 +26,6 @@
     "proof::rebind_step::plain_fences": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::plain_publication": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::plain_evidence": "rust/crates/tx/src/transact/state/rebind_step.rs",
-    "proof::rebind_step::empty_adoption": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::plain_turn": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::same_version_guard": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::same_row_shape": "rust/crates/tx/src/transact/state/rebind_step.rs",
@@ -114,23 +113,6 @@
         }
       ]
     },
-    "tx_rebind_empty_adoption": {
-      "defect": "Rebinding ignores unavailable births.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    no_frontiers && no_births && no_probes && no_unavailable_births\n",
-          "replace": "    no_frontiers && no_births && no_probes\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "function": "empty_adoption",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "tx_rebind_plain_turn": {
       "defect": "Rebinding ignores closed ancestors.",
       "mutate": [
@@ -204,8 +186,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints && no_groups\n",
-          "replace": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints\n"
+          "find": "    live && no_ttl && no_indexes && no_side && no_primary_key && no_constraints && no_groups",
+          "replace": "    live && no_ttl && no_indexes && no_side && no_primary_key && no_constraints"
         }
       ],
       "expect": [
@@ -268,12 +250,12 @@
       ]
     },
     "tx_rebind_no_maintenance": {
-      "defect": "Rebinding ignores index expiry.",
+      "defect": "Rebinding ignores index activation.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    no_sweep && no_reclaim && no_seed && no_index_expiry\n",
-          "replace": "    no_sweep && no_reclaim && no_seed\n"
+          "find": "    no_sweep && no_reclaim && no_seed && no_index_activation",
+          "replace": "    no_sweep && no_reclaim && no_seed"
         }
       ],
       "expect": [
@@ -340,8 +322,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "fn clean_outcome(\n    has_writes: bool, no_bindings: bool, no_erasures: bool,\n) -> bool {\n    has_writes && no_bindings && no_erasures",
-          "replace": "fn clean_outcome(\n    has_writes: bool, no_bindings: bool, no_erasures: bool,\n) -> bool {\n    has_writes && no_bindings"
+          "find": "    has_writes && no_erasures",
+          "replace": "    has_writes"
         }
       ],
       "expect": [

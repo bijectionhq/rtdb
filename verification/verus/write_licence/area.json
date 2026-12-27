@@ -124,7 +124,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "Change::Put => named || bounds || bindings,",
+          "find": "Change::Put => named || bounds,",
           "replace": "Change::Put => true,"
         }
       ],
@@ -158,8 +158,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "named || (bounds && bare),",
-          "replace": "named || bare,"
+          "find": "Change::RemoveFromCommit => named || (bounds && bare),",
+          "replace": "Change::RemoveFromCommit => named || bare,"
         }
       ],
       "expect": [
@@ -243,8 +243,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "(named && (bare || !bindings)) || (bounds && bare),",
-          "replace": "named && (bare || !bindings),"
+          "find": "Change::RemoveAlways => named || (bounds && bare),",
+          "replace": "Change::RemoveAlways => named,"
         }
       ],
       "expect": [

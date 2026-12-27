@@ -731,12 +731,12 @@
       ]
     },
     "w22_c16_client_write_put": {
-      "defect": "Forgets that the put binds units.",
+      "defect": "A put asks for removal access.",
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/client_write_step.rs",
-          "find": "    Reach::Table(table, if bound { Act::PutBound } else { Act::Put })\n",
-          "replace": "    Reach::Table(table, Act::Put)\n"
+          "find": "    Reach::Table(table, Act::Put)\n",
+          "replace": "    Reach::Table(table, Act::Remove)\n"
         }
       ],
       "expect": [

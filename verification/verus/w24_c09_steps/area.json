@@ -15,9 +15,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::submit_refusal_step::binding_coordinates": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
     "proof::submit_refusal_step::report": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
-    "proof::laws::binding_refusal_coordinates": "verification/verus/w24_c09_steps/laws.rs",
     "proof::dispatch_step::is_spent": "rust/crates/cell-membership/src/dispatch_step.rs",
     "proof::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
     "proof::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
@@ -45,30 +43,13 @@
     "proof::laws::a_refusal_without_a_view_needs_no_grant": "verification/verus/w24_c09_steps/laws.rs"
   },
   "controls": {
-    "w24_c09_binding_ordinals": {
-      "defect": "Disclose the mutation ordinal twice in the binding refusal.",
+    "w24_c09_deferred_reservation": {
+      "defect": "A deferred reservation is reported as incomplete history.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
-          "find": "(ordinal(mutation), ordinal(reference))",
-          "replace": "(ordinal(mutation), ordinal(mutation))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
-          "function": "binding_coordinates",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c09_unread_descendant": {
-      "defect": "Treat an unresolved descendant as an incomplete history.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
-          "find": "Gap::UnreadDescendant => Report::Busy",
-          "replace": "Gap::UnreadDescendant => Report::IncompleteHistory"
+          "find": "Gap::DeferredReservation => Report::Unavailable",
+          "replace": "Gap::DeferredReservation => Report::IncompleteHistory"
         }
       ],
       "expect": [

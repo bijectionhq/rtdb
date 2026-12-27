@@ -890,12 +890,12 @@
       ]
     },
     "w15_c08_columnar_keys_whole": {
-      "defect": "Admits a row without a place.",
+      "defect": "A column with missing identifiers passes as complete.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-          "find": "    ids == 0 && places == 0\n",
-          "replace": "    ids == 0\n"
+          "find": "    ids == 0",
+          "replace": "    ids != 0"
         }
       ],
       "expect": [

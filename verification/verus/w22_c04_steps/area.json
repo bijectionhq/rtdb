@@ -490,8 +490,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "        None => usize::MAX,\n    }\n}\n\n/// A row with",
-          "replace": "        None => 0,\n    }\n}\n\n/// A row with"
+          "find": "fn plus(sum: usize, part: usize) -> usize {\n    match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => usize::MAX,",
+          "replace": "fn plus(sum: usize, part: usize) -> usize {\n    match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => 0,"
         }
       ],
       "expect": [

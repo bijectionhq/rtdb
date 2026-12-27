@@ -234,8 +234,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/seek/posting.rs",
-          "find": "changes_key(place, position, id);\n            #[cfg",
-          "replace": "changes_key(place, 0, id);\n            #[cfg"
+          "find": "changes_key(&place, position, id);",
+          "replace": "changes_key(&place, 0, id);"
         }
       ],
       "expect": [
@@ -263,25 +263,20 @@
         }
       ]
     },
-    "a_key_loses_a_length_byte": {
-      "defect": "The place of a row key is read one byte short.",
+    "a_complete_key_is_refused": {
+      "defect": "Even a complete ordered storage key fails to split.",
       "mutate": [
         {
           "file": "rust/crates/value/src/place/key.rs",
-          "find": "let place = &key[2..2 + length];",
-          "replace": "let place = &key[2..1 + length];"
+          "find": "crate::index_key::split_ordered_place(key)",
+          "replace": "None"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/place/key.rs",
           "function": "split_key",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/value/src/place/key.rs",
-          "function": "split_key",
-          "category": "precondition not satisfied"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -341,8 +336,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/place/key.rs",
-          "find": "    key.extend_from_slice(place);\n    key.extend_from_slice(id);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= row_key_spec(",
-          "replace": "    key.extend_from_slice(id);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= row_key_spec("
+          "find": "    crate::index_key::ordered_bytes(place, key);\n",
+          "replace": ""
         }
       ],
       "expect": [

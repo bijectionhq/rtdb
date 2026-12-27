@@ -37,8 +37,6 @@
     "proof::adapter_changes_step::batch_time_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::owner_time_fallback": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
-    "proof::typed_step::prepare_index_admitted": "rust/crates/adapter-api/src/typed_step.rs",
-    "proof::typed_step::stage_owner_len_valid": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::index_options_consistent": "rust/crates/adapter-api/src/typed_step.rs",
@@ -66,7 +64,7 @@
     "proof::residency_step::pressure_evict_needs_plan": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::should_tighten_idle_deadlines": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::should_spawn_cover_rolled": "rust/crates/cell/src/agent/residency_step.rs",
-    "proof::residency_step::expire_stage_outcome": "rust/crates/cell/src/agent/residency_step.rs",
+    "proof::residency_step::activate_stage_outcome": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::expire_retire_action": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::unserved_seat_action": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::residency_step::serve_woken_action": "rust/crates/cell/src/agent/residency_step.rs",
@@ -503,40 +501,6 @@
         {
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "erased_label_reader_may_have_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "typed_prepare_index_ignores_owner_len": {
-      "defect": "PrepareIndex admits owner longer than max_owner_bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "find": "    } else if owner_len > max_owner_bytes {\n        PrepareIndexGate::OwnerTooLong\n    } else {\n        PrepareIndexGate::Admit\n    }",
-          "replace": "    } else {\n        PrepareIndexGate::Admit\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "function": "prepare_index_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "typed_stage_owner_len_strict": {
-      "defect": "Stage owner length rejects exact maximum.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "find": "    owner_len <= max_owner_bytes\n}",
-          "replace": "    owner_len < max_owner_bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "function": "stage_owner_len_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1000,19 +964,19 @@
         }
       ]
     },
-    "residency_expire_stage_early_refused": {
-      "defect": "Early window refusal degrades to hard Refused.",
+    "residency_activate_stage_early_refused": {
+      "defect": "Refuses an early index activation instead of retrying it.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/agent/residency_step.rs",
-          "find": "    } else if early_window {\n        ExpireStageOutcome::RetrySoon\n    } else {\n        ExpireStageOutcome::Refused\n    }",
-          "replace": "    } else {\n        ExpireStageOutcome::Refused\n    }"
+          "find": "        ActivateStageOutcome::RetrySoon",
+          "replace": "        ActivateStageOutcome::Refused"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/agent/residency_step.rs",
-          "function": "expire_stage_outcome",
+          "function": "activate_stage_outcome",
           "category": "postcondition not satisfied"
         }
       ]

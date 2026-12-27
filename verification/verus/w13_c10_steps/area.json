@@ -26,7 +26,6 @@
     "proof::rows_step::missing_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::score_valid": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::system_column": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-    "proof::rows_step::row_address": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::lower_bound": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::stream_ended": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::system_prefix": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
@@ -81,7 +80,6 @@
     "proof::change_feed_step::floor_advanced": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::seal_plan": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::needs_opening": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
-    "proof::native_step::lease_absent": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::native_step::ordered_frame": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::native_step::data_frame": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::laws::data_writer_admission": "verification/verus/w13_c10_steps/laws.rs",
@@ -336,23 +334,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
           "function": "system_column",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c10_rows_row_address": {
-      "defect": "row_address returns `!id_null` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-          "find": "    !id_null && !place_null\n}",
-          "replace": "    !id_null\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-          "function": "row_address",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1037,23 +1018,6 @@
         }
       ]
     },
-    "w13_c10_native_lease_absent": {
-      "defect": "lease_absent returns `length <= 1` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "    length == 0\n}",
-          "replace": "    length <= 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "function": "lease_absent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "native_foreign_writer": {
       "defect": "A frame for another database reaches the data writer.",
       "mutate": [
@@ -1093,8 +1057,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "fn ordered_frame(lease: bool, versions: bool, quorum: bool) -> bool {\n    lease || versions || quorum",
-          "replace": "fn ordered_frame(lease: bool, versions: bool, quorum: bool) -> bool {\n    lease || versions"
+          "find": "    versions || quorum",
+          "replace": "    versions"
         }
       ],
       "expect": [

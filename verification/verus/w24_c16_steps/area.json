@@ -254,11 +254,11 @@
       ]
     },
     "the_set_gets_the_start_key_as_its_place": {
-      "defect": "The stored place includes the two length bytes from its storage key.",
+      "defect": "The stored place includes the ordered key framing.",
       "mutate": [
         {
           "file": "rust/crates/value/src/place/range.rs",
-          "find": "key.extend_from_slice(place);",
+          "find": "key.extend_from_slice(&place);",
           "replace": "key.extend_from_slice(ranges[at].0.as_slice());"
         }
       ],
@@ -355,13 +355,13 @@
         }
       ]
     },
-    "the_longest_place_is_refused": {
-      "defect": "The last length that fits the two bytes loses all its rows.",
+    "a_place_range_is_refused": {
+      "defect": "A valid place loses its entire range.",
       "mutate": [
         {
           "file": "rust/crates/value/src/place/range.rs",
-          "find": "if place.len() > 65535 { return None; }",
-          "replace": "if place.len() >= 65535 { return None; }"
+          "find": "    Some(range)\n}",
+          "replace": "    None\n}"
         }
       ],
       "expect": [

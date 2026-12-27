@@ -48,15 +48,12 @@
     "proof::view_step::open_ancestor_flag": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::unchanged_guard_available": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::expiry_fold_row_matches": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
-    "proof::view_step::preload_binding_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
-    "proof::view_step::binding_unit_is_open": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::definitions_cache_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::definitions_cache_hit": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::series_sample_visible_and_blocked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::staged_unique_index_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::definition_event_visible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::entry_step::home_counter": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::metadata_is_empty": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::metadata_has_stored_edits": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::metadata_has_non_staging": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::custody_edep_applicable": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -651,40 +648,6 @@
         }
       ]
     },
-    "w10_view_step_preload_binding_eligible_ignores_key_limit": {
-      "defect": "preload_binding_eligible preloads a binding whose place exceeds max_key_bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
-          "find": "    !place_empty && place_len <= max_key_bytes && !already_loaded && at_cell\n}",
-          "replace": "    !place_empty && !already_loaded && at_cell\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
-          "function": "preload_binding_eligible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_view_step_binding_unit_is_open_ignores_vacant": {
-      "defect": "binding_unit_is_open treats a Vacant binding as closed.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
-          "find": "pub fn binding_unit_is_open(is_live: bool, is_vacant: bool) -> bool {\n    is_live || is_vacant\n}",
-          "replace": "pub fn binding_unit_is_open(is_live: bool, is_vacant: bool) -> bool {\n    is_live\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
-          "function": "binding_unit_is_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_view_step_definitions_cache_eligible_ignores_reads_match": {
       "defect": "definitions_cache_eligible shares cached definitions when reads do not match head.",
       "mutate": [
@@ -766,23 +729,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
           "function": "definition_event_visible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_entry_step_metadata_is_empty_ignores_generation_floors": {
-      "defect": "metadata_is_empty reports empty when generation floors are raised.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "pub fn metadata_is_empty(has_stored_edits: bool, has_generation_floors: bool) -> bool {\n    !has_stored_edits && !has_generation_floors\n}",
-          "replace": "pub fn metadata_is_empty(has_stored_edits: bool, has_generation_floors: bool) -> bool {\n    !has_stored_edits\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "function": "metadata_is_empty",
           "category": "postcondition not satisfied"
         }
       ]
@@ -923,13 +869,13 @@
         }
       ]
     },
-    "w10_entry_step_entry_section_gate_allows_gen_floor": {
-      "defect": "entry_section_gate lets GenerationFloorSection pass as Ok.",
+    "w10_entry_step_entry_section_gate_allows_anchor_attempts": {
+      "defect": "Anchor attempts pass the entry gate.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "    if has_gen_floor {\n        EntrySectionGate::InvalidRecord\n",
-          "replace": "    if has_gen_floor {\n        EntrySectionGate::Ok\n"
+          "find": "if has_anchor_attempts {\n        EntrySectionGate::ExtensionUnsupported",
+          "replace": "if has_anchor_attempts {\n        EntrySectionGate::Ok"
         }
       ],
       "expect": [

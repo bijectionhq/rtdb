@@ -57,12 +57,12 @@
       ]
     },
     "wrong_may_limit_history": {
-      "defect": "A changed application row can defer versions.",
+      "defect": "A changed row can defer versions.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-          "find": "    !system && !changed",
-          "replace": "    !system || !changed"
+          "find": "fn may_limit_history(changed: bool) -> bool {\n    !changed",
+          "replace": "fn may_limit_history(changed: bool) -> bool {\n    changed"
         }
       ],
       "expect": [

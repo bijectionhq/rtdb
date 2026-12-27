@@ -53,8 +53,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/held_step.rs",
-          "find": ".saturating_add(self.generations)\n",
-          "replace": ".wrapping_add(self.generations)\n"
+          "find": ".saturating_add(self.erase_units)",
+          "replace": ".wrapping_add(self.erase_units)"
         }
       ],
       "expect": [

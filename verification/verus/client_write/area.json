@@ -99,40 +99,6 @@
         }
       ]
     },
-    "binding_written": {
-      "defect": "A client writes the binding of an erasure unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "find": "        Owner::Bindings => typed && match act { Act::Define => true, _ => false },",
-          "replace": "        Owner::Bindings => typed,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "function": "may_touch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "untyped_bindings": {
-      "defect": "An untyped client can define a binding table.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "find": "Owner::Bindings => typed && match act",
-          "replace": "Owner::Bindings => !typed && match act"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "function": "may_touch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "typed_storage_written_untyped": {
       "defect": "An untyped write reaches a typed table and leaves no index entries.",
       "mutate": [
@@ -163,23 +129,6 @@
         {
           "file": "rust/crates/typed-model/src/client_write/gate.rs",
           "function": "may_touch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bound_unit_attached": {
-      "defect": "A client attaches a unit that only a binding issues.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "find": "UnitUse::Attach => false },",
-          "replace": "UnitUse::Attach => true },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "function": "may_name",
           "category": "postcondition not satisfied"
         }
       ]
@@ -233,8 +182,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "find": "        Owner::Bounds\n    } else if named.binding",
-          "replace": "        Owner::Typed\n    } else if named.binding"
+          "find": "} else if named.bound {\n        Owner::Bounds",
+          "replace": "} else if named.bound {\n        Owner::Typed"
         }
       ],
       "expect": [

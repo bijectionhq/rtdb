@@ -61,8 +61,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/sorts.rs",
-          "find": "Ask::Round => matches!(sort, Sort::Bound | Sort::Erase | Sort::SettleCounter),",
-          "replace": "Ask::Round => matches!(sort, Sort::Bound | Sort::SettleCounter),"
+          "find": "Ask::Round => matches!(sort, Sort::Erase | Sort::SettleCounter)",
+          "replace": "Ask::Round => matches!(sort, Sort::SettleCounter)"
         }
       ],
       "expect": [

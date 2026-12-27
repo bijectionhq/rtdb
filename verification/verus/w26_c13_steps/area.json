@@ -477,12 +477,12 @@
       ]
     },
     "w26_c13_tx_place_fits": {
-      "defect": "Rejects the largest encodable place.",
+      "defect": "Rejects single-byte places.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
-          "find": "    bytes <= u16::MAX as usize",
-          "replace": "    bytes < u16::MAX as usize"
+          "find": "fn place_fits(bytes: usize) -> bool {\n    bytes != 0",
+          "replace": "fn place_fits(bytes: usize) -> bool {\n    bytes > 1"
         }
       ],
       "expect": [
@@ -498,8 +498,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
-          "find": "    bytes != 0",
-          "replace": "    bytes > 1"
+          "find": "fn has_id(bytes: usize) -> bool {\n    bytes != 0",
+          "replace": "fn has_id(bytes: usize) -> bool {\n    bytes > 1"
         }
       ],
       "expect": [

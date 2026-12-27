@@ -590,8 +590,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
-          "find": "    place_len <= u16::MAX as usize && id_len != 0\n}",
-          "replace": "    place_len <= u16::MAX as usize\n}"
+          "find": "place_len != 0 && id_len != 0",
+          "replace": "place_len != 0"
         }
       ],
       "expect": [

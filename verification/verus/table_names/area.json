@@ -86,13 +86,13 @@
         }
       ]
     },
-    "bindings_are_foreign": {
-      "defect": "The binding table is classified as foreign.",
+    "bound_seeds_are_foreign": {
+      "defect": "The bound seed table is treated as foreign.",
       "mutate": [
         {
           "file": "rust/crates/domain/src/typed_tables/table_names.rs",
-          "find": "name == \"unit_bindings\" || name == \"unit_lineage_attachments\"",
-          "replace": "name == \"unit_lineage_attachments\""
+          "find": "fn is_own_table(name: &str) -> bool {\n    name == \"bounds\" || name == \"bound_blocks\"\n        || name == \"bound_times\" || name == \"bound_ends\" || name == \"bound_seeds\"",
+          "replace": "fn is_own_table(name: &str) -> bool {\n    name == \"bounds\" || name == \"bound_blocks\"\n        || name == \"bound_times\" || name == \"bound_ends\""
         }
       ],
       "expect": [

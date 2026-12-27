@@ -12,13 +12,13 @@
     "proof::hosted::roster_complete": "rust/crates/conformance/src/hosted.rs"
   },
   "controls": {
-    "hosted_case_adoption": {
-      "defect": "Routes a unit binding adoption through the single database fixture.",
+    "hosted_case_scope_keys": {
+      "defect": "The family scope key case runs without a family.",
       "mutate": [
         {
           "file": "rust/crates/conformance/src/hosted.rs",
-          "find": "| Self::UnitBindingLineage | Self::UnitBindingAdoption)",
-          "replace": "| Self::UnitBindingLineage)"
+          "find": "matches!(self, Self::FamilyScopeKeys)",
+          "replace": "false"
         }
       ],
       "expect": [

@@ -85,7 +85,6 @@
     "proof::evidence_step::sealed_pack_read_window": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::recent_frame_eligible": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::decision_step::needs_erasure_admit_flags": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::reserve_wait_continues": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -1209,23 +1208,6 @@
         }
       ]
     },
-    "w9_decisions_erasure_admit_drops_bound_ops": {
-      "defect": "needs_erasure_admit_flags ignores bound/binding ops.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "pub fn needs_erasure_admit_flags(uses_erasure: bool, has_bound_or_binding_op: bool) -> bool {\n    uses_erasure || has_bound_or_binding_op\n}",
-          "replace": "pub fn needs_erasure_admit_flags(uses_erasure: bool, has_bound_or_binding_op: bool) -> bool {\n    uses_erasure\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "function": "needs_erasure_admit_flags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w9_decisions_grant_expired_strict": {
       "defect": "grant_expired treats now_micros == expiry_micros as still live.",
       "mutate": [
@@ -1720,12 +1702,12 @@
       ]
     },
     "writer_census_source": {
-      "defect": "Use ordinary census time for a generation lease.",
+      "defect": "Use ordinary census time despite a live cutoff.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "        None if generation => CensusSource::Publication,",
-          "replace": "        None if generation => CensusSource::Ordinary,"
+          "find": "fn census_source(cutoff: Option<i64>) -> CensusSource {\n    match cutoff {\n        Some(end) => CensusSource::Live(end),",
+          "replace": "fn census_source(cutoff: Option<i64>) -> CensusSource {\n    match cutoff {\n        Some(end) => CensusSource::Ordinary,"
         }
       ],
       "expect": [

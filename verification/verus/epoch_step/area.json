@@ -79,8 +79,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/table_versions/advance_step.rs",
-          "find": "        Entry::Erases | Entry::Closes => true,\n        Entry::Row | Entry::Unnamed => gates,\n        Entry::Defines | Entry::Places | Entry::Keeps => false,",
-          "replace": "        Entry::Erases => true,\n        Entry::Row | Entry::Unnamed => gates,\n        Entry::Defines | Entry::Places | Entry::Closes | Entry::Keeps => false,"
+          "find": "Entry::Erases | Entry::Closes => true,",
+          "replace": "Entry::Erases => true,\n        Entry::Closes => false,"
         }
       ],
       "expect": [

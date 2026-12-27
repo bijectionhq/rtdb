@@ -19,10 +19,8 @@
     "proof::family_typed_step::index_options_consistent": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::membership_group_conflicts_ordered": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::union_selector_verdict": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::stage_owner_len_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::global_key_len_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::prepare_index_coverage_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::staged_indexes_unique": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::kept_group_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::folded_expiry_header_valid": "rust/crates/tx/src/family/typed_step.rs",
@@ -45,7 +43,6 @@
     "proof::log_entry_step::created_birth_matches": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::beacon_sections_allowed": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::extension_singleton_valid": "rust/crates/tx/src/log_entry_step.rs",
-    "proof::log_entry_step::tx_generation_floors_commit_beyond": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::tx_effects_need_erasure_check": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::older_server_commits_beyond_erasure": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::erase_versions_nonempty": "rust/crates/tx/src/log_entry_step.rs",
@@ -54,7 +51,6 @@
     "proof::candidate_step::dropped_redeclare_allowed": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::index_columns_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::side_index_columns_valid": "rust/crates/tx/src/transact/candidate_step.rs",
-    "proof::candidate_step::side_index_action": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::ttl_allowed": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::range_constraint_target_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::grouped_constraint_valid": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -382,23 +378,6 @@
         }
       ]
     },
-    "family_typed_step_stage_owner_len_valid_breaks_postcondition": {
-      "defect": "Stage owner check refuses boundary equal to max_owner_bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    owner_len <= max_owner_bytes\n}",
-          "replace": "    owner_len < max_owner_bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "stage_owner_len_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "family_typed_step_global_key_len_valid_breaks_postcondition": {
       "defect": "Global key length check permits empty keys.",
       "mutate": [
@@ -429,23 +408,6 @@
         {
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "function": "define_mutation_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_typed_step_prepare_index_coverage_valid_breaks_postcondition": {
-      "defect": "PrepareIndex admits tables with custom visibility.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    !has_visibility && uncovered_empty\n}",
-          "replace": "    uncovered_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "prepare_index_coverage_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -722,23 +684,6 @@
         }
       ]
     },
-    "log_entry_step_tx_generation_floors_commit_beyond_breaks_postcondition": {
-      "defect": "Generation floors ignore accompanying submission.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/log_entry_step.rs",
-          "find": "    has_generation_floors && !has_submission\n}",
-          "replace": "    has_generation_floors\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/log_entry_step.rs",
-          "function": "tx_generation_floors_commit_beyond",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "log_entry_step_tx_effects_need_erasure_check_breaks_postcondition": {
       "defect": "Router retirement is not exempted from erasure check.",
       "mutate": [
@@ -875,23 +820,6 @@
         }
       ]
     },
-    "candidate_step_side_index_action_breaks_postcondition": {
-      "defect": "Live stage owned by another owner is overwritten instead of refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "        } else if has_live_stage && !stage_owner_matches {\n            SideIndexAction::RefuseOtherOwnerStage\n        } else {",
-          "replace": "        } else if has_live_stage && !stage_owner_matches {\n            SideIndexAction::Stage\n        } else {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "function": "side_index_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "candidate_step_ttl_allowed_breaks_postcondition": {
       "defect": "TTL is allowed alongside a visibility column.",
       "mutate": [
@@ -961,12 +889,12 @@
       ]
     },
     "candidate_step_drop_index_removed_breaks_postcondition": {
-      "defect": "Drop index ignores staged side index removal.",
+      "defect": "A drop ignores a removed side index.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    removed_primary || removed_side || removed_staged\n}",
-          "replace": "    removed_primary || removed_side\n}"
+          "find": "    removed_primary || removed_side",
+          "replace": "    removed_primary"
         }
       ],
       "expect": [
@@ -1458,8 +1386,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_span && no_edep && no_lease && no_fences && no_work && no_publication\n}",
-          "replace": "    no_span && no_edep && no_lease && no_fences && no_work\n}"
+          "find": "    no_span && no_edep && no_fences && no_work && no_publication",
+          "replace": "    no_span && no_edep && no_fences && no_work"
         }
       ],
       "expect": [
@@ -1896,12 +1824,12 @@
       ]
     },
     "state_step_plain_adapter_guards_breaks_postcondition": {
-      "defect": "The plain adapter accepts binding operations.",
+      "defect": "The plain adapter accepts a turn or closure.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops\n}",
-          "replace": "    no_staged_or_witnesses && no_turn_or_closed\n}"
+          "find": "    no_staged_or_witnesses && no_turn_or_closed",
+          "replace": "    no_staged_or_witnesses"
         }
       ],
       "expect": [
