@@ -129,7 +129,7 @@ impl RecordPayload {
 
     fn unseal(keyring: &impl SealingKeyring, name: &ObjectKey, bytes: &[u8]) -> Result<Option<Self>> {
         let framing = unit::UnitHeader::parse(name, bytes)?;
-        let bytes = match unit::open_with_header(unit::Opening::Fresh(keyring), name, &framing, bytes) {
+        let bytes = match unit::open_parsed(keyring, name, &framing, bytes) {
             Ok(bytes) => bytes,
             Err(Error::KeyPunctured { .. }) => return Ok(None),
             Err(error) => return Err(error.into()),

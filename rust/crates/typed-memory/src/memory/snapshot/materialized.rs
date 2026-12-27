@@ -17,7 +17,7 @@ impl Kept {
     /// Keeps `cut`. What it shares with the cut of `prior` stays shared, and is not judged again.
     pub(super) fn of(prior: Option<&Self>, cut: &Arc<Entry>) -> Self {
         let before = |name: &TableName| prior.and_then(|prior| prior.cut.state.tables.get(name).zip(prior.entry.state.tables.get(name)));
-        let tables: imbl::OrdMap<_, _> = cut.state.tables.iter().map(|(name, table)| (name.clone(), match before(name) {
+        let tables: imbl::OrdMap<TableName, Arc<Table>> = cut.state.tables.iter().map(|(name, table)| (name.clone(), match before(name) {
             Some((held, kept)) if Arc::ptr_eq(held, table) => Arc::clone(kept),
             before => Arc::new(kept_table(before, table)),
         })).collect();

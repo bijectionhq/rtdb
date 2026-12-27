@@ -2715,7 +2715,7 @@ mod tests {
             let issuer = Uuid::from_u128(114);
             let (_, sealing) = sealing_handle(&units, issuer).await;
             let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            MaskingMarkRegisters::new(marks.&registers).open_masking_mark("test", Db(issuer)).await.unwrap();
+            MaskingMarkRegisters::new(&marks.registers).open_masking_mark("test", Db(issuer)).await.unwrap();
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let docs = TableRef::new("public", "docs");
             let cbor = |tag: &[u8], value: &dyn Fn(&mut Vec<u8>)| { let mut bytes = tag.to_vec(); value(&mut bytes); Bytes::from(bytes) };
@@ -3807,7 +3807,7 @@ mod tests {
 
             let store = rtdb_unit_store::memory::writer();
             let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            let register = MaskingMarkRegisters::new(marks.&registers);
+            let register = MaskingMarkRegisters::new(&marks.registers);
             let settle = async |issuer| {
                 for (position, number) in [(30, 1), (35, 2)] {
                     let review = [Step::Receipt, Step::Sources, Step::Images, Step::Family].into_iter()
@@ -3861,7 +3861,7 @@ mod tests {
             let store = memory.reader(|leaf| probe.decorate(leaf));
             let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let issuer = Uuid::from_u128(95);
-            MaskingMarkRegisters::new(marks.&registers).open_masking_mark("test", Db(issuer)).await.unwrap();
+            MaskingMarkRegisters::new(&marks.registers).open_masking_mark("test", Db(issuer)).await.unwrap();
             enter_units(memory.writer(), "test", issuer, 40, 7, &[[4; 32]]).await.unwrap();
             let entry = entry_key("test", issuer, 40).unwrap().to_string();
             for (error, code) in [
@@ -3931,13 +3931,13 @@ mod tests {
 
             marks.advance(&store, root, 6).await.unwrap();
             assert!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap().closes_in_memory(&gone));
-            MaskingMarkRegisters::new(marks.&registers).lose("test", Db(root)).await.unwrap();
+            MaskingMarkRegisters::new(&marks.registers).lose("test", Db(root)).await.unwrap();
             assert_eq!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
 
             // A writer that opens the mark again at no position says that no erase was published. A reader that took one, and a
             // new one that lists a second entry, know better.
-            MaskingMarkRegisters::new(marks.&registers).open_masking_mark("test", Db(root)).await.unwrap();
+            MaskingMarkRegisters::new(&marks.registers).open_masking_mark("test", Db(root)).await.unwrap();
             assert_eq!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             let refused = marks.open(store.as_ref(), root, 9, Some(6)).await.unwrap_err();
@@ -4111,7 +4111,7 @@ mod tests {
                 }
                 keys.publish().await.unwrap();
                 marks.advance(&store, root, 7).await.unwrap();
-                MaskingMarkRegisters::new(marks.&registers).lose("test", Db(root)).await.unwrap();
+                MaskingMarkRegisters::new(&marks.registers).lose("test", Db(root)).await.unwrap();
                 if let Some(missing) = missing { raw.remove(&entry_key("test", root, missing).unwrap()).await; }
 
                 let lost = marks.lost(&store, root, false).await.unwrap().unwrap();

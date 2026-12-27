@@ -410,7 +410,12 @@ fn open_error(object: &ObjectKey, error: FrameError<Error>) -> Error {
 /// Opens every chunk of a sealed unit under the keyring its header names.
 pub fn open(keyring: &impl SealingKeyring, object: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
     let header = UnitHeader::parse(object, sealed)?;
-    open_with_header(Opening::Fresh(keyring), object, &header, sealed)
+    open_parsed(keyring, object, &header, sealed)
+}
+
+/// Opens every chunk of a sealed unit whose header has already been parsed.
+pub fn open_parsed(keyring: &impl SealingKeyring, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
+    open_with_header(Opening::Fresh(keyring), object, header, sealed)
 }
 
 pub(crate) fn open_with_header(keyring: Opening<'_>, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
@@ -424,7 +429,7 @@ pub(crate) fn open_with_header(keyring: Opening<'_>, object: &ObjectKey, header:
 }
 
 impl UnitHeader {
-    pub(crate) fn chunk_count(&self) -> usize { self.frame.chunk_count() }
+    pub fn chunk_count(&self) -> usize { self.frame.chunk_count() }
 
     /// The chunks one request reads from `start`: that one, and each next one while their sealed bytes stay within `target`.
     pub(crate) fn transfer(&self, start: usize, target: u64) -> Range<usize> {

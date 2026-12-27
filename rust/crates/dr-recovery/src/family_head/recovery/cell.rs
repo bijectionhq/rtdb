@@ -1,8 +1,12 @@
 //! Whole-Cell coverage and regional succession over the independent key-home witness.
 
 pub use super::shipped::ShippedDatabaseCut;
+pub use rtdb_recovery_proof::{
+    cell::{DatabaseCut, ReaderGrant, WriterFence},
+    verified::{FencedDatabaseCut, VerifiedCellCut},
+};
 use rtdb_recovery_proof::{
-    cell::{AdmittedLoss, CellBarrier, CellCertificate, CellManifest, ReaderGrant, WriterGeneration, writer_fenced},
+    cell::{AdmittedLoss, CellBarrier, CellCertificate, CellManifest, WriterGeneration, writer_fenced},
     IssuerMark,
 };
 use crate::family_head::recovery::{RecoveryActivation, fault};

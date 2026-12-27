@@ -1954,7 +1954,7 @@ impl MemoryDatabase {
         match feed_window(after, upper, self.restores.iter().rev(), |link| (link.cap.0, link.marker.0)) {
             FeedWindow::Restored(restore) if memory_w29_step::finishes_cap(restore.cap.0, after, cursor.ordinal().is_some()) =>
                 Ok(FeedSpan::Covered(restore.cap.0)),
-            FeedWindow::Restored(restore) => Ok(self.restored_span(*restore, opening, cursor, rows, scope)),
+            FeedWindow::Restored(restore) => Ok(self.restored_span(*restore, cursor, rows, scope)),
             FeedWindow::Through(through) => Ok(FeedSpan::Covered(through)),
         }
     }

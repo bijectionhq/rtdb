@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "fence_floors.proto" | "fence_edits.proto" => contract.join(file),
             _ => PathBuf::from("proto").join(file),
         });
-    let mut descriptors = config.load_fds(&paths, &["proto".into(), contract, imported("rtdb-format")?, imported("rtdb-catalog")?])?;
+    let descriptors = config.load_fds(&paths, &["proto".into(), contract, imported("rtdb-format")?, imported("rtdb-catalog")?])?;
     let mut schemas = String::new();
     for (symbol, path, message) in families {
         let mut files = BTreeMap::new();
@@ -90,8 +90,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
     }
     fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
-    // Hash the full transitive descriptors above. Compile only the fold-owned messages below.
-    descriptors.file.retain(|file| !matches!(file.name(), "tx_fields.proto" | "fence_floors.proto" | "fence_edits.proto" | "outcome.proto"));
+    // Hash the full transitive descriptors above. Keep imported descriptors in `descriptors` so
+    // `prost_build`'s message graph resolves every field type, and map tx-contract's shared
+    // `rtdb.fold` declarations via `extern_path` so only fold-owned messages are emitted.
+    for file in descriptors.file.iter().filter(|file| {
+        matches!(file.name(), "tx_fields.proto" | "fence_floors.proto" | "fence_edits.proto")
+    }) {
+        for message in &file.message_type {
+            let name = message.name();
+            config.extern_path(format!(".rtdb.fold.{name}"), format!("::rtdb_tx_contract::fold::{name}"));
+        }
+        for enum_ty in &file.enum_type {
+            let name = enum_ty.name();
+            config.extern_path(format!(".rtdb.fold.{name}"), format!("::rtdb_tx_contract::fold::{name}"));
+        }
+    }
     config.compile_fds(descriptors)?;
     // The staging leaf is a storage descriptor. Its original wire package remains pinned.
     let mut staging = prost_build::Config::new();

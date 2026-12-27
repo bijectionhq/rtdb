@@ -1821,7 +1821,7 @@ impl DatabaseLog {
             return Err(Cause::HeadMoved { current: Box::new(current.clone()) });
         }
         self.require_not_moving(current).await?;
-        if HeadAnnex::decode(&current.annex).and_then(|annex| annex.selected_control(ControlKind::Resume)).is_some() {
+        if HeadAnnex::decode(&current.annex).is_some_and(|annex| annex.selected_control(ControlKind::Resume).is_some()) {
             return Err(crate::scoped_head::resume_refusal());
         }
         Ok(())

@@ -19,7 +19,7 @@ use rtdb_keys::{
     BucketKeyService, DataKey, Medium, RegionalGenerations, keyrings::{LineageKey, LineageSecrets, ReplicaLineageKeys},
 };
 use crate::{
-    family_head::{FamilyAddress, FamilyHeader, FamilyWitnessRead, recovery::{family_state::RegionalFamilyMaterial, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, RecoveryAuthority, RecoveryExposure, Tenure, fault, invalid_bucket}},
+    family_head::{FamilyAddress, FamilyHeader, FamilyWitnessRead, recovery::{cell::admit_reader, family_state::RegionalFamilyMaterial, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, RecoveryAuthority, RecoveryExposure, Tenure, fault, invalid_bucket}},
 };
 use rtdb_recovery_proof::{Bucket, Generation, IssuerMark, RegionalKey, canonical, check_live_bucket};
 use rtdb_domain::storage_domain::StorageDomain;

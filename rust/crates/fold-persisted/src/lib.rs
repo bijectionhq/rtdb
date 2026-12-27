@@ -40,11 +40,6 @@ pub mod unread_cell;
 
 /// Persisted sections and their shared transaction fields.
 pub mod proto {
-    use rtdb_tx_contract::fold::{
-        CounterAddress, CounterTenure, EmptyType, GroupWidth, InstantSeriesEdit, KeyBound, LogicalFields,
-        OwnerCounterAdd, OwnerCounterSettlement, ValidAt, fence_floors,
-    };
-
     include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
 }
 
