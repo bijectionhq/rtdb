@@ -27,11 +27,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
     config.file_descriptor_set_path(out.join("adapter-descriptor.bin"));
     let files = config.load_fds(&protos, &include)?;
-    rtdb_wire_build::write(&files, &out, |package| match package {
+    // The adapter and wire size tables are read together. Wire owns the well-known
+    // types imported by its session schema.
+    let mut adapter = files.clone();
+    adapter.file.retain(|file| file.package() != "google.protobuf");
+    rtdb_wire_build::write(&adapter, &out, |package| match package {
         "rtdb.admission.v1" => "::rtdb_wire::admission::v1".to_owned(),
         "rtdb.disposal.v1" => "::rtdb_wire::disposal::v1".to_owned(),
         "rtdb.session.v1" => "::rtdb_wire::session::v1".to_owned(),
-        "google.protobuf" => "::prost_types".to_owned(),
         package => format!("crate::{}", package.trim_start_matches("rtdb.").replace('.', "::")),
     })?;
     config.compile_fds(files)?;

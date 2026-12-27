@@ -88,6 +88,7 @@ default-members = [
     "rust/crates/record-payload",
     "rust/crates/recovery-proof",
     "rust/crates/resolve",
+    "rust/crates/restore-plan",
     "rust/crates/row-deadlines",
     "rust/crates/s3",
     "rust/crates/scalar",
