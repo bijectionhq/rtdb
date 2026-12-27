@@ -2099,11 +2099,11 @@ class ReclamationShellTests(ShellCase):
     def test_only_a_fork_that_wrote_nothing_is_disposed_as_unwritten(self):
         for original, replacement in (
             ("let db = Db(ended.db());", "let db = Db(Uuid::nil());"),
-            ("!log.holds_pool(&head) || head.value.recorded() != ended.end()", "head.value.recorded() != ended.end()"),
-            ("head.value.recorded() != ended.end()", "head.value.recorded() < ended.end()"),
+            ("log.holds_pool(&head), matches!(&head.value, Head::Ended", "true, matches!(&head.value, Head::Ended"),
+            ("head.value.recorded() == ended.end()", "head.value.recorded() < ended.end()"),
             ("rtdb_log::checked_head(&log, &head.value)?;\n"
-             "            if !log.holds_pool(&head) ||",
-             "let _ = rtdb_log::checked_head(&log, &head.value); if !log.holds_pool(&head) ||"),
+             "            if !disposal_step::dispose_head(",
+             "let _ = rtdb_log::checked_head(&log, &head.value); if !disposal_step::dispose_head("),
         ):
             self.check_rejected_replacements(
                 "disposal-tombstone", "disposal checks the selected head of the same pool and database at the witnessed end",
@@ -2117,10 +2117,10 @@ class ReclamationShellTests(ShellCase):
              "let order = SelectedOrder::Unnamed; let step = self.dispose_step(ended, &order, over_restore).await;"),
             ("parent.birth.fork_at().is_some()", "true"),
             ("unwritten_fork(self.databases.opener().store().as_ref(), db, ended.end().0)", "unwritten_fork(self.databases.opener().store().as_ref(), db, 0)"),
-            ("&& end == Some(HeadEnd::Dropped)", ""),
+            (", end == Some(HeadEnd::Dropped))", ", true)"),
             ("disposal_step::unwritten_fork(forked, end)", "disposal_step::unwritten_fork(true, end)"),
             ("parent.birth.fork_at().is_some()", "true"),
-            ("if ended.kind() == rtdb_log::ended::EndKind::Dropped\n", "if true\n"),
+            ("check_inheritance(ended.kind() == rtdb_log::ended::EndKind::Dropped,", "check_inheritance(true,"),
             ("if !disposal_step::unwritten_fork(forked, end) { return Ok(false); }", ""),
             ("Ok(root.is_none())", "Ok(root.is_some())"),
             ("new(store).read_root_register(db.0).await?", "new(store).read_root_register(Uuid::nil()).await?"),

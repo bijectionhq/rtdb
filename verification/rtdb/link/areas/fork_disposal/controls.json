@@ -19,5 +19,75 @@
     "find": "out == (selected && same_database && covers)",
     "replace": "out == (selected && same_database)",
     "theorem": "link_clears_family"
+  },
+  {
+    "name": "disposal_terminal_evidence",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (decided || split)",
+    "replace": "out == (decided)",
+    "theorem": "link_terminal_evidence"
+  },
+  {
+    "name": "disposal_foreign_reservation",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (!ended && reserved_elsewhere)",
+    "replace": "out == (reserved_elsewhere)",
+    "theorem": "link_foreign_reservation"
+  },
+  {
+    "name": "disposal_keep_binding",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (!same_pool && names_database)",
+    "replace": "out == (names_database)",
+    "theorem": "link_keep_binding"
+  },
+  {
+    "name": "disposal_clear_before_disposal",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (same && !disposal && !survives)",
+    "replace": "out == (same && !survives)",
+    "theorem": "link_clear_before_disposal"
+  },
+  {
+    "name": "disposal_open_held_tail",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (!retired && !admitted)",
+    "replace": "out == (!admitted)",
+    "theorem": "link_open_held_tail"
+  },
+  {
+    "name": "disposal_check_inheritance",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (dropped && dropped_head)",
+    "replace": "out == (dropped)",
+    "theorem": "link_check_inheritance"
+  },
+  {
+    "name": "disposal_arm_registers",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (collected && unborn && named && !discarding)",
+    "replace": "out == (collected && unborn && named)",
+    "theorem": "link_arm_registers"
+  },
+  {
+    "name": "disposal_keep_birth",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (discarding || discarded)",
+    "replace": "out == (discarding)",
+    "theorem": "link_keep_birth"
+  },
+  {
+    "name": "disposal_dispose_head",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (ours && ended && same_position)",
+    "replace": "out == (ours && ended)",
+    "theorem": "link_dispose_head"
+  },
+  {
+    "name": "disposal_inspect_incident",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (ended && !rooted)",
+    "replace": "out == (!rooted)",
+    "theorem": "link_inspect_incident"
   }
 ]

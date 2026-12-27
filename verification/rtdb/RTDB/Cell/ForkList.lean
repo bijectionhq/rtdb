@@ -105,4 +105,63 @@ theorem clearance_requires_the_selected_database (selected sameDatabase covers :
     (cleared : clearsFamily selected sameDatabase covers) : selected = true ∧ sameDatabase = true :=
   ⟨cleared.1, cleared.2.1⟩
 
+def terminalEvidence (decided split : Bool) : Prop :=
+  decided = true ∨ split = true
+
+def foreignReservation (ended reserved_elsewhere : Bool) : Prop :=
+  ended = false ∧ reserved_elsewhere = true
+
+def keepBinding (same_pool names_database : Bool) : Prop :=
+  same_pool = false ∧ names_database = true
+
+def clearMarker (same_database disposal_timer survives : Bool) : Prop :=
+  same_database = true ∧ disposal_timer = false ∧ survives = false
+
+def openHeldTail (retired admitted : Bool) : Prop :=
+  retired = false ∧ admitted = false
+
+def checkInheritance (dropped dropped_head : Bool) : Prop :=
+  dropped = true ∧ dropped_head = true
+
+def armRegisters (collected unborn named discarding : Bool) : Prop :=
+  collected = true ∧ unborn = true ∧ named = true ∧ discarding = false
+
+def keepBirth (discarding discarded : Bool) : Prop :=
+  discarding = true ∨ discarded = true
+
+def disposeHead (ours ended same_position : Bool) : Prop :=
+  ours = true ∧ ended = true ∧ same_position = true
+
+def inspectIncident (ended rooted : Bool) : Prop :=
+  ended = true ∧ rooted = false
+
+theorem a_selected_drop_needs_matching_evidence (selected same_database covered ours ended : Bool)
+    (recorded chosen : Nat) (order : clearsFamily selected same_database covered)
+    (head : disposeHead ours ended (recorded == chosen)) :
+    selectedEnd ended recorded chosen ∧ ours = true ∧ selected = true ∧ same_database = true ∧ covered = true :=
+  ⟨⟨head.2.1, eq_of_beq head.2.2⟩, head.1, order⟩
+
+theorem a_split_keeps_its_evidence (decided : Bool) : terminalEvidence decided true :=
+  Or.inr rfl
+
+theorem a_live_foreign_binding_survives : keepBinding false true ∧ ¬ keepBinding true true :=
+  ⟨⟨rfl, rfl⟩, fun h => Bool.noConfusion h.1⟩
+
+theorem discard_excludes_register_cleanup (collected unborn named discarding discarded : Bool)
+    (held : keepBirth discarding discarded) :
+    ¬ armRegisters collected unborn named (discarding || discarded) := by
+  intro armed
+  exact Bool.noConfusion ((Bool.or_eq_true_iff.mpr held).symm.trans armed.2.2.2)
+
+theorem a_foreign_birth_keeps_its_timer (ended elsewhere survives : Bool)
+    (foreign : foreignReservation ended elsewhere) :
+    ended = false ∧ elsewhere = true ∧ ¬ clearMarker true true survives :=
+  ⟨foreign.1, foreign.2, fun clear => Bool.noConfusion clear.2.1⟩
+
+theorem checks_before_skipping_coverage (retired admitted dropped dropped_head ended rooted : Bool)
+    (tail : openHeldTail retired admitted) (child : checkInheritance dropped dropped_head)
+    (incident : inspectIncident ended rooted) :
+    retired = false ∧ admitted = false ∧ dropped = true ∧ dropped_head = true ∧ ended = true ∧ rooted = false :=
+  ⟨tail.1, tail.2, child.1, child.2, incident⟩
+
 end RTDB.Cell.ForkList

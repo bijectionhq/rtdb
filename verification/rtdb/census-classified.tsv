@@ -5648,6 +5648,7 @@ rust/crates/cell/src/disposal.rs	read	shell	reads the selected envelope and dura
 rust/crates/cell/src/disposal.rs	ruled_drop	shell	projects the stored ruling and fence for the listed database
 rust/crates/cell/src/disposal.rs	ruling	shell	splits the digest of a family statement into the halves that reclaim compares
 rust/crates/cell/src/disposal.rs	selected_drop	shell	reads the selected envelope and projects its named or unbound record, with no record for fork discard
+rust/crates/cell/src/disposal.rs	selected_terminal	shell	projects the End variant for terminal_evidence and asks for the selected predecessor
 rust/crates/cell/src/disposal.rs	statement	shell	reads one record and takes its statement; open callees: destroyed_keeper_store (cell-records/src/records/keeper_release.rs)
 rust/crates/cell/src/disposal.rs	unwritten_fork	shell	reads the birth of the child; disposal_step::unwritten_fork decides, and only then the same child register is read for a root of its own, with either read error propagated
 rust/crates/cell/src/due_signing.rs	denial	shell	projects the denied operation and object of a key-home error

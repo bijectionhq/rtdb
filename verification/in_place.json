@@ -13077,7 +13077,18 @@
         "rtdb_cell::store_admission::store_admission_step::turns": "rust/crates/cell/src/store_admission_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::admitted": "rust/crates/cell/src/zone_peers_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
-        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs"
+        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs",
+        "rtdb_cell::disposal::disposal_step::arm_registers": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::check_inheritance": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::dispose_head": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::foreign_reservation": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::inspect_incident": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::keep_binding": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::keep_birth": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::open_held_tail": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::refused_head": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::selected_record": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::terminal_evidence": "rust/crates/cell/src/disposal/disposal_step.rs"
       },
       "controls": {
         "a_deleted_receipt_says_never": {
@@ -20547,6 +20558,72 @@
           "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
           "find": "    target_hi == due_hi && target_lo == due_lo\n}",
           "replace": "    target_hi == due_hi\n}"
+        },
+        "w13_c09_disposal_arm_registers": {
+          "function": "rtdb_cell::disposal::disposal_step::arm_registers",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    collected && unborn && named && !discarding\n}",
+          "replace": "    collected && unborn && named\n}"
+        },
+        "w13_c09_disposal_check_inheritance": {
+          "function": "rtdb_cell::disposal::disposal_step::check_inheritance",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    dropped && dropped_head\n}",
+          "replace": "    dropped\n}"
+        },
+        "w13_c09_disposal_dispose_head": {
+          "function": "rtdb_cell::disposal::disposal_step::dispose_head",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    ours && ended && same_position\n}",
+          "replace": "    ours && ended\n}"
+        },
+        "w13_c09_disposal_foreign_reservation": {
+          "function": "rtdb_cell::disposal::disposal_step::foreign_reservation",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    !ended && reserved_elsewhere\n}",
+          "replace": "    reserved_elsewhere\n}"
+        },
+        "w13_c09_disposal_inspect_incident": {
+          "function": "rtdb_cell::disposal::disposal_step::inspect_incident",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    ended && !rooted\n}",
+          "replace": "    !rooted\n}"
+        },
+        "w13_c09_disposal_keep_binding": {
+          "function": "rtdb_cell::disposal::disposal_step::keep_binding",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    !same_pool && names_database\n}",
+          "replace": "    names_database\n}"
+        },
+        "w13_c09_disposal_keep_birth": {
+          "function": "rtdb_cell::disposal::disposal_step::keep_birth",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    discarding || discarded\n}",
+          "replace": "    discarding\n}"
+        },
+        "w13_c09_disposal_open_held_tail": {
+          "function": "rtdb_cell::disposal::disposal_step::open_held_tail",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    !retired && !admitted\n}",
+          "replace": "    !admitted\n}"
+        },
+        "w13_c09_disposal_refused_head": {
+          "function": "rtdb_cell::disposal::disposal_step::refused_head",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "if missing { return Ok(None); }",
+          "replace": "if missing { return Ok(Some(fence)); }"
+        },
+        "w13_c09_disposal_selected_record": {
+          "function": "rtdb_cell::disposal::disposal_step::selected_record",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "Envelope::Named(record) | Envelope::Unbound(record) => Some(record),",
+          "replace": "Envelope::Named(record) | Envelope::Unbound(record) => None,"
+        },
+        "w13_c09_disposal_terminal_evidence": {
+          "function": "rtdb_cell::disposal::disposal_step::terminal_evidence",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    decided || split\n}",
+          "replace": "    decided\n}"
         }
       }
     },

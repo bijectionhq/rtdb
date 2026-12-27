@@ -171,8 +171,111 @@ pub(super) fn disposed_timer(same: bool, survives: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same && !disposal && !survives),
+    ensures out == (same && !disposal && !survives),
 ))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.clearMarker
 pub(super) fn clear_before_disposal(same: bool, disposal: bool, survives: bool) -> bool {
     same && !disposal && !survives
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (decided || split),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.terminalEvidence
+pub(crate) fn terminal_evidence(decided: bool, split: bool) -> bool {
+    decided || split
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!ended && reserved_elsewhere),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.foreignReservation
+pub(crate) fn foreign_reservation(ended: bool, reserved_elsewhere: bool) -> bool {
+    !ended && reserved_elsewhere
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!same_pool && names_database),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.keepBinding
+pub(crate) fn keep_binding(same_pool: bool, names_database: bool) -> bool {
+    !same_pool && names_database
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!retired && !admitted),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.openHeldTail
+pub(crate) fn open_held_tail(retired: bool, admitted: bool) -> bool {
+    !retired && !admitted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (dropped && dropped_head),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.checkInheritance
+pub(crate) fn check_inheritance(dropped: bool, dropped_head: bool) -> bool {
+    dropped && dropped_head
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (collected && unborn && named && !discarding),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.armRegisters
+pub(crate) fn arm_registers(collected: bool, unborn: bool, named: bool, discarding: bool) -> bool {
+    collected && unborn && named && !discarding
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (discarding || discarded),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.keepBirth
+pub(crate) fn keep_birth(discarding: bool, discarded: bool) -> bool {
+    discarding || discarded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ours && ended && same_position),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.disposeHead
+pub(crate) fn dispose_head(ours: bool, ended: bool, same_position: bool) -> bool {
+    ours && ended && same_position
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ended && !rooted),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.inspectIncident
+pub(crate) fn inspect_incident(ended: bool, rooted: bool) -> bool {
+    ended && !rooted
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Envelope<T> {
+    Named(T),
+    Unbound(T),
+    ForkDiscard,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match envelope {
+        Envelope::Named(record) => Some(record),
+        Envelope::Unbound(record) => Some(record),
+        Envelope::ForkDiscard => None,
+    },
+))]
+pub(crate) fn selected_record<T>(envelope: Envelope<T>) -> Option<T> {
+    match envelope {
+        Envelope::Named(record) | Envelope::Unbound(record) => Some(record),
+        Envelope::ForkDiscard => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if missing { Ok(None) } else if retired { Ok(Some(fence)) } else { Err(error) },
+))]
+pub(crate) fn refused_head<T, E>(missing: bool, retired: bool, fence: T, error: E) -> Result<Option<T>, E> {
+    if missing { return Ok(None); }
+    if retired { return Ok(Some(fence)); }
+    Err(error)
 }

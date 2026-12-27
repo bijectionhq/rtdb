@@ -40,7 +40,7 @@
     {
       "paths": ["rust/crates/cell/src/disposal.rs"],
       "require": {
-        "fresh held admission requires positive Drop publication before opening the tail": "(?s)fn published_held_tail.*?records.dropped[(]pool, Db[(]ended.db[(][)].*?!= Some[(]selected[)].*?return Ok[(]None[)].*?ended.certify_held_tail.*?decode_drop_envelope.*?if let Some[(]batch[)] = held.*?!ledger.has_final_retirement.*?!ledger.disposal_admitted.*?match published_held_tail.*?Ok[(]Some[(]checked[)][)] => ended = checked.*?Ok[(]None[)] =>.*?return Ok[(]Some"
+        "fresh held admission requires positive Drop publication before opening the tail": "(?s)fn published_held_tail.*?records.dropped[(]pool, Db[(]ended.db[(][)].*?!= Some[(]selected[)].*?return Ok[(]None[)].*?ended.certify_held_tail.*?decode_drop_envelope.*?if let Some[(]batch[)] = held.*?let\\s+retired\\s+=\\s+ledger\\.has_final_retirement\\(db\\.0\\)\\.await\\?;\\s+let\\s+admitted\\s+=\\s+!retired\\s+&&\\s+ledger\\.disposal_admitted\\(db\\.0\\)\\.await\\?;\\s+if\\s+disposal_step::open_held_tail\\(retired,\\s+admitted\\)\\s+\\{\\s*match published_held_tail.*?Ok[(]Some[(]checked[)][)] => ended = checked.*?Ok[(]None[)] =>.*?return Ok[(]Some"
       }
     },
     {
