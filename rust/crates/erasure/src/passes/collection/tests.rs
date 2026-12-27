@@ -317,12 +317,12 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         options,
         families,
         units,
-        rtdb_log::terminal_register::Registers::new(spaces.registers),
+        rtdb_store::register::RegisterStore::new(spaces.registers),
         Arc::clone(&incidents) as Arc<dyn rtdb_observe::IncidentSink>,
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
     ).with_masking_marks(Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-        rtdb_log::terminal_register::Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
+        rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
     )));
     let world = MemoryLog::world(Duration::from_millis(100));
     witness_from(&world, 10);
@@ -2778,7 +2778,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
         options,
         families,
         units,
-        rtdb_log::terminal_register::Registers::new(spaces.registers),
+        rtdb_store::register::RegisterStore::new(spaces.registers),
         Arc::clone(&incidents) as Arc<dyn rtdb_observe::IncidentSink>,
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
@@ -2918,7 +2918,7 @@ mod erase_retirement {
     }
 
     fn retirement_over((mut cell, store): (Fixture, Arc<UnitStore>)) -> (Fixture, EraseLedger, Arc<UnitStore>) {
-        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let registers = rtdb_store::register::RegisterStore::in_memory();
         let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let marks = MaskingMarks::new(registers, DOMAIN.into(), clock);
         let enabled = EnabledRetirement::for_test(
@@ -3708,7 +3708,7 @@ mod erase_retirement {
         lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();
         // Its mark stands in registers that this cell does not find any more.
-        let gone = MaskingMarks::new(rtdb_log::terminal_register::Registers::in_memory(), DOMAIN.into(),
+        let gone = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), DOMAIN.into(),
             Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         let ledger = EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), CHILD, Some(gone));
         erase_at(&cell, &ledger, CHILD, 8).await;

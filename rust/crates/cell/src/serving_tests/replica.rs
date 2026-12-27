@@ -6,7 +6,6 @@ use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Gua
 use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_writer::WriterHandle;
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::MaskingMarkRegisters};
-use rtdb_log::terminal_register::Registers;
 use uuid::Uuid;
 
 use std::sync::Arc;
@@ -104,15 +103,15 @@ async fn a_replica_that_reads_no_log_drops_its_rows_in_ten_minutes_however_often
 }
 
 /// Marks of `DATABASE` that stand at no erase, beside the ones that its writer raises.
-async fn unraised(cell: &HostedCell) -> Registers {
-    let marks = Registers::in_memory();
-    MaskingMarkRegisters::new(marks.objects())
+async fn unraised(cell: &HostedCell) -> rtdb_store::register::RegisterStore {
+    let marks = rtdb_store::register::RegisterStore::in_memory();
+    MaskingMarkRegisters::new(&marks)
         .open_masking_mark(cell.storage().domain_name(), rtdb_store::register::Db(DATABASE)).await.unwrap();
     marks
 }
 
 /// A read-only seat that reads `marks`: an erase is unpublished for it until the test marks it there.
-async fn reader_of(cell: &HostedCell, marks: &Registers) -> WriterHandle {
+async fn reader_of(cell: &HostedCell, marks: &rtdb_store::register::RegisterStore) -> WriterHandle {
     let masking = MaskingMarks::new(
         marks.clone(), cell.storage().domain_name().to_owned(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
     );
@@ -120,7 +119,7 @@ async fn reader_of(cell: &HostedCell, marks: &Registers) -> WriterHandle {
     cell.logs().with_storage(storage).reader(DATABASE).await.unwrap()
 }
 
-async fn follow_marks(cell: &HostedCell, marks: &Registers, clock: Arc<dyn Monotonic>) -> (WriterHandle, Arc<()>, ReplicaHandle) {
+async fn follow_marks(cell: &HostedCell, marks: &rtdb_store::register::RegisterStore, clock: Arc<dyn Monotonic>) -> (WriterHandle, Arc<()>, ReplicaHandle) {
     let reader = reader_of(cell, marks).await;
     let owner = Arc::new(());
     let seed = reader.assign_follower(&owner).await.unwrap();

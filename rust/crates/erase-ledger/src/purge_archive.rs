@@ -293,7 +293,6 @@ impl<'a> PurgeArchive<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use rtdb_log::terminal_register::Registers;
     use rtdb_typed::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState, destroyed_log_line};
     use rtdb_value::coord::Cut;
 
@@ -335,7 +334,7 @@ pub(crate) mod tests {
     #[test]
     fn archive_is_create_only_and_bound_to_the_exact_erase() {
         crate::run(async {
-            let registers = Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let issuer = Uuid::from_u128(1);
             let child = DatabaseId::from_uuid(Uuid::from_u128(2));
             let mut original = receipt(issuer, 8);
@@ -370,7 +369,7 @@ pub(crate) mod tests {
             let mut repeated = original.clone();
             repeated.evidence.databases[1] = repeated.evidence.databases[0];
             assert!(!repeated.is_settled());
-            let archive = PurgeArchive::new(registers.objects(), "domain", None);
+            let archive = PurgeArchive::new(&registers, "domain", None);
             assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
             assert!(archive.prepare(issuer, 9, &entry(issuer), original.clone(), 0).await.is_err());
             let mut other = entry(issuer);
@@ -381,7 +380,7 @@ pub(crate) mod tests {
             assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
 
             let later = ArchivedPurge { observed: Timestamp(91), ..original.clone() };
-            let reopened = PurgeArchive::new(registers.objects(), "domain", None);
+            let reopened = PurgeArchive::new(&registers, "domain", None);
             reopened.prepare(issuer, 8, &entry(issuer), later, 0).await.unwrap();
             assert_eq!(reopened.publish(issuer, 8, &entry(issuer)).await.unwrap(), Some(original.clone()));
             assert_eq!(archive.publish(issuer, 8, &entry(issuer)).await.unwrap(), Some(original.clone()));
@@ -393,8 +392,8 @@ pub(crate) mod tests {
     #[test]
     fn a_withdrawn_proposal_is_never_published_and_a_published_receipt_is_never_withdrawn() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let archive = PurgeArchive::new(registers.objects(), "domain", None);
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let archive = PurgeArchive::new(&registers, "domain", None);
             let issuer = Uuid::from_u128(1);
             let (entry, early) = (entry(issuer), receipt(issuer, 8));
             assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None);
@@ -415,8 +414,8 @@ pub(crate) mod tests {
     #[test]
     fn a_receipt_that_was_given_up_is_never_published_and_a_published_one_is_never_given_up() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let archive = PurgeArchive::new(registers.objects(), "domain", None);
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let archive = PurgeArchive::new(&registers, "domain", None);
             let issuer = Uuid::from_u128(1);
             let entry = entry(issuer);
             archive.prepare(issuer, 8, &entry, receipt(issuer, 8), 0).await.unwrap();
@@ -442,12 +441,12 @@ pub(crate) mod tests {
     #[test]
     fn exhausted_debt_cannot_readmit_a_judgement_from_zero() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let archive = PurgeArchive::new(registers.objects(), "domain", None);
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let archive = PurgeArchive::new(&registers, "domain", None);
             let [issuer, relative] = [1, 2].map(Uuid::from_u128);
             let key = archive.key(issuer, 8).unwrap();
             let old = Standing { owed: u64::MAX - 1, receipt: Receipt::Withdrawn, late: None };
-            assert!(cas(registers.objects(), Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
+            assert!(cas(&registers, Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
             archive.owe(issuer, 8, relative, Timestamp(20)).await.unwrap();
             assert_eq!(archive.debts(issuer, 8).await.unwrap(), u64::MAX);
             let error = archive.owe(issuer, 8, relative, Timestamp(30)).await.unwrap_err();
@@ -469,8 +468,8 @@ pub(crate) mod tests {
     #[test]
     fn a_root_owed_since_the_judgement_stops_the_last_word_and_one_owed_later_stands_beside_it() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let archive = PurgeArchive::new(registers.objects(), "domain", None);
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let archive = PurgeArchive::new(&registers, "domain", None);
             let [issuer, relative] = [1, 2].map(Uuid::from_u128);
             let entry = entry(issuer);
             archive.prepare(issuer, 8, &entry, receipt(issuer, 8), 0).await.unwrap();
@@ -507,8 +506,8 @@ pub(crate) mod tests {
     #[test]
     fn published_delta_preserves_log_only_reviews_and_rejects_a_changed_census() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let archive = PurgeArchive::new(registers.objects(), "domain", None);
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let archive = PurgeArchive::new(&registers, "domain", None);
             let issuer = Uuid::from_u128(4);
             let [lost, child, later] = [1, 2, 3].map(|id| DatabaseId::from_uuid(Uuid::from_u128(id)));
             let mut scoped = entry(issuer);
@@ -541,7 +540,7 @@ pub(crate) mod tests {
             assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
             assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), Some(original.clone()));
             let key = archive.key(issuer, 8).unwrap();
-            let stored = read::<Standing>(registers.objects(), &key).await.unwrap().unwrap();
+            let stored = read::<Standing>(&registers, &key).await.unwrap().unwrap();
             let Receipt::PublishedDelta(delta) = stored.value.receipt else { panic!("expected published receipt") };
             assert_eq!(delta.evidence.databases, [lost, later]);
             for extras in [vec![lost], vec![lost, lost], vec![lost, child, later], vec![later, lost]] {
@@ -556,8 +555,8 @@ pub(crate) mod tests {
 
     #[test]
     fn reopening_interleaves_reviews_on_both_sides_of_the_issuer_without_deduplication() {
-        let registers = Registers::in_memory();
-        let archive = PurgeArchive::new(registers.objects(), "domain", None);
+        let registers = rtdb_store::register::RegisterStore::in_memory();
+        let archive = PurgeArchive::new(&registers, "domain", None);
         let issuer = Uuid::from_u128(4);
         let mut original = receipt(issuer, 8);
         let evidence = &mut original.evidence;
@@ -579,10 +578,10 @@ pub(crate) mod tests {
     #[test]
     fn recovery_history_cannot_publish_or_reopen_a_proposal_missing_replica() {
         crate::run(async {
-            let registers = Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let issuer = Uuid::from_u128(1);
-            let local = PurgeArchive::new(registers.objects(), "domain", None);
-            let recovery = PurgeArchive::new(registers.objects(), "domain", Some("east".into()));
+            let local = PurgeArchive::new(&registers, "domain", None);
+            let recovery = PurgeArchive::new(&registers, "domain", Some("east".into()));
             let proposed = receipt(issuer, 8);
             assert!(recovery.prepare(issuer, 8, &entry(issuer), proposed.clone(), 0).await.is_err());
             local.prepare(issuer, 8, &entry(issuer), proposed, 0).await.unwrap();
@@ -599,7 +598,7 @@ pub(crate) mod tests {
             assert!(recovery.prepare(issuer, 9, &required, complete.clone(), 0).await.is_err());
             complete.recovery_bucket = required.recovery_bucket.clone();
             recovery.prepare(issuer, 9, &required, complete.clone(), 0).await.unwrap();
-            let other = PurgeArchive::new(registers.objects(), "domain", Some("west".into()));
+            let other = PurgeArchive::new(&registers, "domain", Some("west".into()));
             assert!(other.publish(issuer, 9, &required).await.is_err());
             assert!(local.publish(issuer, 9, &required).await.is_err());
             assert_eq!(recovery.publish(issuer, 9, &required).await.unwrap(), Some(complete));
@@ -637,11 +636,11 @@ pub(crate) mod tests {
     #[test]
     fn archive_refuses_a_receipt_with_unsettled_surfaces() {
         crate::run(async {
-            let registers = Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let issuer = Uuid::from_u128(1);
             let mut pending = receipt(issuer, 8);
             pending.evidence.surfaces[0].state = SurfaceState::Pending;
-            let archive = PurgeArchive::new(registers.objects(), "domain", None);
+            let archive = PurgeArchive::new(&registers, "domain", None);
             assert!(archive.prepare(issuer, 8, &entry(issuer), pending, 0).await.is_err());
             assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         })

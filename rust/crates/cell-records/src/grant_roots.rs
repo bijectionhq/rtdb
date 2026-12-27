@@ -4,7 +4,6 @@
 //! the cell and rotate in-band. Each pool has its own signer slot, which only that pool trusts.
 
 use rtdb_blob::RegisterSpace;
-use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::{CasOutcome, Cell, Expected, Pool, RegisterStore, Tag, Tagged, decode_envelope, encode_envelope};
 use crate::records::ControlFamily;
 use rtdb_trust::{
@@ -137,13 +136,13 @@ fn write_conflict() -> Anomaly {
 
 /// The cell's grant root administration and its pools' signer activation, over the cell's registers.
 pub struct GrantRoots {
-    registers: Registers,
+    registers: RegisterStore,
     cell: Cell,
 }
 
 impl GrantRoots {
     pub fn new(space: RegisterSpace, cell: Cell) -> Self {
-        Self { registers: Registers::new(space), cell }
+        Self { registers: RegisterStore::new(space), cell }
     }
 
     pub fn for_pool(&self, pool: Pool) -> GrantSource {
@@ -152,8 +151,8 @@ impl GrantRoots {
 
     #[cfg(test)]
     async fn in_memory() -> Self {
-        let grants = Self { registers: Registers::in_memory(), cell: Cell::new("cell") };
-        GrantRootRegisters::new(grants.registers.objects()).install_epoch(&grants.cell, Uuid::from_u128(7)).await.unwrap();
+        let grants = Self { registers: RegisterStore::in_memory(), cell: Cell::new("cell") };
+        GrantRootRegisters::new(&grants.registers).install_epoch(&grants.cell, Uuid::from_u128(7)).await.unwrap();
         grants
     }
 
@@ -161,19 +160,19 @@ impl GrantRoots {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn install_test_epoch(&self) -> Result<Uuid> {
         let incarnation = Uuid::from_u128(7);
-        GrantRootRegisters::new(self.registers.objects()).install_epoch(&self.cell, incarnation).await?;
+        GrantRootRegisters::new(&self.registers).install_epoch(&self.cell, incarnation).await?;
         Ok(incarnation)
     }
 
     /// The cell's current grant root set, when it has published one.
     pub async fn current(&self) -> Result<Option<RootSet>> {
-        Ok(GrantRootRegisters::new(self.registers.objects()).current(&self.cell).await?
+        Ok(GrantRootRegisters::new(&self.registers).current(&self.cell).await?
             .map(|held| held.value.roots).filter(|roots| roots_step::is_published(roots.version())))
     }
 
     /// `pool`'s activated signer slot, when it has one.
     pub async fn signer(&self, pool: &Pool) -> Result<Option<PoolSignerSlot>> {
-        Ok(GrantRootRegisters::new(self.registers.objects()).signer(pool).await?.map(|held| held.value))
+        Ok(GrantRootRegisters::new(&self.registers).signer(pool).await?.map(|held| held.value))
     }
 
     /// Registers the deployment's assignment root as the cell's first root, once, when the cell has published no set.
@@ -227,14 +226,14 @@ impl RootRegisterWrite for CellRegister<'_> {
     type Tag = Observed;
 
     async fn current(&self) -> Result<Held<RootSet, Observed>> {
-        let held = GrantRootRegisters::new(self.grants.registers.objects()).current(&self.grants.cell).await?
+        let held = GrantRootRegisters::new(&self.grants.registers).current(&self.grants.cell).await?
             .ok_or_else(epoch_closed)?;
         Ok(Held::new(held.value.roots, Observed { tag: held.tag, incarnation: held.value.incarnation }))
     }
 
     async fn publish(&self, successor: Successor<RootSet, Observed>) -> Result<()> {
         let (value, observed) = successor.into_parts();
-        match self.grants.registers.objects().cas(
+        match self.grants.registers.cas(
             Expected::held(&observed.tag),
             GrantRootRegisters::encode(observed.incarnation, &value)?,
         ).await? {
@@ -253,14 +252,14 @@ impl SignerRegisterWrite for SignerRegister<'_> {
     type Tag = Option<Tag>;
 
     async fn current(&self) -> Result<Held<Option<PoolSignerSlot>, Option<Tag>>> {
-        let held = GrantRootRegisters::new(self.grants.registers.objects()).signer(self.pool).await?;
+        let held = GrantRootRegisters::new(&self.grants.registers).signer(self.pool).await?;
         Ok(held.map_or_else(|| Held::new(None, None), |held| Held::new(Some(held.value), Some(held.tag))))
     }
 
     async fn publish(&self, successor: Successor<Option<PoolSignerSlot>, Option<Tag>>) -> Result<()> {
         let (value, observed) = successor.into_parts();
         let slot = value.ok_or_else(invalid_roots)?;
-        match self.grants.registers.objects().cas(
+        match self.grants.registers.cas(
             Expected::at(&GrantRootRegisters::signer_key(self.pool)?, observed.as_ref())?,
             GrantRootRegisters::encode_signer(&slot)?,
         ).await? {
@@ -272,20 +271,20 @@ impl SignerRegisterWrite for SignerRegister<'_> {
 
 /// What one pool's nodes admit under: the cell's grant roots and the pool's own signer, read from their registers.
 pub struct GrantSource {
-    registers: Registers,
+    registers: RegisterStore,
     cell: Cell,
     pool: Pool,
 }
 
 impl GrantSource {
-    pub fn new(registers: Registers, cell: Cell, pool: Pool) -> Self {
+    pub fn new(registers: RegisterStore, cell: Cell, pool: Pool) -> Self {
         Self { registers, cell, pool }
     }
 }
 
 impl RootRegisterRead for GrantSource {
     async fn current(&self) -> Result<PoolRoots> {
-        let registers = GrantRootRegisters::new(self.registers.objects());
+        let registers = GrantRootRegisters::new(&self.registers);
         let (roots, signer) = tokio::try_join!(registers.current(&self.cell), registers.signer(&self.pool))?;
         let cell = CellName::try_from(self.cell.as_str().to_owned())?;
         let pool = PoolName::try_from(self.pool.as_str().to_owned())?;
@@ -585,14 +584,14 @@ mod tests {
 
     #[tokio::test]
     async fn the_stream_belongs_to_the_activated_incarnation_and_stays_closed_before_it() {
-        let closed = GrantRoots { registers: Registers::in_memory(), cell: Cell::new("cell") };
+        let closed = GrantRoots { registers: RegisterStore::in_memory(), cell: Cell::new("cell") };
         let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
         assert!(closed.genesis(&root).await.is_err());
         let observed = source(&closed, "pool").current().await.unwrap();
         assert!(observed.stream().is_none() && observed.position().is_none());
 
         let grants = GrantRoots::in_memory().await;
-        let registers = GrantRootRegisters::new(grants.registers.objects());
+        let registers = GrantRootRegisters::new(&grants.registers);
         registers.install_epoch(&grants.cell, Uuid::from_u128(7)).await.unwrap();
         assert!(registers.install_epoch(&grants.cell, Uuid::from_u128(8)).await.is_err());
         assert!(grants.current().await.unwrap().is_none());

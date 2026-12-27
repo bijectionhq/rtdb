@@ -11,7 +11,6 @@ mod terminal_register_step;
 use terminal_register_step as step;
 
 use logkeeper_contract::{Head, Versioned};
-use rtdb_blob::RegisterSpace;
 use rtdb_store::register::{
     CasOutcome, Cell, Db, Expected, Pool, RecordPlace, RegisterStore, RemovableRoot, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
 };
@@ -53,27 +52,6 @@ pub async fn cas<T: Serialize>(store: &RegisterStore, expected: Expected<'_>, va
 
 pub async fn cas_at<T: Serialize>(store: &RegisterStore, expected: Expected<'_>, value: &T, format: u32) -> Result<CasOutcome> {
     store.cas(expected, encode_envelope(format, value)?).await
-}
-
-/// Shared records accessed by the cell, writer and fold.
-#[derive(Clone)]
-pub struct Registers {
-    store: RegisterStore,
-}
-
-impl Registers {
-    pub fn new(space: RegisterSpace) -> Self { Self::on(RegisterStore::new(space)) }
-
-    /// The registers of a fresh in-memory provider leaf.
-    pub fn in_memory() -> Self { Self::on(RegisterStore::in_memory()) }
-
-    pub fn on(store: RegisterStore) -> Self { Self { store } }
-
-    pub fn objects(&self) -> &RegisterStore { &self.store }
-
-    pub fn terminals(&self) -> TerminalRegisters<'_> {
-        TerminalRegisters { store: &self.store }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,7 +192,9 @@ fn register_key(cell: &Cell, db: Db, seal: bool) -> Result<String> {
     Ok(format!("{root}/{cell}/{db}"))
 }
 
-impl TerminalRegisters<'_> {
+impl<'a> TerminalRegisters<'a> {
+    pub fn new(store: &'a RegisterStore) -> Self { Self { store } }
+
     pub fn terminal_key(cell: &Cell, db: Db) -> Result<String> {
         register_key(cell, db, false)
     }

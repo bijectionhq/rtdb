@@ -911,6 +911,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - **refactor(trust): seal configured answer releases with principal admission (unverified)**
   Owes  `cargo test --locked -p rtdb-trust --doc`, principal and auth tests, the authz-read-release mutants and principal proof areas and the affected static and proof gates.
 
+
+- **refactor(registers): replace the shared log wrapper with RegisterStore (unverified)**
+  Owes `cargo test --locked -p rtdb-log ended`, grant roots, masking marks, host and disposal fixtures and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

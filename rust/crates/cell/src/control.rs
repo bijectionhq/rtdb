@@ -1845,7 +1845,7 @@ mod tests {
     async fn a_move_between_pools_of_different_storage_domains_is_refused() {
         let registers = DueStore::in_memory();
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
-        let records = ControlRecords::on(registers.directory().shared().objects().clone());
+        let records = ControlRecords::on(registers.directory().shared().clone());
         records.bind_pool_domain(&blue, &rtdb_identity::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
         records.bind_pool_domain(&also_blue, &rtdb_identity::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
         records.bind_pool_domain(&green, &rtdb_identity::issuer_records::StorageBinding::in_memory("d2")).await.unwrap();

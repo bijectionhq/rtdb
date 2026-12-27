@@ -265,22 +265,21 @@ impl ClosedMark {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_log::terminal_register::Registers;
 
     use super::*;
 
     #[test]
     fn a_publisher_mark_cannot_be_read_or_advanced_as_a_home_mark() {
         crate::run(async {
-            let registers = Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let db = Db(uuid::Uuid::from_u128(2));
-            let marks = MaskingMarkRegisters::new(registers.objects());
+            let marks = MaskingMarkRegisters::new(&registers);
             let key = MaskingMarkRegisters::masking_mark_key("blue", db).unwrap();
             let old = serde_json::json!({"erase": 7, "publisher_marks": {"inherited": null, "through": {"1": 7}}});
-            assert!(cas(registers.objects(), Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
+            assert!(cas(&registers, Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
             assert!(marks.masking_mark("blue", db).await.is_err());
             assert!(marks.advance_masking_mark("blue", db, 8, None, 1).await.is_err());
-            assert_eq!(read::<serde_json::Value>(registers.objects(), &key).await.unwrap().unwrap().value, old);
+            assert_eq!(read::<serde_json::Value>(&registers, &key).await.unwrap().unwrap().value, old);
         })
     }
 
@@ -289,8 +288,8 @@ mod tests {
     #[test]
     fn a_publisher_delayed_past_the_end_cannot_raise_a_closed_mark() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let marks = MaskingMarkRegisters::new(registers.objects());
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let marks = MaskingMarkRegisters::new(&registers);
             let db = Db(Uuid::from_u128(3));
             marks.open_masking_mark("blue", db).await.unwrap();
             marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
@@ -307,8 +306,8 @@ mod tests {
     #[test]
     fn a_mark_never_written_closes_with_no_erase() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let marks = MaskingMarkRegisters::new(registers.objects());
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let marks = MaskingMarkRegisters::new(&registers);
             let db = Db(Uuid::from_u128(4));
             assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), None);
             assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
@@ -320,8 +319,8 @@ mod tests {
     #[test]
     fn a_masking_mark_only_moves_forward() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let marks = MaskingMarkRegisters::new(registers.objects());
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let marks = MaskingMarkRegisters::new(&registers);
             let db = Db(uuid::Uuid::from_u128(1));
             assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
             marks.open_masking_mark("blue", db).await.unwrap();
@@ -338,8 +337,8 @@ mod tests {
     #[test]
     fn a_mark_waits_for_the_erase_before_it() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let marks = MaskingMarkRegisters::new(registers.objects());
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let marks = MaskingMarkRegisters::new(&registers);
             let db = Db(Uuid::from_u128(5));
             marks.open_masking_mark("blue", db).await.unwrap();
             marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
@@ -355,8 +354,8 @@ mod tests {
     #[test]
     fn a_mark_counts_an_entry_only_as_the_next_one() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let marks = MaskingMarkRegisters::new(registers.objects());
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let marks = MaskingMarkRegisters::new(&registers);
             let db = Db(Uuid::from_u128(6));
             marks.open_masking_mark("blue", db).await.unwrap();
             marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();

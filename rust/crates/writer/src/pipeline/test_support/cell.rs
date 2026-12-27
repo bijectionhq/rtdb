@@ -330,9 +330,9 @@ impl Cell {
         let domain = StorageDomain::new("test").unwrap();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let masking_marks = || rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
+            rtdb_store::register::RegisterStore::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
-        let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
+        let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
         let passes_opener = DatabaseOpener::new(OpenerParts {
             replication: logkeeper_contract::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
@@ -365,7 +365,7 @@ impl Cell {
             },
         }).expect("fresh root cache");
         let faulted_passes = erasure_storage(
-            &storage.parked_floor(), rtdb_log::terminal_register::Registers::new(faulted_spaces.registers), faulted_objects,
+            &storage.parked_floor(), rtdb_store::register::RegisterStore::new(faulted_spaces.registers), faulted_objects,
         );
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
@@ -494,7 +494,7 @@ impl ParkedFloorReader for WriterParkedFloor {
     }
 }
 
-pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::terminal_register::Registers, objects: ObjectRetirement) -> ErasureStorage {
+pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_store::register::RegisterStore, objects: ObjectRetirement) -> ErasureStorage {
     ErasureStorage::new(
         floor.domain(),
         Arc::clone(floor.store()),
@@ -524,7 +524,7 @@ pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::t
 struct DomainCollection {
     reach: ByReachability,
     objects: ObjectRetirement,
-    registers: rtdb_log::terminal_register::Registers,
+    registers: rtdb_store::register::RegisterStore,
 }
 
 #[async_trait::async_trait]

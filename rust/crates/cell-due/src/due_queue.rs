@@ -2301,7 +2301,7 @@ mod tests {
         let pool = Pool::new("p");
         let subject = db(1).to_string();
         let key = subject_key(&pool, &subject).unwrap();
-        registers.directory().shared().objects().create(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
+        registers.directory().shared().create(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
         let error = registers.timers().markers_of(&pool, &subject).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
     }
@@ -2770,7 +2770,7 @@ mod tests {
         let shard = DueMarker::of_row_deadline(pool.clone(), db(2), &timer("owner", 2_000, 12)).prefix();
         for (at, kind) in [(1, "row_deadline"), (2, "a_newer_kind")] {
             let key = format!("{}{at:020}/{kind}/x/y", queue_prefix(&pool, &shard));
-            registers.directory().shared().objects().create(&key, encode_envelope(1, &()).unwrap()).await.unwrap();
+            registers.directory().shared().create(&key, encode_envelope(1, &()).unwrap()).await.unwrap();
         }
         for scan in [1, 1024] {
             let (mut listed, mut unnamed, mut resume) = (Vec::new(), 0, None);

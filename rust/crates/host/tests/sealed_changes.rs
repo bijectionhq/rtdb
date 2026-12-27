@@ -667,10 +667,10 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     // Dropping the sealed database during its retention hold keeps serving the same Exact pages.
     let cell_id = Cell::new("cell");
-    let sealed = registers.directory().shared().terminals().terminal(&cell_id, db).await.unwrap().unwrap();
+    let sealed = rtdb_log::terminal_register::TerminalRegisters::new(registers.directory().shared()).terminal(&cell_id, db).await.unwrap().unwrap();
     let TerminalRecord::Sealed(decision) = sealed.value.record else { panic!("expected a sealed fixture"); };
     let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed.value };
-    assert!(matches!(cas_at(registers.directory().shared().objects(), rtdb_store::register::Expected::held(&sealed.tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared(), rtdb_store::register::Expected::held(&sealed.tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
     let after_drop = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
     assert_exact_seal(&after_drop, receipt_put);
     assert_eq!(events(&after_drop), [(receipt_put, b"receipt".to_vec(), "put")]);

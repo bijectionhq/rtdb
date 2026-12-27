@@ -73,14 +73,14 @@ impl HostedCell {
                 units: units.clone(),
                 keys: keys.clone(),
                 options: rtdb_collection::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: rtdb_log::terminal_register::Registers::new(spaces.registers),
+                registers: rtdb_store::register::RegisterStore::new(spaces.registers),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
             },
         ));
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(),
+            rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
         let opener = DatabaseOpener::new(OpenerParts {

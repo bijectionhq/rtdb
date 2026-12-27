@@ -4555,7 +4555,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     let (successor, _) = node.fork(parked, "successor", Some(at.position), None).await.unwrap();
     let outcome = seal_terminal(&node, parked, successor, at, 0).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::TerminalSealed { database, .. } if database == parked));
-    let records = node.registers().directory().shared().terminals();
+    let records = rtdb_log::terminal_register::TerminalRegisters::new(node.registers().directory().shared());
     let cell_name = rtdb_store::register::Cell::new(support::CELL);
     assert!(matches!(head_end(&node.log().database(parked.0).head().await.unwrap()).unwrap(), Some(HeadEnd::Decided(_))));
     assert!(records.terminal(&cell_name, parked).await.unwrap().is_none());

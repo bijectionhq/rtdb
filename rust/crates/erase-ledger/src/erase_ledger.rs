@@ -18,7 +18,6 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter, same_resolutions}, missing, skipped, unconfigured};
@@ -304,7 +303,7 @@ pub use crate::mark_age::AncestorMarks;
 /// node for at most [`L_KEY`] on its lease clock. Its clones share what they hold, and nobody waits on it.
 #[derive(Clone)]
 pub struct MaskingMarks {
-    registers: Registers,
+    registers: rtdb_store::register::RegisterStore,
     domain: String,
     clock: Arc<dyn LeaseClock>,
     /// Each database's mark as last read, with the end of its lease.
@@ -326,21 +325,21 @@ pub enum Unsettled {
 }
 
 impl MaskingMarks {
-    pub fn new(registers: Registers, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
+    pub fn new(registers: rtdb_store::register::RegisterStore, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
         Self { registers, domain, clock, held: Arc::default(), settled: Arc::default() }
     }
 
     pub fn purge_archive(&self, store: &UnitStore) -> super::purge_archive::PurgeArchive<'_> {
-        super::purge_archive::PurgeArchive::new(self.registers.objects(), &self.domain, store.recovery_bucket().map(str::to_owned))
+        super::purge_archive::PurgeArchive::new(&self.registers, &self.domain, store.recovery_bucket().map(str::to_owned))
     }
 
     pub fn unproven(&self) -> super::unproven::UnprovenErases<'_> {
-        super::unproven::UnprovenErases::new(self.registers.objects(), &self.domain)
+        super::unproven::UnprovenErases::new(&self.registers, &self.domain)
     }
 
     /// The open erases that recovery images brought here.
     pub fn carried(&self) -> super::carried::CarriedErases<'_> {
-        super::carried::CarriedErases::new(self.registers.objects(), &self.domain)
+        super::carried::CarriedErases::new(&self.registers, &self.domain)
     }
 
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
@@ -365,17 +364,17 @@ impl MaskingMarks {
 
     /// `db`'s mark; a database whose mark was never written reads as having masked nothing.
     pub async fn read(&self, db: Uuid) -> Result<MaskingMark> {
-        Ok(MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
+        Ok(MaskingMarkRegisters::new(&self.registers).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
     /// [`Self::read`], and whether the mark is closed. A closed mark never moves again.
     pub async fn read_closing(&self, db: Uuid) -> Result<(MaskingMark, bool)> {
-        MaskingMarkRegisters::new(self.registers.objects()).closing(&self.domain, Db(db)).await
+        MaskingMarkRegisters::new(&self.registers).closing(&self.domain, Db(db)).await
     }
 
     /// The mark of `db`, if it is closed.
     pub async fn closed(&self, db: Uuid) -> Result<Option<super::masking_mark::ClosedMark>> {
-        MaskingMarkRegisters::new(self.registers.objects()).closed(&self.domain, Db(db)).await
+        MaskingMarkRegisters::new(&self.registers).closed(&self.domain, Db(db)).await
     }
 
     /// Reads an erase status from the committed prefix, using the live mark before opening the entry. `None` says that no erase
@@ -478,7 +477,7 @@ impl MaskingMarks {
     /// the ledger proves that the mark was lost: a new one would say that no erase was published. Answers which entry of the
     /// ledger it is, or `None` where the mark is past it, so it has to be written already.
     pub async fn open(&self, store: &UnitStore, db: Uuid, position: u64, after: Option<u64>) -> Result<Option<u64>> {
-        let registers = MaskingMarkRegisters::new(self.registers.objects());
+        let registers = MaskingMarkRegisters::new(&self.registers);
         let mut mark = self.read(db).await?;
         let (mut others, mut retired) = (0, false);
         if mark.erase.is_none() {
@@ -531,7 +530,7 @@ impl MaskingMarks {
     }
 
     async fn reread(&self, db: Uuid, entries: usize, told: bool) -> Result<MaskingMark> {
-        let register = MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?;
+        let register = MaskingMarkRegisters::new(&self.registers).masking_mark(&self.domain, Db(db)).await?;
         if !is_whole(register.as_ref().map(|mark| mark.value.erase), entries, told) { return Err(missing(Db(db))); }
         Ok(register.map(|mark| mark.value).unwrap_or_default())
     }
@@ -542,7 +541,7 @@ impl MaskingMarks {
     pub async fn lost(&self, store: &UnitStore, db: Uuid, told: bool) -> Result<Option<LostMark>> {
         let (retired, positions) = retained_positions(store, &self.domain, db).await?;
         let told = told || self.had_a_mark(store, db, &positions).await?;
-        let registers = MaskingMarkRegisters::new(self.registers.objects());
+        let registers = MaskingMarkRegisters::new(&self.registers);
         let Some(lost) = registers.lost(&self.domain, Db(db), positions, retired, told).await? else { return Ok(None) };
         let mut numbers = Vec::with_capacity(lost.positions().len());
         for &position in lost.positions() {
@@ -553,7 +552,7 @@ impl MaskingMarks {
 
     /// Puts a `lost` mark back where the log and the ledger prove it stood. Whether it did ([`MaskingMarkRegisters::restore`]).
     pub async fn restore(&self, lost: &LostMark, proved: ProvedMark) -> Result<bool> {
-        MaskingMarkRegisters::new(self.registers.objects()).restore(&self.domain, lost, proved).await
+        MaskingMarkRegisters::new(&self.registers).restore(&self.domain, lost, proved).await
     }
 
     /// Whether the ended `db` has a mark that its end still has to close, also one at no position that was never written. A closed
@@ -562,7 +561,7 @@ impl MaskingMarks {
         let (retired, positions) = retained_positions(store, &self.domain, db).await?;
         let told = self.had_a_mark(store, db, &positions).await? || retired.is_some();
         // The register is read last: the first entry follows it, and the second follows its first raise.
-        let registers = MaskingMarkRegisters::new(self.registers.objects());
+        let registers = MaskingMarkRegisters::new(&self.registers);
         if registers.closed(&self.domain, Db(db)).await?.is_some() { return Ok(false); }
         let register = registers.masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value.erase);
         Ok(is_whole(register, positions.len(), told))
@@ -574,7 +573,7 @@ impl MaskingMarks {
     ) -> Result<super::masking_mark::MarkStanding> {
         use super::masking_mark::MarkStanding;
         let ended = ended.into();
-        let registers = MaskingMarkRegisters::new(self.registers.objects());
+        let registers = MaskingMarkRegisters::new(&self.registers);
         match registers.standing(&self.domain, ended).await? {
             None | Some(MarkStanding::Open(MaskingMark { erase: None, .. })) => {}
             Some(standing) => return Ok(standing),
@@ -602,14 +601,14 @@ impl MaskingMarks {
             let told = retired.is_some() || self.had_a_mark(store, ended.database(), &positions).await?;
             self.reread(ended.database(), positions.len(), told).await?;
         }
-        MaskingMarkRegisters::new(self.registers.objects()).close(&self.domain, ended).await
+        MaskingMarkRegisters::new(&self.registers).close(&self.domain, ended).await
     }
 
     /// Raises the mark over each written entry through `to`, and over `to`, written or not, of a database that may have no
     /// register yet.
     #[cfg(test)]
     async fn advance(&self, store: &UnitStore, db: Uuid, to: u64) -> Result<()> {
-        MaskingMarkRegisters::new(self.registers.objects()).open_masking_mark(&self.domain, Db(db)).await?;
+        MaskingMarkRegisters::new(&self.registers).open_masking_mark(&self.domain, Db(db)).await?;
         let mut positions = listed(store, &self.domain, db).await?;
         positions.retain(|&position| position < to);
         positions.push(to);
@@ -621,7 +620,7 @@ impl MaskingMarks {
     }
 
     async fn raise(&self, db: Uuid, to: u64, after: Option<u64>, number: u64) -> Result<()> {
-        MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to, after, number).await
+        MaskingMarkRegisters::new(&self.registers).advance_masking_mark(&self.domain, Db(db), to, after, number).await
     }
 
     /// Whether a live masking mark is past the entry captured for its database.
@@ -2509,9 +2508,9 @@ mod tests {
             use crate::purge_archive::tests::{entry, receipt};
 
             let store = rtdb_unit_store::memory::writer();
-            let (issuer, registers) = (Uuid::from_u128(117), Registers::in_memory());
+            let (issuer, registers) = (Uuid::from_u128(117), rtdb_store::register::RegisterStore::in_memory());
             let marks = MaskingMarks::new(registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            let register = MaskingMarkRegisters::new(registers.objects());
+            let register = MaskingMarkRegisters::new(&registers);
             register.open_masking_mark("test", Db(issuer)).await.unwrap();
             let mut after = None;
             for (number, position, erase_by) in [(1, 8, 200), (2, 9, 150), (3, 12, 120)] {
@@ -2545,9 +2544,9 @@ mod tests {
             use crate::purge_archive::tests::entry;
 
             let store = rtdb_unit_store::memory::writer();
-            let (issuer, registers) = (Uuid::from_u128(118), Registers::in_memory());
+            let (issuer, registers) = (Uuid::from_u128(118), rtdb_store::register::RegisterStore::in_memory());
             let marks = MaskingMarks::new(registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            let register = MaskingMarkRegisters::new(registers.objects());
+            let register = MaskingMarkRegisters::new(&registers);
             let owed = async || marks.earliest_unsettled(store.as_ref(), issuer, Version(8)).await.unwrap();
             assert_eq!(owed().await, Unsettled::NotEntered, "a ledger that reads as empty settles nothing");
             register.open_masking_mark("test", Db(issuer)).await.unwrap();
@@ -2648,7 +2647,7 @@ mod tests {
             let (_raw, units) = sealed_store().await;
             let issuer = Uuid::from_u128(112);
             let (_, sealing) = sealing_handle(&units, issuer).await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
             let reader = ErasureReader::new(Arc::clone(&units) as Arc<UnitStore>, "test".into(), issuer, Some(marks));
             ledger.write(sealing.as_ref(), OwedEntry {
@@ -2695,7 +2694,7 @@ mod tests {
             let (_raw, units) = sealed_store().await;
             let issuer = Uuid::from_u128(113);
             let (_, sealing) = sealing_handle(&units, issuer).await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
             let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
             let row = |table: &TableRef, number: usize| (table.clone(), Iid((number as u128).to_be_bytes()), 2);
@@ -2738,8 +2737,8 @@ mod tests {
             let (_raw, units) = sealed_store().await;
             let issuer = Uuid::from_u128(114);
             let (_, sealing) = sealing_handle(&units, issuer).await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            MaskingMarkRegisters::new(marks.registers.objects()).open_masking_mark("test", Db(issuer)).await.unwrap();
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            MaskingMarkRegisters::new(marks.&registers).open_masking_mark("test", Db(issuer)).await.unwrap();
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let docs = TableRef::new("public", "docs");
             let cbor = |tag: &[u8], value: &dyn Fn(&mut Vec<u8>)| { let mut bytes = tag.to_vec(); value(&mut bytes); Bytes::from(bytes) };
@@ -2777,7 +2776,7 @@ mod tests {
         crate::run(async {
             let (_raw, units) = sealed_store().await;
             let issuer = Uuid::from_u128(115);
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let docs = TableRef::new("public", "docs");
             let erased = [(docs.clone(), Iid([1; 16]), 0), (docs.clone(), Iid([2; 16]), 0)];
@@ -2813,7 +2812,7 @@ mod tests {
         crate::run(async {
             let (raw, units) = sealed_store().await;
             let issuer = Uuid::from_u128(116);
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let docs = TableRef::new("public", "docs");
             let erased = [(docs.clone(), Iid([1; 16]), 0)];
@@ -2872,7 +2871,7 @@ mod tests {
             let places = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
             let rows = Rows { erased: &erased, versions: &[], places: &places };
             let issued = Issued { retained_copies: 0, requested_at: None, time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows };
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let (_, sealing) = sealing_handle(&units, issuer).await;
             ledger.write(sealing.as_ref(), OwedEntry {
@@ -2935,7 +2934,7 @@ mod tests {
             let store = Arc::clone(memory.writer());
             let (issuer, child, later) = (Uuid::from_u128(40), Uuid::from_u128(41), Uuid::from_u128(42));
             let probe = rtdb_blob::probe::Probe::new();
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = || {
                 let reader = memory.reader(|leaf| probe.decorate(leaf));
                 EraseLedger::new(Arc::new(reader.clone()), reader, "test".into(), issuer, Some(marks.clone()))
@@ -2987,7 +2986,7 @@ mod tests {
             let (_raw, units) = sealed_store().await;
             let issuer = Uuid::from_u128(50);
             let (_, sealing) = sealing_handle(&units, issuer).await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let docs = TableRef::new("public", "docs");
             let erased = [(docs.clone(), Iid([3; 16]), 2)];
@@ -3016,7 +3015,7 @@ mod tests {
             let (_raw, units) = sealed_store().await;
             let issuer = Uuid::from_u128(50);
             let (keys, sealing) = sealing_handle(&units, issuer).await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let base = Entry {
                 number: 1, erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
@@ -3139,7 +3138,7 @@ mod tests {
     fn a_reader_that_read_no_ledger_gives_no_answer_and_an_empty_ledger_was_read() -> Result<()> {
         crate::run(async {
             let fresh = Uuid::from_u128(70);
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let reader = ErasureReader::new(rtdb_unit_store::memory::writer(), "test".into(), fresh, Some(marks));
             assert!(reader.reading().is_none());
             assert_eq!(reader.require_reading().unwrap_err().code, crate::errors::ERASES_UNREAD);
@@ -3187,7 +3186,7 @@ mod tests {
             use crate::settled::{NoOlderUploads, ReadRoots, Review, Step, raise};
 
             let (store, issuer) = (rtdb_unit_store::memory::writer(), Uuid::from_u128(74));
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (docs, models, unit) = (TableRef::new("public", "docs"), rtdb_index::generation::router_models_table(), [7; 32]);
             for position in [4, 9] {
                 let row = Iid([position as u8; 16]);
@@ -3280,7 +3279,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (parent, child) = (Uuid::from_u128(60), Uuid::from_u128(61));
             let docs = TableRef::new("public", "docs");
             let first = Iid([1; 16]);
@@ -3312,7 +3311,7 @@ mod tests {
             let memory = rtdb_unit_store::memory::MemoryUnits::new();
             let probe = rtdb_blob::probe::Probe::new();
             let store = Arc::new(memory.reader(|leaf| probe.decorate(leaf)));
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (parent, child) = (Uuid::from_u128(62), Uuid::from_u128(63));
             let docs = TableRef::new("public", "docs");
             let (first, second, third) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
@@ -3374,7 +3373,7 @@ mod tests {
     /// Two databases, each with one erase in its ledger, and a reader of `child` that holds both ledgers.
     async fn two_ledgers() -> Result<(ErasureReader, Uuid, Uuid)> {
         let store = rtdb_unit_store::memory::writer();
-        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         let (parent, child) = (Uuid::from_u128(66), Uuid::from_u128(67));
         for (database, position, unit) in [(parent, 1, 4), (child, 2, 5)] {
             write(store.as_ref(), "test", database, position, Timestamp(10), Timestamp(20), &[], &[], &[[unit; 32]], &[], &[database], None, EraseInflight::default())
@@ -3442,7 +3441,7 @@ mod tests {
     fn the_ledgers_a_reader_keeps_are_charged_to_the_node_and_never_refused() {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (parent, child) = (Uuid::from_u128(64), Uuid::from_u128(65));
             let docs = TableRef::new("public", "docs");
             // A row's mask, its boundary and the entry.
@@ -3468,7 +3467,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (root, fork) = (Uuid::from_u128(20), Uuid::from_u128(21));
             let ledger = EraseLedger::new(Arc::clone(&store), (*store).clone(), "test".into(), fork, Some(marks.clone()));
             let captured = LedgerMark(vec![(root.into_bytes(), None), (fork.into_bytes(), None)]);
@@ -3491,7 +3490,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let issuer = Uuid::from_u128(40);
             for position in [3, 5] {
                 if position == 3 { assert_eq!(marks.open(&store, issuer, 3, None).await.unwrap(), Some(1)); }
@@ -3513,7 +3512,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (issuer, member) = (Uuid::from_u128(42), Uuid::from_u128(43));
             for (database, position, resolves) in [(issuer, 3, Vec::new()), (member, 5, vec![(issuer.into_bytes(), 3)])] {
                 write(store.as_ref(), "test", database, position, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]],
@@ -3540,7 +3539,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (root, before, after, restored) = (Uuid::from_u128(70), Uuid::from_u128(71), Uuid::from_u128(72), Uuid::from_u128(73));
             let (gone, kept) = ([0xaa; 32], [0xbb; 32]);
             let early = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), before, Some(marks.clone()));
@@ -3576,9 +3575,9 @@ mod tests {
             use rtdb_value::coord::DatabaseId;
 
             let store = rtdb_unit_store::memory::writer();
-            let registers = Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let marks = MaskingMarks::new(registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            let register = MaskingMarkRegisters::new(registers.objects());
+            let register = MaskingMarkRegisters::new(&registers);
             let (root, before, restored) = (Uuid::from_u128(119), Uuid::from_u128(120), Uuid::from_u128(121));
             let gone = [0xaa; 32];
             let erase = Entry { scope: vec![root.into_bytes(), before.into_bytes()], units: vec![gone], ..entry(root) };
@@ -3627,7 +3626,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (lost, successor) = (Uuid::from_u128(90), Uuid::from_u128(91));
             let (acknowledged, unfinished) = ([0xaa; 32], [0xbb; 32]);
             let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
@@ -3678,7 +3677,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (root, fork) = (Uuid::from_u128(80), Uuid::from_u128(81));
             let gone = [0xcc; 32];
             let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
@@ -3708,7 +3707,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (root, fork) = (Uuid::from_u128(83), Uuid::from_u128(84));
             let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
             let table = TableRef::new("public", "docs");
@@ -3742,7 +3741,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (issuer, member) = (Uuid::from_u128(83), Uuid::from_u128(84));
             let reader = ErasureReader::new(Arc::clone(&store), "test".into(), member, Some(marks.clone()));
             for position in [4, 6, 8] {
@@ -3770,7 +3769,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (root, fork) = (Uuid::from_u128(83), Uuid::from_u128(84));
             let (committed, prepared) = ([1; 32], [2; 32]);
             let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
@@ -3806,7 +3805,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let (never, retired) = (Uuid::from_u128(87), Uuid::from_u128(88));
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             crate::retirement::tests::plant(store.as_ref(), "test", retired, None, retirement::Retirement { through: 6, floor: 7, digest: [1; 32], entries: 1 }).await;
 
             assert!(marks.lost(store.as_ref(), never, false).await.unwrap().is_none(), "nobody knows of an erase");
@@ -3830,8 +3829,8 @@ mod tests {
             use crate::settled::{NoOlderUploads, ReadRoots, Review, Step, raise};
 
             let store = rtdb_unit_store::memory::writer();
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            let register = MaskingMarkRegisters::new(marks.registers.objects());
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let register = MaskingMarkRegisters::new(marks.&registers);
             let settle = async |issuer| {
                 for (position, number) in [(30, 1), (35, 2)] {
                     let review = [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
@@ -3883,9 +3882,9 @@ mod tests {
             let memory = rtdb_unit_store::memory::MemoryUnits::new();
             let probe = rtdb_blob::probe::Probe::new();
             let store = memory.reader(|leaf| probe.decorate(leaf));
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let issuer = Uuid::from_u128(95);
-            MaskingMarkRegisters::new(marks.registers.objects()).open_masking_mark("test", Db(issuer)).await.unwrap();
+            MaskingMarkRegisters::new(marks.&registers).open_masking_mark("test", Db(issuer)).await.unwrap();
             enter_units(memory.writer(), "test", issuer, 40, 7, &[[4; 32]]).await.unwrap();
             let entry = entry_key("test", issuer, 40).unwrap().to_string();
             for (error, code) in [
@@ -3928,7 +3927,7 @@ mod tests {
             let store = rtdb_unit_store::memory::writer();
             let (root, fork) = (Uuid::from_u128(85), Uuid::from_u128(86));
             let gone = [0xce; 32];
-            let marked = || MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marked = || MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let reader = |own, marks: &MaskingMarks| ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), own, Some(marks.clone()));
 
             let marks = marked();
@@ -3955,13 +3954,13 @@ mod tests {
 
             marks.advance(&store, root, 6).await.unwrap();
             assert!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap().closes_in_memory(&gone));
-            MaskingMarkRegisters::new(marks.registers.objects()).lose("test", Db(root)).await.unwrap();
+            MaskingMarkRegisters::new(marks.&registers).lose("test", Db(root)).await.unwrap();
             assert_eq!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
 
             // A writer that opens the mark again at no position says that no erase was published. A reader that took one, and a
             // new one that lists a second entry, know better.
-            MaskingMarkRegisters::new(marks.registers.objects()).open_masking_mark("test", Db(root)).await.unwrap();
+            MaskingMarkRegisters::new(marks.&registers).open_masking_mark("test", Db(root)).await.unwrap();
             assert_eq!(own.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             let refused = marks.open(store.as_ref(), root, 9, Some(6)).await.unwrap_err();
@@ -3988,7 +3987,7 @@ mod tests {
     fn a_ledger_that_lacks_any_marked_entry_is_refused_by_every_reader() {
         crate::run(async {
             let (raw, store) = sealed_store().await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (root, fork) = (Uuid::from_u128(95), Uuid::from_u128(96));
             let reader = |own| ErasureReader::new(Arc::clone(&store), "test".into(), own, Some(marks.clone()));
             let (keys, sealing) = sealing_handle(&store, root).await;
@@ -4035,7 +4034,7 @@ mod tests {
             }
             assert!(marks.committed_entry(&store, root, 3).await.unwrap().is_some());
             assert!(lost_entry(&store, "test", &marks, fork).await.unwrap().is_none(), "the fork's own ledger is whole");
-            let unmarked = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let unmarked = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             assert!(lost_entry(&store, "test", &unmarked, root).await.unwrap().is_none(), "a lost mark is the opening writer's to put back");
         })
     }
@@ -4046,7 +4045,7 @@ mod tests {
     fn retired_and_resolving_entries_keep_the_ledger_readable() {
         crate::run(async {
             let (raw, store) = sealed_store().await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (root, member, child) = (Uuid::from_u128(97), Uuid::from_u128(98), Uuid::from_u128(99));
             let (keys, sealing) = sealing_handle(&store, root).await;
             for (position, resolves) in [(3, &[][..]), (5, &[(root.into_bytes(), 2)][..]), (7, &[][..])] {
@@ -4079,7 +4078,7 @@ mod tests {
     fn a_unit_of_a_retired_entry_is_asked_of_the_runs_and_never_called_open() {
         crate::run(async {
             let (raw, store) = sealed_store().await;
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let issuer = Uuid::from_u128(121);
             let (keys, sealing) = sealing_handle(&store, issuer).await;
             for position in [3, 5] {
@@ -4126,7 +4125,7 @@ mod tests {
         crate::run(async {
             for missing in [None, Some(3), Some(5)] {
                 let (raw, store) = sealed_store().await;
-                let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+                let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
                 let root = Uuid::from_u128(100);
                 let (keys, sealing) = sealing_handle(&store, root).await;
                 for position in [3, 5, 7] {
@@ -4135,7 +4134,7 @@ mod tests {
                 }
                 keys.publish().await.unwrap();
                 marks.advance(&store, root, 7).await.unwrap();
-                MaskingMarkRegisters::new(marks.registers.objects()).lose("test", Db(root)).await.unwrap();
+                MaskingMarkRegisters::new(marks.&registers).lose("test", Db(root)).await.unwrap();
                 if let Some(missing) = missing { raw.remove(&entry_key("test", root, missing).unwrap()).await; }
 
                 let lost = marks.lost(&store, root, false).await.unwrap().unwrap();
@@ -4167,7 +4166,7 @@ mod tests {
             assert_eq!(ledger(None).write(&store, owed()).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert!(listed(&store, "test", root).await.unwrap().is_empty());
 
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             ledger(Some(marks)).write(&store, owed()).await.unwrap();
             assert_eq!(reader.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert_eq!(unmarked_positions(&store, "test", root).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
@@ -4182,7 +4181,7 @@ mod tests {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
             let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (root, member, grandchild) = (Uuid::from_u128(90), Uuid::from_u128(91), Uuid::from_u128(92));
             let gone = [0xdd; 32];
             write(store.as_ref(), "test", root, 3, Timestamp(30), Timestamp(60), &[], &[], &[gone], &[], &[root, member], None, EraseInflight::default())
@@ -4223,7 +4222,7 @@ mod tests {
     fn an_erase_in_parts_hides_its_units_at_once_and_is_resolved_by_its_last_entry() {
         crate::run(async {
             let store = rtdb_unit_store::memory::writer();
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (root, docs, gone) = (Uuid::from_u128(90), TableRef::new("public", "docs"), [0xdd; 32]);
             let erase = (*root.as_bytes(), 3);
             let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
@@ -4264,7 +4263,7 @@ mod tests {
             use rtdb_value::coord::Version;
 
             let store = rtdb_unit_store::memory::writer();
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (fork, parent, docs) = (Uuid::from_u128(90), Uuid::from_u128(89), TableRef::new("public", "docs"));
             let row = |iid: u8| [(docs.clone(), Iid([iid; 16]), EraseMark { time: Timestamp(20), version: 0, ordinal: 1 })];
             for (number, (position, part_of)) in (1..).zip([(3, None), (4, Some((*parent.as_bytes(), 2)))]) {
@@ -4292,7 +4291,7 @@ mod tests {
         crate::run(async {
             const DAY: i64 = 86_400_000_000;
             let store = rtdb_unit_store::memory::writer();
-            let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+            let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
             let (root, gone) = (Uuid::from_u128(91), [0xdd; 32]);
             let ledger = EraseLedger::new(Arc::clone(&store) as Arc<UnitStore>, store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
             let (none, places) = (BTreeSet::new(), BTreeSet::new());

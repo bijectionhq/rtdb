@@ -326,7 +326,7 @@ struct NoopCollection(rtdb_unit_store::retirement::ObjectRetirement);
 impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
     async fn admit_pending(&self, floor: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> rtdb_value::error::Result<()> {
         let storage = crate::test_support::cell::erasure_storage(
-            floor, rtdb_log::terminal_register::Registers::in_memory(), self.0.clone(),
+            floor, rtdb_store::register::RegisterStore::in_memory(), self.0.clone(),
         );
         rtdb_erasure::ByReachability::without_retirement().admit_pending(&storage, db, through, digest).await
     }
@@ -395,7 +395,7 @@ impl DifferentialCell {
         ).expect("a unit store opens over the leaf");
         let domain = StorageDomain::new("test").unwrap();
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::in_memory(),
+            rtdb_store::register::RegisterStore::in_memory(),
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
         let reclaim = Arc::new(NoopCollection(rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement))));

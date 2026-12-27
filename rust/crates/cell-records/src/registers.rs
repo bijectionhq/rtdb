@@ -15,7 +15,7 @@ mod registers_w42_step;
 use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
-use rtdb_log::terminal_register::Registers as SharedRegisters;
+use rtdb_store::register::RegisterStore;
 use sha2::{Digest, Sha256};
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
@@ -44,25 +44,25 @@ fn ring_positions_preserve_leading_zeroes_and_lowercase_digits() {
 /// The cell's typed register ports over its register objects.
 #[derive(Clone)]
 pub struct Registers {
-    shared: SharedRegisters,
+    shared: RegisterStore,
     revocation_observations: Arc<crate::records::AcceptedRevocations>,
     route_appender: Option<Arc<crate::records::RouteAppends>>,
 }
 
 impl Registers {
-    pub fn new(space: RegisterSpace) -> Self { Self::on(SharedRegisters::new(space)) }
+    pub fn new(space: RegisterSpace) -> Self { Self::on(RegisterStore::new(space)) }
 
     /// The registers of a fresh in-memory provider leaf.
-    pub fn in_memory() -> Self { Self::on(SharedRegisters::in_memory()) }
+    pub fn in_memory() -> Self { Self::on(RegisterStore::in_memory()) }
 
-    fn on(shared: SharedRegisters) -> Self {
+    fn on(shared: RegisterStore) -> Self {
         Self {
             shared, revocation_observations: Arc::default(),
             route_appender: None,
         }
     }
 
-    pub fn shared(&self) -> &SharedRegisters { &self.shared }
+    pub fn shared(&self) -> &RegisterStore { &self.shared }
 
     pub fn with_route_appender(mut self, route_appender: Arc<crate::records::RouteAppends>) -> Self {
         self.route_appender = Some(route_appender);
@@ -70,7 +70,7 @@ impl Registers {
     }
 
     pub fn control_records(&self) -> crate::records::ControlRecords {
-        let records = crate::records::ControlRecords::on(self.shared.objects().clone())
+        let records = crate::records::ControlRecords::on(self.shared.clone())
             .with_revocation_observations(Arc::clone(&self.revocation_observations));
         match &self.route_appender {
             Some(appender) => records.with_route_appender(appender.clone()),

@@ -349,7 +349,7 @@ pub(crate) fn resolved_analytical_endpoints(
 /// §3.1), never the unit store, which refuses a key outside its families, and the settings its databases open with.
 struct OpenedDomain {
     units: UnitStore,
-    registers: rtdb_log::terminal_register::Registers,
+    registers: rtdb_store::register::RegisterStore,
     settings: DatabaseSettings,
     families: KeyHomeLineageSecrets,
 }
@@ -390,7 +390,7 @@ fn open_domain(
         Some(incidents) => units.with_damage_told_to(Arc::clone(incidents)),
         None => units,
     };
-    let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
+    let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
     let families = rtdb_lineage::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families.clone());
     let settings = DatabaseSettings {

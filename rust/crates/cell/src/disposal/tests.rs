@@ -109,7 +109,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let fixture = ScopedTerminalRecord {
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Dropped(decision), retain_until: None,
     };
-    assert!(matches!(cas_at(registers.directory().shared().objects(), rtdb_store::register::Expected::at(&terminal_key, None).unwrap(), &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared(), rtdb_store::register::Expected::at(&terminal_key, None).unwrap(), &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&marker, "node").await.unwrap();
     let claim = claimed(&registers, &marker, &node).await;
@@ -271,7 +271,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let registers = DueStore::new(store.space().clone());
     let shared = registers.directory().shared();
     let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone()).with_scoped_heads();
-    let objects = shared.objects();
+    let objects = shared;
     bind_pools(&registers.control_records(), &[&pool]).await;
     let fixture_logs = cell_fixture.logs();
     let log = fixture_logs.observer_pool();
@@ -295,8 +295,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().record_loss_cut(&cell, db, LossRecord {
         successor: Db(child), surviving: Some(SurvivingCut { position: 0, time_micros: None }), stage: LossStage::Decided,
     }).await.unwrap();
-    MaskingMarkRegisters::new(shared.objects()).open_masking_mark(&domain, db).await.unwrap();
-    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, 1, None, 1).await.unwrap();
+    MaskingMarkRegisters::new(shared).open_masking_mark(&domain, db).await.unwrap();
+    MaskingMarkRegisters::new(shared).advance_masking_mark(&domain, db, 1, None, 1).await.unwrap();
     let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     registers.control_records().record_quarantine(&cell, db, &quarantine).await.unwrap();

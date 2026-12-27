@@ -392,7 +392,7 @@ async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Poo
     registers.control_records().forget_parked_seal(cell, db).await?;
     registers.control_records().forget_census_fence(cell, db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
-    shared.terminals().forget_seal(cell, db).await?;
+    rtdb_log::terminal_register::TerminalRegisters::new(shared).forget_seal(cell, db).await?;
     registers.fired_dues().forget_database(pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
@@ -524,8 +524,8 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     let other = Db(uuid::Uuid::from_u128(2));
     let token = uuid::Uuid::from_u128(3);
     let parks = registers.control_records();
-    let marks = MaskingMarkRegisters::new(registers.directory().shared().objects());
-    let objects = registers.directory().shared().objects();
+    let marks = MaskingMarkRegisters::new(registers.directory().shared());
+    let objects = registers.directory().shared();
     for db in [db, other] {
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
             .await.unwrap().applied().unwrap();
@@ -776,7 +776,7 @@ impl RegisterDisposer<'_> {
     }
 
     async fn forgotten(&self, cell: &Cell, db: Db, ended: bool) -> Result<bool> {
-        let terminal_gone = ended && self.0.directory().shared().terminals().terminal(cell, db).await?.is_none();
+        let terminal_gone = ended && rtdb_log::terminal_register::TerminalRegisters::new(self.0.directory().shared()).terminal(cell, db).await?.is_none();
         let name_gone = terminal_gone && self.0.control_records().named(cell, db).await?.is_none();
         Ok(disposal_step::already_forgotten(ended, terminal_gone, name_gone))
     }
@@ -884,7 +884,7 @@ impl RegisterDisposer<'_> {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_PENDING,
                 format!("{db}'s birth record changed while its registers were disposed of")));
         }
-        self.0.directory().shared().terminals().forget_decision(cell, db).await?;
+        rtdb_log::terminal_register::TerminalRegisters::new(self.0.directory().shared()).forget_decision(cell, db).await?;
         self.delete_evidence(cell, pool, db, last).await
     }
 

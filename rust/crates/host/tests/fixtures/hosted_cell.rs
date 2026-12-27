@@ -7,7 +7,7 @@ use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_catalog::Limits;
 use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
-use rtdb_log::{CellLimits, terminal_register::Registers};
+use rtdb_log::CellLimits;
 use rtdb_store::register::Cell;
 use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, LineageStamp};
 use {
@@ -197,7 +197,7 @@ impl HostedCell {
         let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();
         let due_store = rtdb_cell_due::due_store::DueStore::new(spaces.registers.clone());
-        let registers = Registers::new(spaces.registers);
+        let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
         let collection = Arc::new(rtdb_collection::DomainCollection::new(
             ByReachability::new(key_retirement),
             rtdb_collection::CollectionParts {
@@ -212,7 +212,7 @@ impl HostedCell {
             },
         ));
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            Registers::in_memory(), domain.as_str().to_owned(),
+            rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
         let scope = CellLogs::scope();

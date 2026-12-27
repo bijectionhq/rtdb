@@ -345,8 +345,8 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert_eq!(home.prefix(), bucket);
     row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, issuer, &row, "n").await.unwrap();
 
-    let restarted = DueStore::new(registers.directory().shared().objects().space().clone());
-    let store = restarted.directory().shared().objects();
+    let restarted = DueStore::new(registers.directory().shared().space().clone());
+    let store = restarted.directory().shared();
     let prefix = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[bucket.as_str()]).unwrap().into_string();
     let keys = store.list(&prefix, None, 3).await.unwrap().into_items();
     assert_eq!(keys.len(), 2);

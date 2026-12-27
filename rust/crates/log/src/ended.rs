@@ -7,7 +7,7 @@ use rtdb_store::register::{Cell, Db};
 
 use crate::{
     head_annex::HeadAnnex, lost_end::LostEnd, succession::{SplitChild, Succession, Successor}, terminal::SPLIT_MEMO,
-    terminal_memo::TerminalMemo, terminal_register::{Registers, TerminalDropped}, unborn::{RetireUnborn, UnbornFenceReceipt},
+    terminal_memo::TerminalMemo, terminal_register::TerminalDropped, unborn::{RetireUnborn, UnbornFenceReceipt},
 };
 use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -128,9 +128,9 @@ impl LogEnded {
 
     /// [`LogEnded::checked`] on `head`, `db`'s head as read from its log, reading its terminal register in the same check
     /// when the head is a `seal_terminal` decision's.
-    pub async fn read(registers: &Registers, cell: &Cell, db: Uuid, head: &Versioned<Head>) -> Result<Self> {
+    pub async fn read(registers: &rtdb_store::register::RegisterStore, cell: &Cell, db: Uuid, head: &Versioned<Head>) -> Result<Self> {
         let recorded_drop = |TerminalDrop { database }| async move {
-            let dropped = registers.terminals().terminal_dropped(cell, Db(Uuid::from_u128(database))).await?;
+            let dropped = crate::terminal_register::TerminalRegisters::new(&registers).terminal_dropped(cell, Db(Uuid::from_u128(database))).await?;
             Ok::<_, Anomaly>(dropped.map(|dropped| recorded(&dropped, head)))
         };
         Self::dropped(db, drive(drop_read::begin(db.as_u128(), shown(db, head)?), recorded_drop).await?)
@@ -476,7 +476,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_terminally_sealed_database_is_disposed_only_after_its_drop() {
-        let registers = Registers::in_memory();
+        let registers = rtdb_store::register::RegisterStore::in_memory();
         let cell = Cell::new("cell");
         let db = Uuid::from_u128(1);
         let head = decided_head();
@@ -485,13 +485,13 @@ mod tests {
         let sealed = ScopedTerminalRecord {
             pool: rtdb_store::register::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
         };
-        let CasOutcome::Applied(tag) = cas_at(registers.objects(), Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
+        let CasOutcome::Applied(tag) = cas_at(&registers, Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
             panic!("the terminal record fixture must be vacant");
         };
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code.name, NOT_ENDED, "sealed, never dropped");
         let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision()), ..sealed };
-        assert!(matches!(cas_at(registers.objects(), Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
-        let dropped = registers.terminals().terminal_dropped(&cell, Db(db)).await.unwrap().unwrap();
+        assert!(matches!(cas_at(&registers, Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+        let dropped = crate::terminal_register::TerminalRegisters::new(&registers).terminal_dropped(&cell, Db(db)).await.unwrap().unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap().end(), Lsn(3));
         assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &head, dropped: &dropped }).unwrap().end(), Lsn(3));
         let other = closed(TerminalMemo { successor: Uuid::from_u128(10), capture_digest: [7; 32] }.encode().bytes());

@@ -3681,7 +3681,7 @@ mod stream_index_tests {
         let database = Uuid::from_u128(42);
         let issuer = Uuid::from_u128(41);
         let marks = MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
+            rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
         );
         let mut catalogs = crate::follower::tests::test_catalogs();
         catalogs.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));

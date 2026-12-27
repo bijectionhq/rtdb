@@ -2374,7 +2374,7 @@ mod tests {
         LedgerReads { store: &STORE, domain: "test", marks: None }
     }
 
-    fn marks(registers: &rtdb_log::terminal_register::Registers) -> rtdb_erase_ledger::erase_ledger::MaskingMarks {
+    fn marks(registers: &rtdb_store::register::RegisterStore) -> rtdb_erase_ledger::erase_ledger::MaskingMarks {
         rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
         )
@@ -2408,7 +2408,7 @@ mod tests {
             };
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 
-            let registers = rtdb_log::terminal_register::Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
             let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
             assert!(!heads.ends_from_hot(db, hot.version(), &order(hot.writer_epoch, None), ledgers).await.unwrap());
@@ -2470,10 +2470,10 @@ mod tests {
     async fn a_drop_ends_a_hot_head_over_an_unread_first_entry_only_with_the_statement() {
         let (store, db, log, cold, _) = delayed_end().await;
         *store.armed.lock().unwrap() = None;
-        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let registers = rtdb_store::register::RegisterStore::in_memory();
         let (units, marks) = (rtdb_unit_store::memory::writer(), marks(&registers));
         let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
-        rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", db).await.unwrap();
+        rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(&registers).open_masking_mark("test", db).await.unwrap();
         let cold_head = log.head().await.unwrap();
         assert!(ledgers.refusal(db, &cold_head.value).await.unwrap().is_none());
         let entry = rtdb_blob::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", db.0.simple(), 5)).unwrap();
@@ -2517,12 +2517,12 @@ mod tests {
 
         let (store, db, log, cold, _) = delayed_end().await;
         *store.armed.lock().unwrap() = None;
-        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let registers = rtdb_store::register::RegisterStore::in_memory();
         let memory = rtdb_unit_store::memory::MemoryUnits::new();
         let probe = rtdb_blob::probe::Probe::new();
         let (units, marks) = (memory.reader(|leaf| probe.decorate(leaf)), marks(&registers));
         let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
-        rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", db).await.unwrap();
+        rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(&registers).open_masking_mark("test", db).await.unwrap();
         let entry = rtdb_blob::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", db.0.simple(), 5)).unwrap();
         rtdb_erase_ledger::erase_ledger::put_unit(memory.writer(), entry.clone(), Bytes::from_static(b"entry")).await.unwrap();
         let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
@@ -2564,7 +2564,7 @@ mod tests {
             let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
                 rtdb_cell_records::registers::Registers::in_memory().control_records());
             let base = heads.read(db).await.unwrap().unwrap();
-            let registers = rtdb_log::terminal_register::Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
             let writer_units = rtdb_unit_store::memory::writer();
             let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
@@ -2606,7 +2606,7 @@ mod tests {
 
             // An entry that a later read may still give ends nothing without the statement.
             let entry = rtdb_blob::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", db.0.simple(), 5)).unwrap();
-            rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", db).await.unwrap();
+            rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(&registers).open_masking_mark("test", db).await.unwrap();
             rtdb_erase_ledger::erase_ledger::put_unit(&writer_units, entry, Bytes::from_static(b"of a newer build")).await.unwrap();
             let unread = LedgerReads { store: &writer_units, ..ledgers };
             let refused = heads.under_lost_restore(db, unread, None, false, None).await.map(|_| ()).unwrap_err();
@@ -2729,7 +2729,7 @@ mod tests {
             let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
                 rtdb_cell_records::registers::Registers::in_memory().control_records());
             let base = heads.read(db).await.unwrap().unwrap();
-            let registers = rtdb_log::terminal_register::Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let marks = marks(&registers);
             let leaf = rtdb_blob::memory::MemoryBlobStore::new("receipts");
             let units = units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
@@ -2848,7 +2848,7 @@ mod tests {
         let hot = heads.read(db).await.unwrap().unwrap();
         assert_ne!(hot.writer_epoch, 0);
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let registers = rtdb_store::register::RegisterStore::in_memory();
         let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
         let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
         crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;

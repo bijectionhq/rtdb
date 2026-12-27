@@ -17,7 +17,7 @@ use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
 use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use rtdb_observe::IncidentSink;
-use rtdb_log::{ended::LogEnded, terminal_register::Registers};
+use rtdb_log::ended::LogEnded;
 use rtdb_store::{fork_upload::staging::ForkStaging, register::Db};
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
@@ -45,7 +45,7 @@ pub struct CollectionParts {
     pub keys: Arc<dyn KeyService>,
     pub options: ErasureOptions,
     /// The domain's reclaim registers and fork staging, in the provider's register space.
-    pub registers: Registers,
+    pub registers: rtdb_store::register::RegisterStore,
     /// The incident sink shared with the domain's writers.
     pub incidents: Arc<dyn IncidentSink>,
     /// Whether a terminal decision retains a database's root; `None` retains none.
@@ -67,7 +67,7 @@ pub struct DomainCollection {
     options: ErasureOptions,
     /// Each database's fork family, through the birth records the units hold, for its custody group keys.
     families: KeyHomeLineageSecrets,
-    registers: Registers,
+    registers: rtdb_store::register::RegisterStore,
     incidents: Arc<dyn IncidentSink>,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
     objects: ObjectRetirement,
@@ -170,7 +170,7 @@ impl DomainCollection {
     }
 
     pub fn fork_staging(&self, database: Db) -> Result<ForkStaging> {
-        ForkStaging::new(self.registers.objects(), self.domain.as_str(), database)
+        ForkStaging::new(&self.registers, self.domain.as_str(), database)
     }
 
     pub async fn dispose(

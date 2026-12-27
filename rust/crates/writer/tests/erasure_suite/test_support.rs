@@ -73,7 +73,7 @@ pub(crate) struct TestCollection {
     reach: rtdb_erasure::ByReachability,
     objects: ObjectRetirement,
     /// The domain's reclaim registers and fork staging.
-    registers: rtdb_log::terminal_register::Registers,
+    registers: rtdb_store::register::RegisterStore,
     families: rtdb_keys::family_secrets::KeyHomeLineageSecrets,
 }
 
@@ -81,7 +81,7 @@ impl TestCollection {
     /// The passes `reach` runs over `units`, retiring objects through `objects`, as `reach` does, and keeping the
     /// domain's reclaim registers in `registers`.
     pub(crate) fn new(
-        reach: rtdb_erasure::ByReachability, objects: ObjectRetirement, units: &UnitStore, registers: rtdb_log::terminal_register::Registers,
+        reach: rtdb_erasure::ByReachability, objects: ObjectRetirement, units: &UnitStore, registers: rtdb_store::register::RegisterStore,
     ) -> Self {
         let families = rtdb_lineage::birth_records::family_secrets(
             Arc::new(units.clone()), Arc::clone(units.keys().lineages()),
@@ -505,11 +505,11 @@ impl Cell {
         let key_retirement = || LocalKeyService::clone(&keys).with_retirement().1;
         let domain = StorageDomain::new("test").unwrap();
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
+            rtdb_store::register::RegisterStore::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
         let collection = Arc::new(TestCollection::new(
             rtdb_erasure::ByReachability::new(key_retirement()), objects, &units,
-            rtdb_log::terminal_register::Registers::new(spaces.registers),
+            rtdb_store::register::RegisterStore::new(spaces.registers),
         ));
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let storage = DatabaseOpener::new(OpenerParts {

@@ -1810,7 +1810,7 @@ async fn grant_roots_answers_without_credentials_and_serves_only_verification_ma
     grants.install_test_epoch().await.unwrap();
     grants.genesis(&assignment).await.unwrap();
     let effects = rtdb_effects::system::effects();
-    let source = GrantSource::new(rtdb_log::terminal_register::Registers::new(store.space().clone()), cell, pool);
+    let source = GrantSource::new(rtdb_store::register::RegisterStore::new(store.space().clone()), cell, pool);
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(effects.monotonic())));
     freshness.install(source.current().await.unwrap(), rtdb_effects::HeldSince::now(effects.monotonic()));
     let heads = unread_heads(Some(PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), freshness)));
@@ -1931,7 +1931,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
 
     let mut serving_pools = Vec::new();
     for pool in [source_pool, Pool::new("pool-b")] {
-        let source = GrantSource::new(rtdb_log::terminal_register::Registers::new(store.space().clone()), cell.clone(), pool.clone());
+        let source = GrantSource::new(rtdb_store::register::RegisterStore::new(store.space().clone()), cell.clone(), pool.clone());
         let follower = TrustRootFollower::new(Arc::clone(effects.monotonic()), source, NoPoolSigner);
         let observation = follower.freshness();
         let task = tokio::spawn(follower.follow(cancellation.clone()));

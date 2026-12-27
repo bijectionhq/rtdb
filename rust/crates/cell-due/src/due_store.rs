@@ -40,7 +40,7 @@ impl DueStore {
     pub fn on(
         directory: Registers, entropy: Arc<dyn logkeeper_effects::Entropy>, secrets: Option<Arc<DatabaseSecrets>>,
     ) -> Self {
-        let deadlines = DeadlineStore::new(directory.shared().objects().clone(), secrets);
+        let deadlines = DeadlineStore::new(directory.shared().clone(), secrets);
         Self { directory, deadlines, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), strays: Arc::default(), peers: None }
     }
 
@@ -58,13 +58,13 @@ impl DueStore {
 
     pub fn timers(&self) -> DueRegisters<'_> {
         DueRegisters {
-            entropy: self.entropy.as_ref(), store: self.directory.shared().objects(), maps: &self.timer_maps,
+            entropy: self.entropy.as_ref(), store: self.directory.shared(), maps: &self.timer_maps,
             notices: &self.timer_notices, strays: &self.strays,
         }
     }
 
     /// The pool's index of fired, unclaimed row deadlines.
-    pub fn fired_dues(&self) -> FiredDues<'_> { FiredDues { store: self.directory.shared().objects(), strays: &self.strays } }
+    pub fn fired_dues(&self) -> FiredDues<'_> { FiredDues { store: self.directory.shared(), strays: &self.strays } }
 
     pub(crate) fn timer_notices(&self) -> &LocalTimerNotices { &self.timer_notices }
 }

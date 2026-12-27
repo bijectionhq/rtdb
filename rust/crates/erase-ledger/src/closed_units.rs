@@ -839,9 +839,9 @@ mod tests {
             use rtdb_store::register::Db;
 
             let ledger = Ledger::of(3..=4).await;
-            let registers = rtdb_log::terminal_register::Registers::in_memory();
+            let registers = rtdb_store::register::RegisterStore::in_memory();
             let marks = MaskingMarks::new(registers.clone(), DOMAIN.into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
-            let register = MaskingMarkRegisters::new(registers.objects());
+            let register = MaskingMarkRegisters::new(&registers);
             register.open_masking_mark(DOMAIN, Db(ISSUER)).await.unwrap();
             for entry in 1..=4_u64 {
                 let before = (entry > 1).then(|| 10 * (entry - 1));

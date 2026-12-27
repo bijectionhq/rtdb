@@ -77,7 +77,7 @@ async fn a_fork_dropped_at_any_await_leaves_no_staging_row_without_its_timer() {
             let (opened, _) = MemoryBlobStore::new("ns-fork-staging")
                 .open_decorated(&StorageRoot::root(), |inner| Arc::new(SlowWrites(inner))).unwrap();
             let registers = DueStore::new(opened.registers);
-            let stages = ForkStaging::new(registers.directory().shared().objects(), "domain", child).unwrap();
+            let stages = ForkStaging::new(registers.directory().shared(), "domain", child).unwrap();
             (registers, stages)
         },
         async |(registers, stages)| {

@@ -84,7 +84,7 @@ pub fn key(n: u8) -> KeyDigest {
 /// A lazily opened storage domain at a memory provider leaf, for cell tests.
 #[derive(Default)]
 pub struct FakeStorage {
-    marks: OnceLock<rtdb_log::terminal_register::Registers>,
+    marks: OnceLock<rtdb_store::register::RegisterStore>,
     incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     domain: OnceLock<Arc<TestDatabases>>,
 }
@@ -95,8 +95,8 @@ impl FakeStorage {
         Arc::clone(self.databases().opener.store())
     }
 
-    fn marks(&self) -> &rtdb_log::terminal_register::Registers {
-        self.marks.get_or_init(rtdb_log::terminal_register::Registers::in_memory)
+    fn marks(&self) -> &rtdb_store::register::RegisterStore {
+        self.marks.get_or_init(rtdb_store::register::RegisterStore::in_memory)
     }
 
     /// Marks an erase of `db` at `at` that its ledger does not hold, as if the entry had been lost.
@@ -163,7 +163,7 @@ impl FakeStorage {
                         Duration::from_secs(5 * 60),
                         rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
                     ),
-                    registers: rtdb_log::terminal_register::Registers::new(spaces.registers),
+                    registers: rtdb_store::register::RegisterStore::new(spaces.registers),
                     incidents: Arc::clone(&incidents),
                     terminals: None,
                     objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement)),

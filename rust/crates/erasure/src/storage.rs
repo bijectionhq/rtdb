@@ -16,7 +16,6 @@ use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
-use rtdb_log::terminal_register::Registers;
 use rtdb_store::{register::Db, fork_upload::staging::ForkStaging};
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
@@ -74,7 +73,7 @@ pub struct ErasureStorage {
     options: ErasureOptions,
     families: KeyHomeLineageSecrets,
     units: UnitStore,
-    reclaim_registers: Registers,
+    reclaim_registers: rtdb_store::register::RegisterStore,
     masking_marks: Option<MaskingMarks>,
     retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
     pending_retirements: Arc<PendingRetirements>,
@@ -107,7 +106,7 @@ impl ErasureStorage {
         options: ErasureOptions,
         families: KeyHomeLineageSecrets,
         units: UnitStore,
-        reclaim_registers: Registers,
+        reclaim_registers: rtdb_store::register::RegisterStore,
         incidents: Arc<dyn IncidentSink>,
         parked_floor: Arc<dyn ParkedFloorReader>,
         object_retirement: ObjectRetirement,
@@ -337,7 +336,7 @@ impl ErasureStorage {
     }
 
     pub fn fork_staging(&self, database: Db) -> Result<ForkStaging> {
-        ForkStaging::new(self.reclaim_registers.objects(), self.domain.as_str(), database)
+        ForkStaging::new(&self.reclaim_registers, self.domain.as_str(), database)
     }
 
     pub async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {

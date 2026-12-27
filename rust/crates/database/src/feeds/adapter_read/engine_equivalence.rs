@@ -156,7 +156,7 @@ impl<R> InMemoryHostedHarness<R> {
         ).unwrap();
         keepers.set_time(1);
         let marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(), units.keys().clock().clone(),
+            rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(), units.keys().clock().clone(),
         );
         let storage = DatabaseOpener::new(OpenerParts {
             replication: rtdb_log::physical::Replication::Standard,

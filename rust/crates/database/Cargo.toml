@@ -33,6 +33,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-store.workspace = true
 rtdb-query.workspace = true
 rtdb-buggify.workspace = true
 rtdb-attachment.workspace = true

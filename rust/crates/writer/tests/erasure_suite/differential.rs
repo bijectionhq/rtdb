@@ -94,10 +94,10 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         ByReachability::new(retirement),
         objects,
         &units,
-        rtdb_log::terminal_register::Registers::new(spaces.registers),
+        rtdb_store::register::RegisterStore::new(spaces.registers),
     ));
     let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-        rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
+        rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
     );
     let storage = DatabaseOpener::new(OpenerParts {
         replication: logkeeper_contract::Replication::Standard,

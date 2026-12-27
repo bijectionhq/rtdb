@@ -35,12 +35,12 @@ pub struct HostedCell {
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
     /// Where the domain keeps its masking marks.
-    marks: rtdb_log::terminal_register::Registers,
+    marks: rtdb_store::register::RegisterStore,
 }
 
 /// Marks an erase of `db` at `at` that its ledger in `domain` does not hold, as if the entry had been lost.
-pub async fn lose_erase_entry(registers: &rtdb_log::terminal_register::Registers, domain: &str, db: Uuid, at: u64) {
-    let marks = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects());
+pub async fn lose_erase_entry(registers: &rtdb_store::register::RegisterStore, domain: &str, db: Uuid, at: u64) {
+    let marks = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(&registers);
     marks.open_masking_mark(domain, rtdb_store::register::Db(db)).await.unwrap();
     marks.advance_masking_mark(domain, rtdb_store::register::Db(db), at, None, 1).await.unwrap();
 }
@@ -62,12 +62,12 @@ impl HostedCell {
         self
     }
 
-    pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_log::terminal_register::Registers) -> Self {
+    pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_store::register::RegisterStore) -> Self {
         Self::open(clock, Some(registers), None)
     }
 
     fn open(
-        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<rtdb_log::terminal_register::Registers>,
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Option<rtdb_store::register::RegisterStore>,
         simulated: Option<&rtdb_effects::Effects>,
     ) -> Self {
         let effects = simulated.cloned().unwrap_or_else(rtdb_effects::system::effects);
@@ -111,13 +111,13 @@ impl HostedCell {
                 units: units.clone(),
                 keys: keys.clone(),
                 options: rtdb_collection::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: registers.unwrap_or_else(|| rtdb_log::terminal_register::Registers::new(spaces.registers)),
+                registers: registers.unwrap_or_else(|| rtdb_store::register::RegisterStore::new(spaces.registers)),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
             },
         ));
-        let marks = rtdb_log::terminal_register::Registers::in_memory();
+        let marks = rtdb_store::register::RegisterStore::in_memory();
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             marks.clone(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),

@@ -499,7 +499,7 @@ impl HeadAccess {
             Ok(named) => named,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let terminal = self.registers.directory().shared().terminals().terminal(&self.cell, db).await?;
+        let terminal = rtdb_log::terminal_register::TerminalRegisters::new(self.registers.directory().shared()).terminal(&self.cell, db).await?;
         let has_replay = terminal.as_ref().is_some_and(|terminal| terminal.value.record.replay().is_some());
         if let Some(terminal) = terminal
             && head_access_step::sealed_binding_uses_terminal(true, has_replay)

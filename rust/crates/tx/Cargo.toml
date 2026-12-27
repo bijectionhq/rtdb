@@ -60,6 +60,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-store.workspace = true
 tokio.workspace = true
 rtdb-effects.workspace = true
 logkeeper-contract.workspace = true

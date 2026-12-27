@@ -606,7 +606,7 @@ mod tests {
         let index = rtdb_row_deadlines::RowDeadlineIndex::new(registers.deadlines(), &memory, "cell", db);
         let timer = index.written_names().await.unwrap().timer(&deadline);
         registers.fired_dues().record(&pool, &FiredDue { db, timer }).await.unwrap();
-        let store = registers.directory().shared().objects();
+        let store = registers.directory().shared();
         let keys = store.list("", None, 64).await.unwrap().into_items();
         assert!(keys.len() >= 2);
         for key in keys {

@@ -2026,10 +2026,10 @@ const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_00
 
 async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
-) -> (rtdb_log::PoolLog, rtdb_log::terminal_register::Registers, rtdb_store::register::Cell, logkeeper_contract::Versioned<logkeeper_contract::Head>) {
+) -> (rtdb_log::PoolLog, rtdb_store::register::RegisterStore, rtdb_store::register::Cell, logkeeper_contract::Versioned<logkeeper_contract::Head>) {
     use logkeeper_contract::{Ending, Next};
     use rtdb_value::coord::TerminalCut;
-    use rtdb_log::{ended::LogEnded, terminal_register::{Registers, ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
+    use rtdb_log::{ended::LogEnded, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
     use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
 
     let scope = super::cell_logs::CellLogs::scope();
@@ -2044,18 +2044,18 @@ async fn retained_end(
     };
     let end = Next::End(Ending::Closed { expected_end: through, memo: decision.memo().unwrap().encode().into_bytes() });
     let ended = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), parked.version, end)).await.unwrap().into_head();
-    let registers = Registers::in_memory();
+    let registers = rtdb_store::register::RegisterStore::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
     let key = TerminalRegisters::terminal_key(&cell_name, Db(db)).unwrap();
     let sealed = ScopedTerminalRecord {
         pool: Pool::new(scope.pool.name.as_str()), name: "orders".to_owned(), record: TerminalRecord::Sealed(decision.clone()), retain_until: Some(until),
     };
-    let CasOutcome::Applied(tag) = cas_at(registers.objects(), rtdb_store::register::Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
+    let CasOutcome::Applied(tag) = cas_at(&registers, rtdb_store::register::Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
         panic!("the terminal record fixture must be vacant");
     };
     assert!(LogEnded::read(&registers, &cell_name, db, &ended).await.is_err());
     let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed };
-    assert!(matches!(cas_at(registers.objects(), rtdb_store::register::Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(&registers, rtdb_store::register::Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
     (pool, registers, cell_name, ended)
 }
 
@@ -4149,7 +4149,7 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "erased")).await.unwrap();
     let marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-        rtdb_log::terminal_register::Registers::new(cell.marks_space()),
+        rtdb_store::register::RegisterStore::new(cell.marks_space()),
         "test".to_owned(),
         cell.lease.clone(),
     );

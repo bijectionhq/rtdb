@@ -101,7 +101,7 @@ struct CellTerminalRetentionReader {
 #[async_trait::async_trait]
 impl rtdb_collection::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
-        Ok(self.registers.directory().shared().terminals().terminal(&self.cell, rtdb_store::register::Db(database)).await?
+        Ok(rtdb_log::terminal_register::TerminalRegisters::new(self.registers.directory().shared()).terminal(&self.cell, rtdb_store::register::Db(database)).await?
             .is_some_and(|kept| kept.value.retain_until.is_some()
                 && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
     }

@@ -268,7 +268,6 @@ impl<'a> CarriedErases<'a> {
 #[cfg(test)]
 mod tests {
     use rtdb_dr_recovery::family_head::recovery::family_state::FamilyEraseEffect;
-    use rtdb_log::terminal_register::Registers;
 
     use super::*;
 
@@ -346,8 +345,8 @@ mod tests {
     #[test]
     fn the_first_record_of_an_erase_stays() {
         crate::run(async {
-            let registers = Registers::in_memory();
-            let erases = CarriedErases::new(registers.objects(), "domain");
+            let registers = rtdb_store::register::RegisterStore::in_memory();
+            let erases = CarriedErases::new(&registers, "domain");
             assert_eq!(erases.read(ISSUER, 3).await.unwrap(), None);
             erases.record(ISSUER, &carried(3)).await.unwrap();
             erases.record(ISSUER, &carried(3)).await.unwrap();
