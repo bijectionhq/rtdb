@@ -16,6 +16,8 @@ mod burst_stage;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_budget;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod intake_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_span;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_step;
@@ -161,14 +163,15 @@ impl Turn<'_> {
 /// Both branches can require reads, while applying either is still one transaction.
 fn mutations(request: &GuardedWrite) -> u64 {
     if let Some((_, submit)) = request.adapter_submit() {
-        return submit.decision_records().max(1) as u64;
+        return intake_step::mutation_cost(submit.decision_records());
     }
     use rtdb_tx::transact::RowEffect;
-    request.then.rows.iter().chain(&request.otherwise.rows).map(|effect| match effect {
+    let records = request.then.rows.iter().chain(&request.otherwise.rows).map(|effect| match effect {
         RowEffect::Put { rows, .. } => rows.len(),
         RowEffect::Delete { ids, .. } | RowEffect::Erase { ids, .. } => ids.len(),
         RowEffect::DeletePlaced { rows, .. } | RowEffect::ErasePlaced { rows, .. } => rows.len(),
-    }).fold(0usize, usize::saturating_add).max(1) as u64
+    }).fold(0usize, usize::saturating_add);
+    intake_step::mutation_cost(records)
 }
 
 impl Work {
@@ -274,11 +277,11 @@ async fn drive(
     let capacity = database.write_view().burst_capacity();
     let clock = database.monotonic();
     let deciding = clock.now();
-    let depth = pipeline_depth.max(1);
+    let depth = intake_step::nonempty_window(pipeline_depth);
     // A request sent to side refresh may own no unpublished reservation yet.
     // Bind the entire resident population, including those requests, to the
     // opening byte window. Only successful publication renews a resident slot.
-    let resident = decision_window(database, capacity).max(1);
+    let resident = intake_step::nonempty_window(decision_window(database, capacity));
     let mut intake = turn.intake(resident, depth);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
@@ -306,7 +309,7 @@ async fn drive(
                 .is_none_or(|capacity| capacity.can_dispatch(flight.len(), flight_bytes(&flight)))
         {
             // A record the decision stage appended on its own moved the log past the authority kept from the last landing.
-            if flight.is_empty() && unclaimed.is_empty()
+            if intake_step::append_idle(!flight.is_empty(), !unclaimed.is_empty())
                 && let (Some(authority), Some(front)) = (stage.authority(), staged.front())
                 && authority.next != front.write.at
             {
@@ -362,7 +365,7 @@ async fn drive(
                     }
                 }
             };
-            if batch.row_deadlines.is_some() && !flight.is_empty() {
+            if intake_step::deadline_must_wait(batch.row_deadlines.is_some(), !flight.is_empty()) {
                 unclaimed.push_front((waiters, batch));
                 break;
             }
@@ -427,7 +430,9 @@ async fn drive(
                 abort_burst(database, status, &mut staged, &mut joined, &mut flight, &mut unclaimed, &mut side, Vec::new(), waiters, error, time, clock.as_ref()).await;
                 return;
             }
-            if !stage.is_preparing() && unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
+            if intake_step::burst_drained(
+                stage.is_preparing(), !unclaimed.is_empty(), !staged.is_empty(), !side.is_empty(),
+            ) {
                 joined.release(database).await;
                 joined.withdraw_held();
                 return;
@@ -446,7 +451,9 @@ async fn drive(
                 continue;
             }
         }
-        let limit = if stage.allows_intake() && pending.is_none() && barrier.is_none() && side.held.is_empty()
+        let limit = if intake_step::intake_open(
+            stage.allows_intake(), pending.is_some(), barrier.is_some(), !side.held.is_empty(),
+        )
             && !turn.yield_due(database) && !GroupBudget::open(database, &staged).full() && database.takes_group()
         {
             decision_window(database, intake.limit(admitted))
@@ -586,7 +593,7 @@ async fn drive(
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
             publish_us = clock.now().duration_since(publishing).as_secs_f64() * 1_000_000.0);
         FrontierEvent::Applied(writer_epoch.epoch).report(database, submitted(&flight));
-        if flight.is_empty() && unclaimed.is_empty() {
+        if intake_step::append_idle(!flight.is_empty(), !unclaimed.is_empty()) {
             // Nothing of this authority's is in flight: refresh against the published head and keep the interests.
             if let Some(auth) = stage.authority_mut() && auth.refresh_published(database.write_view()).is_err() {
                 stage.clear_to_idle();
@@ -987,7 +994,7 @@ fn fill(
     side: &SideRefresh,
     budget: &mut GroupBudget,
 ) {
-    while queued.len() < limit && !budget.full() && barrier.is_none() && !side.has_priority() {
+    while intake_step::can_fill(queued.len(), limit, budget.full(), barrier.is_some(), side.has_priority()) {
         match input.try_recv() {
             Ok(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
                 *barrier = Some(Submission::Write(work));
@@ -1101,8 +1108,10 @@ pub(super) async fn stage_batch(
 }
 
 fn can_bypass(work: &Work) -> bool {
-    work.preparation != Preparation::Pinned && work.request.publication_live_until().is_none()
-        && work.request.fence_read_count().is_none() && work.batchable()
+    let individual = intake_step::requires_individual(
+        work.request.publication_live_until().is_some(), work.request.fence_read_count().is_some(),
+    );
+    intake_step::bypasses_refresh(work.preparation == Preparation::Pinned, individual, work.batchable())
 }
 
 fn without_witness(mut work: Work) -> Work {
@@ -1142,7 +1151,9 @@ impl SideRefresh {
     }
 
     fn has_priority(&self) -> bool {
-        !self.held.is_empty() || self.active.as_ref().is_some_and(|job| !job.batches.is_empty())
+        intake_step::refresh_priority(
+            !self.held.is_empty(), self.active.as_ref().is_some_and(|job| !job.batches.is_empty()),
+        )
     }
 
     fn enqueue(&mut self, database: &WriterCore, deferred: Deferred) {
@@ -1171,7 +1182,7 @@ impl SideRefresh {
     }
 
     fn start_pending(&mut self, database: &WriterCore) {
-        if self.active.is_some() || self.pending.is_empty() { return; }
+        if !intake_step::start_refresh(self.active.is_some(), !self.pending.is_empty()) { return; }
         let deferred = std::mem::take(&mut self.pending);
         let snapshot = database.seat.phase.serving().and_then(|writer| writer.pipeline.decision_snapshot().ok());
         let Some(snapshot) = snapshot else {
@@ -1272,7 +1283,9 @@ async fn stage_distinct_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, mut queued: Vec<Work>,
     deferred: &mut Deferred,
 ) {
-    if queued.iter().any(|work| work.request.publication_live_until().is_some() || work.request.fence_read_count().is_some()) {
+    if queued.iter().any(|work| intake_step::requires_individual(
+        work.request.publication_live_until().is_some(), work.request.fence_read_count().is_some(),
+    )) {
         Box::pin(stage_distinct_batch_individual(database, staged, joined, queued)).await;
         return;
     }

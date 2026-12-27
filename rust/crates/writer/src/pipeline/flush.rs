@@ -75,6 +75,8 @@ mod flush_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod idle_root;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod root_basis;
@@ -531,7 +533,8 @@ impl ResidualSweep {
         let drop_limit = self.basis.limit(database.drop_limit()?);
         let same_head_version = observed.head.version == self.auth.head_version();
         let same_drop_limit = self.auth.drop_limit() == drop_limit;
-        let same_register = same_head_version && same_drop_limit && records.read_root_register(db).await? == self.register;
+        let same_register = publication_step::check_register(same_head_version, same_drop_limit)
+            && records.read_root_register(db).await? == self.register;
         // A changed scope ends this pass. An unreadable root in the same scope
         // is a failed observation and keeps its refusal.
         let checkpoint_verified = if same_register {
@@ -703,7 +706,9 @@ impl RetentionPlan {
         &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, log: &rtdb_log::DatabaseLog, floor: &RestorableFloor,
         in_force: &RestorableFloor,
     ) -> Result<Option<DeadlineTrim>> {
-        let retained = Version(floor.position.max(in_force.position)).min(self.loss_start.unwrap_or(Version(0)));
+        let retained = Version(publication_step::retained_cut(
+            floor.position, in_force.position, self.loss_start.map(|start| start.0),
+        ));
         let Some(index) = index.filter(|_| plan_step::needs_deadline_trim(true, retained.0, false)) else { return Ok(None) };
         let annex = log.read_annex(&self.observed).await.map_err(rtdb_log::log_error)?;
         if !plan_step::needs_deadline_trim(true, retained.0, annex.has_pending_row_deadline_append()) { return Ok(None); }
@@ -862,7 +867,7 @@ impl CutUpload {
         let frozen = self.frozen.map(|rows| {
             rows.masking_erased(&self.meta.source_erasures(&self.erased), &self.memory)
         }).transpose()?;
-        let publications = match frozen.filter(|frozen| !frozen.is_empty() || !frozen.batches().is_empty()) {
+        let publications = match frozen.filter(|frozen| plan_step::has_live_work(frozen.is_empty(), frozen.batches().is_empty())) {
             None => Vec::new(),
             Some(frozen) => {
                 let tx_through = frozen.hi().version()
@@ -1074,9 +1079,10 @@ struct PublicationPredecessor {
 
 impl PublicationPredecessor {
     fn matches(&self, head: &HeadState, through: Lsn, at: Version) -> bool {
-        self.through == through && self.at == at
-            && self.meta.ptr_eq(&Arc::downgrade(&head.meta))
-            && self.catalog.ptr_eq(&Arc::downgrade(head.catalog()))
+        publication_step::same_predecessor(through.0, at.0, self.through.0, self.at.0)
+            && turn_step::is_scanned_head(
+                self.meta.ptr_eq(&Arc::downgrade(&head.meta)), self.catalog.ptr_eq(&Arc::downgrade(head.catalog())),
+            )
     }
 }
 
@@ -1219,7 +1225,7 @@ impl PreparedPublication {
         let moved = || Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
             "The publication needs preparation at the new ordered prefix");
         if self.epoch.epoch != epoch.epoch { return Err(no_writer()); }
-        if !exact && matches!(self.dependency, PublicationDependency::OrderedSections) {
+        if publication_step::must_reprepare(exact, matches!(self.dependency, PublicationDependency::OrderedSections)) {
             return Err(moved());
         }
         let catalog = head.catalog();
@@ -1311,7 +1317,9 @@ impl FlushWriter<'_> {
         self.database.flush_read().require_settled_root(epoch)?;
         let state = self.database.require_prefix()?;
         let basis = &pages.basis;
-        if state.head != basis.through || !Arc::ptr_eq(&state.transactions.head().meta, &basis.meta)
+        if !publication_step::job_head_matches(
+            state.head.0, basis.through.0, Arc::ptr_eq(&state.transactions.head().meta, &basis.meta),
+        )
             || !basis.matches(state)? || !self.catalog_due(epoch)?
             || !self.root_erasure_current(Some(&basis.erase)).await?
         {
@@ -3004,7 +3012,7 @@ async fn boundary_checkpoint(
     let (continuing, _) = stand.segment_holding(first).ok_or_else(missing)?;
     let id = match &continuing.genesis.predecessor {
         logkeeper_contract::Predecessor::Segment { id, end: sealed, .. }
-            if continuing.genesis.base == first && *sealed == end => *id,
+            if publication_step::boundary_matches(continuing.genesis.base.0, first.0, sealed.0, end.0) => *id,
         _ => return Err(missing()),
     };
     let sealed = match stand.tail.iter().find(|segment| segment.id == id) {

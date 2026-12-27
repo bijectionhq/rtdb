@@ -139305,6 +139305,12 @@
         "rtdb_writer::pipeline::flush::plan_step::sweep_result": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
         "rtdb_writer::pipeline::flush::plan_step::sweep_scope_valid": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
         "rtdb_writer::pipeline::flush::plan_step::sweep_seat_valid": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+        "rtdb_writer::pipeline::flush::publication_step::boundary_matches": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+        "rtdb_writer::pipeline::flush::publication_step::check_register": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+        "rtdb_writer::pipeline::flush::publication_step::job_head_matches": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+        "rtdb_writer::pipeline::flush::publication_step::must_reprepare": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+        "rtdb_writer::pipeline::flush::publication_step::retained_cut": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+        "rtdb_writer::pipeline::flush::publication_step::same_predecessor": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
         "rtdb_writer::pipeline::flush::root_basis::answers_for": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
         "rtdb_writer::pipeline::flush::root_basis::certifies_cut": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
         "rtdb_writer::pipeline::flush::root_basis::chain_start": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
@@ -139713,6 +139719,17 @@
         "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::smaller_part": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::window_check": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::complete_attempt": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::erase_room": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::installed_tail": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::needs_read_task": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::needs_staged_versions": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::oversized_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::rebase_locally": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::repair_charge": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::stop_at_pinned": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::append_records": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::applied_plainly": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -139989,6 +140006,17 @@
         "rtdb_writer::pipeline::writer::submission::group_budget::Intake::over": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
         "rtdb_writer::pipeline::writer::submission::group_budget::Intake::publish": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
         "rtdb_writer::pipeline::writer::submission::group_budget::estimate_bytes": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::append_idle": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::burst_drained": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::bypasses_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::can_fill": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::deadline_must_wait": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::intake_open": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::mutation_cost": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::nonempty_window": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::refresh_priority": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::requires_individual": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+        "rtdb_writer::pipeline::writer::submission::intake_step::start_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
         "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::covers": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
         "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::untouched": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::abort_needs_abandon": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
@@ -144213,12 +144241,55 @@
           "replace": "else if !holds_rows { AnchoredRows::Retain }",
           "defect": "Serve an acknowledged decision without its rows."
         },
+        "writer_append_idle_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::append_idle",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !in_flight && !unclaimed\n}",
+          "replace": "    !in_flight\n}"
+        },
+        "writer_batch_take_grant": {
+          "function": "rtdb_writer::pipeline::sequencer::Batch::take_grant",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "        Some((grant, key))\n    }",
+          "replace": "        None\n    }",
+          "defect": "Consume a nonempty grant without yielding its transaction key."
+        },
         "writer_below_certificate_cut": {
           "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::below_certificate_cut",
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
           "find": "    version < cut || version < floor\n}",
           "replace": "    version < cut\n}",
           "defect": "Use a certificate below the retained history floor."
+        },
+        "writer_boundary_matches_wrong_result": {
+          "function": "rtdb_writer::pipeline::flush::publication_step::boundary_matches",
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    base == first && sealed == end\n}",
+          "replace": "    base == first\n}"
+        },
+        "writer_burst_drained_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::burst_drained",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !(preparing || unclaimed || staged || refresh)\n}",
+          "replace": "    !(preparing || unclaimed || staged)\n}"
+        },
+        "writer_bypasses_refresh_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::bypasses_refresh",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !pinned && !individual && batchable\n}",
+          "replace": "    !individual && batchable\n}"
+        },
+        "writer_can_fill_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::can_fill",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    queued < limit && !full && !barrier && !priority\n}",
+          "replace": "    queued <= limit && !full && !barrier && !priority\n}"
+        },
+        "writer_check_register_wrong_result": {
+          "function": "rtdb_writer::pipeline::flush::publication_step::check_register",
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    same_head && same_limit\n}",
+          "replace": "    same_head\n}"
         },
         "writer_check_seal": {
           "function": "rtdb_writer::pipeline::adapter_submit::submit_step::check_seal",
@@ -144227,6 +144298,12 @@
           "replace": "if quorum && !replayed && evidence.is_none() {",
           "defect": "Permit replay without the requested quorum evidence."
         },
+        "writer_complete_attempt_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::complete_attempt",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    !replayed && !suspended\n}",
+          "replace": "    !replayed\n}"
+        },
         "writer_current_conflict": {
           "function": "rtdb_writer::pipeline::turns::turns_step::current_conflict",
           "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
@@ -144234,12 +144311,24 @@
           "replace": "    named == current\n}",
           "defect": "Redeem a conflict whose predecessor predates a restore."
         },
+        "writer_deadline_must_wait_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::deadline_must_wait",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    deadlines && in_flight\n}",
+          "replace": "    deadlines || in_flight\n}"
+        },
         "writer_durable_publication": {
           "function": "rtdb_writer::pipeline::writer::append::append_step::durable_publication",
           "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
           "find": "    forward && covers_witness\n}",
           "replace": "    forward\n}",
           "defect": "Let a publication lose the retry-expiry witness."
+        },
+        "writer_erase_room_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::erase_room",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if removals > usize::MAX - closing { usize::MAX } else { closing + removals }\n}",
+          "replace": "    if removals > usize::MAX - closing { closing } else { closing + removals }\n}"
         },
         "writer_fenced_at_root": {
           "function": "rtdb_writer::pipeline::park::park_step::fenced_at_root",
@@ -144269,12 +144358,30 @@
           "replace": "if !empty { GroupFailure::First(error) }",
           "defect": "Report an unsent final group as though no prior append landed."
         },
+        "writer_installed_tail_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::installed_tail",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if installed == 0 { None } else { Some(installed - 1) }\n}",
+          "replace": "    if installed == 0 { None } else { Some(installed) }\n}"
+        },
+        "writer_intake_open_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::intake_open",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    allows && !pending && !barrier && !held\n}",
+          "replace": "    allows && !pending && !barrier\n}"
+        },
         "writer_interest_ended": {
           "function": "rtdb_writer::pipeline::pipeline_step::interest_ended",
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
           "find": "    all_taken || ended\n}",
           "replace": "    ended\n}",
           "defect": "Keep a fully erased row when the clock alone would retain it."
+        },
+        "writer_job_head_matches_wrong_result": {
+          "function": "rtdb_writer::pipeline::flush::publication_step::job_head_matches",
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    head == through && same_meta\n}",
+          "replace": "    head == through\n}"
         },
         "writer_joins_vote_path": {
           "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w41_step::joins_vote_path",
@@ -144290,12 +144397,48 @@
           "replace": "if last <= through && count < limit",
           "defect": "Request a further link after reaching the vote."
         },
+        "writer_must_reprepare_wrong_result": {
+          "function": "rtdb_writer::pipeline::flush::publication_step::must_reprepare",
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    !exact && ordered\n}",
+          "replace": "    !exact\n}"
+        },
+        "writer_mutation_cost_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::mutation_cost",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    if records == 0 { 1 } else { records as u64 }\n}",
+          "replace": "    records as u64\n}"
+        },
+        "writer_needs_read_task_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::needs_read_task",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    missing || replay\n}",
+          "replace": "    missing && replay\n}"
+        },
         "writer_needs_sealed_read": {
           "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::needs_sealed_read",
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
           "find": "    !restore_only && same_segment\n}",
           "replace": "    same_segment\n}",
           "defect": "Request a sealed read on a restore-only segment."
+        },
+        "writer_needs_staged_versions_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::needs_staged_versions",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    index != 0 && checks_versions\n}",
+          "replace": "    checks_versions\n}"
+        },
+        "writer_nonempty_window_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::nonempty_window",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    if slots < 1 { 1 } else { slots }\n}",
+          "replace": "    slots\n}"
+        },
+        "writer_oversized_copies_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::oversized_copies",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    record_too_large || reads_too_long\n}",
+          "replace": "    record_too_large\n}"
         },
         "writer_page_limit": {
           "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w41_step::page_limit",
@@ -144317,6 +144460,13 @@
           "find": "pub(super) fn allows_append_witness(force_stamped: bool, batchable: bool, open_time: bool, needs_round: bool) -> bool {\n    !force_stamped && batchable && open_time && !needs_round\n}",
           "replace": "pub(super) fn allows_append_witness(force_stamped: bool, batchable: bool, open_time: bool, needs_round: bool) -> bool {\n    let _ = force_stamped;\n    batchable && open_time && !needs_round\n}"
         },
+        "writer_provisional_fits": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::provisional_fits",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    assigned && inside\n}",
+          "replace": "    assigned || inside\n}",
+          "defect": "Accept a provisional grant outside its requested window."
+        },
         "writer_puncture_covered": {
           "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::puncture_covered",
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
@@ -144331,11 +144481,30 @@
           "replace": "    segment && start\n}",
           "defect": "Accept a gap in a page whose keys would be punctured."
         },
+        "writer_rebase_locally_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::rebase_locally",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    !same_cut && !needs_task\n}",
+          "replace": "    !same_cut\n}"
+        },
         "writer_recovery_cursor_after_drops_increment": {
           "function": "rtdb_writer::pipeline::writer::recovery::cursor::after",
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "find": "let next = head.checked_add(decided - current)?.checked_add(1)?;",
           "replace": "let next = head.checked_add(decided - current)?;"
+        },
+        "writer_refresh_priority_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::refresh_priority",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    held || active_batches\n}",
+          "replace": "    active_batches\n}"
+        },
+        "writer_refusal_action": {
+          "function": "rtdb_writer::pipeline::writer::park_step::refusal_action",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if waits { RefusalAction::Wait }",
+          "replace": "if waits { RefusalAction::Answer }",
+          "defect": "Answer a temporary refusal before its predecessor advances."
         },
         "writer_releases_a_replay_without_receipt_evidence": {
           "function": "rtdb_writer::pipeline::writer::stages::answer::Answer::unappended",
@@ -144348,6 +144517,44 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
           "find": "origin.version.0 <= self.cut.version.0",
           "replace": "true"
+        },
+        "writer_repair_charge_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::repair_charge",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if bytes > charged { bytes } else { charged }\n}",
+          "replace": "    charged\n}"
+        },
+        "writer_requires_individual_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::requires_individual",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    publication || fence\n}",
+          "replace": "    publication && fence\n}"
+        },
+        "writer_reservation_expired": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::reservation_expired",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    match lapse { Some(end) => at >= end, None => false }\n}",
+          "replace": "    match lapse { Some(end) => at > end, None => false }\n}",
+          "defect": "Permit a candidate exactly at its reservation lapse."
+        },
+        "writer_retained_cut_wrong_result": {
+          "function": "rtdb_writer::pipeline::flush::publication_step::retained_cut",
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    let floor = if proposed > current { proposed } else { current };\n    match loss {\n        Some(cap) => if cap < floor { cap } else { floor },\n        None => 0,\n    }\n}",
+          "replace": "    let floor = if proposed > current { proposed } else { current };\n    match loss {\n        Some(cap) => if cap < floor { cap } else { floor },\n        None => floor,\n    }\n}"
+        },
+        "writer_reusable_epoch": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    match cached { None => true, Some(epoch) => epoch == current }\n}",
+          "replace": "    match cached { None => true, Some(epoch) => epoch != current }\n}",
+          "defect": "Accept the cached sample across a change of writer epoch."
+        },
+        "writer_same_predecessor_wrong_result": {
+          "function": "rtdb_writer::pipeline::flush::publication_step::same_predecessor",
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    through == expected_through && at == expected_at\n}",
+          "replace": "    through == expected_through\n}"
         },
         "writer_same_table_cut": {
           "function": "rtdb_writer::pipeline::flush::plan_step::same_table_cut",
@@ -144382,6 +144589,18 @@
           "find": "if held.holds(group.database(), group.epoch(), group.through()) { Some(OwnedNow { group: *group }) } else { None }",
           "replace": "{ let _ = held; Some(OwnedNow { group: *group }) }"
         },
+        "writer_start_refresh_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::submission::intake_step::start_refresh",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !active && pending\n}",
+          "replace": "    pending\n}"
+        },
+        "writer_stop_at_pinned_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::stop_at_pinned",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    missed && pinned\n}",
+          "replace": "    pinned\n}"
+        },
         "writer_sweep_result": {
           "function": "rtdb_writer::pipeline::flush::plan_step::sweep_result",
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
@@ -144389,46 +144608,23 @@
           "replace": "(Some(error), _) => Err(error),",
           "defect": "Fail a successful sweep because of an earlier journal error."
         },
+        "writer_wait_for_copies_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    !too_large && reserve_lent\n}",
+          "replace": "    reserve_lent\n}"
+        },
         "writer_waits_for_an_applied_cut": {
           "function": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::awaits",
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
           "find": "cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0",
           "replace": "cut.database.same(self.cut.database) && self.cut.version.0 <= cut.version.0"
         },
-        "writer_refusal_action": {
-          "function": "rtdb_writer::pipeline::writer::park_step::refusal_action",
-          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
-          "find": "if waits { RefusalAction::Wait }",
-          "replace": "if waits { RefusalAction::Answer }",
-          "defect": "Answer a temporary refusal before its predecessor advances."
-        },
-        "writer_batch_take_grant": {
-          "function": "rtdb_writer::pipeline::sequencer::Batch::take_grant",
-          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "        Some((grant, key))\n    }",
-          "replace": "        None\n    }",
-          "defect": "Consume a nonempty grant without yielding its transaction key."
-        },
-        "writer_reusable_epoch": {
-          "function": "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "find": "    match cached { None => true, Some(epoch) => epoch == current }\n}",
-          "replace": "    match cached { None => true, Some(epoch) => epoch != current }\n}",
-          "defect": "Accept the cached sample across a change of writer epoch."
-        },
-        "writer_provisional_fits": {
-          "function": "rtdb_writer::pipeline::writer::decisions::member_step::provisional_fits",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "find": "    assigned && inside\n}",
-          "replace": "    assigned || inside\n}",
-          "defect": "Accept a provisional grant outside its requested window."
-        },
-        "writer_reservation_expired": {
-          "function": "rtdb_writer::pipeline::writer::decisions::member_step::reservation_expired",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
-          "find": "    match lapse { Some(end) => at >= end, None => false }\n}",
-          "replace": "    match lapse { Some(end) => at > end, None => false }\n}",
-          "defect": "Permit a candidate exactly at its reservation lapse."
+        "writer_wave_capacity_wrong_result": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if room < requests { room } else { requests }\n}",
+          "replace": "    requests\n}"
         }
       }
     },

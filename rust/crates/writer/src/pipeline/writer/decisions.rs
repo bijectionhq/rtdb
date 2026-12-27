@@ -18,6 +18,8 @@ mod decisions_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decisions_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resolution_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
@@ -130,9 +132,9 @@ impl DecisionInput<'_> {
                 namespace,
                 self.request.anchor,
             );
-            prepared.mark.generation != generation
-                || prepared.durable.cut() != durable.cut()
-                || !prepared.durable.contains(&key)
+            !decisions_w30_step::shares_basis(
+                prepared.mark.generation == generation, prepared.durable.cut() == durable.cut(),
+            ) || !prepared.durable.contains(&key)
         })
     }
 }
@@ -522,10 +524,11 @@ impl Writes<'_> {
         refused: Anomaly,
         started: logkeeper_effects::Tick,
     ) -> Result<()> {
-        let too_large = refused.code == rtdb_log::errors::RECORD_TOO_LARGE
-            || refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG;
+        let too_large = resolution_step::oversized_copies(
+            refused.code == rtdb_log::errors::RECORD_TOO_LARGE, refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG,
+        );
         let reserve_lent = refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT;
-        let waited = if !too_large && reserve_lent { self.database.waits_for_reserve(started).await } else { false };
+        let waited = if resolution_step::wait_for_copies(too_large, reserve_lent) { self.database.waits_for_reserve(started).await } else { false };
         match decision_step::held_copies_retry_action(too_large, reserve_lent, waited) {
             decision_step::HeldCopiesRetryAction::WaitAndRetry => Ok(()),
             decision_step::HeldCopiesRetryAction::ShrinkBatch => {
@@ -817,13 +820,13 @@ impl Writes<'_> {
         let mut deferred_drops: Vec<Prefetched> = Vec::new();
         let mut remaining = requests.into_iter();
         while !remaining.as_slice().is_empty() {
-            if !missed && let Ok(family_mask_read) = &closure && remaining.len() >= 4 {
+            if !missed && let Ok(family_mask_read) = &closure && decisions_w29_step::wave_repays(remaining.len()) {
                 let installed = Box::pin(self.try_parallel_adapter_wave(
                     remaining.as_mut_slice(), &mut decisions, &mut deferred_drops, &mut clock,
                     features, family_mask_read,
                 )).await;
-                if installed > 0 {
-                    remaining.nth(installed - 1);
+                if let Some(last) = resolution_step::installed_tail(installed) {
+                    remaining.nth(last);
                     continue;
                 }
             }
@@ -842,7 +845,7 @@ impl Writes<'_> {
             }
             let DecisionInput { append_witness, request, prefetched, order, premises, preparation, claims } = input;
             let mut repair = None;
-            if missed && preparation == Preparation::Pinned {
+            if resolution_step::stop_at_pinned(missed, preparation == Preparation::Pinned) {
                 break;
             }
             let decision = async {
@@ -1000,12 +1003,12 @@ impl Writes<'_> {
 
         let mut wave_identities = BTreeSet::new();
         let mut wave_footprints = rtdb_fold_persisted::persisted::FootprintIndex::default();
-        let mut candidates: Vec<WaveCandidate> = Vec::with_capacity(requests.len().min(room));
+        let mut candidates: Vec<WaveCandidate> = Vec::with_capacity(resolution_step::wave_capacity(requests.len(), room));
 
         for (index, input) in requests.iter().enumerate() {
             // The wave validates every candidate against one predecessor. A later
             // check of the versions must see what the preceding members have staged.
-            if index != 0 && input.premises.versions.is_some() { break; }
+            if resolution_step::needs_staged_versions(index, input.premises.versions.is_some()) { break; }
             if !decisions_w29_step::wave_takes(candidates.len(), room, eligible(input)) { break; }
             let request = input.request;
             let Some(prepared) = input.prefetched.as_ref() else { break; };
@@ -1261,7 +1264,7 @@ fn build_repair(
     };
     // Never carry unpublished-write credit into the preparation task.
     let mut admission = Admission::read(memory).ok()?;
-    admission.charge(charge.charged().max(reads.bytes() as u64)).ok()?;
+    admission.charge(resolution_step::repair_charge(charge.charged(), reads.bytes() as u64)).ok()?;
     Some(Repair { mark, reads, missing, admission })
 }
 
@@ -1379,10 +1382,11 @@ async fn resolve_reads(
     let mut replay: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>> = None;
     loop {
         let deadlines = pipeline.deadline_reader();
-        if reads.cut() != cut && missing.is_empty() && replay.is_none() {
+        let needs_task = resolution_step::needs_read_task(!missing.is_empty(), replay.is_some());
+        if resolution_step::rebase_locally(reads.cut() == cut, needs_task) {
             reads = reads.rebase(cut, ReadSet::empty(cut))?;
         }
-        if !missing.is_empty() || replay.is_some()
+        if needs_task
             || deadlines.as_ref().map(|reader| reader.needed(&head, &reads)).transpose()?.unwrap_or(false)
         {
             if preparation != Preparation::Pinned {
@@ -1791,7 +1795,7 @@ impl WriterCore {
         let closing = request.clone().with_held_copies(rtdb_tx::transact::HeldCopiesAhead::Planned, plan.copied());
         // One that would be refused is decided as it came, and that decision records and answers why.
         let Some(closing) = Box::pin(self.rehearse(&closing, order, premises)).await? else { return Ok(request) };
-        self.erasure().require_room_for(closing.saturating_add(plan.removal_subjects()))?;
+        self.erasure().require_room_for(resolution_step::erase_room(closing, plan.removal_subjects()))?;
         // A writer that stops after the first copy may be the last that anybody asks for. So the due that finishes or removes
         // the copies stands before them. The erase's own record arms it again, because it can fire in between.
         self.erasure().arm_unfinished_erase().await?;
@@ -1876,7 +1880,7 @@ impl WriterCore {
                 ))) {
                     return Ok(SerialReceipt { receipt, new_position: None });
                 }
-                if !receipt.replayed && !self.is_suspended()
+                if resolution_step::complete_attempt(receipt.replayed, self.is_suspended())
                     && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
                 {
                     if decisions_w29_step::ticket_lapsed(self.reservation_now().0, ticket.lapse().0) {
