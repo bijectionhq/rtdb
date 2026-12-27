@@ -6,7 +6,6 @@
     "rust/crates/cell-registers/src/pool_name.rs",
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/cell-registers/src/records/routes.rs",
-    "rust/crates/cell-registers/src/records/reservation_limits.rs",
     "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs"
   ],
   "flags": [

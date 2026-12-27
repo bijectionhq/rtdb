@@ -17,15 +17,11 @@ pub mod error {
 #[derive(Clone, Copy)]
 pub struct Footprint(pub u64);
 
-#[path = "../../../rust/crates/typed-model/src/reservation/stock.rs"]
-pub mod stock;
 #[path = "../../../rust/crates/typed-model/src/reservation/book.rs"]
 pub mod book;
 pub use book::Refusal;
 
 use self::stock::{ChargingLimits, StockLimit};
-#[path = "../../../rust/crates/cell-bridge/src/writer_ports/step.rs"]
-mod charging_step;
 
 mod laws;
 

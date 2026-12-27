@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the four production callers.
 
-use crate::{census_step, coercion::Refusal, counted, errors_step, history_step, manifest_step};
+use crate::{coercion::Refusal, counted, errors_step, history_step, manifest_step};
 use vstd::prelude::*;
 
 verus! {
@@ -24,15 +24,6 @@ proof fn one_kind_holds_one_role(one: u8, at: u64, other: u8, then: u64)
         manifest_step::role(one, at) == manifest_step::role(other, then),
         !(manifest_step::role(one, at) is Unknown),
     ensures one == other,
-{
-}
-
-/// A birth passes over a table only if it is dropped. A table without a definition counts whatever its images say of
-/// their position.
-proof fn a_table_without_a_definition_counts_every_image(defined: Option<(bool, u64)>, written: Option<u64>)
-    ensures
-        census_step::counted_from(defined) is None <==> (defined matches Some(held) && held.0),
-        defined is None ==> (census_step::counted_from(defined) matches Some(generation) && !counted::stale(generation, written)),
 {
 }
 

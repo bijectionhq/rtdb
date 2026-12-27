@@ -15,8 +15,6 @@
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
-    "proof::laws::selector_authority": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_call_step::feed_claim": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
     "proof::pool_connections_step::slot_action": "rust/crates/cell-ingress/src/pool_connections_step.rs",
@@ -26,7 +24,6 @@
     "proof::ingress_step::authorizing_pool": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::handed_on": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::key_claim": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::writer_read_verb": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::needs_witness": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_lost_change_is_never_settled": "verification/verus/ingress_route/laws.rs",
     "proof::laws::an_unknown_path_is_never_settled": "verification/verus/ingress_route/laws.rs",
@@ -39,67 +36,10 @@
     "proof::ingress_step::relay_requirement": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_crossing_carries_its_feature": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-    "proof::route_step::classify": "rust/crates/wire/src/pool_relay/route_step.rs",
-    "proof::laws::path_bytes_authorize_home": "verification/verus/ingress_route/laws.rs",
-    "proof::route_step::member_probe": "rust/crates/wire/src/pool_relay/route_step.rs",
-    "proof::route_step::owner_feed": "rust/crates/wire/src/pool_relay/route_step.rs",
-    "proof::route_step::pool_feature": "rust/crates/wire/src/pool_relay/route_step.rs",
-    "proof::laws::pool_path_authority": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::method_start": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
-    "second_pool_header_ignored": {
-      "defect": "A second selector leaves the first selector eligible for routing.",
-      "mutate": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "find": "check_sole_header(Some(fields), extra)",
-          "replace": "check_sole_header(Some(fields), None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "selector_authority",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "decoded_claim_discarded": {
-      "defect": "The certificate check ignores the explicit home after decoding it.",
-      "mutate": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "find": "&destination, authorized.as_ref())",
-          "replace": "&destination, None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "selector_authority",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "relay_feature_on_the_wrong_crossing": {
-      "defect": "The ingress asks the serving pool for another feature than the one of the owner feed.",
-      "mutate": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "find": "let feature = pool_feature(rpc, true);\n            let trust",
-          "replace": "let feature = pool_feature(rpc, false);\n            let trust"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "selector_authority",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "feed_discards_the_command_error": {
       "defect": "An error received from the command stream ends the feed successfully.",
       "mutate": [
@@ -365,91 +305,6 @@
         }
       ]
     },
-    "relay_probe_as_the_feed": {
-      "defect": "The probe of a family member gains the route of an owner feed, which a client may ask for.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "find": "        PoolRpc::MemberProbe\n    } else {",
-          "replace": "        PoolRpc::OwnerFeed\n    } else {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "function": "classify",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "dispatch_the_probe_as_the_feed": {
-      "defect": "The caller reverses the paths of the feed and of the probe.",
-      "mutate": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "find": "classify(path, feed_path, probe_path)",
-          "replace": "classify(path, probe_path, feed_path)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "path_bytes_authorize_home",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "relay_owner_overread": {
-      "defect": "Grants an unrelated method the owner feed policy.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "find": "matches!(rpc, PoolRpc::OwnerFeed)",
-          "replace": "matches!(rpc, PoolRpc::OwnerFeed | PoolRpc::Other)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "function": "owner_feed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "owner_feed_omits_required_feature": {
-      "defect": "The owner feed requests no feature.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "find": "PoolRpc::OwnerFeed => Some(owner),",
-          "replace": "PoolRpc::OwnerFeed => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "function": "pool_feature",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "probe_accepts_a_home": {
-      "defect": "The probe of a family member or an unknown RPC names a cross-pool feature.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "find": "PoolRpc::MemberProbe | PoolRpc::Other => None,",
-          "replace": "PoolRpc::MemberProbe | PoolRpc::Other => Some(owner),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "function": "pool_feature",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "rpc_includes_separator": {
       "defect": "Include the separator in a method name.",
       "mutate": [
@@ -497,23 +352,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "needs_witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "invert_membership_probe": {
-      "defect": "Treats every RPC except a member probe as a membership check.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "find": "    matches!(rpc, PoolRpc::MemberProbe)\n}",
-          "replace": "    !matches!(rpc, PoolRpc::MemberProbe)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
-          "function": "member_probe",
           "category": "postcondition not satisfied"
         }
       ]

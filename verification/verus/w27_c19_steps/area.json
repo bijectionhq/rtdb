@@ -4,7 +4,6 @@
     "rust/crates/geometry/src/trajectory/simplify.rs",
     "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/columnar/src/hash/family.rs",
-    "rust/crates/database/src/serving/family_member.rs",
     "rust/crates/maintenance/src/walk.rs",
     "rust/crates/value/src/temporal_text/iso_interval.rs"
   ],
@@ -324,7 +323,7 @@
       ]
     },
     "w27_c19_family_direct_position": {
-      "defect": "Reads a slice\u2019s first child from the origin.",
+      "defect": "Reads a slice’s first child from the origin.",
       "mutate": [
         {
           "file": "rust/crates/columnar/src/hash/family_step.rs",

@@ -2,7 +2,6 @@
   "summary": "Pure steps for database end statements, member reads, flat sort words, scan fragments, census timelines and row address histories.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/database_end.rs",
-    "rust/crates/adapter-api/src/evidence/member_read.rs",
     "rust/crates/query-operators/src/sort/flat_order.rs",
     "rust/crates/query-scan/src/fragment.rs",
     "rust/crates/fold-persisted/src/census/timeline.rs",
@@ -76,28 +75,88 @@
   "controls": {
     "end_shared_drops_time": {
       "defect": "A loss statement omits the last shared batch time.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "(shared_cut_items(), position, time)", "replace": "(shared_cut_items(), position, None)"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "write_shared", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "(shared_cut_items(), position, time)",
+          "replace": "(shared_cut_items(), position, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "function": "write_shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "end_shared_accepts_malformed_time": {
       "defect": "A corrupted shared time is treated as an explicit null.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "Some(value) => Some((position, value)),\n        None => None,", "replace": "Some(value) => Some((position, value)),\n        None => Some((position, None)),"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "read_shared", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "Some(value) => Some((position, value)),\n        None => None,",
+          "replace": "Some(value) => Some((position, value)),\n        None => Some((position, None)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "function": "read_shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_end_reversed_times": {
       "defect": "The admission lower bound precedes the unreadability deadline in the signed record.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "[unreadable_by, dropped_at]", "replace": "[dropped_at, unreadable_by]"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "drop_times", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "[unreadable_by, dropped_at]",
+          "replace": "[dropped_at, unreadable_by]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "function": "drop_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_end_corrupt_optional": {
       "defect": "A corrupt item is accepted as an explicit null.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "Field::Present(None) => None,", "replace": "Field::Present(None) => Some(None),"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "nullable", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "Field::Present(None) => None,",
+          "replace": "Field::Present(None) => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "function": "nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_end_other_database": {
       "defect": "A matching birth digest allows the wrong database.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    database && birth\n", "replace": "    birth\n"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "names_birth", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "    database && birth\n",
+          "replace": "    birth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "function": "names_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c19_member_read_statement_items": {
       "defect": "Leaves the digest out of the signed array length.",

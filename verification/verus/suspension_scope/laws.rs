@@ -1,5 +1,5 @@
 // What a caller may conclude from the answer for the writer epoch that it names.
-use crate::fork_list_step::ForkGrowth;
+
 use crate::suspension_step::{more_forks, scope_answer, MoreForks, ScopeAnswer, Stands};
 use vstd::prelude::*;
 
@@ -49,12 +49,6 @@ pub fn a_retired_epoch_leads_to_where_the_database_stands(asked: u64, current: u
         assert(stands is Serving && retired < current ==> next is Running);
         assert(stands is Serving && current <= retired ==> next is NoWriter);
     }
-}
-
-/// Only a page that carries the receipt says that a suspension keeps its list complete.
-pub fn a_page_without_a_receipt_never_claims_a_suspension(growth: ForkGrowth) {
-    let out = more_forks(growth, false);
-    assert(!(out is WhileSuspended));
 }
 
 }

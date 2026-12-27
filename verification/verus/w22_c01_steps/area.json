@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/controls.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/selection.rs",
     "rust/crates/typed-model/src/submit/recorded.rs",
     "rust/crates/keys/src/pool_keys.rs",
     "rust/crates/log/src/seal_pack.rs"
@@ -26,7 +25,6 @@
     "proof::control_step::advanced_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::register_head": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::fires": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::aside_step::version_name": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
@@ -84,88 +82,292 @@
   "controls": {
     "w22_c01_aside_version_name": {
       "defect": "Two versions of one transaction share the same ordinal.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "    (at, transaction, ordinal)\n", "replace": "    (at, transaction, 0)\n"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "version_name", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "    (at, transaction, ordinal)\n",
+          "replace": "    (at, transaction, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "version_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_aside_is_marked": {
       "defect": "A put with no damaged cell acquires a mark.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "    first.is_some()", "replace": "    true"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "is_marked", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "    first.is_some()",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "is_marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_aside_may_lack": {
       "defect": "A tombstone inherits the damage of the put it replaced.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "if evidence::keeps_mark(Some(op))", "replace": "if evidence::keeps_mark(None)"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "may_lack", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "if evidence::keeps_mark(Some(op))",
+          "replace": "if evidence::keeps_mark(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "may_lack",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_aside_is_shown": {
       "defect": "An unprojected read drops every damaged cell.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "Some(included) => included, None => true", "replace": "Some(included) => included, None => false"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "is_shown", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "Some(included) => included, None => true",
+          "replace": "Some(included) => included, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "is_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_aside_is_cut": {
       "defect": "The reader removes requested cells and keeps excluded ones.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "!is_shown(Some(included))", "replace": "is_shown(Some(included))"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "is_cut", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "!is_shown(Some(included))",
+          "replace": "is_shown(Some(included))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "is_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_aside_lacking": {
       "defect": "The first mark loses its row identity.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "Some(mark) => Some((iid, mark))", "replace": "Some(mark) => None"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "lacking", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "Some(mark) => Some((iid, mark))",
+          "replace": "Some(mark) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "lacking",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_aside_set_aside": {
       "defect": "The retry drops the evidence of damage in the projection.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "evidence::projected(unread)", "replace": "evidence::projected(Vec::<C>::new())"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "set_aside", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "evidence::projected(unread)",
+          "replace": "evidence::projected(Vec::<C>::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "set_aside",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_aside_settled": {
       "defect": "A whole-row read hides a visible damaged put.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "row_fate(read, true)", "replace": "row_fate(read, false)"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "settled", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "row_fate(read, true)",
+          "replace": "row_fate(read, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_missing_empty_body": {
       "defect": "A complete token with an empty body is treated as truncated.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "if bytes < width", "replace": "if bytes <= width"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "body_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "if bytes < width",
+          "replace": "if bytes <= width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "body_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_truncated_digest": {
       "defect": "A truncated digest compares equal to a full one.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "if signed.len() != actual.len() { return false; }", "replace": "if signed.len() != actual.len() { return true; }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "same_digest", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "if signed.len() != actual.len() { return false; }",
+          "replace": "if signed.len() != actual.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_wrong_clock": {
       "defect": "A record issued before a clock change survives the change.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "same_parent && same_witness && action == kind", "replace": "same_parent && action == kind"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "follows", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "same_parent && same_witness && action == kind",
+          "replace": "same_parent && action == kind"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_floor_changed": {
       "defect": "A collection can change the floor inside a pin operation.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "prior == current && same_database && same_witness", "replace": "same_database && same_witness"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "basis_stands", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "prior == current && same_database && same_witness",
+          "replace": "same_database && same_witness"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "basis_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_silent_register_change": {
       "defect": "A stationary register change escapes journaling.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "else { StationaryEntry::Journal }", "replace": "else { StationaryEntry::Unchanged }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "stationary_entry", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "else { StationaryEntry::Journal }",
+          "replace": "else { StationaryEntry::Unchanged }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "stationary_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_unrelated_stamp": {
       "defect": "A stamp from an unrelated ancestry advances the register.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "if !expected_parent { None } else { time }", "replace": "time"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "advanced_entry", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "if !expected_parent { None } else { time }",
+          "replace": "time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "advanced_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_stale_head": {
       "defect": "Replay decodes an advanced register under the previous head.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "match position { None => head, Some(next) => next }", "replace": "head"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "register_head", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "match position { None => head, Some(next) => next }",
+          "replace": "head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "register_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_ignored_firing_suffix": {
       "defect": "An unconsumed suffix survives firing replay.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "trailing == 0 && changed != 0", "replace": "changed != 0"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "fires", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "trailing == 0 && changed != 0",
+          "replace": "changed != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "control_changed_clamp": {
       "defect": "A different clamp is accepted at the recorded floor.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "same_clamp && recorded == observed", "replace": "recorded == observed"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "collection_admitted", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "same_clamp && recorded == observed",
+          "replace": "recorded == observed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "function": "collection_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_selection_precedes": {
       "defect": "Replaces the first put by one of the same time.",
@@ -560,8 +762,20 @@
     },
     "w22_c01_omits_covering_seal": {
       "defect": "The evidence stops just before the batch covering an interior cut.",
-      "mutate": [{"file": "rust/crates/log/src/seal_pack/seal_pack_step.rs", "find": "if reaches(&candidates[at]) { return at + 1; }", "replace": "if reaches(&candidates[at]) { return at; }"}],
-      "expect": [{"file": "rust/crates/log/src/seal_pack/seal_pack_step.rs", "function": "requested_prefix", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "if reaches(&candidates[at]) { return at + 1; }",
+          "replace": "if reaches(&candidates[at]) { return at; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "function": "requested_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c01_seal_pack_owner_at": {
       "defect": "Finds an owner after the last seal.",

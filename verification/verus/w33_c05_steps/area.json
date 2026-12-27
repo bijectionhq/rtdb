@@ -23,10 +23,6 @@
     "proof::finish_step::slot_of": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
     "proof::finish_step::run_end": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
     "proof::finish_step::next_rank": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
-    "proof::lapse_w33_step::issued_micros": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-    "proof::lapse_w33_step::reserved_micros": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-    "proof::lapse_w33_step::before_preparation": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-    "proof::lapse_w33_step::attach_window": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
     "proof::recovery_w33_step::unheld": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
     "proof::adapter_changes_w33_step::floor_is_known": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::reads_erased_row": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
@@ -42,7 +38,6 @@
     "proof::laws::a_walk_over_runs_ends": "verification/verus/w33_c05_steps/laws.rs",
     "proof::laws::a_run_ends_early_only_at_another_value": "verification/verus/w33_c05_steps/laws.rs",
     "proof::laws::an_unknown_type_meets_only_an_open_demand": "verification/verus/w33_c05_steps/laws.rs",
-    "proof::laws::reservations_end_in_order": "verification/verus/w33_c05_steps/laws.rs",
     "proof::laws::an_owner_of_all_holds_each_row": "verification/verus/w33_c05_steps/laws.rs",
     "proof::adapter_changes_w33_step::surviving_floor": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::adapter_changes_w33_step::hidden_write": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
@@ -199,74 +194,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",
           "function": "next_rank",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_lapse_issued_micros": {
-      "defect": "A stamp keeps its milliseconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "find": "Some((issued_millis * 1000) as i64)",
-          "replace": "Some(issued_millis as i64)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "function": "issued_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_lapse_reserved_micros": {
-      "defect": "A reservation past the range ends at the start of it.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "find": "    if end_millis > 9_223_372_036_854_775 {\n        i64::MAX",
-          "replace": "    if end_millis > 9_223_372_036_854_775 {\n        i64::MIN"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "function": "reserved_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_lapse_before_preparation": {
-      "defect": "A witness at the start of the preparation has not reached it.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "find": "(micros as i128) < (began",
-          "replace": "(micros as i128) <= (began"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "function": "before_preparation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c05_lapse_attach_window": {
-      "defect": "The end of a key is told as the end of the reservation.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "find": "    } else if forgotten {\n        AttachWindow::KeyExpired",
-          "replace": "    } else if forgotten {\n        AttachWindow::ReservationExpired"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
-          "function": "attach_window",
           "category": "postcondition not satisfied"
         }
       ]

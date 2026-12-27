@@ -145,7 +145,7 @@ One value of the caller crosses that boundary, and Trust carries it without read
 
 | Value | Made by | What Trust does with it |
 |---|---|---|
-| `receipt_namespace::OwnerId` | `rtdb_trust::principal::receipt_owner` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
+| `receipt_namespace::OwnerId` | `rtdb_trust::receipt_namespace` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
 
 A committed write is never judged again.
 Its record says who admitted it, and an application that must not act on the work of a revoked actor reads that and decides for itself.

@@ -4,7 +4,6 @@
     "rust/crates/grpc/src/traffic_lane.rs",
     "rust/crates/adapter-services/src/ingress.rs",
     "rust/crates/adapter-services/src/data/service.rs",
-    "rust/crates/adapter-services/src/data/service/family.rs",
     "rust/crates/adapter-services/src/data/service/page_release.rs",
     "rust/crates/adapter-services/src/data/service/recovery.rs"
   ],
@@ -18,8 +17,6 @@
     "proof::call_step::family_service": "rust/crates/adapter-services/src/data/service/call_step.rs",
     "proof::laws::a_continuation_does_not_discount_the_query": "verification/verus/data_call_step/laws.rs",
     "proof::laws::no_family_without_a_router": "verification/verus/data_call_step/laws.rs",
-    "proof::call_step::window": "rust/crates/adapter-services/src/data/service/call_step.rs",
-    "proof::call_step::page_route": "rust/crates/adapter-services/src/data/service/call_step.rs",
     "proof::laws::a_second_window_retains_custody": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_routed_page_preserves_the_cutoff": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::recovery_request": "rust/crates/adapter-services/src/data/service/call_step.rs",
@@ -47,94 +44,190 @@
   "controls": {
     "unheld_page_treated_as_refusal": {
       "defect": "A later page without a grant gets through as a refusal.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/data/service/call_step.rs","find":"(Leaves::Fault, _) => Handoff::Fault,","replace":"(Leaves::Fault, _) => Handoff::Refusal,"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/data/service/call_step.rs","function":"read_handoff","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "(Leaves::Fault, _) => Handoff::Fault,",
+          "replace": "(Leaves::Fault, _) => Handoff::Refusal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "read_handoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "opening_loses_ceiling": {
       "defect": "The opening page substitutes a local keeper sample for the origin round.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/data/service/call_step.rs","find":"Some(hi) => Ceiling::Announced(hi),","replace":"Some(_) => Ceiling::Sample,"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/data/service/call_step.rs","function":"opening_ceiling","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "Some(hi) => Ceiling::Announced(hi),",
+          "replace": "Some(_) => Ceiling::Sample,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "opening_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "charge_queries_as_cursors": {
       "defect": "The caller reserves only the continuation rate for the expanded query.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "whole.checked_sub(resumed)?.checked_mul(32)?",
-        "replace": "whole.checked_sub(resumed)?.checked_mul(4)?"
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "read_charge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "whole.checked_sub(resumed)?.checked_mul(32)?",
+          "replace": "whole.checked_sub(resumed)?.checked_mul(4)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "read_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "omit_continuation_charge": {
       "defect": "Continuation bytes are retained without being charged.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "let cursors = resumed.checked_mul(4)?;",
-        "replace": "let cursors = 0;"
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "read_charge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "let cursors = resumed.checked_mul(4)?;",
+          "replace": "let cursors = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "read_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "no_member_router": {
       "defect": "A configured family service without a member router is selected.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "Some((_, false)) | None => None,",
-        "replace": "Some((selected, false)) => Some(selected), None => None,"
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "family_service", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "Some((_, false)) | None => None,",
+          "replace": "Some((selected, false)) => Some(selected), None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "family_service",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "meet_a_foreign_clock": {
       "defect": "A release on another clock can replace a local deadline.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "if !same_clock { return Window::Foreign; }",
-        "replace": ""
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "window", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "if !same_clock { return Window::Foreign; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "forget_custody": {
       "defect": "The next release replaces an earlier custody cutoff instead of meeting it.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "Some(c) => Window::Intersect(c),",
-        "replace": "Some(_) => Window::First,"
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "window", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "Some(c) => Window::Intersect(c),",
+          "replace": "Some(_) => Window::First,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "relay_without_a_cutoff": {
       "defect": "A routed page without a cutoff is announced as a direct page.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "None => PageRoute::Missing,",
-        "replace": "None => PageRoute::Direct(None),"
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "page_route", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "None => PageRoute::Missing,",
+          "replace": "None => PageRoute::Direct(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "page_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_a_direct_cutoff": {
       "defect": "A direct answer loses its own custody deadline when no relay witness is needed.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "if !routed { return PageRoute::Direct(cutoff); }",
-        "replace": "if !routed { return PageRoute::Direct(None); }"
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "page_route", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "if !routed { return PageRoute::Direct(cutoff); }",
+          "replace": "if !routed { return PageRoute::Direct(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "page_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "skip_writer_epoch": {
       "defect": "A challenge with no writer epoch reaches recovery.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "if epoch == 0 { return RecoveryRequest::Epoch; }",
-        "replace": ""
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "recovery_request", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "if epoch == 0 { return RecoveryRequest::Epoch; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "recovery_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "short_recovery_challenge": {
       "defect": "A truncated challenge is accepted.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
-        "find": "if challenge != 32 { return RecoveryRequest::Challenge; }",
-        "replace": "if challenge > 32 { return RecoveryRequest::Challenge; }"
-      }],
-      "expect": [{"file": "rust/crates/adapter-services/src/data/service/call_step.rs", "function": "recovery_request", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "find": "if challenge != 32 { return RecoveryRequest::Challenge; }",
+          "replace": "if challenge > 32 { return RecoveryRequest::Challenge; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/call_step.rs",
+          "function": "recovery_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_client_brings_a_certificate": {
       "defect": "A client that is no peer sends a certificate of the writer and is believed.",

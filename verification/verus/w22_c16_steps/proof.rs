@@ -6,10 +6,6 @@ extern crate self as rtdb_typed_model;
 mod gate;
 #[path = "../../../rust/crates/typed-engine/src/client_write_step.rs"]
 mod client_write_step;
-#[path = "../../../rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs"]
-mod descendant_step;
-#[path = "../../../rust/crates/adapter-services/src/data/service/member_probe/member_step.rs"]
-mod member_step;
 #[path = "../../../rust/crates/maintenance/src/merge/planner_step.rs"]
 mod planner_step;
 #[path = "../../../rust/crates/session/src/connection/control/set_step.rs"]

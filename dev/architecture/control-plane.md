@@ -158,19 +158,7 @@ RTDB does not check the statement against the audience: databases with different
 `ServingScope` answers the recorded lineage policy and that signed birth, and refuses when the birth's policy, statement or salted audience digest differs from the record. It tells the salt in `audience_salt`.
 No reply lists a database's members.
 An opener knows whom the database should admit, computes `Audience::digest` over that and refuses a birth that signs another one under the salt of the reply (`BirthTerms::admits`). A false salt never makes another audience pass.
-A database without a birth record has no known lineage policy: `ServingScope` and `ConfirmScopes` fail and never answer `Mutable`, and a fork, restore or declared loss of it is refused `rtdb.multi/lineage-policy-unrecorded` by the act.
-Every birth writes the record, though a birth interrupted before it, and a region replacement until its admission, has a head and no record.
-Disposal deletes the record, so the desk reads the receipt of a repeated request before the act looks for it.
-`rtdb_adapter_api::evidence::reply::ReplyVerifier::lineage_policy` lets a caller refuse a wrong policy on reopen from the reply and the cell's certificate authority.
-An immutable database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `IMMUTABLE_LINEAGE`, answered `Refusal.immutable_lineage`.
-The policy says only what RTDB may do with the history. What a caller keeps in such a database is not RTDB's concern.
-The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.
-A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::fork_scope::ForkScopeFilter`, which a caller makes with its builder and never from entries); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
-The cell compares the root bytes and basis with the current registered birth before it adopts a fork or a loss successor.
-Fork deadline preparation checks the exact pinned Home catalog against the retained-root inventory before reading its placement version.
-The cell adapter decodes `Heads` and `ForkFilterOpening` to database identities before dispatching to the directory.
 The heads batch preserves request order and refuses duplicate identities or more than 1024 entries.
-Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
 `rtdb-cell-ingress` (the client splice and front) and `rtdb-adapter-services::ingress` (the cell ingress) route through `rtdb-cell-membership::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`.
 The cell ingress sees it through the port `rtdb_cell_ingress::pool_connections::PoolRouter`, which answers the pool that serves a database and the members that can take a call; no second pool-membership monitor exists.
 A node's client front (`rtdb_cell_ingress::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before its gRPC listener (`h2`), which serves Flight SQL beside RTDB's gRPC services.
@@ -815,31 +803,6 @@ Pool moves preserve the name's birth generation, and a retried reservation uses 
 An authorized Heads query for the current name and database combines the name's birth generation and the latest signed restore marker version in its head observation as an unsigned 128-bit number.
 Its high 64 bits come from the name binding, and its low 64 bits are zero before the first in-place restore.
 The read confirms that the same name generation still binds the database before releasing the head and its writer epoch.
-A prepared fork holds its signed birth and reservation without a route.
-Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
-Both peers use `rtdb_frame_evidence::fence_evidence::DiscardOrder` to bind the authenticated cell and reservation pool, parent database, exact position and optional timestamp, filter presence, child, requested feed and original retry key.
-The v2 reservation length-prefixes the cell and pool and distinguishes no timestamp from a zero timestamp. It forgets the filter contents and their digest.
-The v2 decision commits to this reservation. A hosted unborn answer must open the corresponding Logkeeper receipt. A local vacancy is established by its family directory and carries no simulated receipt bytes.
-On replay the reservation pool still names the order even if the parent moved.
-The router asks `PeerPort.Route` on behalf of a reader of the parent with the child id, exact parent cut and feed key.
-RTDB checks the parent audience and birth key, then reads the matching child's immutable reservation pool.
-The reply echoes the query and names the pool only within the reader's pool ceiling.
-It carries no route generation and changes no serving route.
-Without a matching reservation, Route answers the ordinary parent lookup. That answer alone settles nothing.
-The caller sends replay or discard under separate parent authority in the selected pool.
-If a reservation appeared in another pool meanwhile, RTDB answers Unavailable before consulting the wrong receipt or accepting a discard. The caller asks Route again.
-The verifier checks both digests and the named reservation in the reply and in any unborn retirement. For an ended head the caller also checks the end and any sealed birth against the requested cut.
-A discard keeps only whether the fork has a filter, never the filter or a digest of it: its record and the terminal envelope of the child outlive the fork, and no erase reaches them.
-The preparation records the reservation digest and filter presence in the immutable birth record before writing the child image.
-Any authorized principal can supply the original fork retry key, even if a different principal prepared the child.
-The desk checks that digest, parent, cut, feed key and filter presence before admitting the discard receipt.
-Under the child turn the act checks the winning record again before claiming `Discarding`, so a conflicting order leaves Attach and expiry available.
-A discard that wins the birth record before preparation can fence the unborn child.
-A filtered fork requires a filter on discard, but its contents may differ.
-Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.
-An `EndedBeforeBirthSeal` fence certifies that the child's checked drop ended at the physical position of that registered birth image.
-A birth with one deadline source projects the interest checkpoint at the version selected in its registered fold.
-If the parent's restorable floor has passed that version meanwhile, the checkpoint can be trimmed and the birth is refused with `CUT_RETIRED`.
 The adapter admits one parent proof and checks the signed child birth before answering Fork.
 For an unplaced cut, Cell checks the Exact seal at the physical position obtained from the parent's version map.
 A retired certified parent cut is refused before fork dispatch.
@@ -949,24 +912,7 @@ So a due that was reported as armed is in the pool that holds the database, or i
 Each arm costs two reads of the route.
 A process that stops between its write and the second read can leave a due in a pool that does not hold the database.
 The runner of that pool hands it over when it is due: it arms the due where the head is, and removes its own copy after that (`DueRunner::hand_over`).
-Until then a row deadline left in this way stays in that pool, and no review of an erase finds it.
-A fired entry left in this way has no time and no runner. A reader of that pool forgets it once the route names another pool.
-Neither names a row. A timer and a fired entry carry the table, the purpose, the time and a `TimerId`.
-That id is a digest of the row, the role and the event under a key of the database, so nobody without the key can check a guess of the row with it (`RTDB.Erase.SealedCopies.Names`).
-The event id would not do, because it is a digest without a key.
-Only the index at the head resolves the id, and a timer whose id the head does not name ends without a fire.
-The pages of the index hold row keys, and so do their inner nodes. Each is sealed by another key of the database, for the one name under which it is stored.
-Both keys come from one random secret of the database (`rtdb_keys::database_secret`), which generation 1 of the database's key series wraps.
-The secret is created once by a conditional write. A record that cannot be read or opened is an error, so the work stays due, and nothing takes it for a database without deadlines.
-A process holds an opened secret for at most 30 seconds from the start of the read, like every other key.
-Only the disposal of the database destroys generation 1: no rotation, no retirement of another generation and no declared loss does.
-After it no page of the database opens, also one that a stopped process stores later.
-The disposal destroys keys only where key retirement is configured. Elsewhere the listing alone removes the pages.
-While the database lives, the erase of one row destroys no key. So the review still deletes the pages that hold the row, and the erase waits for it.
-Until the review took them, the table, the purpose and the time of an erased row's timer stay readable, and its row does not.
-A fork and the successor of a lost database each have their own secret and stage their own index from what they inherit.
-They read the parent's index only until their head stands, so the disposal of the parent keeps the index and the secret while a birth from it has no head (`Collector::clear_unread_deadlines`).
-A restore in place and a pool move keep the database's id, and with it the index and the secret.
+
 A node may write only its own pool's queue on AWS, so it asks a node of the pool that holds the database (`PoolDues`, peer request `ArmDues`).
 The request names the database, the database it is made for and the work, from a closed list: the erase, a collection, a maintenance pass, a follow-up of an erase at its position, and the close of a hold.
 It carries no time, no payload, no permission and no result, so nothing that it says is taken on trust.
@@ -1373,192 +1319,11 @@ The call answers once every descendant has ended. A caller whose call stopped re
 So a caller lists no forks, follows no `DatabaseEnd` and waits out no fork that is hidden while its birth is under way.
 A repeat may not widen the order: over a root that was dropped alone it is refused with `rtdb.cell/dropped-alone`. The order says nothing about the unpaid counters of the forks, and they are given up with them.
 Two things keep the answer and the disposal of the root waiting: a member that moved to another pool after the decision, and a quarantined one, which only an operator's order ends.
-Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.
-The slot index binds each rekeyed event to its original arming and the restore marker that rekeyed it.
-A later restore preserves a rekeyed event when its marker survives at the cap, and preserves a pending fire when its fire time is also at or below the cap.
-`rtdb.cell.v1` `ArmedDeadlines` answers a pool-wide question from the due queue alone: one page of the pool's armed row deadlines by due time, table, row-key prefix and purpose (`HeadAccess::armed_row_deadlines` over `DueRegisters::armed_row_deadlines`), paging the shards' time indexes in name order with at most 1024 examined entries, listing an entry only while its subject indexes that generation at that shard, and only for databases whose feed the capability reads (`AccessTarget::FeedOf`) and whose audience admits the caller (`ArmedDueGate`, asked before an entry takes a place on the page or gives its key to the continuation); a fired deadline leaves it, its pending slot read per database by `PendingRowDues`, so a reader watching many databases' deadlines pays per due shard, never per database.
-The fired index is keyed by row (table, then row key) and then firing, so `pending_row_dues` reads only the fired range of the rows its selection names and pages in that order.
-The adapter passes a typed database and half-open selection into this read, preserving the selection bytes used to bind continuations.
-The pool's fired index (`rtdb_cell_due::fired_dues::FiredDues`, register family `row-due-fired`) projects every database's fired, unclaimed row deadlines pool-wide, under `row/<table digest>/<purpose>/<db>.<timer>` and `db/<db>/<timer>`.
-During a pool move, fired-deadline discovery hides the fenced source and admitted destination entries while retaining both projections until the destination route is published.
-It is a superset of the heads' pending fired slots, never a subset, ordered around the head CAS that is the only commit: a fire records its entry before the CAS that publishes it, a write that claims, re-arms or moves a fired slot or deletes its row forgets the entry after its append settled (`DueReporter::row_deadlines_ended`), a restore or pool move re-indexes the database's pending fires (`FiredDues::reconcile`), and register disposal forgets a disposed database's entries.
-`NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.
-A parked restore arms its timers and its first row expiry after its receipt is stored and before its head is public (`stage_restored_row_deadlines`).
-A declared loss gives up only a restore without a receipt, so none of them outlives a restore that was given up.
+
 Every repeat of a restore that was given up is refused `RestoreGivenUp` (`rtdb/restore-given-up`). The refusal is final for that retry key: the restore undid nothing, and only an order under a new key can restore the database.
 A restore under a suspension that is refused for good is given up in the same way: its target lies past the head or is the head that it would stamp, the history has no such cut, or its order is about another database (`restore_step::refused_for_good`).
 The node stores the word in the place of the receipt before it answers, so a repeat after a crash or a lost reply hears that nothing was undone, and an attempt that still runs shows nothing.
 A refusal that can pass is not stored, nor one of an order that keeps the undone head.
-What the restore undid is withdrawn after that. A restore that stops in between leaves timers whose fire finds no slot, and fired entries, which the pool's list may show beyond what the heads hold.
-The writer folds deadline changes over preceding changes within a keeper append, reserves both roots against the append's exact authenticated commitments, and arms the surviving timers before sending.
-A write can cancel an arming made earlier in the same append, and the pool clears ended invitations and fired entries once the append settles.
-An append that confirms only a prefix of a writer group exposes the roots of the keeper packets actually committed.
-An ordered lineage-mask advance uses the same reservation for the slot rows whose census version the inherited mask removes.
-The reservation binds the replacement roots to the mask append's position and commitment.
-The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.
-Rewind carries those entries forward with the root and excludes the named armings, including after a row with the same key is recreated.
-
-### Rows with a deadline (R63)
-
-An application that wants work to survive its source writes an ordinary row and arms an ordinary row deadline on it in one selected arm.
-What the row means and what a handler does with it are the application's, so RTDB has no type for it.
-The deadline ends with its row, and an erase that ends the row's visible version ends the deadline too.
-An application that must keep the deadline after a payload is erased keeps the payload in a second row, and only that row carries the erasure units.
-The handler deletes the row under a guard on the image that it read, in the submission that records its durable effects.
-That delete ends the fired slot in the same append, and the guard refuses a second completion based on the same image.
-
-The database's deadline root holds the slot addressed by table, row key and purpose.
-`DueTarget` records the arming owner, including `Unsharded` when home owned every place.
-The invitation and R7 index name the home of the row's database.
-Fire and fired-index verification resolve the slot holder from the seated home writer or by replaying the witnessed home head.
-If the holder changes during a fire, the invitation retries at the newly resolved holder.
-A fired-index read with unresolved or changing ownership keeps the entry unlisted.
-Pending and selected-row reads consult that database's fired root.
-For unrestricted readers, `Data.PendingRowDues` checks the winning HOME row for liveness under the captured erasure mask without looking up its visibility declaration.
-The page tells an unrestricted reader the newest restore of the database (`last_restore`) and the newest one of an ancestor (`inherited_restore`), which a fork, a range split, a loss successor and a regional replacement carry from their birth.
-Only when both are absent does a missing row say that no restore undid it.
-The inherited one counts from a birth cut at or after its cap, because a cut below the cap was taken from a line that the restore left as it was.
-For an unrestricted due held by a shard, the selected custodian's pending slot supplies the due without an owner row image.
-The receiving owner must carry the row and its slot, including its fired generation.
-Readers verify each admitted entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
-
-`rtdb.cell.v1` `FiredDeadlines` pages the pool index by table, purpose and row-key prefix, listing dues only for feeds the caller can read.
-A typed table-name prefix seeks the family projection under purpose, schema and table-name prefix, and uses one cursor ordered by table name, row-key head, database and event.
-A request with `one_per_database` names no table and no purpose, and lists the first fired, unclaimed deadline of each database that has one, in database order (`HeadAccess::fired_databases`).
-It reads the names under `db/<database>/<event>` once for a page and leaves a database at its first pending deadline, so its cost follows the databases that owe work and a large backlog takes one place.
-A process that serves many databases repeats this walk to find a fire that no feed delivered to it.
-The walk rests on the write order of the index, which `rtdb_cell_due::fired_dues` states for a fire, a claim, a restore, a fork, a pool move and an erase.
-A listed due that an inherited erase withholds ends the page at that event, and the next page reads the next event of that database.
-A fork past the page's bound of opened forks starts the next page, so this form refuses no limit for its forks.
-A database whose slots cannot be decoded is passed with a warning, because its deadlines cannot be claimed either.
-Every form applies the same feed authorization to each due before counting it, verifying it or using its position in a continuation.
-An unreadable match contributes no table name, page boundary or continuation position.
-Fired-deadline pages are a discovery surface over the caller's readable feeds.
-An index page counts at most 1024 authorized entries and returns at most 128 dues.
-The due runner populates the family projection from existing exact-table fired index entries in bounded pages before prefix reads open.
-New fires, settles and restores maintain the family projection alongside the exact-table index.
-The pool watch reads the fired index by database for each change that advanced a fired root.
-The pending-dues continuation and watermark byte bounds use the fired-key codec on the maximum escaped address and account for each protobuf envelope's metadata (R83).
-Every fired-deadline event carries the verified slot owner's shard id and the logical database's immutable fork-family id, including explicit owner zero at home (R82).
-Pending pages retain the owner of each contributing index as they merge by fired key, and take the lineage from the captured home head.
-Pool discovery checks which custodian holds the event and reads the logical database's birth lineage once per database on the page.
-`PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
-New feed positions encode the live and pending merge cursor lists using compact v2 binary framing with raw keeper cursor bytes.
-The decoder also accepts v1 JSON positions.
-The feed classifies ended heads for lifecycle notifications and carries the keeper's head details, including the split child filter digests.
-Cell lifecycle replay reads and verifies the selected terminal evidence record.
-PeerPort.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
-PeerPort.PoolWatch and the internal feed subscription use the same decoded pool, selected intervals, starting position and database evidence.
-`ParkedHead` (fields 8 and 9) and `PoolWatchEnded` (fields 12 and 13) carry `opaque_root_digest` and `proof` from the head register, and no root, basis or masking position. The numbers and names of those three are reserved.
-`PoolWatchEnded.Split.last_segment` holds the seal evidence of a log that was awake at its split, as in `Terminal`.
-A client verifies them offline with the evidence, and the server reads no root object to answer.
-The source reads the head of an ended database and classifies its end from the annex (`rtdb_log::ended::head_end`). A read that failed is an error, and the page does not pass that change.
-Even on the first observation, Logkeeper authenticates the retained genesis and its predecessor evidence.
-For a roll this includes the prior writer's final packet or the empty segment's initial chain, the fence at that exact end and any checkpoint.
-The feed checks the address and selection and compares the result with any head and seal it already holds.
-A keeper `NotInScope` from routes, tail discovery, a feed read, replay, a replay cursor lookup or a held wait is a final permission denial.
-The subscriber ends immediately and the adapter uses the existing `rtdb.data.v1.Refusal.forbidden` response.
-Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.
-A keeper replay continuation resumes against its original encoded ceiling, checked before keeper routing.
-The ceiling must be an ordinary keeper position whose source vector covers the replay start.
-A retained keeper coordinate supplies the original range, source position and database but cannot certify its historical head and seal by itself.
-If the exact opening is unavailable for any selected coordinate, the range reports a gap at its last proved cursor.
-Cell delivers any already proved prefix first, then reports only the intersection of the gap's range with the admitted replay interval.
-Excluded coordinates consume the examination budget and carry no projected changes.
-A keeper position that advanced over excluded changes can settle an empty replay page before a later gap.
-An unchanged position with only a sampled watermark reports the gap immediately.
-A continuing keeper page that examines entries and reuses its cursor ends as a malformed page before settlement.
-An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
-An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.v1.Refusal.internal`.
-`Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.
-Subscription cancellation releases an in-flight keeper page read, including expiry repair, before it can settle a new position.
-The answer of a held wait only paces a subscriber, which reads a page after every wait, including one that elapsed.
-Every `HEAD_READ_PERIOD` (30 s) a database subscription, and a streaming pool feed for each database it follows, also reads the database's head register and its segment's last committed batch from a keeper quorum.
-No range owner takes part in that read.
-A head ahead of the cursor is delivered from the log through the same continuity checks, and one still undelivered at the next read ends the stream with `incomplete_history`.
-While those reads succeed, an owner can therefore delay an advance by at most one period and hide it from the reader's knowledge for at most two.
-A pool feed tells an advance only of a database whose audience admits the reader, at a cost of one birth-register read per database and feed, and leaves another out without a word.
-A streaming pool feed follows the databases it was resumed with, those a page has named and at most 1024 that its request asks for by id (`PoolWatchRequest.follow`), at a cost of one register read and one keeper round per database and period, 16 at a time.
-A database asked for by id is read at once, after the feed's position, and its present head is delivered also when it is idle.
-Its reader needs what the head answers and a database subscription need, and the page names every other one in `not_covered`, without a reason.
-A database that no page ever named and no request asked for stays the range owner's word, and unary `PoolWatch` reads no heads because its caller sets the pace.
-A subscription starts at a version and reports versions, while the feed, the head register and seals name positions of the log.
-On a database restored from another region these are different numbers, and the subscription learns the distance once, from the birth that the head names, from the first frame, or from the root the database was born on (`HeadAccess::version_line`).
-`PoolWatchChange` tells both: `committed` for seals, and `committed_version` for reads.
-A change found this way can precede the writer's own signature over its commit, so `SubscriptionChanged.sealed` may be absent.
-A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
-A database subscription without a sampled position opens at the feed's tail and then reads the committed end in a fresh round.
-It reports that end when it lies past the client's exclusive starting cut, and reports a database that already ended as ended.
-A streaming pool feed without a starting position samples one first, so a split first page names a position the client can resume from.
-`PoolWatchPage.from_feed_position` names where a page starts: the position of the page before it, the request's, or the sampled tail.
-`PoolWatchPage.seal` is the pool signer's [answer statement](read.md#where-an-answer-comes-from) over the registered intervals and the whole page.
-`rtdb_adapter_api::evidence::cut::pool_page` accepts a page only where the reader stands and for every interval it registered, so accepted pages join without a gap.
-The statement costs one signature per delivered page.
-It does not prove that the page left nothing out: a keeper range's list of advances is its owner's word, and no quorum signs it.
-A pool that has no signer yet sends pages without a statement, and one whose signer is not open on the node ends the feed as unavailable, to resume from the last position.
-Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
-A first watch change may exceed the change page byte target and settle alone.
-A later change that cannot fit remains beyond the settled prefix.
-If the page needs a narrower source read, it keeps the original keeper starting sample.
-If a change itself exceeds the transport ceiling, a definite page-byte refusal names the database, head version and keeper source position of the admitted transition.
-Route snapshots and armed and fired deadline discovery size continuations from their register positions and protobuf metadata.
-R48 gives pool watch pages a horizon vector keyed by keeper range interval and birth view.
-The feed samples only ranges intersecting the union of the requested intervals and uses a keeper's inclusive acceptance-time watermark once the delivered cursor has drained that range.
-A selection is complete through the minimum of the certified timestamps across its intersecting ranges.
-An uncovered part of the selection or a relevant range with no timestamp leaves completeness unknown.
-A pending successor has no timestamp until the reader drains its intersecting predecessors and reads the successor.
-A page split at the protocol byte limit carries the old position until all changes for the new position are delivered.
-An idle subscription can publish a new watermark without any head change.
-
-### Declared change interests (R73)
-
-A change interest is a declared selector that arms one row deadline in the commit that changes what it selects.
-It is the only thing that RTDB knows about a handler: no lane, cursor, layout, debt or partition is kept.
-`rtdb_typed_model::submit::interest` decides it, and `rtdb_history::row_deadline` holds its slot.
-
-**Identity.** An interest is identified by the address of its deadline: a live row and a purpose.
-`Declare` names that deadline, a source table and the places of it that count. Without places, every place counts.
-The row keeps one of its places for deadlines as long as the interest stands, also while nothing is armed.
-Each interest is charged to the authenticated principal that declared it, with at most 32 for a principal and 256 for a database.
-A repeated declaration changes nothing, another selection at the same address is a conflict, and another principal is refused.
-
-**The slot.** It is quiet, armed, or fired, and a fired one says whether a change came after its fire.
-
-| Before | A selected change | A cancel of its event |
-|---|---|---|
-| Quiet | Armed, due at once | Refused as stale |
-| Armed | Stays armed under the same event | Quiet |
-| Fired | Stays fired, and notes the change | Quiet, or armed under the next event if a change was noted |
-
-A handler therefore reads at a cut of its own, writes its effects, and cancels the event in the same submission.
-A change that its read missed arms the deadline again in that very commit, so none is lost between the read and the commit.
-How far the handler has read is the application's to keep, in a row of its own. A change says no more than that something matched.
-`Set` and `Move` are refused on the deadline of an interest.
-
-**The end.** An interest ends with its row, whatever ends the row, and with a withdrawal by its principal.
-A row that is gone leaves nothing to clean up, so an operator who has to end an interest deletes its row.
-
-**One commit.** `InterestRegistry::decide` ends the interests of the removed rows, takes the edits of the selected arm, then names the changed places to those that remain.
-The slots follow in the same order: row removals, deadline edits, interest edits.
-So a declaration hears the changes of its own commit, and a commit that deletes the row of an interest arms nothing for it.
-The writer and the embedded engine run the same decision, and the event ids follow from the commit and the address, so a replay and a failover give the same ones.
-
-**Erases.** An erase is a change of each place that it takes a version from.
-Where a fold names only the table, as for a lost sample or a row that nothing names any more, every interest on that table is armed.
-An erase that a fork takes over arms the interests of the fork, for the rows that it wrote and for those that it inherited.
-
-**Restore and fork.** The slot tree records an interest checkpoint at each version at which an interest began or ended.
-A restore takes the registry of the newest checkpoint at or below its cut and arms every interest in it once, under an event of its marker.
-A fork that continues its parent does the same under an event of its birth, and one that branches starts without interests.
-So no slot state has to be exact at a past version, and an ordinary commit that arms a deadline records no checkpoint.
-
-**What it does not do.**
-It does not judge who made the change: whoever may write a place may arm the deadline of an interest on it, and [no revocation ends such a deadline](trust.md#what-a-revocation-stops).
-It holds no history: a handler that needs the changes between two cuts pins its own cursor.
-A database that is placed over several owners refuses every interest edit.
-
-The capability is `typed.change-interests`.
-`rtdb.data.v1` carries the edits as `Mutation.interest`, a due of an interest is an ordinary `RowDueEvent`, and `PendingRowDues`, `FiredDeadlines` and `Watch` tell it like any other.
 
 ## Due queue
 

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
     "rust/crates/value/src/errors.rs",
-    "rust/crates/writer/src/pipeline/fork/census.rs",
     "rust/crates/fold-persisted/src/persisted/history.rs"
   ],
   "flags": [
@@ -20,12 +19,10 @@
     "proof::manifest_step::history_is_whole": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
     "proof::manifest_step::cuts_are_read": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
     "proof::errors_step::by_refusal": "rust/crates/value/src/errors_step.rs",
-    "proof::census_step::counted_generation": "rust/crates/writer/src/pipeline/fork/census_step.rs",
     "proof::history_step::ForkFrom::valid_time": "rust/crates/fold-persisted/src/persisted/history_step.rs",
     "proof::laws::an_edit_leaves_nothing_to_edit": "verification/verus/w28_c03_steps/laws.rs",
     "proof::laws::only_a_change_removes": "verification/verus/w28_c03_steps/laws.rs",
     "proof::laws::one_kind_holds_one_role": "verification/verus/w28_c03_steps/laws.rs",
-    "proof::laws::a_table_without_a_definition_counts_every_image": "verification/verus/w28_c03_steps/laws.rs",
     "proof::laws::two_refusals_have_two_answers": "verification/verus/w28_c03_steps/laws.rs",
     "proof::laws::only_a_bitemporal_fork_cuts_the_valid_time": "verification/verus/w28_c03_steps/laws.rs"
   },
@@ -128,23 +125,6 @@
         {
           "file": "rust/crates/value/src/errors_step.rs",
           "function": "by_refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c03_census_counted_generation": {
-      "defect": "Counts the rows that a dropped table left behind.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/census_step.rs",
-          "find": "        Some((true, _)) => None,\n",
-          "replace": "        Some((true, generation)) => Some(generation),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/census_step.rs",
-          "function": "counted_generation",
           "category": "postcondition not satisfied"
         }
       ]

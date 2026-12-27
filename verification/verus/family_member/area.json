@@ -2,9 +2,7 @@
   "summary": "The probe of one member of a family: the delegation that it stands on, where the member may be read and which points answer it, and the cuts, seals and holds of the family of an embedded engine.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/family.rs",
-    "rust/crates/typed-memory/src/memory/family/transition.rs",
-    "rust/crates/adapter-services/src/data/service/member_probe.rs",
-    "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs"
+    "rust/crates/typed-memory/src/memory/family/transition.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -32,21 +30,6 @@
     "proof::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::successive_observations_reopen": "verification/verus/family_member/laws.rs",
-    "proof::member_step::probe_shape": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::probe_results": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::probe_basis": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::write_probe_point": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::read_probe_point": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::read_live_point": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::release_probe": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::laws::live_point_round_trip": "verification/verus/family_member/laws.rs",
-    "proof::laws::live_point_reencodes": "verification/verus/family_member/laws.rs",
-    "proof::laws::point_round_trip": "verification/verus/family_member/laws.rs",
-    "proof::laws::canonical_point": "verification/verus/family_member/laws.rs",
-    "proof::laws::every_probe_answers": "verification/verus/family_member/laws.rs",
-    "proof::laws::shared_mark": "verification/verus/family_member/laws.rs",
-    "proof::member_step::admits_delegate": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::reads_at": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
     "proof::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::evidence_baseline": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::receipt_evidence": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -55,48 +38,11 @@
     "proof::family_step::same_family_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::sealing_needs_the_entire_cut": "verification/verus/family_member/laws.rs",
     "proof::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::split_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::split_lineage": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "proof::laws::one_child_needs_a_source": "verification/verus/family_member/laws.rs",
-    "proof::laws::no_member_is_probed_without_the_right": "verification/verus/family_member/laws.rs",
-    "proof::laws::a_peer_sends_no_call_on": "verification/verus/family_member/laws.rs"
- },
+    "proof::laws::one_child_needs_a_source": "verification/verus/family_member/laws.rs"
+  },
   "controls": {
-    "release_expired_probe": {
-      "defect": "A transport reply with an expired delivery cutoff exposes binding evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "Some(true) => Some(reply),\n        None | Some(false) => None,",
-          "replace": "Some(_) => Some(reply),\n        None => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "release_probe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "live_point_wrong_incarnation": {
-      "defect": "A different dated unit occupies the requested slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "Some((_, false)) | None => None,",
-          "replace": "Some((identity, false)) => read_probe_point(Some(identity), issued), None => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "read_live_point",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "roster_forgets_retirements": {
       "defect": "Retired and live identities each receive the entire intake.",
       "mutate": [
@@ -471,91 +417,6 @@
         }
       ]
     },
-    "probe_long_digest": {
-      "defect": "A parent digest with trailing bytes is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "digest == 32 && bindings != 0",
-          "replace": "digest >= 32 && bindings != 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "probe_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "probe_short_batch": {
-      "defect": "A missing answer is silently dropped by zip.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "if results.len() == asked { Some(results) }",
-          "replace": "if results.len() <= asked { Some(results) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "probe_results",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "probe_replaces_basis": {
-      "defect": "A later live binding overwrites a different basis.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "match prior_agrees {\n        Some(false) => None,",
-          "replace": "match prior_agrees {\n        Some(false) => Some(observed),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "probe_basis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "probe_drops_zero": {
-      "defect": "A present zero is omitted from a unit or issuer point.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "    (identity, Some(version))\n}",
-          "replace": "    (identity, if version == 0 { None } else { Some(version) })\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "write_probe_point",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "probe_missing_version": {
-      "defect": "A missing version is read as zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "(None, _) | (_, None) => None,",
-          "replace": "(Some(id), None) => Some((id, 0)),\n        (None, _) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "read_probe_point",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "split_child_ignores_source": {
       "defect": "Seal a reserved child of another source cut.",
       "mutate": [
@@ -586,57 +447,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
           "function": "settlement_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_delegate_reads_without_the_right": {
-      "defect": "A delegation of a chain without the right is taken.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "    of_pool && holds_right && match actor {",
-          "replace": "    of_pool && match actor {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "admits_delegate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_delegate_reads_for_nobody": {
-      "defect": "A delegation that names no account reads under a chain without a holder.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "        DelegateActor::Nobody => false,",
-          "replace": "        DelegateActor::Nobody => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "admits_delegate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_call_goes_through_two_peers": {
-      "defect": "A call that a peer sent goes to another peer.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "find": "        Seat::AtPeer | Seat::Dormant => !through_peer,",
-          "replace": "        Seat::AtPeer | Seat::Dormant => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
-          "function": "reads_at",
           "category": "postcondition not satisfied"
         }
       ]
@@ -756,23 +566,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
           "function": "seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "law_probe_forgets_version": {
-      "defect": "Omits the version when reading a probe point.",
-      "mutate": [
-        {
-          "file": "verification/verus/family_member/laws.rs",
-          "find": "read_probe_point(Some(id), field)",
-          "replace": "read_probe_point(Some(id), None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/family_member/laws.rs",
-          "function": "point_round_trip",
           "category": "postcondition not satisfied"
         }
       ]

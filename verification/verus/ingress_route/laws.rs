@@ -4,7 +4,7 @@ use crate::ingress_call_step as feed;
 use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
 use crate::pool_connections_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
-use crate::route_step::{PoolRpc, member_probe, owner_feed, pool_feature};
+
 use crate::pool_relay_step as relay;
 use crate::pool_rule::{check_sole_header, read_selector, selector_fields, Selector};
 
@@ -24,79 +24,6 @@ fn method_frame_round_trip(path: &[u8], start: usize)
             if start < found { assert(path@[found as int - 1] != 47); }
             assert(found == start);
         },
-    }
-}
-
-/// The check that is used on the constant path table makes client authority exact on raw bytes.
-fn path_bytes_authorize_home(path: &[u8], feed_path: &[u8], probe_path: &[u8], target: u64, home: u64) {
-    if !relay::same_path(feed_path, probe_path) {
-        let rpc = crate::route_step::classify(path, feed_path, probe_path);
-        let internal = member_probe(rpc);
-        let feature = pool_feature(rpc, true);
-        let route = authorizing_pool(feature.is_some(), &target, Some(&home));
-        assert(internal <==> path@ == probe_path@);
-        assert(feature == Some(true) <==> path@ == feed_path@);
-        assert(route is Some <==> path@ == feed_path@);
-        assert(route is Some ==> !internal);
-    }
-}
-
-/// M59 at the decoded field boundary.
-/// An explicit home remains a claim even if it equals the destination.
-/// The certificate must authorize the original claim, and only a crossing needs the relay feature.
-fn selector_authority(
-    path: &[u8], owner: &[u8], probe: &[u8],
-    target: u64, home: Option<u64>, extra: Option<(u64, Option<u64>)>,
-) {
-    let selector = match home {
-        None => Selector::Direct(target),
-        Some(pool) => Selector::Through { destination: target, home: pool },
-    };
-    let fields = selector_fields(selector);
-    let single = check_sole_header(Some(fields), extra);
-    assert(single is Ok <==> extra is None);
-    if let Ok((named, claim)) = single {
-        let parsed = match claim {
-            None => None,
-            Some(pool) => Some(Ok::<u64, ()>(pool)),
-        };
-        let opened = read_selector(named, parsed);
-        assert(opened is Ok);
-        if let Ok(route) = opened {
-            let (destination, authorized) = selector_fields(route);
-            assert(destination == target && authorized == home);
-            let rpc = crate::route_step::classify(path, owner, probe);
-            let feature = pool_feature(rpc, true);
-            let trust = authorizing_pool(feature.is_some(), &destination, authorized.as_ref());
-            assert(trust is Some <==> (home is None || path@ == owner@));
-            if let Some(pool) = trust {
-                let required = crate::ingress_step::relay_requirement(*pool != destination, feature);
-                match home {
-                    None => assert(*pool == target && required is None),
-                    Some(origin) => {
-                        assert(*pool == origin);
-                        assert(required is None <==> origin == target);
-                        assert(origin != target ==> required == Some(true));
-                    },
-                }
-            }
-        }
-    }
-}
-
-/// A client may name a home only for an owner feed. A probe of a member crosses no pools.
-fn pool_path_authority(rpc: PoolRpc, target: u64, home: u64) {
-    let probe = member_probe(rpc);
-    let owner = owner_feed(rpc);
-    let feature = pool_feature(rpc, true);
-    let route = authorizing_pool(feature.is_some(), &target, Some(&home));
-    assert(route is Some <==> owner);
-    assert(probe ==> route is None);
-    if let Some(pool) = route {
-        let required = crate::ingress_step::relay_requirement(*pool != target, feature);
-        assert(*pool == home);
-        assert(home == target ==> required is None);
-        assert(home != target ==> required == Some(true));
     }
 }
 

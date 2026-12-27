@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{admission_step, ast_step, minted_step, endpoint_step, net_step, read_step};
+use crate::{ast_step, minted_step, endpoint_step, net_step, read_step};
 use vstd::prelude::*;
 
 verus! {
@@ -142,15 +142,6 @@ proof fn a_minted_horizon_is_a_recorded_time(horizon: i64)
     ensures
         read_step::recorded(minted_step::minted(horizon)) is Some,
         minted_step::minted(minted_step::minted(horizon)) == minted_step::minted(horizon),
-{
-}
-
-/// A reservation that begins later never ends earlier, and one that begins before the end of time stands when it begins.
-proof fn a_later_reservation_ends_no_earlier(began: i64, later: i64)
-    requires began <= later,
-    ensures
-        admission_step::ends_at(began) <= admission_step::ends_at(later),
-        began < i64::MAX ==> net_step::stands(true, began, admission_step::ends_at(began) as i64),
 {
 }
 

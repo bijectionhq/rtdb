@@ -15,12 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::reads_step::suspension": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::reads_step::forks": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::reads_step::request": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::reads_step::take_head": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::reads_step::take_page": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::reads_step::accept": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
@@ -50,7 +44,6 @@
     "proof::laws::unbounded_range_still_needs_measurement": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::equal_bounds_survive_but_reversed_bounds_do_not": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::a_missing_measurement_never_certifies_the_final_footprint": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::a_missing_head_is_an_answer_but_not_a_page": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs"
   },
   "controls": {
@@ -169,108 +162,6 @@
         {
           "file": "rust/crates/domain/src/claim/footprint/limits.rs",
           "function": "footprint_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_suspension": {
-      "defect": "Asks for the forks in place of the head.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "    Query::Suspension(db)",
-          "replace": "    Query::Forks(db, None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "suspension",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_forks": {
-      "defect": "Drops the fork page cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "    Query::Forks(db, after)",
-          "replace": "    Query::Forks(db, None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "forks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_request": {
-      "defect": "Restarts pagination when binding a query to its pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "    (pool, query)",
-          "replace": "    (pool, match query { Query::Forks(db, _) => Query::Forks(db, None), other => other })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "request",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_take_head": {
-      "defect": "Rejects a matching head reply.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "        Reply::Head(value) => Some(value),",
-          "replace": "        Reply::Head(value) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "take_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_take_page": {
-      "defect": "Rejects a matching page reply.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "        Reply::Forks(value) => Some(value),",
-          "replace": "        Reply::Forks(value) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "take_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_accept": {
-      "defect": "Reports a mismatched reply as a missing record.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "None => Err(()), Some(value) => Ok(value)",
-          "replace": "None => Ok(None), Some(value) => Ok(value)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "accept",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,7 +5,6 @@
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/lang/src/functions/period.rs",
     "rust/crates/writer/src/pipeline/fences.rs",
-    "rust/crates/cell-registers/src/records/fork.rs",
     "rust/crates/index/src/section/part.rs"
   ],
   "flags": [
@@ -461,16 +460,20 @@
     },
     "w18_c03_current_passes_a_lost_page": {
       "defect": "A current catalog walk continues after the page loses its key.",
-      "mutate": [{
-        "file": "rust/crates/gc/src/pass_step.rs",
-        "find": "match follow {\n        Names::Current => false,",
-        "replace": "match follow {\n        Names::Current => went,"
-      }],
-      "expect": [{
-        "file": "rust/crates/gc/src/pass_step.rs",
-        "function": "page_gap",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "match follow {\n        Names::Current => false,",
+          "replace": "match follow {\n        Names::Current => went,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "function": "page_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w18_c03_pass_leaves_gap": {
       "defect": "Refuses a walk for a page that went whole.",

@@ -1,7 +1,6 @@
 {
   "summary": "What the records of a fork, a drop, a loss, a suspension and a member say, and how long they stand.",
   "caller_sources": [
-    "rust/crates/cell-registers/src/records/fork.rs",
     "rust/crates/cell-registers/src/records/drop.rs",
     "rust/crates/cell-registers/src/records/loss.rs",
     "rust/crates/cell-registers/src/records/names.rs",
@@ -16,16 +15,12 @@
     "laws"
   ],
   "required_functions": {
-    "proof::life_step::goes_on": "rust/crates/cell-registers/src/records/life_step.rs",
-    "proof::life_step::kept_long_enough": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::names_its_writer": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::resume_holds_together": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::suspension_began": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::takes_work": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::loss_confirms": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::surviving_time": "rust/crates/cell-registers/src/records/life_step.rs",
-    "proof::laws::the_end_of_an_attach_is_seen_once": "verification/verus/record_life/laws.rs",
-    "proof::laws::a_fork_is_attached_or_discarded": "verification/verus/record_life/laws.rs",
     "proof::laws::an_expired_lease_stays_expired": "verification/verus/record_life/laws.rs"
   },
   "controls": {

@@ -28,20 +28,6 @@
     "theorem": "link_admission_spec"
   },
   {
-    "name": "memory_evidence_ancestor",
-    "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
-    "find": "0 < position <= birth",
-    "replace": "0 < position < birth",
-    "theorem": "link_ancestor"
-  },
-  {
-    "name": "memory_evidence_flags",
-    "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
-    "find": "(ended, local || inherited)",
-    "replace": "(ended, local && inherited)",
-    "theorem": "link_flags"
-  },
-  {
     "name": "memory_evidence_contribution",
     "file": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
     "find": "if own { 0usize }",

@@ -119,7 +119,7 @@ class TransactionShellTests(ShellCase):
             ("(place.len(), id.len())", "(place.len(), place.len())"),
             (", MAX_KEY_BYTES) {", ", usize::MAX) {"),
             ("head.snapshot().contains_table(&table)", "true"),
-            ("rtdb_typed_model::bound::is_parent_table(&table)", "true"),
+            ("rtdb_domain::typed_tables::is_parent_table(&table)", "true"),
             ("head.meta.definition(&table, head.meta.head().basis).is_some()", "true"),
             ("Ok(declared_cell(head, &table, key))", "Ok(Cell::Home)"),
         ):
@@ -611,20 +611,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
 
-    def test_ordered_admission_custody_mutants(self):
-        for law, original, mutant in (
-            ("fresh resolution verifies recorded tag custody before staging a new application event",
-             "and_then(|adapter| adapter.decision);\n    tx.check_owner_sections()\n}", "and_then(|adapter| adapter.decision);\n    Ok(())\n}"),
-            ("fresh resolution verifies recorded tag custody before staging a new application event",
-             "tx.receipt.admission = request.write_admission.clone();", "tx.receipt.admission = None;"),
-            ("ordered and replayed records match presence and bytes to the canonical request commitment",
-             "actual.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::commitment) != expected",
-             "actual.is_some() != expected.is_some()"),
-            ("ordered and replayed records match presence and bytes to the canonical request commitment",
-             "admission.client_tag.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()", "Ok(None)"),
-        ):
-            self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
-
     def test_exact_replica_admission_mutants(self):
         for law, original, mutant in (
             ("exact replica admission proves tenant membership before checking rights",
@@ -916,7 +902,7 @@ class TransactionShellTests(ShellCase):
             (exact, "authenticated.len() > DerivedReadToken::MAX_BYTES", ("false",)),
             ("the writer opens the same sealed evidence as the live reader",
              "let opened = rtdb_token_issuer::open_derived_witness(database, keys, sealed).await;",
-             ("let opened = rtdb_index::witness::WitnessEvidence::decode(sealed);",)),
+             ("let opened = rtdb_index_witness::witness::WitnessEvidence::decode(sealed);",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -1871,7 +1857,7 @@ class TransactionShellTests(ShellCase):
             ("a resolution lets an ancestor's erase of a posting hide no posting",
              "filter(|table| posts_units(table))", ("filter(|_| false)",)),
             ("a resolution reads the unit postings under its own masks",
-             "for_family_resolution_reads(rtdb_typed_model::seek::is_units)", ("for_family_resolution_reads(|_| false)",)),
+             "for_family_resolution_reads(rtdb_domain::typed_tables::is_units)", ("for_family_resolution_reads(|_| false)",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
@@ -3625,30 +3611,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
-    def test_a_held_copy_and_its_entries_have_one_owner_and_their_addresses_name_its_source_row(self):
-        shell = "shard-holder-reads"
-        for law, original, mutants in (
-            ("held-copy routing uses the canonical rtdb.held identity (SHARD-v2 R33, R75)",
-             'pub const RETENTION_HOLD_SCHEMA: &str = "rtdb";',
-             ('pub const RETENTION_HOLD_SCHEMA: &str = "public";',)),
-            ("held-copy routing uses the canonical rtdb.held identity (SHARD-v2 R33, R75)",
-             'pub const RETENTION_HOLD_NAME: &str = "held";',
-             ('pub const RETENTION_HOLD_NAME: &str = "other";',)),
-            ("held-copy routing uses the canonical rtdb.held identity (SHARD-v2 R33, R75)",
-             "schema == RETENTION_HOLD_SCHEMA && table == RETENTION_HOLD_NAME",
-             ("table == RETENTION_HOLD_NAME", "schema == RETENTION_HOLD_SCHEMA")),
-            ("held-copy routing uses the canonical rtdb.held identity (SHARD-v2 R33, R75)",
-             "matches_retention_hold_table(self.schema.as_str(), self.table.as_str())",
-             ("matches_retention_hold_table(self.schema.as_str(), self.table.split('$').next().unwrap())",)),
-            ("the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75)",
-             "rtdb_value::id::matches_retention_hold_table(&self.schema, &self.name)",
-             ('self.name == "held"',)),
-            ("the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75)",
-             "schema: rtdb_value::id::RETENTION_HOLD_TABLE.0.to_owned()",
-             ('schema: "public".to_owned()',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_a_router_generation_is_its_place_s_and_its_owner_orders_it_and_every_holder_retires_its_copy(self):
         shell = "shard-routers"
         for law, original, replacements in (
@@ -3875,8 +3837,8 @@ class TransactionShellTests(ShellCase):
             ("authority_step::submission_epochs(None, writer.epoch.0, basis_generation.is_some())",),
         )
         self.check_rejected_replacements(
-            "decisions-refuse", law, "serving_scope: serving.map(|current| rtdb_tx::adapter::SubmitScope {",
-            ("serving_scope: Some(epoch).map(|current| rtdb_tx::adapter::SubmitScope {",),
+            "decisions-refuse", law, "serving_scope: serving.map(|current| rtdb_tx_contract::adapter::SubmitScope {",
+            ("serving_scope: Some(epoch).map(|current| rtdb_tx_contract::adapter::SubmitScope {",),
         )
         self.check_rejected_replacements(
             "decisions-refuse", law,
@@ -4424,37 +4386,6 @@ class TransactionShellTests(ShellCase):
             ("emitted.extend(copies.into_iter().map(|row|", ("emitted.extend(copies.into_iter().skip(1).map(|row|",)),
         ):
             self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
-
-    def test_an_erase_that_named_a_held_unit_leaves_no_copy_whichever_comes_first(self):
-        shell = "held-copy-subject-erase"
-        law = "no copy is made of a version whose held unit an erase named, in its own batch or before it, and the erase goes on"
-        self.check_rejected_replacements(
-            shell, law, "if closing.contains(*unit) { Ok(true) } else { view.is_erased(unit) }",
-            ("Ok(closing.contains(*unit))", "view.is_erased(unit)"))
-        self.check_rejected_replacements(shell, law, "Err(Barred::Closed(_)) => true,", ("Err(Barred::Closed(_)) => false,",))
-        self.check_rejected_replacements(
-            shell, "both copying paths of an erase take their copy from the one function",
-            "let copy = kept_copy(view, hold, source, image, &closing, database)?;",
-            ("let copy = Some(held_copy(hold, source, image, &closing, database));",))
-        self.check_rejected_replacements(
-            shell, "both copying paths of an erase take their copy from the one function",
-            "retained_copies += account.puts.len() as u64 + account.ahead;", ("retained_copies += account.puts.len() as u64;",))
-        self.check_rejected_replacements(
-            shell, "the judge refuses an erase whose held units do not stand beside their own units",
-            "|| !crate::erase::names_its_held_units(erase)", ("",))
-        self.check_rejected_replacements(
-            shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
-            "erase.hold.is_some(), paired",
-            ("false, paired", "erase.hold.is_some(), None"))
-        self.check_rejected_replacements(
-            shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
-            "is_held_preparation(unit), is_held_source(unit)", ("false, is_held_source(unit)", "is_held_preparation(unit), false"))
-        self.check_rejected_replacements(
-            shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
-            "is_held_unit(unit).then(|| companions.contains(unit))", ("None", "is_held_unit(unit).then_some(true)"))
-        self.check_rejected_replacements(
-            shell, "the evidence of a held erase covers every unit its copies would carry",
-            ".flat_map(rtdb_typed_model::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
 
     def test_an_older_cut_shows_no_copy_of_an_erase_that_closed_later(self):
         for law, original, mutants in (
@@ -5413,7 +5344,7 @@ class TransactionShellTests(ShellCase):
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expired_put(&key, ended, at)?", "expired_put(&key, ended, Timestamp::MAX)?"),
             ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
-             "cells::expiry(stored)?.filter(|expiry| !rtdb_typed_model::model::expiry_live_at(Some(*expiry), at.0))",
+             "cells::expiry(stored)?.filter(|expiry| !rtdb_domain::liveness::expiry_live_at(Some(*expiry), at.0))",
              "cells::expiry(stored)?"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expiry_fold_projections(defined, at.0)", "expiry_fold_projections(&definitions[&table], i64::MIN)"),

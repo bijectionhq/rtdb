@@ -4,7 +4,6 @@
     "rust/crates/client/src/footprint.rs",
     "rust/crates/client/src/pipeline.rs",
     "rust/crates/fold-core/src/erasure/mask.rs",
-    "rust/crates/history/src/fork_scope.rs",
     "rust/crates/tx/src/restore_proof.rs",
     "rust/crates/typed-model/src/changes/hash_range.rs",
     "rust/crates/typed-model/src/submit/columnar.rs"

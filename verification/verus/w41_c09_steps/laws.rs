@@ -1,9 +1,7 @@
 //! Composition laws for speculative charges, retention floors, the ends of logs, lineage claims, changed series, binding
 //! writes and the bytes of rows.
 
-use crate::{
-    admission_w41_step, ended_w41_step, fork_retention_w41_step, lineage_w41_step, model_w41_step, replay_w41_step, witness_w41_step,
-};
+use crate::{admission_w41_step, fork_retention_w41_step, lineage_w41_step, model_w41_step, replay_w41_step, witness_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -42,26 +40,6 @@ fn a_raised_floor_is_handed_on(held: u64, asked: u64) -> (out: Option<u64>)
     match fork_retention_w41_step::raised(held, asked) {
         Some(floor) => fork_retention_w41_step::handed_on(floor),
         None => None,
-    }
-}
-
-/// Neither a split nor a declared loss ever reads as a drop, whatever is left of its annex.
-proof fn only_a_closing_seal_without_heirs_drops<M, C, S>(
-    memo: Option<(M, ended_w41_step::Memo)>, heirs: ended_w41_step::Heirs<C, S>,
-)
-    ensures ended_w41_step::told(memo, heirs) == Some(ended_w41_step::End::<M, C, S>::Dropped)
-        ==> memo is Some && memo->Some_0.1 is Empty && heirs is Nobody,
-{
-}
-
-/// Children alone make no split: the closing seal must carry the memo of one.
-fn a_split_needs_its_memo(length: usize, splits: bool) -> (out: bool)
-    ensures out == (length != 0 && splits),
-{
-    let heirs: ended_w41_step::Heirs<u64, u64> = ended_w41_step::Heirs::Children(0u64);
-    match ended_w41_step::end_of(Some((0u64, ended_w41_step::memo_of(length, splits))), heirs) {
-        Some(_) => true,
-        None => false,
     }
 }
 

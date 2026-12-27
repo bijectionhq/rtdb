@@ -39,8 +39,6 @@
     "proof::cut_evidence_w29_step::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
     "proof::cut_evidence_w29_step::page_answers": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
     "proof::cut_evidence_w29_step::is_unread": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
-    "proof::fork_w29_step::owes_staging": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
-    "proof::fork_w29_step::next_write": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
     "proof::disposal_evidence_w29_step::same_admission": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
     "proof::disposal_evidence_w29_step::retirement_agrees": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
     "proof::disposal_evidence_w29_step::is_placed": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
@@ -458,40 +456,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
           "function": "is_unread",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c07_fork_owes_staging": {
-      "defect": "Writes an unstaged birth where files are retired by window.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
-          "find": "    windowed && !staged\n",
-          "replace": "    windowed && staged\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
-          "function": "owes_staging",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c07_fork_next_write": {
-      "defect": "Never counts a write, so an overtaken birth never stops.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
-          "find": "{ Some(spent + 1) }",
-          "replace": "{ Some(spent) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
-          "function": "next_write",
           "category": "postcondition not satisfied"
         }
       ]

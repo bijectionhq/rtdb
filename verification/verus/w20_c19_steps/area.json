@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/dr-recovery/src/family_head.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/buckets.rs",
-    "rust/crates/history/src/fork_filter.rs",
     "rust/crates/identity/src/network_caps/members.rs",
     "rust/crates/log/src/keeper/tier.rs",
     "rust/crates/query-operators/src/sort/mod.rs",

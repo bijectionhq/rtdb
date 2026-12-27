@@ -208,9 +208,6 @@
     }
   },
   "schedule": {
-    "rust/crates/adapter-api/src/evidence/pool_signer.rs::of_roots": {
-      "test": "rust/crates/adapter-api/src/evidence/pool_signer.rs::the_signer_of_a_pool_is_the_one_root_of_its_name"
-    },
     "rust/crates/wire/src/whole_stream.rs::poll": {
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-api/src/whole_stream_tests.rs::a_service_takes_a_request_for_whole_only_where_its_client_ended_it"
@@ -1699,10 +1696,6 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/sql-indexes/src/vector/read.rs::signed_sql_vector_ranking_keeps_float64_precision_and_certifies_only_strict_bounds"
     },
-    "rust/crates/fork-staging/src/staging.rs::drain": {
-      "model": "StorageAndEffectsConcurrency",
-      "test": "rust/crates/fork-staging/src/staging.rs::drain_never_admits_unarmed_and_resolve_discharges_last_logically_closed_obligation"
-    },
     "rust/crates/store/src/register.rs::collect_names": {
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/store/src/register.rs::listing_pages_keys_in_order_strictly_after_the_cursor"
@@ -1714,14 +1707,6 @@
     "rust/crates/trust/src/trust_roots.rs::for_version": {
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/trust/src/trust_roots.rs::rotation_withdraws_the_signer_and_wakes_waiters_only_for_fresh_roots"
-    },
-    "rust/crates/trust/src/trust_roots/follower.rs::follow": {
-      "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/trust/src/trust_roots/follower.rs::followers_publish_roots_before_custody_and_requests_sign_only_from_the_observation"
-    },
-    "rust/crates/trust/src/trust_roots/follower.rs::refresh": {
-      "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/trust/src/trust_roots/follower.rs::a_register_read_past_the_deadline_cannot_publish_roots"
     },
     "rust/crates/tx/src/transact/outcome.rs::refusal_code": {
       "model": "DatabaseAndSessionConcurrency",
@@ -1929,11 +1914,6 @@
       "prefix": "rust/crates/pg-codec/src/transit",
       "tier": "out-of-scope",
       "reason": "Transit codec: only pgwire uses it outside tests (rust/crates/pgwire/Cargo.toml:24), so it is excluded on the same deployment choice as pgwire"
-    },
-    {
-      "prefix": "rust/crates/blob/src/faulty.rs",
-      "tier": "out-of-scope",
-      "reason": "compiled only under a test feature (rust/crates/blob/src/lib.rs:5)"
     },
     {
       "prefix": "rust/crates/cell-registers/src/receipt_watermark.rs",

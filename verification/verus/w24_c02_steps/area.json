@@ -5,8 +5,7 @@
     "rust/crates/catalog/src/taint.rs",
     "rust/crates/cell/src/agent/asked_passes.rs",
     "rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs",
-    "rust/crates/native-api/src/grpc/request_codec.rs",
-    "rust/crates/cell-registers/src/records/reservation_limits.rs"
+    "rust/crates/native-api/src/grpc/request_codec.rs"
   ],
   "flags": [
     "--edition",

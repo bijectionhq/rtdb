@@ -9,7 +9,6 @@
     "rust/crates/fold-persisted/src/persisted/read_set.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/selection.rs",
     "rust/crates/fold-persisted/src/snapshot/drops.rs",
     "rust/crates/fold-persisted/src/census.rs"
   ],
@@ -129,16 +128,20 @@
     },
     "a_surplus_history_goes_unnoticed": {
       "defect": "A seek with one extra history silently associates the remaining histories with the wrong runs.",
-      "mutate": [{
-        "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs",
-        "find": "if rest.len() != 0 { return Err(miss()); }",
-        "replace": "if rest.len() > 1 { return Err(miss()); }"
-      }],
-      "expect": [{
-        "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs",
-        "function": "restored",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs",
+          "find": "if rest.len() != 0 { return Err(miss()); }",
+          "replace": "if rest.len() > 1 { return Err(miss()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_repeat_is_kept": {
       "defect": "a repeated item is kept",

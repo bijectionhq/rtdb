@@ -1541,7 +1541,6 @@ No shared descriptor source changed in S3E.
 - `restore-scales` · the writer signs the inherited version of its authenticated cold birth · `rust/crates/writer/src/pipeline/seat.rs`
 - `shard-routers` · a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3) · `rust/crates/cell/src/node_dues.rs`
 - `shard-runtime` · the writer resumes after the aligned replay version · `rust/crates/writer/src/pipeline.rs`
-- `unit-lineage-attach` · LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset · `rust/crates/database/src/serving/family_member.rs`
 
 ### C1 MOVED aligned transaction captures
 

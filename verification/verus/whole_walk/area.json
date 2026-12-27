@@ -20,7 +20,6 @@
     "rust/crates/reclaim-ledger/src/collection/lost_cut.rs",
     "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
-    "rust/crates/fork-staging/src/staging.rs",
     "rust/crates/store/src/register.rs",
     "rust/crates/unit-store/src/retirement.rs",
     "rust/crates/unit-store/src/unit_store.rs",

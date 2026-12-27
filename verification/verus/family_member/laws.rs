@@ -1,8 +1,5 @@
 use vstd::prelude::*;
 
-use crate::member_step::{admits_delegate, reads_at, DelegateActor, Seat};
-use crate::member_step::{probe_basis, probe_results, probe_shape, read_live_point, read_probe_point, release_probe, write_probe_point};
-
 verus! {
 
 /// Each increasing edge preserves both prefix predicates used by the directory.
@@ -100,78 +97,6 @@ fn successive_observations_reopen(epoch: u64, prior: u64, first: u64, second: u6
             }
         }
     }
-}
-
-/// M59 over a parsed identity and its version field, for both live units and issuer marks.
-pub(crate) fn point_round_trip<T>(identity: T, version: u64) -> (out: Option<(T, u64)>)
-    ensures out == Some((identity, version)),
-{
-    let (id, field) = write_probe_point(identity, version);
-    read_probe_point(Some(id), field)
-}
-
-/// Missing identities and absent versions have no canonical representation.
-pub(crate) fn canonical_point<T>(identity: Option<T>, field: Option<u64>) {
-    if let Some((id, at)) = read_probe_point(identity, field) {
-        let written = write_probe_point(id, at);
-        assert(identity == Some(written.0) && field == written.1);
-    } else {
-        assert(identity is None || field is None);
-    }
-}
-
-/// M59 after parsing a dated unit. Only the exact requested incarnation reopens under a live grant.
-pub(crate) fn live_point_round_trip<T>(identity: T, version: u64, same: bool, live: Option<bool>) {
-    let (id, field) = write_probe_point(identity, version);
-    if let Some((sent, issued)) = release_probe(live, (id, field)) {
-        let opened = read_live_point(Some((sent, same)), issued);
-        assert(live == Some(true));
-        assert(opened == if same { Some((identity, version)) } else { None });
-    } else {
-        assert(live != Some(true));
-    }
-}
-
-pub(crate) fn live_point_reencodes<T>(unit: Option<(T, bool)>, field: Option<u64>) {
-    if let Some((id, at)) = read_live_point(unit, field) {
-        let written = write_probe_point(id, at);
-        assert(unit == Some((written.0, true)) && field == written.1);
-    } else {
-        assert(!(unit matches Some((_, true))) || field is None);
-    }
-}
-
-/// An admitted batch cannot lose a binding to a short or long zip.
-pub(crate) fn every_probe_answers<T>(digest: usize, asked: usize, results: Vec<T>) {
-    if probe_shape(digest, asked) {
-        if let Some(batch) = probe_results(results, asked) {
-            assert(digest == 32 && asked > 0 && asked == batch@.len() && batch@ == results@);
-        } else {
-            assert(results@.len() != asked);
-        }
-    }
-}
-
-/// A change in the version of an issuer cannot be hidden behind one shared mark.
-pub(crate) fn shared_mark(first: u64, next: u64) {
-    let start = probe_basis(None, first);
-    assert(start == Some(first));
-    if let Some(previous) = start {
-        let merged = probe_basis(Some(previous == next), next);
-        assert(merged == if first == next { Some(first) } else { None });
-    }
-}
-
-/// A delegation probes no member without the right.
-pub(crate) fn no_member_is_probed_without_the_right(of_pool: bool, actor: DelegateActor) {
-    let delegate = admits_delegate(of_pool, false, actor);
-    assert(!delegate);
-}
-
-/// A call goes through one peer at most.
-pub(crate) fn a_peer_sends_no_call_on() {
-    let out = reads_at(Seat::AtPeer, true);
-    assert(!out);
 }
 
 }

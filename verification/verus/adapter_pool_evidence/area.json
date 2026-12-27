@@ -1,13 +1,13 @@
 {
   "summary": "Pool evidence binds a signer scope, a placed read's cut and scan window, a member request, an inclusive skew-adjusted deadline and the exact fields of each database end cause.",
   "caller_sources": [
-    "rust/crates/adapter-api/src/evidence/fork_discard.rs",
     "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
     "rust/crates/adapter-api/src/evidence/database_end.rs",
-    "rust/crates/adapter-api/src/evidence/member_read.rs",
     "rust/crates/adapter-api/src/evidence/read_selection.rs"
   ],
-  "flags": ["--no-external-by-default"],
+  "flags": [
+    "--no-external-by-default"
+  ],
   "required_functions": {
     "proof::route::replay_child": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
     "proof::route::ending": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
@@ -156,63 +156,207 @@
     },
     "selection_missing_position": {
       "defect": "A selection treats an omitted position as the certified version.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "Some(version) == position", "replace": "(position.is_none() || Some(version) == position)"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "selection_cut", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "Some(version) == position",
+          "replace": "(position.is_none() || Some(version) == position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "selection_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "selection_overwrite": {
       "defect": "A second seal replaces the original query bindings.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "bindings != 0 && !already_bound", "replace": "bindings != 0"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "can_seal", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "bindings != 0 && !already_bound",
+          "replace": "bindings != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "can_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "selection_unsigned_suffix": {
       "defect": "More queries than signed bindings pass the zip check.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "queries != 0 && queries == bindings", "replace": "queries != 0 && queries >= bindings"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "bound_queries", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "queries != 0 && queries == bindings",
+          "replace": "queries != 0 && queries >= bindings"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "bound_queries",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "selection_adjacent_windows": {
       "defect": "Disjoint windows sharing a boundary are refused.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "ordered && end <= start as u128", "replace": "ordered && end < start as u128"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "ordered_windows", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "ordered && end <= start as u128",
+          "replace": "ordered && end < start as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "ordered_windows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "selection_wrong_scan": {
       "defect": "A strict scan accepts a certificate with a different window.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "exact && certified && queries == 1", "replace": "certified && queries == 1"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "scan_window", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "exact && certified && queries == 1",
+          "replace": "certified && queries == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "scan_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "end_drop_times_swapped": {
       "defect": "A drop signs its lower bound as its unreadability deadline.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(1, unreadable_by, dropped_at, ordered, None, None),", "replace": "(1, dropped_at, unreadable_by, ordered, None, None),"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "write_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "(1, unreadable_by, dropped_at, ordered, None, None),",
+          "replace": "(1, dropped_at, unreadable_by, ordered, None, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "write_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "end_loss_with_order": {
       "defect": "A loss carrying an unrelated drop order is accepted.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(3, None, None, None, Some(successor), shared) =>", "replace": "(3, None, None, _, Some(successor), shared) =>"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "read_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "(3, None, None, None, Some(successor), shared) =>",
+          "replace": "(3, None, None, _, Some(successor), shared) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "read_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "pool_clock_reversed": {
       "defect": "The signer interchanges maximum lag and lead.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(position, time, behind, ahead, rate)", "replace": "(position, time, ahead, behind, rate)"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "write_clock", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "(position, time, behind, ahead, rate)",
+          "replace": "(position, time, ahead, behind, rate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "write_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "pool_clock_missing_time": {
       "defect": "The verifier accepts a different or omitted timestamp.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": " && signed.1 == cut.1", "replace": ""}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "binds_clock", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": " && signed.1 == cut.1",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "binds_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "pool_wrong_activation": {
       "defect": "A signature from another activation passes the scope check.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "cell && pool && activation == selected\n", "replace": "cell && pool\n"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "in_scope", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "cell && pool && activation == selected\n",
+          "replace": "cell && pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "in_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "pool_substituted_request": {
       "defect": "A delegation for another request passes admission.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "signed_digest && member && request\n", "replace": "signed_digest && member\n"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "delegated", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "signed_digest && member && request\n",
+          "replace": "signed_digest && member\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "delegated",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "pool_expiry_exclusive": {
       "defect": "The last live microsecond is refused.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "now as i128 <= end", "replace": "(now as i128) < end"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "live", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "now as i128 <= end",
+          "replace": "(now as i128) < end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "function": "live",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "law_canonical_end_drops_valid_cause": {
       "defect": "Discards a valid end after decoding it.",

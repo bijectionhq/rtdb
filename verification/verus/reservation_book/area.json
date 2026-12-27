@@ -14,10 +14,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::charging_step::charging": "rust/crates/cell-bridge/src/writer_ports/step.rs",
-    "proof::stock::StockLeft::take": "rust/crates/typed-model/src/reservation/stock.rs",
-    "proof::stock::ChargingLimits::turn_limits": "rust/crates/typed-model/src/reservation/stock.rs",
-    "proof::stock::ChargingLimits::require_stock": "rust/crates/typed-model/src/reservation/stock.rs",
     "proof::book::same": "rust/crates/typed-model/src/reservation/book.rs",
     "proof::book::Ended::ends": "rust/crates/typed-model/src/reservation/book.rs",
     "proof::book::AfterConflict::new": "rust/crates/typed-model/src/reservation/book.rs",
@@ -52,139 +48,11 @@
     "proof::book::Book::len": "rust/crates/typed-model/src/reservation/book.rs",
     "proof::book::Book::is_empty": "rust/crates/typed-model/src/reservation/book.rs",
     "proof::book::earlier": "rust/crates/typed-model/src/reservation/book.rs",
-    "proof::laws::the_first_turns_lease_the_same": "verification/verus/reservation_book/laws.rs",
-    "proof::laws::a_granted_turn_fits_beside_the_others": "verification/verus/reservation_book/laws.rs",
     "proof::laws::a_used_turn_is_not_admitted_again": "verification/verus/reservation_book/laws.rs",
     "proof::laws::a_lapsed_turn_is_not_admitted": "verification/verus/reservation_book/laws.rs",
-    "proof::laws::a_restored_book_admits_no_earlier_turn": "verification/verus/reservation_book/laws.rs",
-    "proof::laws::a_replayed_turn_stands_and_its_sequence_is_not_issued_again": "verification/verus/reservation_book/laws.rs",
-    "proof::laws::the_later_turn_yields_to_the_earlier": "verification/verus/reservation_book/laws.rs"
+    "proof::laws::a_restored_book_admits_no_earlier_turn": "verification/verus/reservation_book/laws.rs"
   },
   "controls": {
-    "bridge_swaps_lease_limits": {
-      "defect": "The per-attempt and aggregate lease limits are exchanged.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-bridge/src/writer_ports/step.rs",
-          "find": "ChargingLimits { attempt_lease_micros, stock: StockLimit { count, lease_micros } }",
-          "replace": "ChargingLimits { attempt_lease_micros: lease_micros, stock: StockLimit { count, lease_micros: attempt_lease_micros } }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-bridge/src/writer_ports/step.rs",
-          "function": "charging",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_turn_takes_no_lease": {
-      "defect": "A turn is counted and its lease is not.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "find": "        self.lease_micros -= lease_micros;\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "function": "take",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_full_count_is_called_lease_time": {
-      "defect": "A stock without a turn left says that its lease time is used up.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "find": "if self.count == 0 {\n            return Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count }));",
-          "replace": "if self.count == 0 {\n            return Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime }));"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "function": "take",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_turn_may_last_the_whole_stock": {
-      "defect": "The longest lease of one turn is the lease time of the whole stock.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "find": "attempt_lease_micros: self.attempt_lease_micros }",
-          "replace": "attempt_lease_micros: self.stock.lease_micros }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "function": "turn_limits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_late_live_turn_is_not_charged": {
-      "defect": "The stock is judged over the first thousand live turns.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "find": "while out.is_ok() && at < live.len() {",
-          "replace": "while out.is_ok() && at < live.len() && at < 1000 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "function": "require_stock",
-          "category": "loop invariant not satisfied"
-        }
-      ]
-    },
-    "the_new_turn_is_not_charged": {
-      "defect": "The stock is judged over the live turns alone.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "find": "let mut out = stock.take(proposed.lease_micros);",
-          "replace": "let mut out = stock.take(0);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "function": "require_stock",
-          "category": "invariant not satisfied before loop"
-        }
-      ]
-    },
-    "the_new_turn_may_be_free": {
-      "defect": "The promise leaves out the lease of the new turn.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "find": "leased(live@, live@.len() as int) + proposed.lease_micros),\n        out matches",
-          "replace": "leased(live@, live@.len() as int)),\n        out matches"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/stock.rs",
-          "function": "require_stock",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/reservation_book/laws.rs",
-          "function": "a_granted_turn_fits_beside_the_others",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "evidence_of_another_incarnation": {
       "defect": "The evidence of a conflict names the first incarnation.",
       "mutate": [
@@ -1002,40 +870,6 @@
         {
           "file": "verification/verus/reservation_book/laws.rs",
           "function": "a_restored_book_admits_no_earlier_turn",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_held_turn_may_be_refused": {
-      "defect": "The promise lets the book refuse the ticket of a turn that it holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/book.rs",
-          "find": "&& final(self).held()[ticket.at()].lapse == ticket.until() ==> out is Ok,",
-          "replace": "&& final(self).held()[ticket.at()].lapse == ticket.until() && ticket.at() == 0 ==> out is Ok,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reservation_book/laws.rs",
-          "function": "a_replayed_turn_stands_and_its_sequence_is_not_issued_again",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_check_may_leave_out_an_earlier_turn": {
-      "defect": "The promise lets the answer leave out a turn that the decision yields to.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/reservation/book.rs",
-          "find": "    &&& forall|at: u64| #[trigger] turns.contains_key(at) && is_earlier(own, at)\n",
-          "replace": "    &&& forall|at: u64| #[trigger] turns.contains_key(at) && is_earlier(own, at) && at == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reservation_book/laws.rs",
-          "function": "the_later_turn_yields_to_the_earlier",
           "category": "assertion failed"
         }
       ]

@@ -12,28 +12,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::attach_turns::AttachTurns::step": "rust/crates/cell/src/control/balancer/attach_turns.rs",
-    "proof::placement_step::names_database": "rust/crates/cell/src/lifecycle/placement_step.rs",
-    "proof::laws::an_arrival_starts_no_second_scan": "verification/verus/w28_c17_steps/laws.rs"
+    "proof::placement_step::names_database": "rust/crates/cell/src/lifecycle/placement_step.rs"
   },
   "controls": {
-    "w28_c17_turns_step": {
-      "defect": "A review forgets the pools whose scans it starts.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
-          "find": "                out\n            }\n            PoolNews::Scanned { pool, scan } => {",
-          "replace": "                (Self::new(), out.1)\n            }\n            PoolNews::Scanned { pool, scan } => {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
-          "function": "step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w28_c17_placement_names_database": {
       "defect": "Takes the nil id for a database.",
       "mutate": [
@@ -47,23 +28,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/placement_step.rs",
           "function": "names_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c17_law_no_second_scan": {
-      "defect": "A message is promised to leave no scan running.",
-      "mutate": [
-        {
-          "file": "verification/verus/w28_c17_steps/laws.rs",
-          "find": ".count(e) <= 1,",
-          "replace": ".count(e) <= 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w28_c17_steps/laws.rs",
-          "function": "an_arrival_starts_no_second_scan",
           "category": "postcondition not satisfied"
         }
       ]

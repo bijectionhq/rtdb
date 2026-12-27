@@ -16,14 +16,6 @@
   ],
   "required_functions": {
     "proof::laws::a_field_charges_one_tag_then_its_name_and_value": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::fork_page_step::takes_more": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::passed_over": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::count_fork": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::laws::a_hidden_suffix_is_charged_at_the_next_visible_fork": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::fork_page_step::page_end": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::withheld": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::finish_page": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::laws::finishing_two_fork_pages": "verification/verus/w21_c04_steps/laws.rs",
     "proof::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::register_section": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
@@ -47,7 +39,6 @@
     "proof::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::cut_step::tracked_cut": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::laws::local_reads_preserve_the_cut_and_refusal": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::laws::a_cursor_hands_its_trailing_forks_on": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::the_first_of_three_failures_stands": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::a_failure_outranks_the_recorded_cause": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::sections_add_up_in_any_order": "verification/verus/w21_c04_steps/laws.rs",
@@ -56,23 +47,6 @@
     "proof::laws::a_longer_cut_reports_no_less": "verification/verus/w21_c04_steps/laws.rs"
   },
   "controls": {
-    "a_visible_fork_loses_the_hidden_prefix": {
-      "defect": "The caller loses the count of hidden forks before the cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "find": "        (passed_over(named_over, trailing), 0)",
-          "replace": "        (named_over, 0)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "function": "count_fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_field_omits_its_value": {
       "defect": "A full field name budget hides the overflow of a nonempty payload.",
       "mutate": [
@@ -86,108 +60,6 @@
         {
           "file": "verification/verus/w21_c04_steps/laws.rs",
           "function": "a_field_charges_one_tag_then_its_name_and_value",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fork_cursor_after_the_end": {
-      "defect": "The last visible name becomes a cursor even after the final batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "find": "Some((count, if follows { last } else { None }))",
-          "replace": "Some((count, last))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "function": "finish_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fork_page_charges_a_hidden_suffix_twice": {
-      "defect": "The cursor includes the hidden suffix in its count and the next page sees that suffix again.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "find": "match withheld(end, named_over, trailing)",
-          "replace": "match withheld(PageEnd::Last, named_over, trailing)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "function": "finish_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c04_fork_page_takes_more": {
-      "defect": "Keeps a closed answer once the list is open again.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "find": "    !told || open\n",
-          "replace": "    !told\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "function": "takes_more",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c04_fork_page_passed_over": {
-      "defect": "Forgets the forks that were withheld just before the one named.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "find": "{ named_over + trailing } else { u64::MAX }\n}",
-          "replace": "{ named_over } else { u64::MAX }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "function": "passed_over",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c04_fork_page_page_end": {
-      "defect": "Ends the list where forks follow that no cursor can reach.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "find": "        PageEnd::Unnamed\n    }",
-          "replace": "        PageEnd::Last\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "function": "page_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c04_fork_page_withheld": {
-      "defect": "Counts on this page the forks that the next one counts again.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "find": "        PageEnd::Cursor => Some(named_over),\n        PageEnd::Unnamed => None,\n",
-          "replace": "        PageEnd::Cursor => Some(passed_over(named_over, trailing)),\n        PageEnd::Unnamed => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
-          "function": "withheld",
           "category": "postcondition not satisfied"
         }
       ]

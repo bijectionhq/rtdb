@@ -1,9 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{
-    cell_step as cell, member_probe_step as family, logkeeper_logs_step as logs, template_step as template,
-    unit_step as unit, uri_step as uri,
-};
+use crate::{cell_step as cell, logkeeper_logs_step as logs, template_step as template, unit_step as unit, uri_step as uri};
 use vstd::prelude::*;
 
 verus! {
@@ -102,15 +99,6 @@ proof fn delivery_joins_in_any_order(held: Option<u64>, first: u64, second: u64)
         Some(_) => {},
         None => {},
     }
-}
-
-/// A page never spends more than its scan was given, nor more than one page may.
-proof fn a_page_stays_within_both_budgets(asked: u32, most: u32)
-    ensures
-        family::least(asked as int, most as int) <= asked,
-        family::least(asked as int, most as int) <= most,
-        asked > 0 && most > 0 ==> family::least(asked as int, most as int) > 0,
-{
 }
 
 } // verus!

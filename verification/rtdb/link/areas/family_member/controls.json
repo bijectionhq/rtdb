@@ -56,20 +56,6 @@
     "theorem": "link_reserved_child"
   },
   {
-    "name": "a_hidden_cut_discloses_restores",
-    "file": "rust/crates/typed-engine/src/pending/pending_step.rs",
-    "find": "position == None && !inherited && !terminal && !restores",
-    "replace": "position == None && !inherited && !terminal",
-    "theorem": "link_permitted_cut"
-  },
-  {
-    "name": "an_empty_cut_carries_dues",
-    "file": "rust/crates/typed-engine/src/pending/pending_step.rs",
-    "find": "position == Some(0) && !inherited && !has_dues",
-    "replace": "position == Some(0) && !inherited",
-    "theorem": "link_permitted_cut"
-  },
-  {
     "name": "publication_does_not_discharge_the_snapshot_target",
     "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "find": "target == None || (target == Some(at) && !published)",
@@ -159,27 +145,6 @@
     "find": "out == (owners > 0 && same_parent && birth == Some(cut))",
     "replace": "out == (same_parent && birth == Some(cut))",
     "theorem": "link_direct_child"
-  },
-  {
-    "name": "pending_mark_issued_in_the_future",
-    "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
-    "find": "same_context && cut <= head && in_range",
-    "replace": "same_context && in_range",
-    "theorem": "link_resumes"
-  },
-  {
-    "name": "pending_page_survives_sealing",
-    "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
-    "find": "out == (prepared == head && same_end)",
-    "replace": "out == (prepared == head)",
-    "theorem": "link_head_stands"
-  },
-  {
-    "name": "pending_fires_after_restore",
-    "file": "rust/crates/typed-memory/src/memory/pending_step.rs",
-    "find": "!terminal && !undone",
-    "replace": "!terminal",
-    "theorem": "link_live"
   },
   {
     "name": "a_missing_member_has_a_head",

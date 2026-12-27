@@ -1,6 +1,6 @@
 //! Consequences of composing the production decisions.
 
-use crate::{errors_step, lex, limits, parked_floor_step, range, reads_step};
+use crate::{errors_step, lex, limits, parked_floor_step, range};
 use vstd::prelude::*;
 
 verus! {
@@ -39,13 +39,6 @@ fn a_missing_measurement_never_certifies_the_final_footprint() {
     let oversized = range::encoded_too_large(None);
     let fits = limits::footprint_fits(None);
     assert(!oversized && !fits);
-}
-
-proof fn a_missing_head_is_an_answer_but_not_a_page()
-    ensures
-        reads_step::checked(reads_step::head(reads_step::Reply::<u64, u64>::Head(None))) == Ok(None),
-        reads_step::checked(reads_step::page(reads_step::Reply::<u64, u64>::Head(None))) == Err(()),
-{
 }
 
 proof fn numeric_and_temporal_overflow_share_only_the_range_class()

@@ -8,13 +8,11 @@
   ],
   "required_functions": {
     "proof::suspension_step::scope_answer": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
-    "proof::suspension_step::more_forks": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
     "proof::laws::two_epochs_never_get_one_receipt": "verification/verus/suspension_scope/laws.rs",
     "proof::laws::a_held_database_never_runs": "verification/verus/suspension_scope/laws.rs",
     "proof::laws::the_suspended_epoch_reads_its_receipt": "verification/verus/suspension_scope/laws.rs",
     "proof::laws::a_later_epoch_is_told_of_the_suspension": "verification/verus/suspension_scope/laws.rs",
-    "proof::laws::a_retired_epoch_leads_to_where_the_database_stands": "verification/verus/suspension_scope/laws.rs",
-    "proof::laws::a_page_without_a_receipt_never_claims_a_suspension": "verification/verus/suspension_scope/laws.rs"
+    "proof::laws::a_retired_epoch_leads_to_where_the_database_stands": "verification/verus/suspension_scope/laws.rs"
   },
   "controls": {
     "another_epoch_gets_the_receipt": {

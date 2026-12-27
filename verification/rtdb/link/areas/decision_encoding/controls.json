@@ -40,20 +40,6 @@
     "theorem": "link_lead"
   },
   {
-    "name": "issuer_unframed",
-    "file": "rust/crates/trust/src/principal/receipt_owner/layout.rs",
-    "find": "framed_layout(issuer) + framed_layout(subject)",
-    "replace": "issuer + framed_layout(subject)",
-    "theorem": "link_oidc_layout"
-  },
-  {
-    "name": "operator_tagged_as_pool",
-    "file": "rust/crates/trust/src/principal/receipt_owner/layout.rs",
-    "find": "tagged_layout(1u8, framed_layout(root) + key)",
-    "replace": "tagged_layout(0u8, framed_layout(root) + key)",
-    "theorem": "link_operator_layout"
-  },
-  {
     "name": "leaf_before_header",
     "file": "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
     "find": "domain + (header + leaf)",

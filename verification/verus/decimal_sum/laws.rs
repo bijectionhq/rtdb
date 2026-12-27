@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use crate::decimal_sum::{in_finest, the_rows_decide_the_answer, DecimalAccumulator};
+use crate::decimal_sum::{in_finest, the_rows_decide_the_answer, DecimalGroup};
 
 verus! {
 
@@ -15,7 +15,7 @@ pub struct Row {
 
 /// DECIMAL-SUM-1. Two changes in either order give the same number at the same scale, as long as a row stands between them.
 /// `one` and `other` are two copies of the same sum.
-fn two_changes_in_either_order(one: &mut DecimalAccumulator, other: &mut DecimalAccumulator, first: Row, second: Row) -> (out: bool)
+fn two_changes_in_either_order(one: &mut DecimalGroup, other: &mut DecimalGroup, first: Row, second: Row) -> (out: bool)
     requires
         *old(one) == *old(other),
         old(one).held() + first.delta > 0,
@@ -37,7 +37,7 @@ fn two_changes_in_either_order(one: &mut DecimalAccumulator, other: &mut Decimal
 
 /// DECIMAL-SUM-2. A row that comes and leaves again leaves nothing behind: the sum shows its old number at its old scale, however
 /// many places the row had. `before` is a copy of the sum from before.
-fn a_row_that_leaves_leaves_nothing(before: &DecimalAccumulator, sum: &mut DecimalAccumulator, row: Row) -> (out: bool)
+fn a_row_that_leaves_leaves_nothing(before: &DecimalGroup, sum: &mut DecimalGroup, row: Row) -> (out: bool)
     requires
         *before == *old(sum),
         old(sum).held() > 0,

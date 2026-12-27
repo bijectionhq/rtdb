@@ -12,8 +12,6 @@ mod witness_w41_step;
 mod materialized_w41_step;
 #[path = "../../../rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs"]
 mod fork_retention_w41_step;
-#[path = "../../../rust/crates/log/src/ended/ended_w41_step.rs"]
-mod ended_w41_step;
 #[path = "../../../rust/crates/typed-model/src/model/model_w41_step.rs"]
 mod model_w41_step;
 

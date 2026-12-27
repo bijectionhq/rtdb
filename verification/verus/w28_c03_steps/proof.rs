@@ -29,8 +29,6 @@ mod manifest_step;
 
 #[path = "../../../rust/crates/fold-persisted/src/census/counted.rs"]
 mod counted;
-#[path = "../../../rust/crates/writer/src/pipeline/fork/census_step.rs"]
-mod census_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/history_step.rs"]
 mod history_step;
 

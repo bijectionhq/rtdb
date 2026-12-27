@@ -1,5 +1,5 @@
 ------------------------------- MODULE Tenure -------------------------------
-\* One tenure of a due shard: DueRunner::run_bucket in rust/crates/cell-due/src/due_runner/ranges.rs.
+\* One tenure of a due shard: DueRunner::run_bucket in rust/crates/cell/src/maintenance/due_runner/ranges.rs.
 \* TenureTransitions is written by the step that ships (due_runner/tenure.rs).
 \* Invitations and changes of the ranges never cease, and a listing never needs to end.
 EXTENDS Naturals, TenureTransitions

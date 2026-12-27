@@ -359,32 +359,6 @@
             ("    REFUSED_CONFLICT,\n];",),
         )
 
-    def test_write_admission_event_custody_mutants(self):
-        for law, original, mutant in (
-            ("the positioned event digest includes the exact admission bytes",
-             "&(header, origin, entity_key, document, admission)", "&(header, origin, entity_key, document)"),
-            ("redacting an event revokes its admission bytes",
-             "self.op = EventOp::Redacted;\n        self.retains_admission = false;", "self.op = EventOp::Redacted;"),
-            ("the page encoding never returns masked admission bytes",
-             "self.retains_admission && admissions.is_valid(self.row)", "admissions.is_valid(self.row)"),
-            ("the batch encodes every admission outside the application documents",
-             "builder.append_option(event.admission_bytes());", "builder.append_null();"),
-            ("decoding forbids bytes on a redacted event",
-             "!page_rules::may_keep_admission(op_leg(view.header(row)?.op), admission.len())", "admission.is_empty()"),
-            ("internal event projection carries the admission column",
-             "WRITE_ADMISSION_FIELD => EventColumn::Admission,", "WRITE_ADMISSION_FIELD => EventColumn::Other,"),
-            ("the event returned for an erased assertion contains no admission bytes",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event })",
-             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event })"),
-            ("the event returned for an erased assertion contains no admission bytes",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),"),
-            ("compaction selects a fixed output column whenever an input carries admission evidence",
-             "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok()",
-             "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_err()"),
-        ):
-            self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
-
     def test_no_row_is_answered_without_a_reading_of_the_erase_ledgers(self):
         for law, original, mutant in (
             ("a held read refuses a continuation sealed under another erasure fingerprint",
@@ -3123,7 +3097,7 @@
              "let view = resident_view(self.catalog(), &meta)?;", "let view = resident_view(self.catalog(), &self.meta)?;"),
             ("the view of a catalog lists each resident table with its files under their caps",
              "        if let Some(tries) = catalog.resident_tries(table) {",
-             "        if let Some(tries) = Option::<rtdb_catalog::ResidentTries>::None {"),
+             "        if let Some(tries) = catalog.resident_tries(table).filter(|_| false) {"),
             ("a view takes every file of a listing, each under its cap",
              "    tries.files().iter().map(|file| {", "    tries.files().iter().skip(1).map(|file| {"),
             ("a table whose files the view does not list is read from its catalog first",
@@ -3964,8 +3938,8 @@
              "[&str; 2] = rtdb_ipc::canonical::PATCHED_COLUMNS",
              "[&str; 1] = [DELETE_UNITS_FIELD]"),
             ("an erase that a page stops is told with the name of its file",
-             "rtdb_maintenance::PATCH_OUTGROWN_TOTAL",
-             "rtdb_maintenance::UNITS_MISSED_TOTAL"),
+             "rtdb_file_rewrite::findings::PATCH_OUTGROWN_TOTAL",
+             "rtdb_file_rewrite::findings::UNITS_MISSED_TOTAL"),
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))
 

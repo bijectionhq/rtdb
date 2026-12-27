@@ -1,36 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{cut_step, ending_step, fork_page_step, section_step, size_step};
+use crate::{cut_step, ending_step, section_step, size_step};
 use vstd::prelude::*;
 
 verus! {
-
-fn a_hidden_suffix_is_charged_at_the_next_visible_fork(prefix: u64, suffix: u64, last: u64, next: u64) {
-    let hidden = fork_page_step::count_fork(prefix, suffix, false);
-    let cursor = fork_page_step::finish_page(true, Some(last), hidden.0, hidden.1);
-    assert(cursor == Some((prefix, Some(last))));
-    let visible = fork_page_step::count_fork(hidden.0, hidden.1, true);
-    let advanced = fork_page_step::finish_page(true, Some(next), visible.0, visible.1);
-    assert(advanced == Some((fork_page_step::total(prefix, hidden.1) as u64, Some(next))));
-    assert(visible.1 == 0);
-}
-
-/// The continuation and the last page together count every withheld name exactly once.
-fn finishing_two_fork_pages<T>(last: T, prefix: u64, trailing: u64) {
-    let first = fork_page_step::finish_page(true, Some(last), prefix, trailing);
-    let second = fork_page_step::finish_page(false, None::<T>, 0, trailing);
-    assert(first == Some((prefix, Some(last))));
-    assert(second == Some((trailing, None::<T>)));
-    let never_disclosed = fork_page_step::finish_page(true, None::<T>, prefix, trailing);
-    assert(never_disclosed is None);
-}
-
-/// The page that ends at a cursor and the count that the next page takes up lose no fork between them.
-proof fn a_cursor_hands_its_trailing_forks_on(named_over: u64, trailing: u64)
-    requires named_over + trailing <= u64::MAX,
-    ensures fork_page_step::total(named_over, trailing) == named_over + fork_page_step::total(0, trailing),
-{
-}
 
 /// The first of three failures stands, however the other two follow.
 fn the_first_of_three_failures_stands(first: u8, second: Option<u8>, third: Option<u8>) -> (kept: Option<u8>)

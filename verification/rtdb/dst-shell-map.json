@@ -4,7 +4,7 @@
   {"name": "sim",
    "files": ["rust/crates/host/tests/sim.rs"],
    "roots": ["full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity", "full_cluster_pinned_wave1_to_3_regression_seeds", "full_cluster_chaos_seed_replays_bit_for_bit_identically"],
-   "support": ["rust/crates/host/tests/support/mod.rs", "rust/crates/host/tests/support/shrink.rs", "rust/crates/host/tests/support/seed.rs", "rust/crates/host/tests/support/backoff.rs", "rust/crates/host/tests/support/history_law.rs", "rust/crates/blob/src/faulty.rs", "rust/crates/identity/src/faulty.rs", "rust/crates/keys/src/faulty.rs", "rust/crates/log/src/keeper/faulty.rs", "rust/crates/net/src/faulty.rs", "rust/crates/log/src/memory/simulated.rs", "rust/crates/effects/src/deterministic.rs"],
+   "support": ["rust/crates/host/tests/support/mod.rs", "rust/crates/host/tests/support/shrink.rs", "rust/crates/host/tests/support/seed.rs", "rust/crates/host/tests/support/backoff.rs", "rust/crates/host/tests/support/history_law.rs", "rust/crates/identity/src/faulty.rs", "rust/crates/keys/src/faulty.rs", "rust/crates/log/src/keeper/faulty.rs", "rust/crates/net/src/faulty.rs", "rust/crates/log/src/memory/simulated.rs", "rust/crates/effects/src/deterministic.rs"],
    "run": "python3 dev/run-dst-fleet.py --buggify --sim-seeds 8 --model-seeds 0 --wire-seeds 0",
    "note": "Whole nodes, a follower, a worker and Control over six simulated keepers. No statement of it erases a row."},
   {"name": "sim_corrupt_objects",

@@ -1,6 +1,6 @@
 //! Composition laws for windows, operator types, fork ends and the rows of an owner.
 
-use crate::{adapter_changes_w33_step as feed, finish_step as window, lapse_w33_step as fork};
+use crate::{adapter_changes_w33_step as feed, finish_step as window};
 use vstd::prelude::*;
 
 verus! {
@@ -23,13 +23,6 @@ proof fn a_run_ends_early_only_at_another_value(rows: int, start: int, differs: 
 proof fn an_unknown_type_meets_only_an_open_demand(demand: window::Demand)
     requires window::met(demand, false, false, false, false),
     ensures demand is Nothing, window::given(demand) is Truth,
-{
-}
-
-/// The end of a reservation in microseconds keeps the order of the ends in milliseconds.
-proof fn reservations_end_in_order(one: int, other: int)
-    requires one <= other,
-    ensures fork::nearest(one * 1000) <= fork::nearest(other * 1000),
 {
 }
 
