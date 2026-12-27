@@ -353,8 +353,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "        None => true,\n    }\n}\n\n/// Whether a delegation",
-          "replace": "        None => false,\n    }\n}\n\n/// Whether a delegation"
+          "find": "Some(latest) => expires_at <= latest,\n        None => true,",
+          "replace": "Some(latest) => expires_at <= latest,\n        None => false,"
         }
       ],
       "expect": [
