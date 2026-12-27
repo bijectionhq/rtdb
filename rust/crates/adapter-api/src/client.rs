@@ -111,9 +111,6 @@ pub mod region_admin_paths {
 
 pub mod operator_paths {
     pub const SERVICE: &str = "rtdb.operator.v1.Operator";
-    pub const SET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/SetCellAccount";
-    pub const GET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/GetCellAccount";
-    pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.operator.v1.Operator/ListCellAccounts";
     pub const RETIRE_POOL: &str = "/rtdb.operator.v1.Operator/RetirePool";
     pub const READ_GRANT_ROOTS: &str = "/rtdb.operator.v1.Operator/ReadGrantRoots";
     pub const REGISTER_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RegisterGrantRoot";
@@ -443,9 +440,6 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    unary!(set_cell_account, operator_paths::SET_CELL_ACCOUNT, operator::SetCellAccountRequest, operator::SetCellAccountReply);
-    unary!(get_cell_account, operator_paths::GET_CELL_ACCOUNT, operator::GetCellAccountRequest, operator::GetCellAccountReply);
-    unary!(list_cell_accounts, operator_paths::LIST_CELL_ACCOUNTS, operator::ListCellAccountsRequest, operator::ListCellAccountsReply);
     unary!(retire_pool, operator_paths::RETIRE_POOL, operator::RetirePoolRequest, operator::RetirePoolReply);
     unary!(read_grant_roots, operator_paths::READ_GRANT_ROOTS, operator::ReadGrantRootsRequest, operator::GrantRootSet);
     unary!(register_grant_root, operator_paths::REGISTER_GRANT_ROOT, operator::RegisterGrantRootRequest, operator::GrantRootsEdited);
@@ -604,9 +598,6 @@ mod tests {
     async fn every_operator_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = OperatorClient::new(service);
-        client.set_cell_account(operator::SetCellAccountRequest::default()).await.unwrap_err();
-        client.get_cell_account(operator::GetCellAccountRequest::default()).await.unwrap_err();
-        client.list_cell_accounts(operator::ListCellAccountsRequest::default()).await.unwrap_err();
         client.retire_pool(operator::RetirePoolRequest::default()).await.unwrap_err();
         client.read_grant_roots(operator::ReadGrantRootsRequest::default()).await.unwrap_err();
         client.register_grant_root(operator::RegisterGrantRootRequest::default()).await.unwrap_err();
@@ -619,9 +610,6 @@ mod tests {
         client.finish_block(operator::FinishBlockRequest::default()).await.unwrap_err();
         client.set_reservation_limits(operator::SetReservationLimitsRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            operator_paths::SET_CELL_ACCOUNT,
-            operator_paths::GET_CELL_ACCOUNT,
-            operator_paths::LIST_CELL_ACCOUNTS,
             operator_paths::RETIRE_POOL,
             operator_paths::READ_GRANT_ROOTS,
             operator_paths::REGISTER_GRANT_ROOT,

@@ -144,7 +144,7 @@ impl OperatorRootAdmin {
     }
 }
 
-/// Opens a channel for the operator RPCs, including the cell account reads and edits on `OperatorClient`.
+/// Opens a channel for the operator RPCs.
 pub async fn connect_operator(
     dialer: &OperatorDialer, control: &str,
 ) -> rtdb_value::error::Result<tonic::transport::Channel> {
@@ -168,7 +168,6 @@ use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
 pub async fn serve_operator(
     roots: Arc<dyn GrantRootAdmin>,
     plane: Arc<ControlPlane>,
-    home: Option<rtdb_domain::cell_account::AccountId>,
     recovery: OperatorRecovery,
     accept: Listening,
     admission: OperatorAdmission,
@@ -176,7 +175,7 @@ pub async fn serve_operator(
 ) -> rtdb_value::error::Result<()> {
     let (admitted, incoming) = tokio::sync::mpsc::channel(operator_step::queued_connections());
     let incoming = tokio_stream::wrappers::ReceiverStream::new(incoming).map(io::Result::Ok);
-    let cell = CellOperatorService { plane, home, recovery };
+    let cell = CellOperatorService { plane, recovery };
     let serving = Server::builder()
         .http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
         .max_concurrent_streams(operator_step::connection_streams())

@@ -912,12 +912,7 @@ rust/crates/adapter-api/src/whole_stream.rs	is_end_stream	shell	uses answer_end_
 rust/crates/adapter-api/src/whole_stream.rs	size_hint	shell	forwards the remaining request or answer body size hint with an empty default
 rust/crates/adapter-api/src/whole_stream.rs	whole_answer	shell	passes status header presence to answer_opens and pins the response body
 rust/crates/adapter-api/src/whole_stream.rs	whole_request	shell	wraps the tonic request body in WholeRequest for frame inspection
-rust/crates/adapter-server/src/admin/cell_operator.rs	encode_record	shell	state_number decides; copies the revision
-rust/crates/adapter-server/src/admin/cell_operator.rs	get	shell	reads one account for a managing home; open callees: managing (this file)
-rust/crates/adapter-server/src/admin/cell_operator.rs	list	shell	reads one page of accounts for a managing home; open callees: managing (this file), encode_record (this file)
-rust/crates/adapter-server/src/admin/cell_operator.rs	managing	shell	refuses a call to a cell without a managing home
 rust/crates/adapter-server/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
-rust/crates/adapter-server/src/admin/cell_operator.rs	set	shell	ordered decides the state; edits one account and words the outcome
 rust/crates/adapter-server/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
 rust/crates/adapter-server/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status
 rust/crates/adapter-server/src/admin/grant_roots.rs	decoded_ceiling	shell	decodes the scope and maps a rejected ceiling to RPC status
@@ -953,8 +948,6 @@ rust/crates/adapter-server/src/admin/operator.rs	operator	shell	reads the authen
 rust/crates/adapter-server/src/admin/operator.rs	retire	shell	sends the validated mode, pool, key and chain through the operator permit and encodes the desk outcome or typed order refusal
 rust/crates/adapter-server/src/admin/operator.rs	retirement_chain	shell	reads the capability header and passes the decoded typed reason to retirement_grant after chain_only
 rust/crates/adapter-server/src/admin/operator.rs	retirement_mode	shell	passes the optional epoch, wire tag and both desk commands to retirement and maps rejection to InvalidRequest
-rust/crates/adapter-server/src/admin/operator_reads.rs	account	shell	reads one account at the desk
-rust/crates/adapter-server/src/admin/operator_reads.rs	accounts	shell	reads one page of accounts at the desk
 rust/crates/adapter-server/src/admin/root_admin.rs	admit	shell	hands each connection with an accepted handshake to the server and logs any other
 rust/crates/adapter-server/src/admin/root_admin.rs	channel	shell	opens a channel over one stream and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	client	shell	makes one call and words its error
@@ -4986,6 +4979,7 @@ rust/crates/cell/src/control.rs	execute_admin	shell	thin control wrapper delegat
 rust/crates/cell/src/control.rs	execute_admin_births	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_lifecycle	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_mutation	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	execute_admin_cell_query	shell	passes each request about the store admission and the accounts to its owner and names the answer
 rust/crates/cell/src/control.rs	execute_admin_pool_query	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_query	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	execute_admin_route_or_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5038,6 +5032,9 @@ rust/crates/cell/src/control.rs	unexpected_peer_read	shell	thin control wrapper 
 rust/crates/cell/src/control.rs	unexpected_read	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	verify_fork_claim_reservation	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	wait_act_delay	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control/accounts.rs	admin_list_accounts	shell	parses the continuation and passes the call to the desk
+rust/crates/cell/src/control/accounts.rs	admin_set_account	shell	parses the account, asks for the permit again and names the outcome of the desk
+rust/crates/cell/src/control/accounts.rs	home_account	shell	refuses a call to a cell without a managing home
 rust/crates/cell/src/control/act_sends.rs	answered	shell	Maps peer replies and transport errors to the lifecycle fate, retaining the returned payload
 rust/crates/cell/src/control/act_sends.rs	exhausted	shell	Supplies dispatch unavailability only when the trail contains no refusal
 rust/crates/cell/src/control/act_sends.rs	expired	shell	Settles dispatch unavailability with the accumulated doubt
@@ -5768,14 +5765,12 @@ rust/crates/cell/src/lifecycle/copy_export.rs	source	shell	passes the five exact
 rust/crates/cell/src/lifecycle/desk.rs	account_records	shell	makes the account records over its own Cell and store
 rust/crates/cell/src/lifecycle/desk.rs	as_control	shell	stands decides
 rust/crates/cell/src/lifecycle/desk.rs	base_rebuilds	shell	rebuilds_base decides
-rust/crates/cell/src/lifecycle/desk.rs	cell_account_records	shell	refuses the home account and gives the records
 rust/crates/cell/src/lifecycle/desk.rs	db	shell	gives the database that the act or the read names
 rust/crates/cell/src/lifecycle/desk.rs	dispatcher	shell	field accessor
 rust/crates/cell/src/lifecycle/desk.rs	drop_record	shell	passes its arguments and the configured erasure bound to DropRecord::stamp
 rust/crates/cell/src/lifecycle/desk.rs	follows_pool_writer	shell	lists each act by whether its pool may forward it, so that a new act does not compile unlisted
 rust/crates/cell/src/lifecycle/desk.rs	fork_time	shell	names the default clock bounds
 rust/crates/cell/src/lifecycle/desk.rs	fork_time_witness	shell	from_validated decides; refuses any other answer
-rust/crates/cell/src/lifecycle/desk.rs	get_cell_account	shell	cell_account_records decides; then the records read the state; open callees: cell_account_records (this file)
 rust/crates/cell/src/lifecycle/desk.rs	in_pool	shell	in_own_pool decides, and stands passes it on
 rust/crates/cell/src/lifecycle/desk.rs	json	shell	hashes the length and the bytes of the value
 rust/crates/cell/src/lifecycle/desk.rs	list_cell_accounts	shell	passes the call to the records
@@ -5793,11 +5788,11 @@ rust/crates/cell/src/lifecycle/desk.rs	receipt_home	shell	receipt_at_birth decid
 rust/crates/cell/src/lifecycle/desk.rs	restore_digest	shell	hashes the fields of a restore; refuses any other order
 rust/crates/cell/src/lifecycle/desk.rs	retried	shell	copies a create with another claim
 rust/crates/cell/src/lifecycle/desk.rs	rotate_grant_root	shell	GrantRoots::rotate decides
-rust/crates/cell/src/lifecycle/desk.rs	set_cell_account	shell	cell_account_records decides; then the records set the state; open callees: cell_account_records (this file)
 rust/crates/cell/src/lifecycle/desk.rs	stands	shell	own_receipt and caller_step decide
 rust/crates/cell/src/lifecycle/desk.rs	stated_name	shell	gives the name that the order states
 rust/crates/cell/src/lifecycle/desk.rs	subject	shell	gives the database that the order starts from
 rust/crates/cell/src/lifecycle/desk.rs	window	shell	window_seconds decides; hashes the seconds
+rust/crates/cell/src/lifecycle/desk.rs	set_cell_account	shell	refuses the home account; then the records set the state
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit	shell	admits under the standard budget; open callees: admit_until (this file)
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_placed	shell	admits with the node that brought the order; open callees: admit_publication (this file)
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_scoped_drop	shell	reads the original plan or stamps a new one, and admits it; in_pool and DropBasis::ordered decide

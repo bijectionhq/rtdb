@@ -5,6 +5,7 @@ use std::num::NonZeroU64;
 
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
+pub use rtdb_domain::cell_account::{CellAccount, CellAccountState};
 pub use rtdb_domain::revision::RevisionSet;
 use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
@@ -166,6 +167,17 @@ pub enum Request {
     /// After a lost answer the unchanged request can be sent again: it finishes the same rotation. A generation that is
     /// neither the newest one nor the one just replaced is refused `rtdb.cell/pool-kek-generation`.
     RotatePoolKek { pool: Pool, replaces: u32 },
+    /// Open or close `account`, a twelve-digit AWS account in which the cell runs pools. Only an open one gets node
+    /// certificates. A revision of zero says that it has no record yet. The same request answers the record that it made while
+    /// that record stands.
+    SetAccount { account: String, expected_revision: u64, state: CellAccountState },
+    /// The open and the closed accounts in ascending order, after `after`: 100 of them without a `limit`, and at most 256.
+    ListAccounts {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+    },
     /// The RTDB builds that may write in the cell.
     ReadStoreAdmission {},
     /// Record the generation after `expected_generation`, which lists `revisions`: one to eight full lowercase commits.
@@ -183,12 +195,12 @@ impl Request {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
             | Self::ReadStaleWorkBound { .. } | Self::Members { .. } | Self::ReadLostErases { .. }
-            | Self::ReadPoolKek { .. } | Self::ReadStoreAdmission {} => Effect::Observes,
+            | Self::ReadPoolKek { .. } | Self::ReadStoreAdmission {} | Self::ListAccounts { .. } => Effect::Observes,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::SettleMember { .. }
-            | Self::RotatePoolKek { .. } | Self::SetStoreAdmission { .. } => Effect::Decides,
+            | Self::RotatePoolKek { .. } | Self::SetStoreAdmission { .. } | Self::SetAccount { .. } => Effect::Decides,
             Self::Extension(_) => Effect::Unknown,
         }
     }
@@ -257,6 +269,16 @@ pub enum Reply {
     },
     /// The successor stands in both key buckets. The order says who asked for it first.
     PoolKekRotated { order: rtdb_cell_records::records::PoolKekOrder },
+    /// The account as this edit, or an earlier send of it, left it.
+    AccountRecorded { account: String, record: CellAccount },
+    /// Another edit was first. `current` is what stands, and nothing was recorded.
+    AccountMoved { account: String, current: Option<CellAccount> },
+    /// Each record is as it was read, without a common time. `next_after` is there while more accounts follow.
+    Accounts {
+        accounts: std::collections::BTreeMap<String, CellAccount>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next_after: Option<String>,
+    },
     /// The builds that may write in `cell`, read or as an edit left them. A cell without a record admits every build.
     StoreAdmission { cell: String, admission: Option<rtdb_cell_records::records::StoreAdmissionRecord> },
     /// Another edit was first. `admission` is what stands, and nothing was recorded.
@@ -397,6 +419,18 @@ mod tests {
         assert!(request.mutates());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"settle_member","pool":"p","node":"n","because":"gone"}"#).is_err(),
             "a statement names one instance");
+        let request: Request = serde_json::from_str(r#"{"operation":"list_accounts"}"#).unwrap();
+        assert_eq!(request, Request::ListAccounts { after: None, limit: None });
+        assert!(!request.mutates());
+        let set = |state: &str| serde_json::from_str::<Request>(&format!(
+            r#"{{"operation":"set_account","account":"000011112222","expected_revision":0{state}}}"#,
+        ));
+        let request = set(r#","state":"Open""#).unwrap();
+        assert_eq!(request, Request::SetAccount { account: "000011112222".into(), expected_revision: 0, state: CellAccountState::Open });
+        assert!(request.mutates());
+        for unsaid in ["", r#","state":null"#, r#","state":"""#, r#","state":"open""#] {
+            assert!(set(unsaid).is_err(), "an account opens only by a request that says so: {unsaid}");
+        }
         let request: Request = serde_json::from_str(r#"{"operation":"read_store_admission"}"#).unwrap();
         assert_eq!(request, Request::ReadStoreAdmission {});
         assert!(!request.mutates());

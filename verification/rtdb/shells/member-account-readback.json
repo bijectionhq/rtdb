@@ -14,33 +14,17 @@
       ],
       "require": {
         "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: OperatorActor::from_handshake\\(\\&certified\\)",
-        "the operator server registers one operator service": "(?s)\\.add_service\\(WholeAnswers::of\\(OperatorService \\{ roots, cell: CellOperatorService \\{ plane, home, recovery \\} \\}\\)\\)",
+        "the operator server registers one operator service": "(?s)\\.add_service\\(WholeAnswers::of\\(OperatorService \\{ roots, cell \\}\\)\\)",
         "the operator actor comes from the admitted handshake": "(?s)actor: OperatorActor::from_handshake\\(\\&certified\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs"
-      ],
-      "forbid": {
-        "the pool cell service never routes cell account operations": "\\b(?:SET_CELL_ACCOUNT|GET_CELL_ACCOUNT|LIST_CELL_ACCOUNTS)\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/admin/operator_reads.rs"
+        "rust/crates/cell/src/control/accounts.rs"
       ],
       "require": {
-        "Get dispatches through the same lifecycle desk as Set": "self\\.plane\\.desk\\(\\)\\.get_cell_account\\(home, account\\)\\.await",
-        "List dispatches through the same lifecycle desk as Set": "self\\.plane\\.desk\\(\\)\\.list_cell_accounts\\(home, after, limit\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/desk.rs"
-      ],
-      "require": {
-        "Get reads the current durable account register": "self\\.cell_account_records\\(home, account\\)\\?\\.current\\(account\\)\\.await"
+        "an account edit asks for the permit again and goes to the desk": "self\\.require_operator\\(operator\\)\\.await\\?;\\s*Ok\\(match self\\.desk\\.set_cell_account\\(home, &named, expected_revision, state\\)\\.await\\? \\{",
+        "List dispatches through the same lifecycle desk as Set": "self\\.desk\\.list_cell_accounts\\(self\\.home_account\\(\\)\\?, after\\.as_ref\\(\\), limit\\)\\.await\\?"
       }
     },
     {

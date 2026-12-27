@@ -23,8 +23,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_database::attached::TenantAccess;
-use rtdb_identity::issuer_records::accounts::{AccountRecords, CellAccountSource};
-use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
+use rtdb_identity::issuer_records::accounts::AccountRecords;
+use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::{Lsn, TerminalCut, Version};
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
@@ -1061,22 +1061,14 @@ impl LifecycleDesk {
     pub async fn set_cell_account(
         &self, home: &AccountId, account: &AccountId, expected: u64, state: CellAccountState,
     ) -> Result<AccountEdit> {
-        self.cell_account_records(home, account)?.set(account, expected, state).await
-    }
-
-    pub async fn get_cell_account(&self, home: &AccountId, account: &AccountId) -> Result<Option<CellAccount>> {
-        self.cell_account_records(home, account)?.current(account).await
+        if account == home {
+            return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "The cell's home account cannot be a member"));
+        }
+        self.account_records().set(account, expected, state).await
     }
 
     pub async fn list_cell_accounts(&self, home: &AccountId, after: Option<&AccountId>, limit: u32) -> Result<CellAccountPage> {
         self.account_records().list(home, after, limit).await
-    }
-
-    fn cell_account_records(&self, home: &AccountId, account: &AccountId) -> Result<AccountRecords> {
-        if account == home {
-            return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "The cell's home account cannot be a member"));
-        }
-        Ok(self.account_records())
     }
 
     fn account_records(&self) -> AccountRecords {

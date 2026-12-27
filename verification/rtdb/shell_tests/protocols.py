@@ -650,14 +650,12 @@ class ProtocolsShellTests(ShellCase):
             ("the operator listener performs mutual TLS before constructing the actor",
              'admission.accept(stream, Duration::from_secs(10)).await', ('unchecked',)),
             ("the operator server registers one operator service",
-             '.add_service(WholeAnswers::of(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } }))', ('unchecked',)),
-            ("Get dispatches through the same lifecycle desk as Set",
-             "self.plane.desk().get_cell_account(home, account).await", ("Ok(None)",)),
+             '.add_service(WholeAnswers::of(OperatorService { roots, cell }))', ('unchecked',)),
+            ("an account edit asks for the permit again and goes to the desk",
+             "self.require_operator(operator).await?;\n        Ok(match self.desk.set_cell_account", ("Ok(match self.desk.set_cell_account",)),
             ("List dispatches through the same lifecycle desk as Set",
-             "self.plane.desk().list_cell_accounts(home, after, limit).await",
-             ("self.plane.desk().list_cell_accounts(home, None, limit).await",)),
-            ("Get reads the current durable account register",
-             "self.cell_account_records(home, account)?.current(account).await", ("self.cache.get(account)",)),
+             "self.desk.list_cell_accounts(self.home_account()?, after.as_ref(), limit).await",
+             ("self.desk.list_cell_accounts(self.home_account()?, None, limit).await",)),
             ("List seeks exclusively with a bounded page and one continuation witness",
              "self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit)",
              ("self.register.list_page(&prefix, None, limit)",
@@ -666,10 +664,6 @@ class ProtocolsShellTests(ShellCase):
              "let record = self.current(&account).await?.ok_or_else(||", ("let record = cached.ok_or_else(||",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-        for path in ("SET_CELL_ACCOUNT", "GET_CELL_ACCOUNT", "LIST_CELL_ACCOUNTS"):
-            self.check_forbidden_replacements(shell, "the pool cell service never routes cell account operations",
-                "cell_paths::GRANT_ROOTS => CellCall::GrantRoots,",
-                (f"cell_paths::GRANT_ROOTS | cell_paths::{path} => CellCall::GrantRoots,",))
 
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(

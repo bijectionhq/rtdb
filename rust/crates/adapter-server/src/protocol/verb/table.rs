@@ -37,9 +37,6 @@ pub enum Verb {
     RaiseFloor,
     TableStorageTotals,
     Capabilities,
-    SetCellAccount,
-    GetCellAccount,
-    ListCellAccounts,
     WatchSession,
     Heads,
     SealsAfter,
@@ -105,7 +102,6 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::Submit => Work::ChangesUnderKey,
         Verb::PinFeed | Verb::ReleaseFeedPin
         | Verb::RaiseFloor
-        | Verb::SetCellAccount
         | Verb::RotateGrantRoot
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
@@ -117,8 +113,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::LookupWakeupLane | Verb::LookupWakeupLayout | Verb::PendingRowDues
         | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
         | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::TableStorageTotals
-        | Verb::Capabilities | Verb::GetCellAccount
-        | Verb::ListCellAccounts | Verb::WatchSession
+        | Verb::Capabilities | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::FeedPosition | Verb::PoolWatch | Verb::ArmedDeadlines
         | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation

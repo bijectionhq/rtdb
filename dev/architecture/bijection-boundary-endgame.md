@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The eight gRPC services declare 82 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 21, `rtdb.peer.family.v1.Family` 4, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 14, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 83.
+The eight gRPC services declare 79 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 21, `rtdb.peer.family.v1.Family` 4, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 11, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 80.
 
 ## The six primitives
 
@@ -79,7 +79,7 @@ No primitive names a pool, a member, a shard or a route.
 | `Rtdb`: `Query`, `Transact`, `TxStatus`, `Changes`, `Capabilities` | The SQL form of Read, Commit and Watch. `TxStatus` is the repeat of a Commit under its retry key. |
 | `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. `DeleteDatabase` with `cascade_forks` ends a database and all its forks in one idempotent call (built, unverified). |
 | `RegionAdmin.FailoverRegion` | It stays on the operator listener, as the one call about a lost region (built, unverified). Its order reads the certified cut, takes databases over and answers one signed certificate, or records that the lost cell is destroyed. The three calls of `Operator` that did parts of this are gone. |
-| `Operator`: all 14 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
+| `Operator`: all 11 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. The calls for the store admission and for AWS accounts are gone: both are requests of `Admin` (built, unverified). |
 | `rtdb.peer.family.v1.Family`: `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer (built, unverified). They left `rtdb.data.v1.Data`. The ingress makes these calls to answer a family Read, and refuses each to its clients. |
 | `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
 
@@ -143,7 +143,7 @@ Not every word that sounds like Bijection is Bijection's. These stay.
 | Name | What it is |
 | --- | --- |
 | `rtdb_value::held::Held` | One SQL value as Verus contracts see it. It has nothing to do with a hold. |
-| `CellAccount` and its three operator calls | An AWS account in which RTDB may run pools, with the revision that guards its certificate issuance. It is no tenant and no installation. |
+| `CellAccount` | An AWS account in which RTDB may run pools, with the revision that guards its certificate issuance. It is no tenant and no installation. No RPC of its own reads or edits it: it is an administration request of the operator (built, unverified). The record goes once the issuer takes the accounts from the deployment, where `member_accounts` states them already. |
 | `bound`, `fence` | Escrowed limits and actor fences. Each has to be judged in the commit, and none names an application concept. |
 | `owner_counter` | A commit-local counter that the storage still holds. No request reaches it, and it leaves with the next reset of the stored forms. |
 | `custody` in `unit-store`, `store` and `log` | Who answers for a stored key or object. It is a storage term. The custody of a unit's lineage is the other meaning, and leaves. |

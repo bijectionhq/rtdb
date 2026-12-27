@@ -1094,7 +1094,6 @@ class ControlPlaneShellTests(ShellCase):
         commands = methods("operator")
         self.assertTrue({
             "Admin", "Move", "Drain", "RetirePool", "RevokePrincipal", "FinishBlock", "SetReservationLimits",
-            "SetCellAccount", "GetCellAccount", "ListCellAccounts",
             "ReadGrantRoots", "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
         } <= commands)
         self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), set())
@@ -1181,8 +1180,8 @@ class ControlPlaneShellTests(ShellCase):
              'Fate::Unknown { .. } => RefusalEffect::MayHaveApplied', 'Fate::Unknown { .. } => RefusalEffect::NotApplied'),
             ("only the owner of an edit can say that it was not applied",
              'None => Self(unsettled_write_status(status))', 'None => Self(status)'),
-            ("the operator read port keeps the control plane private",
-             "    plane: &'a ControlPlane,\n    home", "    pub plane: &'a ControlPlane,\n    home"),
+            ("the operator read port is the reads of the grant roots alone",
+             'fn reads(&self) -> &dyn GrantRootReads { self.roots.as_ref() }', 'fn reads(&self) -> &Self { self }'),
         ):
             self.check_rejected_replacements("operator-authority", law, original, (mutant,))
         forged = "let actor = rtdb_trust::operator::OperatorActor::from_handshake(&forged);"

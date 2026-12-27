@@ -3,6 +3,7 @@
 //! Hosts [`LifecycleDesk`] over [`ControlDispatcher`] (implementing [`ActDispatcher`] over the
 //! cell peer protocol).
 
+mod accounts;
 mod act_sends;
 mod balancer;
 pub(crate) mod administration;
@@ -393,6 +394,8 @@ pub struct ControlPlane {
     reclamation_turn: tokio::sync::Mutex<()>,
     /// The balance moves that their sources took back, by database and destination. A restarted process begins without them.
     given_back: parking_lot::Mutex<std::collections::BTreeMap<(Db, Pool), balancer::GivenBack>>,
+    /// The AWS account that owns the cell, where the cell manages accounts beside it.
+    home_account: Option<rtdb_domain::cell_account::AccountId>,
 }
 
 impl ControlPlane {
@@ -690,6 +693,7 @@ impl ControlPlane {
         effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
         clock_bounds: logkeeper_contract::ClockBounds,
+        home_account: Option<rtdb_domain::cell_account::AccountId>,
     ) -> Result<(Arc<Self>, RouteAppender)> {
         let wall = effects.wall().clone();
         let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)?;
@@ -733,6 +737,7 @@ impl ControlPlane {
             configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
             given_back: parking_lot::Mutex::default(),
+            home_account,
         }), appender_driver))
     }
 
@@ -789,6 +794,7 @@ impl ControlPlane {
             configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
             given_back: parking_lot::Mutex::default(),
+            home_account: None,
         }), appender_driver))
     }
 
@@ -1457,11 +1463,23 @@ impl ControlPlane {
             }
             Request::ReadPoolKek { pool } => self.read_pool_kek(&pool, budget).await,
             Request::RotatePoolKek { pool, replaces } => self.rotate_pool_kek(operator, &pool, replaces, budget).await,
+            other => self.execute_admin_cell_query(operator, other).await,
+        }
+    }
+
+    /// The requests about the whole cell: the builds that may write in it, and the AWS accounts in which it runs pools.
+    async fn execute_admin_cell_query(&self, operator: &AdminCall, request: Request) -> Result<Reply> {
+        match request {
             Request::ReadStoreAdmission {} => Ok(Reply::StoreAdmission {
                 cell: self.control.cell.as_str().to_owned(), admission: self.store_admission().await?,
             }),
+            Request::SetAccount { account, expected_revision, state } => {
+                self.admin_set_account(operator, account, expected_revision, state).await
+            }
+            Request::ListAccounts { after, limit } => self.admin_list_accounts(after, limit.unwrap_or_default()).await,
             Request::SetStoreAdmission { expected_generation, revisions } => {
                 use rtdb_cell_records::records::StoreAdmissionEdit;
+                self.require_operator(operator).await?;
                 let cell = self.control.cell.as_str().to_owned();
                 Ok(match self.set_store_admission(expected_generation, revisions).await? {
                     StoreAdmissionEdit::Recorded(record) => Reply::StoreAdmission { cell, admission: Some(record) },

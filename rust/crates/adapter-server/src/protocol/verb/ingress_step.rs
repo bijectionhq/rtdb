@@ -282,7 +282,6 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         | Verb::PendingRowDues | Verb::WakeupDebt | Verb::PinFeed | Verb::ReleaseFeedPin | Verb::ReadPinRegister
         | Verb::EraseStatus | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor
         | Verb::RaiseFloor | Verb::TableStorageTotals | Verb::Capabilities
-        | Verb::SetCellAccount | Verb::GetCellAccount | Verb::ListCellAccounts
         | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
         | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::RotateGrantRoot | Verb::FeedPosition | Verb::PoolWatch
         | Verb::ArmedDeadlines | Verb::FiredDeadlines

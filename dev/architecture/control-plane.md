@@ -2060,12 +2060,13 @@ Peer operations still use their existing cell, pool and role authentication, and
 Customer code runs in each member's separate sandbox VPC, from an address pool absent from the trusted list and transit.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
-Control records account openings and closures through `rtdb.operator.v1.Operator/SetCellAccount` on its same-cell mTLS operator listener.
+Which AWS account is open is RTDB's own administration: `rtdb.operator.v1` has no call of its own for it, and no caller of a cell reads it.
+Control records account openings and closures through the administration request `set_account` on its same-cell mTLS operator listener.
 The lifecycle desk reserves the home account and writes one conditional register per cell account under `rtdb/cell/<cell>/cell-admin/rtdb-identity/member-account/<account-id>`.
 A revision of zero asserts absence.
 Open and Closed records carry positive revisions, and a close leaves a tombstone so any earlier open retry is fenced.
-Control recovers a lost reply through `rtdb.operator.v1.Operator/GetCellAccount` on the same operator listener, using the current durable revision and state to reconcile the edit.
-`rtdb.operator.v1.Operator/ListCellAccounts` pages through Open and Closed records in ascending account-id order on that listener, with an exclusive account-id continuation.
+After a lost reply the operator sends the same request again. It answers the record that stands: the one that it made, or in `account_moved` the later one.
+The request `list_accounts` pages through Open and Closed records in ascending account-id order on that listener, with an exclusive account-id continuation.
 Each returned state and revision comes from its own live register read, with no shared snapshot across entries or pages.
 The issuer's IAM-authenticated function URL delegates to the organization, and the issuer restricts signing to an Open account and that account's `m-<account>-` pool namespace.
 The issuer follows the account register on demand for each eligible member request, including renewal, by a fresh account-key read from home storage.

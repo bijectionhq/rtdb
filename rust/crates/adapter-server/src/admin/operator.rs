@@ -14,8 +14,8 @@ use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status, body::Body, server::NamedService};
 use crate::protocol::decode::data::CheckedRequestCodec;
 
-use super::{cell_operator::{CellOperatorService, not_applied, told}, grant_roots::{self, GrantRootAdmin},
-    maintenance, operator_reads::OperatorReads, root_admin::OperatorPeer};
+use super::{cell_operator::{CellOperatorService, not_applied, told}, grant_roots::{self, GrantRootAdmin, GrantRootReads},
+    maintenance, root_admin::OperatorPeer};
 use crate::protocol::{Verb, RefusalEffect, status::{WriteStatus, forbidden_status, internal_status, unsupported_status}};
 
 #[derive(Clone)]
@@ -75,7 +75,7 @@ fn retirement_chain(headers: &http::HeaderMap) -> Result<Vec<u8>, crate::protoco
 }
 
 impl OperatorService {
-    fn reads(&self) -> OperatorReads<'_> { OperatorReads::of(&self.cell, &self.roots) }
+    fn reads(&self) -> &dyn GrantRootReads { self.roots.as_ref() }
 
     fn dispatch(&self, http: http::Request<Body>) -> crate::dispatch::HttpReply {
         use crate::dispatch::streaming_route;
@@ -128,14 +128,8 @@ impl OperatorService {
                 serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
                     .map_err(|e| WriteStatus::unsettled(Status::internal(e.to_string())).into_status())
             }),
-            path::SET_CELL_ACCOUNT => authorized!(SetCellAccountRequest, Write, |b| Target::Accounts { account: Some(b.account_id.clone()) },
-                |s, r, permit, peer| s.cell.set(r.into_inner()).await),
-            path::GET_CELL_ACCOUNT => reads!(GetCellAccountRequest, |b| Target::Accounts { account: Some(b.account_id.clone()) },
-                |reads, r| reads.get(r.into_inner()).await),
-            path::LIST_CELL_ACCOUNTS => reads!(ListCellAccountsRequest, |b| Target::Accounts { account: None },
-                |reads, r| reads.list(r.into_inner()).await),
             path::READ_GRANT_ROOTS => reads!(ReadGrantRootsRequest, |b| Target::GrantRoots { root: None },
-                |reads, r| grant_roots::read(reads.grant_roots(), r.into_inner()).await),
+                |reads, r| grant_roots::read(reads, r.into_inner()).await),
             path::REGISTER_GRANT_ROOT => authorized!(RegisterGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
                 |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Register(r.into_inner())).await),
             path::REMOVE_GRANT_ROOT => authorized!(RemoveGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },

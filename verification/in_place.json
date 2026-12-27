@@ -3766,12 +3766,10 @@
         "rust/crates/adapter-server/src/protocol/interests/held_keys.rs"
       ],
       "required": {
-        "rtdb_adapter_server::admin::account_state_step::ordered": "rust/crates/adapter-server/src/admin/account_state_step.rs",
         "rtdb_adapter_server::admin::admin_step::call_named": "rust/crates/adapter-server/src/admin/admin_step.rs",
         "rtdb_adapter_server::admin::admin_step::configured_account": "rust/crates/adapter-server/src/admin/admin_step.rs",
         "rtdb_adapter_server::admin::admin_step::message_limit": "rust/crates/adapter-server/src/admin/admin_step.rs",
         "rtdb_adapter_server::admin::cell_operator::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-        "rtdb_adapter_server::admin::cell_operator::order_step::state_number": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
         "rtdb_adapter_server::admin::grant_roots::grant_roots_step::acknowledged": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
         "rtdb_adapter_server::admin::grant_roots::grant_roots_step::checked_ceiling": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
         "rtdb_adapter_server::admin::grant_roots::grant_roots_step::checked_id": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
@@ -4921,12 +4919,6 @@
           "file": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
           "find": "    let micros = (millis as i128) * 1_000;",
           "replace": "    let micros = millis as i128;"
-        },
-        "an_unsaid_state_opens": {
-          "function": "rtdb_adapter_server::admin::account_state_step::ordered",
-          "file": "rust/crates/adapter-server/src/admin/account_state_step.rs",
-          "find": "        _ => None,",
-          "replace": "        _ => Some(Ordered::Open),"
         },
         "another_pool_enters": {
           "function": "rtdb_adapter_server::data::writer_step::enter",
@@ -7233,12 +7225,6 @@
           "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
           "find": "    name_len > 0\n",
           "replace": "    true\n"
-        },
-        "w18_c01_order_state_number": {
-          "function": "rtdb_adapter_server::admin::cell_operator::order_step::state_number",
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-          "find": "    if open { 1 } else { 2 }\n}",
-          "replace": "    if open { 1 } else { 1 }\n}"
         },
         "w18_c01_range_cut_time": {
           "function": "rtdb_adapter_server::cell::heads::route::sealed_changes::range_step::cut_time",

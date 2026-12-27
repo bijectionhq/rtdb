@@ -36,6 +36,8 @@ fn target_of(request: &Request) -> OperatorTarget {
         Request::PoolSigner { name, pool } => OperatorTarget::PoolSigner { name: name.clone(), pool: pool.as_str().to_owned() },
         Request::ReadPoolKek { pool } | Request::RotatePoolKek { pool, .. } =>
             OperatorTarget::PoolKek { pool: pool.as_str().to_owned() },
+        Request::SetAccount { account, .. } => OperatorTarget::Accounts { account: Some(account.clone()) },
+        Request::ListAccounts { .. } => OperatorTarget::Accounts { account: None },
         Request::ReadStoreAdmission {} | Request::SetStoreAdmission { .. } => OperatorTarget::StoreAdmission,
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     }
@@ -98,6 +100,12 @@ mod tests {
         assert_eq!((rotate(0).target, rotate(0).effect), (OperatorTarget::PoolKek { pool: "blue".into() }, OperatorEffect::Write));
         assert_ne!(rotate(0).request, rotate(1).request, "the permit covers one generation");
         assert_eq!(super::operation(&Request::ReadPoolKek { pool: Pool::new("blue") }).effect, OperatorEffect::Read);
+        let account = |state| super::operation(&Request::SetAccount { account: "000011112222".into(), expected_revision: 1, state });
+        let (open, closed) = (account(crate::admin::CellAccountState::Open), account(crate::admin::CellAccountState::Closed));
+        assert_eq!((&open.target, open.effect), (&OperatorTarget::Accounts { account: Some("000011112222".into()) }, OperatorEffect::Write));
+        assert_ne!(open.request, closed.request, "the permit covers one state");
+        let listed = super::operation(&Request::ListAccounts { after: None, limit: Some(1) });
+        assert_eq!((listed.target, listed.effect), (OperatorTarget::Accounts { account: None }, OperatorEffect::Read));
         let builds = |revision: &str| super::operation(&Request::SetStoreAdmission {
             expected_generation: 1, revisions: crate::admin::RevisionSet::new([revision.repeat(40)]).unwrap(),
         });

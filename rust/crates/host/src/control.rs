@@ -92,7 +92,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     #[cfg(feature = "servers")]
     let operator_bound = Some(operator_listener.local_addr());
     #[cfg(not(feature = "servers"))]
-    let (operator_bound, _) = (None, (operator, home_account));
+    let (operator_bound, _) = (None, operator);
     let bound = listener.local_addr();
     let addr = peer::advertised(&bound, advertise_host.as_deref())?;
     let peer_accepts = Arc::new(AcceptMetrics::default());
@@ -124,6 +124,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     )?);
     let (plane, appender) = ControlPlane::new(
         store, heads, cell, dialer, member_agent.instance(), &effects, legal_erasure_bound, clock_bounds,
+        home_account,
     )?;
     let active = match plane.open_authority_epoch().await? {
         rtdb_cell_records::records::AuthorityEpoch::Active(incarnation) => {
@@ -226,7 +227,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             Arc::clone(effects.monotonic()), cancellation.clone(),
         );
         driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
-            Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), home_account, region_recovery,
+            Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), region_recovery,
             accept, admission, cancellation.clone(),
         ));
     }

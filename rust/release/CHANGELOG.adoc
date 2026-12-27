@@ -231,6 +231,16 @@ The signed statement (`destroyed-region/v4`), its record (format 4) and the reco
 `rtdb.operator.v1.Operator` no longer has `ReadStoreAdmission` and `SetStoreAdmission`. Which RTDB builds may write in a cell is RTDB's own administration, so an operator reads and edits it with `rtdb store-admission`, which prints what it printed before.
 It uses the requests `read_store_admission` and `set_store_admission` of `Operator.Admin`.
 
+=== No RPC opens or closes an AWS account
+
+`rtdb.operator.v1.Operator` no longer has `SetCellAccount`, `GetCellAccount` and `ListCellAccounts`. In which AWS accounts RTDB runs pools is its own administration.
+An operator orders it with `rtdb admin --request`:
+
+* `{"operation":"set_account","account":"000011112222","expected_revision":0,"state":"Open"}` answers `account_recorded`, or `account_moved` with the record that stands.
+* `{"operation":"list_accounts","after":"000011112222","limit":100}` answers `accounts`, with `next_after` while more follow.
+
+The records and what the issuer reads of them do not change.
+
 === A record names its actor by one opaque key
 
 `rtdb.admission.v1` no longer describes accounts: `Local`, `Oidc`, `Actor` and `Proof` are gone, and `PermitProvenance.actor` is a `CapabilityKey`.

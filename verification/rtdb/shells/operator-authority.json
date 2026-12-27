@@ -29,7 +29,7 @@
       ],
       "require": {
         "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: OperatorActor::from_handshake\\(\\&certified\\)",
-        "the operator server registers one operator service": "(?s)\\.add_service\\(WholeAnswers::of\\(OperatorService \\{ roots, cell: CellOperatorService \\{ plane, home, recovery \\} \\}\\)\\)"
+        "the operator server registers one operator service": "(?s)\\.add_service\\(WholeAnswers::of\\(OperatorService \\{ roots, cell \\}\\)\\)"
       }
     },
     {
@@ -206,10 +206,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator_reads.rs"
+        "rust/crates/adapter-server/src/admin/operator.rs"
       ],
       "require": {
-        "the operator read port keeps the control plane private": "pub\\(super\\) struct OperatorReads<'a> \\{\\s*plane: &'a ControlPlane,\\s*home: Option<&'a AccountId>,\\s*roots: &'a dyn GrantRootReads,\\s*\\}"
+        "the operator read port is the reads of the grant roots alone": "fn reads\\(&self\\) -> &dyn GrantRootReads \\{ self\\.roots\\.as_ref\\(\\) \\}"
       }
     }
   ]

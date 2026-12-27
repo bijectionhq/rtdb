@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{export_step, occupancy_step, order_step, range_step, unit_purge_step};
+use crate::{export_step, occupancy_step, range_step, unit_purge_step};
 use vstd::prelude::*;
 
 verus! {
@@ -36,14 +36,6 @@ proof fn an_extent_ignores_the_order_of_versions(extent: (u64, u64), one: u64, o
 /// The payload that a posting writes for any number of units is one that its reader takes.
 proof fn every_posting_that_is_written_is_read(units: nat)
     ensures occupancy_step::whole_units((8 + 32 * units) as int),
-{
-}
-
-/// The two states of an account have two numbers, and neither is the one that says no state.
-proof fn a_told_state_is_never_mistaken(one: bool, other: bool)
-    ensures
-        order_step::numbered(one) != 0,
-        order_step::numbered(one) == order_step::numbered(other) ==> one == other,
 {
 }
 

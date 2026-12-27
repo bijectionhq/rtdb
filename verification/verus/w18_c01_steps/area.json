@@ -35,7 +35,6 @@
     "proof::occupancy_step::widened": "rust/crates/index/src/occupancy_step.rs",
     "proof::order_step::names_expiry": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
     "proof::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-    "proof::order_step::state_number": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
     "proof::range_step::target": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
     "proof::range_step::is_below_floor": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
     "proof::range_step::cut_time": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
@@ -54,7 +53,6 @@
     "proof::laws::a_published_step_is_not_owed_again": "verification/verus/w18_c01_steps/laws.rs",
     "proof::laws::an_extent_ignores_the_order_of_versions": "verification/verus/w18_c01_steps/laws.rs",
     "proof::laws::every_posting_that_is_written_is_read": "verification/verus/w18_c01_steps/laws.rs",
-    "proof::laws::a_told_state_is_never_mistaken": "verification/verus/w18_c01_steps/laws.rs",
     "proof::laws::a_stated_time_is_told_again": "verification/verus/w18_c01_steps/laws.rs",
     "proof::laws::what_a_file_owes_ignores_the_order_of_findings": "verification/verus/w18_c01_steps/laws.rs",
     "proof::laws::no_finding_relaxes_a_deadline": "verification/verus/w18_c01_steps/laws.rs",
@@ -363,23 +361,6 @@
         {
           "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
           "function": "names_cell",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c01_order_state_number": {
-      "defect": "Tells a closed account as open.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-          "find": "    if open { 1 } else { 2 }\n}",
-          "replace": "    if open { 1 } else { 1 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-          "function": "state_number",
           "category": "postcondition not satisfied"
         }
       ]
