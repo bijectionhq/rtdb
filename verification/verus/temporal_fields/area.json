@@ -1,5 +1,5 @@
 {
-  "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes. Recurring changes follow the last listed offset and use the weekday and reference clock recorded in each TZDB rule. Interval construction preserves both endpoints, handles the last chronon and rejects uncertified cutoffs and invalid epoch parts with distinct codes.",
+  "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes. Recurring changes follow the last listed offset and use the weekday and reference clock recorded in each TZDB rule. Interval construction preserves both endpoints, handles the last chronon and rejects uncertified cutoffs and invalid epoch parts with distinct codes. A local time in a gap resolves just before the change, and an overlap honors the requested offset when possible.",
   "caller_sources": [
     "rust/crates/value/src/calendar.rs",
     "rust/crates/value/src/zone.rs",
@@ -60,7 +60,11 @@
     "proof::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
     "proof::offsets::moved": "rust/crates/value/src/zone/offsets.rs",
     "proof::offsets::end_of": "rust/crates/value/src/zone/offsets.rs",
-    "proof::offsets::located": "rust/crates/value/src/zone/offsets.rs"
+    "proof::offsets::located": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::a_later_reading_never_resolves_earlier": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::apart_changes_are_steady": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::beside_one_change": "rust/crates/value/src/zone/offsets.rs",
+    "proof::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs"
   },
   "controls": {
     "a_month_too_short_keeps_the_day": {
@@ -1011,6 +1015,227 @@
         {
           "file": "rust/crates/value/src/zone/offsets.rs",
           "function": "located",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_forgets_the_offset_it_starts_with": {
+      "defect": "A move forgets the offset it starts with.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "taken_by(at, reading, Some(offset))",
+          "replace": "taken_by(at, reading, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_keeps_the_offset_across_a_change": {
+      "defect": "A move keeps the offset across a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "Ok(reading - taken as i64)",
+          "replace": "Ok(reading - offset as i64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_loses_the_time_of_day": {
+      "defect": "A move loses the time of day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "Ok(taken) => Ok(reading - taken as i64)",
+          "replace": "Ok(taken) => Ok(reading - (from - day * 86_400) - taken as i64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_is_seen_only_an_hour_ahead": {
+      "defect": "A reading is seen only an hour ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "at(local as i128 + 64_800)",
+          "replace": "at(local as i128 + 3_600)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "taken_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_skipped_reading_is_called_shown": {
+      "defect": "A skipped reading is called shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "    Ok((offset, Some(second as i64)))",
+          "replace": "    Ok((offset, None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "located",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_transition_is_not_in_force_at_its_own_second": {
+      "defect": "A transition is not in force at its own second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "    Some(transitions[low - 1].1)\n",
+          "replace": "    if transitions[low - 1].0 == second { return None; }\n    Some(transitions[low - 1].1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "in_force",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overlap_ignores_the_offset_asked_for": {
+      "defect": "An overlap ignores the offset asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "(!before_shows || asked)",
+          "replace": "!before_shows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "changes_a_day_apart_are_steady": {
+      "defect": "Changes a day apart are steady.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "            ==> one + 259_200 <= other,",
+          "replace": "            ==> one + 86_400 <= other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "apart_changes_are_steady",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_offset_ends_a_second_early": {
+      "defect": "The offset ends a second early.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "    Ok(ended)\n",
+          "replace": "    Ok(held)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "end_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_showing_is_taken_unasked": {
+      "defect": "The second showing is taken unasked.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "chosen(before, after, shown, shown_after, asked)",
+          "replace": "chosen(before, after, shown, shown_after, Some(after))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "taken_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_skipped_readings_have_two_changes": {
+      "defect": "Two skipped readings have two changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "(Some(change), Some(other)) => change <= other,",
+          "replace": "(Some(change), Some(other)) => change < other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "a_later_reading_never_resolves_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_skipped_reading_takes_the_later_offset": {
+      "defect": "A skipped reading takes the later offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "in_gap(second, before, after, local) && offset == before && skipped == Some(second)",
+          "replace": "in_gap(second, before, after, local) && offset == after && skipped == Some(second)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "beside_one_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_instant_uses_the_preceding_offset": {
+      "defect": "The first instant uses the preceding offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "#[trigger] zone(at) == zone(from),",
+          "replace": "#[trigger] zone(at) == zone(from - 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "function": "without_a_turn_one_offset",
           "category": "postcondition not satisfied"
         }
       ]

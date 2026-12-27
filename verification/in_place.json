@@ -116987,6 +116987,18 @@
           "file": "rust/crates/value/src/zone/yearly.rs",
           "find": "else if listed.last().0 <= second { listed.last().1 as int }",
           "replace": "else if listed.last().0 < second { listed.last().1 as int }"
+        },
+        "a_skipped_reading_takes_the_later_offset": {
+          "function": "rtdb_value::zone::offsets::beside_one_change",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "in_gap(second, before, after, local) && offset == before && skipped == Some(second)",
+          "replace": "in_gap(second, before, after, local) && offset == after && skipped == Some(second)"
+        },
+        "the_first_instant_uses_the_preceding_offset": {
+          "function": "rtdb_value::zone::offsets::without_a_turn_one_offset",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "#[trigger] zone(at) == zone(from),",
+          "replace": "#[trigger] zone(at) == zone(from - 1),"
         }
       }
     },
