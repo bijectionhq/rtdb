@@ -918,6 +918,16 @@ mod tests {
     use super::*;
     use crate::{memory::MemoryBlobStore, object::sha256};
 
+    #[tokio::test]
+    async fn a_register_deadline_keeps_a_ready_reply_and_ends_a_pending_call() {
+        use std::{future, time::Duration};
+
+        let store = MemoryBlobStore::new("shared");
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        assert_eq!(opened.registers.within(Duration::ZERO, future::ready(7)).await, Some(7));
+        assert_eq!(opened.registers.within(Duration::ZERO, future::pending::<u8>()).await, None);
+    }
+
     #[test]
     fn opening_and_retirement_choose_the_same_disjoint_directories() {
         let store = MemoryBlobStore::new("shared");

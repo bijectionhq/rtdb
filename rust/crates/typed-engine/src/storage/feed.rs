@@ -64,3 +64,10 @@ pub fn resident<T>(page: impl Future<Output = Result<T>>) -> Result<T> {
         Poll::Pending => Err(Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, "A feed over memory waited for its page")),
     }
 }
+
+#[test]
+fn a_resident_feed_takes_a_ready_page_and_refuses_a_wait() {
+    assert_eq!(resident(std::future::ready(Ok(7))).unwrap(), 7);
+    let error = resident(std::future::pending::<Result<u8>>()).unwrap_err();
+    assert_eq!(error.code, rtdb_value::errors::QUERY_EXECUTION_FAILED);
+}

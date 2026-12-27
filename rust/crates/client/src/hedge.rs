@@ -234,6 +234,29 @@ mod tests {
     fn unavailable() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "lost") }
     fn forbidden() -> Anomaly { Anomaly::from_code(public::OUT_OF_SCOPE.code(), "no") }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_prompt_submission_needs_no_copy_and_a_refused_copy_waits_for_the_original() {
+        let hedges = funded();
+        let unknown = SubmitError::Unknown(crate::answers::unanswered());
+        for (delay, copies) in [(Duration::ZERO, 1), (CEILING * 2, 2)] {
+            let sent = AtomicUsize::new(0);
+            let result = hedges.submit(&TestClock, |copy| {
+                sent.fetch_add(1, Ordering::Relaxed);
+                let lost = unknown.clone();
+                async move {
+                    if copy == Copied::First {
+                        if !delay.is_zero() { tokio::time::sleep(delay).await; }
+                        Err(lost)
+                    } else {
+                        Err(SubmitError::NotApplied(crate::answers::invalid("refused")))
+                    }
+                }
+            }).await;
+            assert_eq!(result, Err(unknown.clone()));
+            assert_eq!(sent.load(Ordering::Relaxed), copies);
+        }
+    }
+
     /// Each copy answers after its time in milliseconds.
     async fn raced(hedges: &Hedges, first: (u64, Result<u8, Anomaly>), second: (u64, Result<u8, Anomaly>)) -> (Result<u8, Anomaly>, usize) {
         let sent = AtomicUsize::new(0);

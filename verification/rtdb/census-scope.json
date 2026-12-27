@@ -356,6 +356,9 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/blob/src/spaces.rs::a_completion_that_names_another_object_is_corrupt_and_never_absent"
     },
+    "rust/crates/blob/src/spaces.rs::within": {
+      "test": "rust/crates/blob/src/spaces.rs::a_register_deadline_keeps_a_ready_reply_and_ends_a_pending_call"
+    },
     "rust/crates/budget/src/memory/turns.rs::wait": {
       "test": "rust/crates/budget/src/memory/turns.rs::cancelling_the_woken_replay_passes_its_place_to_the_next"
     },
@@ -750,6 +753,12 @@
     },
     "rust/crates/client/src/hedge.rs::exchange": {
       "test": "rust/crates/client/src/hedge.rs::only_a_late_answer_is_asked_for_twice"
+    },
+    "rust/crates/client/src/hedge.rs::submit": {
+      "test": "rust/crates/client/src/hedge.rs::a_prompt_submission_needs_no_copy_and_a_refused_copy_waits_for_the_original"
+    },
+    "rust/crates/client/src/hedge.rs::submit_copy": {
+      "test": "rust/crates/client/src/hedge.rs::a_prompt_submission_needs_no_copy_and_a_refused_copy_waits_for_the_original"
     },
     "rust/crates/client/src/interests.rs::advance": {
       "test": "rust/crates/client/src/interests/tests.rs::equal_selections_are_registered_once_and_both_followers_hear"
@@ -1734,6 +1743,9 @@
     },
     "rust/crates/typed-model/src/read/series.rs::resident": {
       "test": "rust/crates/typed-model/src/read/series.rs::a_resident_scan_refuses_a_page_that_is_not_ready"
+    },
+    "rust/crates/typed-engine/src/storage/feed.rs::resident": {
+      "test": "rust/crates/typed-engine/src/storage/feed.rs::a_resident_feed_takes_a_ready_page_and_refuses_a_wait"
     },
     "rust/crates/typed-engine/src/recorded_answer.rs::capture_erasure": {
       "model": "DatabaseAndSessionConcurrency",
