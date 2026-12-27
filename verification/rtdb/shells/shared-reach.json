@@ -211,7 +211,7 @@
         "rust/crates/erasure/src/passes/collection/retirement_seals.rs"
       ],
       "require": {
-        "every recorded object follows sealed successors in the retry order": "fn settlement_order\\([\\s\\S]*?seals\\.iter\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\)\\s*\\.filter\\(\\|key\\| !recorded\\.contains\\(key\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*ordered\\.append\\(&mut recorded\\);[\\s\\S]*?for key in &ordered \\{\\s*let mut stack = vec!\\[\\(key, false\\)\\];\\s*while let Some\\(\\(key, followed\\)\\) = stack\\.pop\\(\\) \\{\\s*if followed \\{\\s*replacements_first\\.push\\(key\\.clone\\(\\)\\);"
+        "every recorded object follows sealed successors in the retry order": "fn settlement_order\\([\\s\\S]*?seals\\.iter\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\)\\s*\\.filter\\(\\|key\\| !recorded\\.contains\\(key\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*ordered\\.append\\(&mut recorded\\);[\\s\\S]*?postorder\\(&ordered, &replacements\\)\\s*\\}\\s*fn postorder\\([\\s\\S]*?for key in ordered \\{\\s*let mut stack = vec!\\[\\(key, false\\)\\];\\s*while let Some\\(\\(key, followed\\)\\) = stack\\.pop\\(\\) \\{\\s*match step::visit\\(followed, opened\\.insert\\(key\\)\\) \\{\\s*Visit::Emit => replacements_first\\.push\\(key\\.clone\\(\\)\\),\\s*Visit::Skip => \\{\\}\\s*Visit::Descend => \\{\\s*stack\\.push\\(\\(key, true\\)\\);\\s*stack\\.extend\\(replacements\\.get\\(key\\)"
       }
     },
     {

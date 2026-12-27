@@ -7,7 +7,7 @@ use rtdb_keys::names::UnitSeal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retirement_seals_step;
 use retirement_seals_step as step;
-use step::{Mark, Reason};
+use step::{Mark, Reason, Visit};
 
 /// Visit sealed successors first so a retry can recover them from the original seals, and each replacement in `links`
 /// before the original that names it.
@@ -22,16 +22,22 @@ pub(super) fn settlement_order(
     for (original, replacement) in links {
         if listed.contains(replacement) { replacements.entry(original).or_default().push(replacement); }
     }
+    postorder(&ordered, &replacements)
+}
+
+fn postorder(ordered: &[ObjectKey], replacements: &BTreeMap<&ObjectKey, Vec<&ObjectKey>>) -> Vec<ObjectKey> {
     let mut opened = BTreeSet::new();
     let mut replacements_first = Vec::with_capacity(ordered.len());
-    for key in &ordered {
+    for key in ordered {
         let mut stack = vec![(key, false)];
         while let Some((key, followed)) = stack.pop() {
-            if followed {
-                replacements_first.push(key.clone());
-            } else if opened.insert(key) {
-                stack.push((key, true));
-                stack.extend(replacements.get(key).into_iter().flatten().map(|&replacement| (replacement, false)));
+            match step::visit(followed, opened.insert(key)) {
+                Visit::Emit => replacements_first.push(key.clone()),
+                Visit::Skip => {}
+                Visit::Descend => {
+                    stack.push((key, true));
+                    stack.extend(replacements.get(key).into_iter().flatten().map(|&replacement| (replacement, false)));
+                }
             }
         }
     }

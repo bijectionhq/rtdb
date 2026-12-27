@@ -3899,7 +3899,7 @@ impl Reclamation<'_> {
                 // Read after inventory. Only collect_orphans may release a leased swap claim.
                 // Keep progress until it can no longer be needed to close an orphan's targets.
                 let outstanding = CollectionRecords::new(store).claims(db_id).await?;
-                if let Some(object) = outstanding.iter().find_map(|(key, claims)| claims.iter().any(leased_swap_claim).then_some(key)) {
+                if let Some(object) = leased_swap_object(&outstanding) {
                     return Ok(Told::Waits(self.waits_for_uploads(db_id, object, outstanding.len())));
                 }
                 Told::Listed((inventory, outstanding))
@@ -4508,6 +4508,10 @@ fn roots_first(db: Uuid, keys: &mut [ObjectKey]) {
     keys.sort_by_key(|key| durable_roots::root_key_position(db, key).is_none());
 }
 
+fn leased_swap_object(outstanding: &BTreeMap<ObjectKey, Vec<Claim>>) -> Option<&ObjectKey> {
+    outstanding.iter().find_map(|(key, claims)| claims.iter().any(leased_swap_claim).then_some(key))
+}
+
 fn leased_swap_claim(claim: &Claim) -> bool {
     matches!(claim.claimant, Claimant::EraseJob { expires, .. } if ring_step::is_leased_swap_expiry(expires))
 }
@@ -4582,7 +4586,7 @@ fn claim_evidence(
             Claimant::WriterEpoch { epoch, expires, .. } => ClaimantKind::WriterEpoch {
                 epoch: epoch.0,
                 lapsed: expires > 0
-                    && rtdb_domain::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
+                    && rtdb_domain::lapse::lapsed(Timestamp(ring_step::saturating_micros(u128::from(expires))), witnessed_lower),
                 rooted: covers.is_some_and(|covers| covers.reaches(claim)),
             },
             Claimant::LogTail { position, .. } => ClaimantKind::LogTail(position),
@@ -4591,7 +4595,7 @@ fn claim_evidence(
                 issuer,
                 position,
                 lapsed: expires > 0
-                    && rtdb_domain::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
+                    && rtdb_domain::lapse::lapsed(Timestamp(ring_step::saturating_micros(u128::from(expires))), witnessed_lower),
             },
         },
         object: claim.object.clone(),

@@ -12009,6 +12009,7 @@ rust/crates/erasure/src/passes/collection.rs	catalog_names	shell	thin collection
 rust/crates/erasure/src/passes/collection.rs	certified_leaf_birth_release	shell	Reads the evidence for BirthReleaseCheck::may_check_kept, retries the retirements and asks the owner.
 rust/crates/erasure/src/passes/collection.rs	certify_collected	shell	certifies the history, tends the ledger and adds up what is pending
 rust/crates/erasure/src/passes/collection.rs	check_condemned_key	shell	thin collection shell; disposal_plan::judge_condemned_deadline decides
+rust/crates/erasure/src/passes/collection.rs	claim_evidence	shell	Projects the claim variant, passing nonzero expiries through saturating_micros and lapse::lapsed and writer reach through RootCover.
 rust/crates/erasure/src/passes/collection.rs	claim_lease_scopes	shell	thin collection shell; upload_claim::taken_from decides
 rust/crates/erasure/src/passes/collection.rs	claims	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	claims_on	shell	thin collection projection or adapter over verified steps
@@ -12052,6 +12053,7 @@ rust/crates/erasure/src/passes/collection.rs	disposal_progress	shell	thin collec
 rust/crates/erasure/src/passes/collection.rs	dispose	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	dispose_ordered	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	dispose_pass	shell	passes the call to collect_disposal; open callees: collect_disposal (this file)
+rust/crates/erasure/src/passes/collection.rs	end_act	shell	Dispatches end_run actions to the patch reader, mark, inventory and closure ports, reporting outstanding leased swaps before listing.
 rust/crates/erasure/src/passes/collection.rs	ended_reach	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	enter_disposal	shell	writes the tombstone that the kernel's verdict admits, or collects as before
 rust/crates/erasure/src/passes/collection.rs	erase_reader	shell	thin async I/O shell over verified collection steps
@@ -12073,6 +12075,7 @@ rust/crates/erasure/src/passes/collection.rs	last_root	shell	thin async I/O shel
 rust/crates/erasure/src/passes/collection.rs	leaf_objects	shell	Walks the successors of every object that the records of a leaf name.
 rust/crates/erasure/src/passes/collection.rs	leaf_stands	shell	Reads the evidence of a leaf again and compares it with what was read before.
 rust/crates/erasure/src/passes/collection.rs	leased_swap_claim	shell	thin collection shell; ring_step::is_leased_swap_expiry decides
+rust/crates/erasure/src/passes/collection.rs	leased_swap_object	shell	Finds the first object with any leased_swap_claim in the inventory.
 rust/crates/erasure/src/passes/collection.rs	list_audit_candidates	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	lost_log_is_settled	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	lost_predecessor	shell	thin collection shell; lineage::lineage decides
@@ -12287,8 +12290,10 @@ rust/crates/erasure/src/passes/collection/loss.rs	into_anomaly	shell	Returns the
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	holds	shell	looks up the original mark for the waiting projection
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	leads_to_unfollowed	shell	looks up the object mark for the loss projection
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	of	shell	indexes reverse edges and starts loss propagation at each unfollowed object
+rust/crates/erasure/src/passes/collection/retirement_seals.rs	postorder	shell	Executes the stack actions of retirement_seals_step::visit with the set of opened keys.
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	propagate	shell	visits reverse links only on a fresh reason returned by advance
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	replacement_waits	shell	starts wait propagation at the immediate originals of a replacement
+rust/crates/erasure/src/passes/collection/retirement_seals.rs	settlement_order	shell	Builds the adjacency list of listed replacements and puts sealed successors ahead of recorded keys for postorder.
 rust/crates/erasure/src/passes/collection/root_names.rs	keep	shell	Stores the walk selected by cache_walk, clears the cache on reset_required and interns caller-bounded names via NumberSet::add and Walked::map
 rust/crates/erasure/src/passes/collection/root_names.rs	recall	shell	Looks up the catalog and its assigned number and delegates the gapped answer to number_set::answer
 rust/crates/erasure/src/passes/collection/root_objects.rs	content_of	shell	names each kind of root

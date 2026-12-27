@@ -109,3 +109,18 @@ pub(crate) fn advance(previous: Option<Mark>, reason: Reason) -> Option<Mark> {
     if visited(previous, reason) { return None; }
     Some(mark_for(previous, reason))
 }
+
+/// A return visit emits the original only after the stack has exhausted its replacements.
+/// The first discovery descends once, including when a link leads back into the open chain.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Visit { Descend, Emit, Skip }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Emit <==> followed,
+    out is Descend <==> !followed && fresh,
+    out is Skip <==> !followed && !fresh,
+))]
+pub(super) fn visit(followed: bool, fresh: bool) -> Visit {
+    if followed { Visit::Emit } else if fresh { Visit::Descend } else { Visit::Skip }
+}

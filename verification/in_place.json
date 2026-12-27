@@ -36983,6 +36983,7 @@
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::initial": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::lost": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::mark_for": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+        "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visit": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visited": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::with_loss": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::with_wait": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
@@ -37816,6 +37817,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
           "find": "Some(found) => found, None => true",
           "replace": "Some(found) => found, None => false"
+        },
+        "erasure_visit": {
+          "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visit",
+          "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
+          "find": "else if fresh { Visit::Descend }",
+          "replace": "else if !fresh { Visit::Descend }"
         },
         "expiry_review_substitutes_a_different_end": {
           "function": "rtdb_erasure::passes::erasure::named_rows::named_end",
