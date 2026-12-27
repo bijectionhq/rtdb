@@ -16,7 +16,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
-use rtdb_value::census::CensusRegister;
 use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_history::{lineage::{BirthTerms, ForkPurpose}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -249,8 +248,8 @@ pub struct RestoreOrder {
 /// What a birth seals: the database is born `Sealed` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
-    /// A new empty database, born with its lineage policy and census register.
-    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, lineage_policy: rtdb_history::lineage::LineagePolicy, census: CensusRegister, custody_edep: Option<u64> },
+    /// A new empty database, born with its lineage policy.
+    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, lineage_policy: rtdb_history::lineage::LineagePolicy, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
     /// It keeps `window`, or its parent's where none was asked.
     /// `kept_by` is the restore whose undone head the child keeps. It alone may copy the suspended database it restores.
@@ -497,8 +496,6 @@ pub trait HeadAuthority: Send + Sync {
     /// Appends pass B's `Record::HistoryWindow` (an admitted window edit) on the writer this node holds of `db`,
     /// answering its position.
     async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64>;
-    /// Edits the census register on the writer this node holds of `db`.
-    async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The erases of dropped relatives that `db` never got, as their disposals flagged them on it. Wakes nothing.

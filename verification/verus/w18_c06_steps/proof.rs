@@ -4,8 +4,8 @@
 mod record_payload_step;
 #[path = "../../../rust/crates/cell/src/peer/node/node_step.rs"]
 mod node_step;
-#[path = "../../../rust/crates/cell/src/head_access/logical_census/logical_census_step.rs"]
-mod logical_census_step;
+#[path = "../../../rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs"]
+mod totals_step;
 #[path = "../../../rust/crates/format/src/event_file/event_file_step.rs"]
 mod event_file_step;
 #[path = "../../../rust/crates/typed/src/read/work/work_step.rs"]

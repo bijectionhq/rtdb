@@ -35,7 +35,6 @@ pub mod byte_reader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod byte_sum;
 pub mod cbor_record;
-pub mod census;
 pub mod cell;
 pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

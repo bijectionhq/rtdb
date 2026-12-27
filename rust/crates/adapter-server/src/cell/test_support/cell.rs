@@ -53,7 +53,6 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
 use rtdb_catalog::Limits;
-use rtdb_value::census::CensusRegister;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_domain::placement::Scope;
 use rtdb_log::{DatabaseLog, PoolLog, log_address};
@@ -560,7 +559,6 @@ impl Node {
             window,
             custody: rtdb_history::disposal::Custody::Standalone,
             lineage_policy: LineagePolicy::Mutable,
-            census: CensusRegister::ungrouped(),
             access: rtdb_database::attached::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,

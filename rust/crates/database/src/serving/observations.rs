@@ -39,9 +39,8 @@ impl ObservationCapture<'_> {
         if !observations_step::page_is_free(self.pages.fetch_add(1, Ordering::Relaxed)) { return Err(Refusal::TooLarge); }
         let cut = self.stamp(position).await?;
         let options = crate::feeds::TypedReadOptions { max_page_bytes: Some(2 << 20), ..Default::default() };
-        let register = self.head.census_register_at(position).clone();
         let rows = self.db.execute_typed_read_queries(
-            self.head, self.files, &[query], cut, register, scope, false, options, self.report,
+            self.head, self.files, &[query], cut, scope, false, options, self.report,
         ).await.map_err(|_| Refusal::InvalidHistory)?;
         if !observations_step::answers_once(rows.cut == cut, rows.answers.len()) { return Err(Refusal::InvalidHistory); }
         let answer = rows.answers.into_iter().next().ok_or(Refusal::InvalidHistory)?;

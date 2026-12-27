@@ -940,12 +940,12 @@
       ]
     },
     "w17_c04_roots_census_fits": {
-      "defect": "Takes a census of another register.",
+      "defect": "Takes a census of another time.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
-          "find": "    counted == position && time && register\n",
-          "replace": "    let _ = register;\n    counted == position && time\n"
+          "find": "    counted == position && time\n",
+          "replace": "    let _ = time;\n    counted == position\n"
         }
       ],
       "expect": [

@@ -15,7 +15,6 @@ pub(crate) use named_cut::goes_on;
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod declared_line;
 mod definitions;
 pub mod custody_edep;
 use custody_edep::{CustodyEdep, CustodyEdepHistory};
@@ -1337,17 +1336,6 @@ impl Head<HostRegisters> {
 
 
 
-    /// The census recount hook: this head counting `census`, the live rows its fold driver recounted from the
-    /// persisted census pages an entry names (a declaration edit, a lineage mask, a restore) or carried through a
-    /// transaction. Refuses a census counted under another declaration than the one in force at the head.
-    pub fn with_live(mut self, census: CensusFold) -> Result<Self> {
-        if census.aggregate().register() != self.census().register() {
-            return Err(crate::census::register_mismatch());
-        }
-        Arc::make_mut(&mut self.index).live = LiveRows::new(census);
-        Ok(self)
-    }
-
     /// Folds the durable reservation event without changing the cut or placement. A conflict decided below the raised floor
     /// or under an incarnation that a restore ended is refused before the book is asked, so the book may drop its receipt.
     pub fn fold_reservation(&self, record: &ReservationRecord) -> Result<Self> {
@@ -1754,10 +1742,6 @@ mod tests {
             HostRegisters::default(),
         ).unwrap();
         let admission = initial.index().admitted().admissions(&inventory).unwrap().unwrap();
-        let edit = crate::sections::CensusRegisterEdit {
-            previous: 1,
-            declaration: rtdb_value::census::CensusRegister::new(2, Vec::new()).unwrap(),
-        };
         let census = crate::sections::CensusSnapshot {
             entries: vec![crate::sections::PersistedCensus { shard: HOME_OWNER, digest: [7; 32] }],
         };
@@ -1765,22 +1749,15 @@ mod tests {
             Framed::encode(&admission).unwrap(),
             Framed::encode(&HistoryWindow { micros: 120_000_000 }).unwrap(),
             Framed::encode(&ForkPinned::new(DatabaseId([2; 16]), rtdb_value::coord::Lsn(4), [9; 32])).unwrap(),
-            Framed::encode(&edit).unwrap(),
             Framed::encode(&census).unwrap(),
         ]).unwrap();
         let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
         assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_value::coord::Lsn(4), root: [9; 32] }));
-        assert_eq!(folded.rest().0.register(), &edit.declaration);
-        assert_eq!(folded.rest().0.register_at(0), &rtdb_value::census::CensusRegister::ungrouped());
         assert_eq!(folded.rest().0.persisted(), census.entries.as_slice());
-        assert_eq!(folded.snapshots().unwrap_err().code.name, "rtdb.census/register-mismatch", "a head awaiting its census recount is not snapshotted");
-        let stale = crate::census::CensusFold::empty(rtdb_value::census::CensusRegister::ungrouped());
-        assert_eq!(folded.clone().with_live(stale).unwrap_err().code.name, "rtdb.census/register-mismatch");
-        let mut recounted = crate::census::CensusFold::empty(edit.declaration.clone());
+        let mut recounted = crate::census::CensusFold::empty();
         recounted.advance_at(Timestamp(5), Timestamp(7)).unwrap();
-        let folded = folded.with_live(recounted).unwrap();
-        assert_eq!(folded.index().live().aggregate().register(), &edit.declaration);
+        let folded = folded.with_census_fold(recounted);
         assert_eq!(folded.index().live().moment_time(), Timestamp(7));
 
         let snapshots = folded.snapshots().unwrap();
@@ -1789,15 +1766,6 @@ mod tests {
         assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_value::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(restored.index().live(), folded.index().live());
         assert_eq!(restored.rest(), folded.rest());
-
-        let uncounted = Entry::new(snapshots.sections().iter()
-            .filter(|section| section.family() != LiveRows::NAME).cloned()
-            .chain([Framed::encode(&LiveRows::default()).unwrap()]).collect()).unwrap();
-        assert_eq!(
-            DbHead::restore(&uncounted, &inventory).unwrap_err().code.name,
-            "rtdb.census/register-mismatch",
-            "a census register restored over live rows counted under another declaration is refused",
-        );
 
         let tx = Entry::single(&TxBatch { payload: Vec::new(), objects: Vec::new() }).unwrap();
         assert_eq!(restored.fold(Cut::new([1; 16], 2), None, None, &tx, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");

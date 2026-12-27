@@ -97,8 +97,8 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, custody, lineage_policy, census, access, statement, claim, custody_edep } => {
-                self.create(db, &name, super::Created { window, custody, lineage_policy, census, access, statement, claim, custody_edep }).await
+            LifecycleAct::Create { name, db, window, custody, lineage_policy, access, statement, claim, custody_edep } => {
+                self.create(db, &name, super::Created { window, custody, lineage_policy, access, statement, claim, custody_edep }).await
             }
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
                 self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await
@@ -125,7 +125,6 @@ impl LifecycleActs {
             LifecycleAct::RefuseMove { db, to_pool, authority } => self.refuse_move(db, to_pool, &authority).await,
             LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
-            LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
             LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence })),

@@ -34,15 +34,6 @@ pub(super) open spec fn may_stay(entry: NamedEnd) -> bool {
 
 }
 
-/// In a group with several places, matching bytes count only for an unambiguous placement prefix.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (alone || (unique_prefix && matches_prefix)),
-))]
-// lean-link: erase_review = RTDB.Erase.Review.IdentifiesPlace
-pub(super) fn identifies_place(alone: bool, unique_prefix: bool, matches_prefix: bool) -> bool {
-    alone || (unique_prefix && matches_prefix)
-}
-
 /// Whether the entry belongs to a version that stands, or is not asked.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_stay(*entry)))]
 fn has_its_version(entry: &NamedEnd) -> bool {
@@ -84,15 +75,6 @@ pub(super) fn holds_erase(entries: &[NamedEnd]) -> Option<usize> {
         i += 1;
     }
     None
-}
-
-/// Only a positive sighting in the current root releases a group.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == !(sighting matches Some(live) && live),
-))]
-// lean-link: erase_review = RTDB.Erase.Review.NameRetained
-pub(super) fn retains_name(sighting: Option<bool>) -> bool {
-    match sighting { Some(live) => !live, None => true }
 }
 
 /// Live expiry entries require review even when the ledger cannot identify the rows it reached

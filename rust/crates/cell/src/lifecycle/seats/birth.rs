@@ -167,8 +167,8 @@ impl Seats {
         use crate::lifecycle::acts::BirthPlan;
         let Bearing { db, plan, terms, .. } = bearing;
         match plan {
-            BirthPlan::Created { window, census, lineage_policy, custody_edep, .. } => {
-                let cold = RootImage::empty_birth(*window, census.clone(), *lineage_policy, terms)?.with_birth_custody_edep(*custody_edep)?;
+            BirthPlan::Created { window, lineage_policy, custody_edep, .. } => {
+                let cold = RootImage::empty_birth(*window, *lineage_policy, terms)?.with_birth_custody_edep(*custody_edep)?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
@@ -430,7 +430,6 @@ mod tests {
             let founder = records.open_founder_birth(&cell, db, &pool).await.unwrap();
             let plan = BirthPlan::Created {
                 founder, custody_edep: None, window: Duration::from_secs(3600), lineage_policy,
-                census: rtdb_value::census::CensusRegister::ungrouped(),
             };
             let access = test_birth_access(&cell, creator);
             let terms = BirthStatement::new([0x5a; 32]).unwrap().over(access.audience(), rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));

@@ -1,4 +1,4 @@
-//! Which places a census group or a fork filter entry selects, and whether two selections share a place.
+//! Which places a fork filter entry selects, and whether two selections share a place.
 //!
 //! [`Selector::admitted`] says which places a selector takes. `Selector::admits`, in the parent, asks the set of places by a
 //! borrowed slice, and vstd says nothing of how a `Vec` lends its slice, so that one method has no contract.
@@ -27,7 +27,7 @@ pub const MAX_SELECTOR_PLACES: usize = 64;
 /// The most bytes of a place that a storage key holds.
 const MAX_PLACE_BYTES: usize = 65535;
 
-/// The places of one table a census group or a fork filter entry selects: a set of explicit places, or one place
+/// The places of one table a fork filter entry selects: a set of explicit places, or one place
 /// family, which matches every place whose bytes up to the member separator ([`family_of`]) are the family.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]

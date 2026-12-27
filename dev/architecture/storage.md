@@ -1345,7 +1345,7 @@ Settlement never releases a logical reply.
 
 ## Instant-series value pages
 
-Catalog format 36 separates the binary column of native series from the checkpoint visibility index.
+The catalog page format separates the binary column of native series from the checkpoint visibility index.
 The register retains signed starts, origins, acceptance and expiry, labels, units, zone maps and cut-stamped retractions.
 A committed put through the checkpoint cut names its value by SHA-256 digest and unsigned length.
 Later log puts and staged values carry their original binary bytes, including values that happen to look like references.

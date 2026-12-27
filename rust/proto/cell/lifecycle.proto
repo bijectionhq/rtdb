@@ -83,8 +83,8 @@ message CreateRequest {
   // Immutable byte key for interval subscriptions. Empty selects the database id.
   // Every reader of the head sees it in clear text, so it must hold no name or number of a customer.
   bytes feed_key = 8;
-  // The initial census declaration. Absent selects version 1 with all keys ungrouped.
-  CensusRegister census_register = 9;
+  reserved 9;
+  reserved "census_register";
   // Required. What RTDB may do with the database's history, fixed at birth and never changed.
   LineagePolicy lineage_policy = 10;
   // The placement class of the serving pools. The deployment names its own classes, and RTDB gives none a meaning.
@@ -142,25 +142,7 @@ enum LineagePolicy {
   LINEAGE_POLICY_IMMUTABLE = 1;
 }
 
-message CensusRegister {
-  uint32 version = 1;
-  repeated CensusGroup groups = 2;
-}
-
-// The rows of one typed table at the places a selector admits. Groups of one
-// table must be disjoint.
-message CensusGroup {
-  reserved 2;
-  reserved "prefix";
-  // A fixed name: 1 to 64 lowercase ASCII letters, digits, '_' or '-'. It must
-  // carry no row data: logs and alerts print it, and no erase removes it. Only
-  // the form is checked.
-  string name = 1;
-  rtdb.data.v1.Table table = 3;
-  Selector selector = 4;
-}
-
-// The places of one typed table a census group or fork filter entry selects.
+// The places of one typed table a fork filter entry selects.
 // A row's storage key is its place length (two bytes, big-endian), its place,
 // then its id; a selector matches the place.
 message Selector {
@@ -759,7 +741,7 @@ message SuspensionReceipt {
   // suspension, so every answer carries the same one. Absent only at
   // position zero, which no batch holds.
   rtdb.data.v1.SealEvidence sealed = 5;
-  // The head register version of fence_cut, used to request its logical census.
+  // The head register version of fence_cut, used to request its table storage totals.
   uint64 fence_head_version = 6;
 }
 

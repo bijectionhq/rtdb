@@ -24,7 +24,7 @@ proof fn a_flush_changes_no_answer(family: SectionFamily)
 {
 }
 
-// A restore, a history window, a census register and an inherited erase are never taken for RTDB's own work on files.
+// A restore, a history window and an inherited erase are never taken for RTDB's own work on files.
 proof fn a_commit_beyond_an_erase_and_an_inherited_erase_change_answers(family: SectionFamily)
     requires commits(family) || family is LineageMask || family is EdepHeadRestore || family is TxBatch,
     ensures !silent(family),

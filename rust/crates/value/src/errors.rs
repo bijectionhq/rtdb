@@ -132,4 +132,3 @@ impl From<crate::coercion::Refusal> for crate::error::Anomaly {
 }
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const CENSUS_REGISTER: Code = Code { name: "rtdb.census/register", kind: Kind::Incorrect(IncorrectKind::Invalid) };

@@ -58,9 +58,6 @@ pub enum ImagesHeld {
     /// An interest wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
     /// handler consumes it, or an operator withdraws `enrollment`.
     Wake { enrollment: Uuid },
-    /// Census declarations that kept roots carry name the place of an erased row, and no live row is at it. Only an operator
-    /// changes a declaration: `groups` are the ones to drop.
-    CensusKey { groups: BTreeSet<String> },
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
     Turns { current: bool },
@@ -502,14 +499,9 @@ impl Collector {
         self.judge_kept(review, images, kept).await
     }
 
-    /// Goes on only once no kept root names an erased row in its census or holds a turn from before the erase.
+    /// Goes on only once no kept root holds a turn from before the erase.
     async fn judge_kept(&self, review: ImageReview<'_>, images: &KeptImages, kept: Option<AnsweredHistory>) -> Result<ImageStanding> {
-        let ImageReview { asked: Asked { member, issuer, position, now }, due, .. } = review;
-        if let Some((_, places)) = &kept
-            && let Some(held) = self.census_names_erased(member, issuer, position, places).await?
-        {
-            return Ok(Standing::owed(held, due, now));
-        }
+        let ImageReview { asked: Asked { member, now, .. }, due, .. } = review;
         if kept.is_some() && let Some(held) = self.turns_before(member, images.reflected_at).await? {
             return Ok(Standing::owed(held, due, now));
         }

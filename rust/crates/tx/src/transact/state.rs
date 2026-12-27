@@ -4,7 +4,7 @@
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{Admission, CatalogEvent, Erase, ErasedRows, OwedErase, OwedNotice, Taint};
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_fold_persisted::{census::{CountedChange, MeasuredImage}, live::StagedWrite};
+use rtdb_fold_persisted::{census::{CountedChange, RowSize}, live::StagedWrite};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
@@ -73,13 +73,12 @@ struct MeasuredCensusRow {
 enum MeasuredCensusChange {
     Counted(CountedChange),
     /// The put of a row whose key holds the position of the decision at `pos_offset`.
-    OfPosition { image: MeasuredImage, pos_offset: usize },
+    OfPosition { key: Vec<u8>, size: RowSize, pos_offset: usize },
 }
 
 fn measure_census_event(
     table: &TableRef,
     definition: Option<&BranchTable>,
-    register: &rtdb_value::census::CensusRegister,
     event: rtdb_format::event::StoredEvent,
     changes_pos_offset: Option<usize>,
 ) -> Result<Option<MeasuredCensusRow>> {
@@ -90,9 +89,10 @@ fn measure_census_event(
     let change = match (event.operation, changes_pos_offset) {
         (StoredOperation::Erase, _) => return Ok(None),
         (StoredOperation::Put(cells), Some(pos_offset)) => {
-            MeasuredCensusChange::OfPosition { image: MeasuredImage::of(table, definition, cells)?, pos_offset }
+            let (key, size) = rtdb_fold_persisted::census::measure(table, definition, cells)?;
+            MeasuredCensusChange::OfPosition { key, size, pos_offset }
         }
-        (operation, _) => MeasuredCensusChange::Counted(CountedChange::of(register, table, definition, operation)?),
+        (operation, _) => MeasuredCensusChange::Counted(CountedChange::of(table, definition, operation)?),
     };
     Ok(Some(MeasuredCensusRow { iid, ordinal: pos.ordinal, valid_time, change }))
 }
@@ -311,11 +311,10 @@ fn plain_rebind_payload_bytes(tx: &ResolvedTransact, canonical_len: usize) -> Re
 fn measure_plain_rebind_rows(
     table: &TableRef, definition: Option<&BranchTable>, head: &HeadState, batch: &rtdb_fold_persisted::live::IndexBatch,
 ) -> Result<Option<Vec<MeasuredCensusRow>>> {
-    let register = head.meta.census_fold().aggregate().register();
     let mut rows = Vec::with_capacity(batch.len());
     for row in 0..batch.len() {
         let event = batch.view().read_event(row)?;
-        let Some(measured) = measure_census_event(table, definition, register, event, None)? else { return Ok(None); };
+        let Some(measured) = measure_census_event(table, definition, event, None)? else { return Ok(None); };
         rows.push(measured);
     }
     Ok(Some(rows))
@@ -614,7 +613,6 @@ fn classify_adapter_table_rebind(
 fn measure_adapter_table_rows(
     table: &TableRef, head: &HeadState, rebind: &AdapterTableRebind, events: Vec<rtdb_format::event::StoredEvent>,
 ) -> Result<Option<Vec<MeasuredCensusRow>>> {
-    let register = head.meta.census_fold().aggregate().register();
     let definition = head.meta.table(table);
     let mut rows = Vec::with_capacity(events.len());
     let offsets: Option<&[usize]> = match rebind {
@@ -623,7 +621,7 @@ fn measure_adapter_table_rows(
     };
     for (idx, event) in events.into_iter().enumerate() {
         let offset = offsets.and_then(|s| s.get(idx).copied());
-        let Some(measured) = measure_census_event(table, definition, register, event, offset)? else { return Ok(None); };
+        let Some(measured) = measure_census_event(table, definition, event, offset)? else { return Ok(None); };
         rows.push(measured);
     }
     Ok(Some(rows))
@@ -1020,24 +1018,24 @@ fn rebuild_adapter_row_addresses(
 
 fn rebind_adapter_changes_rows(
     table_meta: AdapterTableMeta, lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    register: &rtdb_value::census::CensusRegister, new_pos_bytes: [u8; 8], from_commit: Interval,
+    new_pos_bytes: [u8; 8], from_commit: Interval,
     include_census: bool, census_ops: &mut Vec<ReboundCensusOp>,
     footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
 ) -> Option<()> {
     let table_iids = lineage_keys.table(&table_meta.table);
     let mut new_rows = Vec::with_capacity(table_meta.rows.len());
     for row in table_meta.rows {
-        let MeasuredCensusChange::OfPosition { mut image, pos_offset } = row.change else { return None };
-        let position = image.key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>())?;
+        let MeasuredCensusChange::OfPosition { mut key, size, pos_offset } = row.change else { return None };
+        let position = key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>())?;
         *position = new_pos_bytes;
-        let iid = table_iids.of(&EntityId::Binary(image.key.clone()));
+        let iid = table_iids.of(&EntityId::Binary(key.clone()));
         if include_census {
             census_ops.push(ReboundCensusOp {
                 row_id: (table_meta.table_id, iid), valid_time: from_commit, ordinal: row.ordinal,
-                change: CountedChange::Put(image.counted(register, &table_meta.table)),
+                change: CountedChange::Put(size),
             });
         }
-        new_rows.push((iid, image.key));
+        new_rows.push((iid, key));
     }
     footprint.rebind_table_rows(&table_meta.table, new_rows);
     Some(())
@@ -1056,10 +1054,9 @@ fn append_adapter_counted_census(
 }
 
 fn build_adapter_rebound_census(
-    tables: Vec<AdapterTableMeta>, meta: &DbHead, lineage_keys: &rtdb_keys::lineage::LineageKeys,
+    tables: Vec<AdapterTableMeta>, lineage_keys: &rtdb_keys::lineage::LineageKeys,
     cut: Cut, from_commit: Interval, footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
 ) -> Option<Vec<ReboundCensusOp>> {
-    let register = meta.census_fold().aggregate().register();
     let new_pos_bytes = cut.basis.position().to_be_bytes();
     let mut census_ops = Vec::new();
     for table_meta in tables {
@@ -1069,7 +1066,7 @@ fn build_adapter_rebound_census(
             AdapterTableRebind::Data => append_adapter_counted_census(table_meta.table_id, table_meta.rows, None, &mut census_ops)?,
             AdapterTableRebind::Index => append_adapter_counted_census(table_meta.table_id, table_meta.rows, Some(from_commit), &mut census_ops)?,
             AdapterTableRebind::Changes { .. } => {
-                rebind_adapter_changes_rows(table_meta, lineage_keys, register, new_pos_bytes, from_commit, include_census, &mut census_ops, footprint)?;
+                rebind_adapter_changes_rows(table_meta, lineage_keys, new_pos_bytes, from_commit, include_census, &mut census_ops, footprint)?;
             }
         }
     }
@@ -1097,7 +1094,6 @@ impl RebindableAppend {
             && meta.last_restore_marker() == self.prepared.meta.last_restore_marker()
             && meta.raised_floor() == self.prepared.meta.raised_floor()
             && meta.history_window() == self.prepared.meta.history_window()
-            && meta.census_fold().aggregate().register() == self.prepared.meta.census_fold().aggregate().register()
     }
 
     pub fn matches_request(&self, request: &GuardedWrite) -> bool {
@@ -1292,7 +1288,7 @@ impl RebindableAppend {
             &index_effect_indices, &changes_effect_offsets, &lineage_keys, cut, old_cut,
             now, census_moment, from_commit, encoded_frame, tx_basis, memory,
         )? else { return Ok(None) };
-        let Some(census_ops) = build_adapter_rebound_census(tables, &meta, &lineage_keys, cut, from_commit, &mut footprint) else { return Ok(None) };
+        let Some(census_ops) = build_adapter_rebound_census(tables, &lineage_keys, cut, from_commit, &mut footprint) else { return Ok(None) };
         footprint.rebind_position(cut.basis.position());
         Ok(Some(ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses, census_ops }))
     }

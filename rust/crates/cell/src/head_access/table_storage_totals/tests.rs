@@ -38,13 +38,13 @@ impl Fixture {
         Self { cell, log, access, inventory }
     }
 
-    async fn census(&self, version: HeadVersion) -> Census {
-        self.access.logical_census("pool", AdmittedDatabase::unasked(self.log.database()), Some(version.0), Some(&self.inventory)).await.unwrap().split().0
+    async fn census(&self, version: HeadVersion) -> StorageTotals {
+        self.access.table_storage_totals("pool", AdmittedDatabase::unasked(self.log.database()), Some(version.0), Some(&self.inventory)).await.unwrap().split().0
     }
 
-    async fn unnamed(&self) -> Result<Census> {
+    async fn unnamed(&self) -> Result<StorageTotals> {
         let database = AdmittedDatabase::unasked(self.log.database());
-        Ok(self.access.logical_census("pool", database, None, Some(&self.inventory)).await?.split().0)
+        Ok(self.access.table_storage_totals("pool", database, None, Some(&self.inventory)).await?.split().0)
     }
 
     /// Parks as Cell does: seals the head Sealed, then drops the sealed segment under the park's own checkpoint.
@@ -107,27 +107,21 @@ fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
 }
 
 /// The place in the log that a recorded head's cut names.
-fn log_cut(cut: CensusCut) -> TerminalCut {
+fn log_cut(cut: TotalsCut) -> TerminalCut {
     TerminalCut { position: cut.log_position.unwrap().0, time_micros: cut.time_micros }
 }
 
-fn live_docs(aggregate: &Aggregate) -> u64 {
-    aggregate.ungrouped().live_keys + aggregate.groups().map(|(_, group)| group.live_keys).sum::<u64>()
+fn docs(tables: &TableTotals) -> rtdb_fold_persisted::census::Totals {
+    tables.get(&TableRef::new("public", "docs")).copied().unwrap_or_default()
 }
 
-fn assert_docs(census: Census, head: &Versioned<Head>, live: u64) -> [u64; 4] {
-    let Census::At(CensusAt { version, cut, register, contents: CensusContents::Exact(aggregate), .. }) = census
-        else { panic!("expected exact census totals") };
+fn assert_docs(census: StorageTotals, head: &Versioned<Head>, live: u64) -> [u64; 4] {
+    let StorageTotals::At(TotalsAt { version, cut, contents: TotalsContents::Exact(tables), .. }) = census
+        else { panic!("expected exact totals") };
     assert_eq!(version, head.version.0);
     assert_eq!(cut.log_position, Some(head.value.recorded()));
-    assert_eq!(&register, aggregate.register());
-    let mut docs = aggregate.ungrouped();
-    for (_, group) in aggregate.groups() {
-        docs.live_keys += group.live_keys;
-        docs.logical_key_bytes += group.logical_key_bytes;
-        docs.logical_value_bytes += group.logical_value_bytes;
-        docs.index_bytes += group.index_bytes;
-    }
+    assert_eq!(tables.len(), usize::from(live > 0), "a table without a live row has no entry");
+    let docs = docs(&tables);
     assert_eq!(docs.live_keys, live);
     assert_eq!(docs.logical_key_bytes, live * 9);
     assert_eq!(docs.index_bytes, 0);
@@ -147,7 +141,7 @@ async fn a_database_without_a_head_is_gone_only_without_its_birth_record() {
 }
 
 #[tokio::test]
-async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_erase() {
+async fn table_totals_read_a_parked_root_and_return_new_totals_after_an_erase() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
@@ -168,15 +162,15 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
     assert!(matches!(fixture.census(before.version).await,
-        Census::HeadChanged(CensusHead { version, cut, held: None, .. })
+        StorageTotals::HeadChanged(ChangedHead { version, cut, held: None, .. })
             if version == after.version.0 && cut.log_position == Some(after.value.recorded())));
     assert_eq!(assert_docs(fixture.census(after.version).await, &after, 1)[2], value("retained"));
     assert_eq!(fixture.log.head().await.unwrap(), after);
 }
 
 async fn recount_parked_docs(
-    fixture: &Fixture, head: &Versioned<Head>, register: &CensusRegister, ids: &[i64],
-) -> (BTreeMap<String, rtdb_fold_persisted::census::Totals>, rtdb_fold_persisted::census::Totals) {
+    fixture: &Fixture, head: &Versioned<Head>, ids: &[i64],
+) -> rtdb_fold_persisted::census::Totals {
     use rtdb_fold_persisted::{census::Totals, persisted::{ReadKey, prefetch}};
     use rtdb_catalog::Admission;
     use rtdb_format::event::StoredOperation;
@@ -192,9 +186,8 @@ async fn recount_parked_docs(
     let points = iids.iter().map(|&(_, iid)| ReadKey::Point { table: table.clone(), iid }).collect();
     let mut budget = Admission::read(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
     let rows = prefetch(&snapshot, &reader.buffers(), &points, snapshot.cut(), &mut budget).await.unwrap();
-    let mut grouped: BTreeMap<String, Totals> = register.groups().iter().map(|group| (group.name.clone(), Totals::default())).collect();
-    let mut remainder = Totals::default();
-    for (id, iid) in iids {
+    let mut total = Totals::default();
+    for (_, iid) in iids {
         let history = rows.point(&table, iid).unwrap();
         let erased = history.iter().filter(|event| matches!(event.operation, StoredOperation::Erase))
             .map(|event| event.header().precedence()).max();
@@ -204,22 +197,17 @@ async fn recount_parked_docs(
                 && Some(event.header().precedence()) > erased
         }).max_by_key(|event| event.header().precedence());
         let Some(StoredOperation::Put(cells)) = visible.map(|event| &event.operation) else { continue; };
-        let key = ((id as u64) ^ (1 << 63)).to_be_bytes();
         let Some(Value::Utf8(text)) = cells.get("text") else { panic!("expected the fixture document"); };
         let value = [("text".into(), Value::Utf8(text.clone()))].into();
-        let total = register.groups().iter().find(|group| group.admits(&table, &key))
-            .map_or(&mut remainder, |group| grouped.get_mut(&group.name).unwrap());
         total.live_keys += 1;
         total.logical_key_bytes += 9;
         total.logical_value_bytes += document_bytes(&value).unwrap();
     }
-    (grouped, remainder)
+    total
 }
 
 #[tokio::test]
-async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_quarantine() {
-    use rtdb_value::census::CensusGroup;
-
+async fn table_totals_match_a_recount_through_restore_and_quarantine() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
@@ -236,51 +224,34 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(3)], permit_digest: None,
     })).await.unwrap();
     let before = fixture.park(&mut writer).await;
-    let (version_one, first_remainder) = recount_parked_docs(&fixture, &before, &CensusRegister::ungrouped(), &[1, 2, 3]).await;
-    let Census::At(CensusAt { contents: CensusContents::Exact(prior), .. }) = fixture.census(before.version).await
-        else { panic!("expected a census of the original register"); };
-    assert!(version_one.is_empty());
-    assert_eq!(prior.ungrouped(), first_remainder);
+    let first = recount_parked_docs(&fixture, &before, &[1, 2, 3]).await;
+    let StorageTotals::At(TotalsAt { contents: TotalsContents::Exact(prior), .. }) = fixture.census(before.version).await
+        else { panic!("expected exact totals"); };
+    assert_eq!(docs(&prior), first);
 
     let mut writer = fixture.cell.writer(database, 1).await;
     writer.restore_to(restored_to).await.unwrap();
     let restored = fixture.park(&mut writer).await;
-    let (_, restored_remainder) = recount_parked_docs(&fixture, &restored, &CensusRegister::ungrouped(), &[1, 2, 3]).await;
-    let Census::At(CensusAt { contents: CensusContents::Exact(prior), .. }) = fixture.census(restored.version).await
-        else { panic!("expected the restored census"); };
-    assert_eq!(prior.ungrouped(), restored_remainder);
-    assert_eq!(restored_remainder.live_keys, 1);
-    assert!(restored_remainder.logical_value_bytes < first_remainder.logical_value_bytes);
-
-    let mut writer = fixture.cell.writer(database, 1).await;
-    let old = fixture.log.head().await.unwrap();
-    let replacement = CensusRegister::new(2, vec![CensusGroup {
-        name: "accounts".into(), table: TableRef::new("public", "docs"), selector: rtdb_value::place::Selector::Family(b"acct".to_vec()),
-    }]).unwrap();
-    assert!(matches!(fixture.census(old.version).await, Census::At(CensusAt { register, contents: CensusContents::Exact(totals), .. })
-        if register.version() == 1 && totals.ungrouped() == restored_remainder));
-    writer.edit_census_register(replacement.clone()).await.unwrap();
-    let edited = fixture.park(&mut writer).await;
-    let (expected, remainder) = recount_parked_docs(&fixture, &edited, &replacement, &[1, 2, 3]).await;
-    let Census::At(CensusAt { register, contents: CensusContents::Exact(after), cut, .. }) = fixture.census(edited.version).await
-        else { panic!("expected a census under the installed declaration"); };
-    assert_eq!(register, replacement);
-    assert_eq!(after.groups().map(|(name, total)| (name.to_owned(), total)).collect::<BTreeMap<_, _>>(), expected);
-    assert_eq!(after.ungrouped(), remainder);
+    let recounted = recount_parked_docs(&fixture, &restored, &[1, 2, 3]).await;
+    let StorageTotals::At(TotalsAt { contents: TotalsContents::Exact(after), cut, .. }) = fixture.census(restored.version).await
+        else { panic!("expected the restored totals"); };
+    assert_eq!(docs(&after), recounted);
+    assert_eq!(recounted.live_keys, 1);
+    assert!(recounted.logical_value_bytes < first.logical_value_bytes);
 
     let quarantine = Standing::default().step(StandingEvent::RecordQuarantine(Quarantine {
         evidence_digest: [1; 32], verified_through: None,
     })).unwrap();
-    let quarantined = fixture_standing(&fixture.log, edited, &quarantine).await;
+    let quarantined = fixture_standing(&fixture.log, restored, &quarantine).await;
     assert!(matches!(fixture.census(quarantined.version).await,
-        Census::At(CensusAt { version, cut: quarantined_cut, register, contents: CensusContents::WriterQuarantined, .. })
-            if version == quarantined.version.0 && quarantined_cut == cut && register.digest() == replacement.digest()));
+        StorageTotals::At(TotalsAt { version, cut: quarantined_cut, contents: TotalsContents::WriterQuarantined, .. })
+            if version == quarantined.version.0 && quarantined_cut == cut));
     let cleared = fixture_standing(&fixture.log, quarantined, &Standing::default()).await;
-    assert!(matches!(fixture.census(cleared.version).await, Census::At(CensusAt { contents: CensusContents::Exact(totals), .. }) if totals == after));
+    assert!(matches!(fixture.census(cleared.version).await, StorageTotals::At(TotalsAt { contents: TotalsContents::Exact(totals), .. }) if totals == after));
 }
 
 #[tokio::test]
-async fn logical_census_holds_the_batches_up_to_its_cut_while_a_suspend_is_sealing() {
+async fn table_totals_hold_the_batches_up_to_its_cut_while_a_suspend_is_sealing() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let writer = fixture.cell.writer(database, 1).await;
@@ -293,17 +264,17 @@ async fn logical_census_holds_the_batches_up_to_its_cut_while_a_suspend_is_seali
     let hot = fixture.log.head().await.unwrap();
     let prepared = writer.park_cold().await.unwrap();
     let committed = fixture.cell.logs().committed(database).await.unwrap();
-    let Census::At(CensusAt { version, cut, as_of, contents: CensusContents::Exact(aggregate), .. }) = fixture.census(hot.version).await
+    let StorageTotals::At(TotalsAt { version, cut, as_of, contents: TotalsContents::Exact(aggregate), .. }) = fixture.census(hot.version).await
         else { panic!("expected exact census totals") };
     assert_eq!(version, hot.version.0);
-    assert_eq!(live_docs(&aggregate), if cut.version < second.basis.version() { 1 } else { 2 });
+    assert_eq!(docs(&aggregate).live_keys, if cut.version < second.basis.version() { 1 } else { 2 });
     assert!(as_of <= second_moment, "a batch outside the totals is timed at or after as_of");
     assert_eq!(fixture.log.head().await.unwrap(), hot);
     assert_eq!(fixture.cell.logs().committed(database).await.unwrap(), committed);
     writer.seal_parked(prepared).await.unwrap();
     let (parked, fence, scope) = suspension_fixture(&fixture.log, &[5; 16]).await;
     assert!(matches!(fixture.census(hot.version).await,
-        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+        StorageTotals::HeadChanged(ChangedHead { version, cut, held: Some(held), .. })
             if version == parked.version.0 && log_cut(cut) == fence && held.scope == scope && held.retry_key == vec![5; 16]));
 }
 
@@ -317,9 +288,9 @@ async fn an_awake_census_holds_every_acknowledged_batch_and_claims_no_time_that_
     let moment = writer.applied_head().await.unwrap().meta.census_fold().moment_time();
 
     fixture.cell.logs().set_time(90_000);
-    let Census::At(CensusAt { cut, as_of, contents: CensusContents::Exact(aggregate), .. }) =
+    let StorageTotals::At(TotalsAt { cut, as_of, contents: TotalsContents::Exact(aggregate), .. }) =
         fixture.unnamed().await.unwrap() else { panic!("expected exact census totals") };
-    assert_eq!(live_docs(&aggregate), 2);
+    assert_eq!(docs(&aggregate).live_keys, 2);
     assert!(cut.version >= second.basis.version());
     assert_eq!(cut.log_position, None);
     assert_eq!(as_of, moment, "a batch that was granted its time before the census can still follow");
@@ -349,16 +320,16 @@ async fn an_awake_census_waits_for_the_writer_to_commit_an_inherited_erase() {
     })).await.unwrap();
     fixture.cell.past_lease();
 
-    let census = || fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), None, Some(&fixture.inventory));
+    let census = || fixture.access.table_storage_totals("pool", AdmittedDatabase::unasked(child), None, Some(&fixture.inventory));
     assert_eq!(census().await.unwrap_err().code, rtdb_cell_records::errors::MASKS_CHANGED);
     assert!(child_writer.apply_lineage_masks().await.unwrap());
-    let Census::At(CensusAt { contents: CensusContents::Exact(aggregate), .. }) = census().await.unwrap().split().0
+    let StorageTotals::At(TotalsAt { contents: TotalsContents::Exact(aggregate), .. }) = census().await.unwrap().split().0
         else { panic!("expected exact census totals") };
-    assert_eq!(live_docs(&aggregate), 1);
+    assert_eq!(docs(&aggregate).live_keys, 1);
 }
 
 #[tokio::test]
-async fn logical_census_names_the_quarantined_head_and_cut() {
+async fn table_totals_name_the_quarantined_head_and_cut() {
     let fixture = Fixture::new().await;
     let head = fixture.log.head().await.unwrap();
     let quarantine = Standing::default().step(StandingEvent::RecordQuarantine(Quarantine {
@@ -366,13 +337,12 @@ async fn logical_census_names_the_quarantined_head_and_cut() {
     })).unwrap();
     let head = fixture_standing(&fixture.log, head, &quarantine).await;
     assert!(matches!(fixture.census(head.version).await,
-        Census::At(CensusAt { version, cut, register, contents: CensusContents::WriterQuarantined, .. })
-            if version == head.version.0 && cut.log_position == Some(head.value.recorded()) && cut.time_micros.is_none()
-                && register.version() == 1 && register.digest() == CensusRegister::ungrouped().digest()));
+        StorageTotals::At(TotalsAt { version, cut, contents: TotalsContents::WriterQuarantined, .. })
+            if version == head.version.0 && cut.log_position == Some(head.value.recorded()) && cut.time_micros.is_none()));
 }
 
 #[tokio::test]
-async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_the_same_suspension() {
+async fn table_totals_replace_a_floor_raise_and_erase_during_sealing_under_the_same_suspension() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
@@ -388,7 +358,7 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
     }, logkeeper_contract::Lsn(fence.position)).await.unwrap();
     assert_ne!(raised.version, before.version);
     assert!(matches!(fixture.census(before.version).await,
-        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+        StorageTotals::HeadChanged(ChangedHead { version, cut, held: Some(held), .. })
             if version == raised.version.0 && log_cut(cut) == fence && held.scope == scope && held.retry_key == key));
 
     let mut writer = fixture.cell.writer(database, 1).await;
@@ -401,13 +371,13 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
     let after = verify_fixture_erases(&fixture.log, after, after_cut.position).await;
 
     assert!(matches!(fixture.census(before.version).await,
-        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+        StorageTotals::HeadChanged(ChangedHead { version, cut, held: Some(held), .. })
             if version == after.version.0 && log_cut(cut) == after_cut && held.scope == scope && held.retry_key == key));
     assert_docs(fixture.census(after.version).await, &after, 1);
 }
 
 #[tokio::test]
-async fn logical_census_compares_register_revisions_separately_from_retired_writer_epochs() {
+async fn table_totals_compare_register_revisions_separately_from_retired_writer_epochs() {
     let fixture = Fixture::new().await;
     let head = fixture.log.head().await.unwrap();
     let next_revision = head.version.0 + 1;
@@ -416,11 +386,11 @@ async fn logical_census_compares_register_revisions_separately_from_retired_writ
     assert_eq!(next_revision, head.version.0);
     assert_docs(fixture.census(head.version).await, &head, 0);
     assert!(matches!(fixture.census(HeadVersion(next_revision - 1)).await,
-        Census::HeadChanged(CensusHead { version, held: None, .. }) if version == next_revision));
+        StorageTotals::HeadChanged(ChangedHead { version, held: None, .. }) if version == next_revision));
 }
 
 #[tokio::test]
-async fn logical_census_refuses_an_ended_head_even_while_the_head_carries_suspension() {
+async fn table_totals_refuse_an_ended_head_even_while_the_head_carries_suspension() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
@@ -430,20 +400,19 @@ async fn logical_census_refuses_an_ended_head_even_while_the_head_carries_suspen
     let through = before.value.recorded();
     fixture.log.seal_terminal_at(before.version, rtdb_log::terminal::LogEnding::Drop { through }, through, bytes::Bytes::from(serde_json::json!({"predecessor": before.version.0}).to_string())).await.unwrap();
 
-    let ended = fixture.access.logical_census("pool", AdmittedDatabase::unasked(database), Some(before.version.0), Some(&fixture.inventory)).await.unwrap_err();
+    let ended = fixture.access.table_storage_totals("pool", AdmittedDatabase::unasked(database), Some(before.version.0), Some(&fixture.inventory)).await.unwrap_err();
     assert_eq!(ended.code.name, rtdb_value::error::GONE);
     assert_eq!(ended.context.get("cause").and_then(|cause| cause.as_str()), Some("ended"));
 }
 
 #[tokio::test]
-async fn logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move() {
+async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move() {
     use std::time::Duration;
 
     use logkeeper::LogConfig;
     use logkeeper_contract::NodeId;
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, ColdRoot, StoredRoots, put_birth_root}};
-    use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
     use crate::{databases::WriterDatabases, residency::Residency};
     use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
@@ -536,14 +505,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let access = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
     let inventory = FootprintInventory::new(cell.storage().clone());
 
-    let register = CensusRegister::new(2, vec![
-        CensusGroup { name: "alpha".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) },
-        CensusGroup { name: "beta".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) },
-    ]).unwrap();
-
     let db = Db(Uuid::from_u128(43));
     let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
     from_db.create(birth.root).await.unwrap();
 
@@ -583,8 +547,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let scope = ScopeRef { database_id: db, writer_epoch: epoch };
     assert_eq!(parked.version.0, cut.head_version);
 
-    let before = access.logical_census(from.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap().split().0;
-    let Census::At(CensusAt { as_of: before_as_of, contents: CensusContents::Exact(ref before_aggregate), .. }) = before
+    let before = access.table_storage_totals(from.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap().split().0;
+    let StorageTotals::At(TotalsAt { as_of: before_as_of, contents: TotalsContents::Exact(ref before_aggregate), .. }) = before
         else { panic!("expected the parked census") };
     let before_aggregate = before_aggregate.clone();
     let before_totals = assert_docs(before, &parked, 2);
@@ -600,7 +564,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     ).await.unwrap() else { panic!("expected a selected move") };
     let authority = MoveAuthority::Route(stamp);
     assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-    let in_flight = access.logical_census(from.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap_err();
+    let in_flight = access.table_storage_totals(from.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap_err();
     assert_eq!(in_flight.code, rtdb_log::errors::MOVING);
     assert_eq!(in_flight.context.get("move-id").and_then(|value| value.as_str()), Some(stamp.destination().to_string().as_str()));
     assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Erasure).await.unwrap_err().code, rtdb_log::errors::MOVING);
@@ -612,7 +576,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert_eq!(records.publish_route_move(&cell_name, &from, db, &order).await.unwrap(), Some(stamp));
     source.mark_moved(db, Some(&DatabaseName::parse("orders").unwrap()), to.clone(), &authority).await.unwrap();
     let route = records.read_route(&cell_name, db).await.unwrap().unwrap().value;
-    let moved = access.logical_census(from.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap_err();
+    let moved = access.table_storage_totals(from.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap_err();
     assert_eq!(moved.code.name, rtdb_value::error::MOVED);
     assert_eq!(moved.moved_to(), Some((to.as_str(), route.generation.0)), "the stale pool names the route's pool and generation");
     let adopted = to_db.head().await.unwrap();
@@ -623,24 +587,21 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert_eq!(to_db.head().await.unwrap(), adopted);
 
     assert!(matches!(
-        access.logical_census(to.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap().split().0,
-        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+        access.table_storage_totals(to.as_str(), AdmittedDatabase::unasked(db.0), Some(parked.version.0), Some(&inventory)).await.unwrap().split().0,
+        StorageTotals::HeadChanged(ChangedHead { version, cut, held: Some(held), .. })
             if version == adopted.version.0 && log_cut(cut) == fence && held.scope == scope && held.retry_key == retry_key
     ));
-    let after = access.logical_census(to.as_str(), AdmittedDatabase::unasked(db.0), Some(adopted.version.0), Some(&inventory)).await.unwrap().split().0;
-    let Census::At(CensusAt { as_of: after_as_of, contents: CensusContents::Exact(ref after_aggregate), .. }) = after
+    let after = access.table_storage_totals(to.as_str(), AdmittedDatabase::unasked(db.0), Some(adopted.version.0), Some(&inventory)).await.unwrap().split().0;
+    let StorageTotals::At(TotalsAt { as_of: after_as_of, contents: TotalsContents::Exact(ref after_aggregate), .. }) = after
         else { panic!("expected the adopted census") };
     assert!(after_as_of >= before_as_of);
     assert_eq!(registers.control_records().read_census_fence(&Cell::new("cell"), db).await.unwrap(), Some(after_as_of.0));
     assert_eq!(after_aggregate, &before_aggregate);
     assert_eq!(assert_docs(after, &adopted, 2), before_totals);
 
-    let reader = cell.storage().recorded_reader_at_head(to_db, adopted).await.unwrap();
-    assert_eq!(reader.applied_head().await.unwrap().meta.census_register(), &register);
-
     let empty_db = Db(Uuid::from_u128(44));
     let (empty_from_db, empty_to_db) = (from_log.database(empty_db.0), to_log.database(empty_db.0));
-    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
+    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     put_birth_root(objects.as_ref(), empty_db.0, &empty_birth, None).await.unwrap();
     empty_from_db.create(empty_birth.root).await.unwrap();
     let (empty_parked, _, empty_scope) = suspension_fixture(&empty_from_db, &[6; 16]).await;
@@ -656,11 +617,11 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let empty_adopted = empty_to_db.head().await.unwrap();
     assert!(matches!(
         StoredRoots(cell.storage().store().as_ref()).image_of_head(&empty_to_db.db, &empty_adopted).await.unwrap().unwrap().decode().unwrap(),
-        ColdRoot::Empty { census, .. } if census == register
+        ColdRoot::Empty { lost: None, .. }
     ));
     assert!(matches!(
-        access.logical_census(to.as_str(), AdmittedDatabase::unasked(empty_db.0), Some(empty_parked.version.0), Some(&inventory)).await.unwrap().split().0,
-        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+        access.table_storage_totals(to.as_str(), AdmittedDatabase::unasked(empty_db.0), Some(empty_parked.version.0), Some(&inventory)).await.unwrap().split().0,
+        StorageTotals::HeadChanged(ChangedHead { version, cut, held: Some(held), .. })
             if version == empty_adopted.version.0 && log_cut(cut) == TerminalCut { position: 0, time_micros: None }
                 && held.scope == empty_scope && held.retry_key == vec![6; 16]
     ));
@@ -690,7 +651,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     let (before, fence, scope) = suspension_fixture(&child_log, &retry_key).await;
 
     assert_docs(
-        fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), Some(before.version.0), Some(&fixture.inventory)).await.unwrap().split().0,
+        fixture.access.table_storage_totals("pool", AdmittedDatabase::unasked(child), Some(before.version.0), Some(&fixture.inventory)).await.unwrap().split().0,
         &before, 2,
     );
     let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log.clone(), before.clone()).await.unwrap();
@@ -703,7 +664,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     })).await.unwrap();
     fixture.cell.past_lease();
 
-    let stale = fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), Some(before.version.0), Some(&fixture.inventory)).await.unwrap_err();
+    let stale = fixture.access.table_storage_totals("pool", AdmittedDatabase::unasked(child), Some(before.version.0), Some(&fixture.inventory)).await.unwrap_err();
     assert_eq!(stale.code.name, "rtdb.census/masks-changed",
         "census at the old version must never silently return erased totals before the child head advances");
 
@@ -731,15 +692,15 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(after_cut.position > fence.position);
     let after = verify_fixture_erases(&child_log, after, after_cut.position).await;
 
-    let changed = fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), Some(before.version.0), Some(&fixture.inventory)).await.unwrap().split().0;
+    let changed = fixture.access.table_storage_totals("pool", AdmittedDatabase::unasked(child), Some(before.version.0), Some(&fixture.inventory)).await.unwrap().split().0;
     assert!(matches!(
         changed,
-        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+        StorageTotals::HeadChanged(ChangedHead { version, cut, held: Some(held), .. })
             if version == after.version.0 && log_cut(cut) == after_cut && held.scope == scope && held.retry_key == retry_key
     ), "census at the old version must give HeadChanged with the exact same suspension identity");
 
     assert_docs(
-        fixture.access.logical_census("pool", AdmittedDatabase::unasked(child), Some(after.version.0), Some(&fixture.inventory)).await.unwrap().split().0,
+        fixture.access.table_storage_totals("pool", AdmittedDatabase::unasked(child), Some(after.version.0), Some(&fixture.inventory)).await.unwrap().split().0,
         &after, 1,
     );
     let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log, after).await.unwrap();
@@ -747,7 +708,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
 }
 
 #[tokio::test]
-async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume() {
+async fn table_totals_fence_the_first_batch_after_a_wake_and_after_a_resume() {
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
     let shared_logs = fixture.cell.logs().with_storage(
@@ -764,12 +725,12 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     let parked = fixture.park(&mut writer).await;
     drop(writer);
 
-    // 2. Parked LogicalCensus at keeper time 50_000 issues as_of = 50_000 and advances the durable read fence without waking.
+    // 2. Parked TableStorageTotals at keeper time 50_000 issues as_of = 50_000 and advances the durable read fence without waking.
     shared_logs.set_time(50_000);
-    let Census::At(CensusAt { as_of, contents: CensusContents::Exact(_), .. }) = fixture.census(parked.version).await
+    let StorageTotals::At(TotalsAt { as_of, contents: TotalsContents::Exact(_), .. }) = fixture.census(parked.version).await
         else { panic!("expected exact parked census") };
     assert_eq!(as_of, Timestamp(50_000));
-    assert_eq!(fixture.log.head().await.unwrap(), parked, "LogicalCensus must not wake a parked database");
+    assert_eq!(fixture.log.head().await.unwrap(), parked, "TableStorageTotals must not wake a parked database");
 
     // 3. Keepers that lost their media witness 20_000; wake and write: the first batch after wake must be timed
     // >= 50_000.
@@ -783,7 +744,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     let (before_suspend, _, scope) = suspension_fixture(&fixture.log, &[5; 16]).await;
 
     shared_logs.set_time(90_000);
-    let Census::At(CensusAt { as_of: suspended_as_of, contents: CensusContents::Exact(_), .. }) = fixture.census(before_suspend.version).await
+    let StorageTotals::At(TotalsAt { as_of: suspended_as_of, contents: TotalsContents::Exact(_), .. }) = fixture.census(before_suspend.version).await
         else { panic!("expected exact suspended census") };
     assert_eq!(suspended_as_of, Timestamp(90_000));
 
@@ -846,7 +807,7 @@ impl rtdb_blob::BlobStore for HeldFence {
 
 /// A census of a head parked at 10_000 reads the time 50_000. While it is held `at`, keepers that witness only 20_000 give the
 /// database a new writer, which commits one row. The answer of the census, and the census moment of that row.
-async fn census_overtaken_by_a_wake(at: HeldAt) -> (Census, Timestamp) {
+async fn census_overtaken_by_a_wake(at: HeldAt) -> (StorageTotals, Timestamp) {
     let mut held = None;
     let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ns-census-fence")
         .open_decorated(&rtdb_blob::StorageRoot::root(), |inner| {
@@ -884,8 +845,8 @@ async fn census_overtaken_by_a_wake(at: HeldAt) -> (Census, Timestamp) {
 async fn a_census_whose_fence_a_writer_did_not_read_answers_nothing_from_the_parked_head() {
     let (census, moment) = census_overtaken_by_a_wake(HeldAt::BeforeTheWrite).await;
     assert!(moment < Timestamp(50_000), "no fence was there when the writer opened");
-    let Census::At(CensusAt { as_of, contents: CensusContents::Exact(aggregate), .. }) = census else { panic!("expected exact totals") };
-    assert_eq!(live_docs(&aggregate), 2, "the totals are those of the log and hold the new row");
+    let StorageTotals::At(TotalsAt { as_of, contents: TotalsContents::Exact(aggregate), .. }) = census else { panic!("expected exact totals") };
+    assert_eq!(docs(&aggregate).live_keys, 2, "the totals are those of the log and hold the new row");
     assert!(as_of <= moment);
 }
 
@@ -893,8 +854,8 @@ async fn a_census_whose_fence_a_writer_did_not_read_answers_nothing_from_the_par
 async fn a_writer_that_opens_after_the_fence_is_durable_holds_it_before_the_census_answers() {
     let (census, moment) = census_overtaken_by_a_wake(HeldAt::AfterTheWrite).await;
     assert!(moment >= Timestamp(50_000), "the writer read the fence, whatever its keepers witness");
-    let Census::At(CensusAt { as_of, contents: CensusContents::Exact(aggregate), .. }) = census else { panic!("expected exact totals") };
-    assert_eq!(live_docs(&aggregate), 2);
+    let StorageTotals::At(TotalsAt { as_of, contents: TotalsContents::Exact(aggregate), .. }) = census else { panic!("expected exact totals") };
+    assert_eq!(docs(&aggregate).live_keys, 2);
     assert!(as_of <= moment);
 }
 
@@ -912,9 +873,9 @@ async fn a_census_while_a_writer_reads_the_fence_writes_none() {
     impl rtdb_writer::CensusFenceReader for CensusFirst {
         async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
             assert!(matches!(self.log.head().await.unwrap().value, Head::Open { .. }), "the head names the writer");
-            let census = self.access.logical_census("pool", AdmittedDatabase::unasked(db.0), None, Some(&self.inventory))
+            let census = self.access.table_storage_totals("pool", AdmittedDatabase::unasked(db.0), None, Some(&self.inventory))
                 .await?.split().0;
-            let Census::At(CensusAt { as_of, .. }) = census else { panic!("expected totals") };
+            let StorageTotals::At(TotalsAt { as_of, .. }) = census else { panic!("expected totals") };
             *self.answered.lock().unwrap() = Some(as_of);
             self.access.registers.control_records().read_census_fence(cell, db).await
         }

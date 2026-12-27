@@ -61,14 +61,13 @@ proof fn restore_marker_order_partitions(
 {
 }
 
-/// Census transition kinds are mutually exclusive: a frame never mixes Restore, Edit, and LineageMask.
-proof fn census_transition_is_exclusive(has_restore: bool, has_edit: bool, has_mask: bool)
+/// Census transition kinds are mutually exclusive: a frame never mixes Restore and LineageMask.
+proof fn census_transition_is_exclusive(has_restore: bool, has_mask: bool)
     requires
-        (has_restore && has_edit) || (has_restore && has_mask) || (has_edit && has_mask),
+        has_restore && has_mask,
     ensures
-        !(has_restore && !has_edit && !has_mask),
-        !(!has_restore && has_edit && !has_mask),
-        !(!has_restore && !has_edit && has_mask),
+        !(has_restore && !has_mask),
+        !(!has_restore && has_mask),
 {
 }
 

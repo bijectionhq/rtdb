@@ -25,7 +25,6 @@ use rtdb_cell_records::records::{
 use rtdb_cell::residency::Residency;
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 use bijection_effects::Monotonic;
-use rtdb_value::census::CensusRegister;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
@@ -159,7 +158,6 @@ impl HeadAuthority for QuietHeads {
     async fn require_unused_media(&self, _: Db) -> Result<()> { Ok(()) }
     async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
-    async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn lost_erases(&self, _: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {

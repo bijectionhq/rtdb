@@ -55,7 +55,6 @@ pub(crate) use rtdb_cell_due::due_store::DueStore;
 pub(crate) use rtdb_cell::residency::Residency;
 pub(crate) use rtdb_erasure::ByReachability;
 pub(crate) use rtdb_catalog::Limits;
-pub(crate) use rtdb_value::census::CensusRegister;
 pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
 pub(crate) use rtdb_store::register::{Cell, Db, NodeId, Pool};
@@ -630,7 +629,6 @@ impl<L> Node<L> {
             window,
             custody: rtdb_history::disposal::Custody::Standalone,
             lineage_policy: LineagePolicy::Mutable,
-            census: CensusRegister::ungrouped(),
             access: rtdb_database::attached::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,

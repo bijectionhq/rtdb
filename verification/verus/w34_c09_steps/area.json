@@ -1,11 +1,11 @@
 {
-  "summary": "Pure decisions for fired-database pages, move refusals, seat timing, witness reads, owed erases and census names.",
+  "summary": "Pure decisions for fired-database pages, move refusals, seat timing, witness reads and owed erases.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/pool_heads.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/cell/src/agent/residency.rs",
     "rust/crates/cell/src/head_access/fired_databases.rs",
-    "rust/crates/erasure/src/passes/erasure/census_names.rs",
+    "rust/crates/erasure/src/passes/erasure/expiry_names.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs"
   ],
   "flags": [
@@ -29,10 +29,8 @@
     "proof::owed_erase_w34_step::masked_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
     "proof::owed_erase_w34_step::unnamed_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
     "proof::owed_erase_w34_step::told_wait": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-    "proof::census_names_w34_step::holds_names": "rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs",
     "proof::laws::a_page_that_goes_on_names_no_position": "verification/verus/w34_c09_steps/laws.rs",
     "proof::laws::an_unnamed_erase_is_above_mark_and_root": "verification/verus/w34_c09_steps/laws.rs",
-    "proof::laws::a_held_erase_tells_a_name": "verification/verus/w34_c09_steps/laws.rs",
     "proof::laws::more_places_never_count_less": "verification/verus/w34_c09_steps/laws.rs"
   },
   "controls": {
@@ -253,23 +251,6 @@
         {
           "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
           "function": "told_wait",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c09_census_names_holds_names": {
-      "defect": "One named entry holds no erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs",
-          "find": "named > 0\n",
-          "replace": "named > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs",
-          "function": "holds_names",
           "category": "postcondition not satisfied"
         }
       ]

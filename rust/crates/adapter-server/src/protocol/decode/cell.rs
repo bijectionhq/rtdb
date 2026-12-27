@@ -647,8 +647,6 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         let database = crate::protocol::fields::reserved_uuid(&request.database_id).map_err(Malformed)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long").map_err(Malformed)?;
-        let census = census_register(request.census_register.as_ref())
-            .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
         let lineage_policy = match proto::LineagePolicy::try_from(request.lineage_policy) {
             Ok(proto::LineagePolicy::Mutable) => LineagePolicy::Mutable,
             Ok(proto::LineagePolicy::Immutable) => LineagePolicy::Immutable,
@@ -675,7 +673,6 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             database,
             lineage_policy,
             statement,
-            census,
             ceilings,
             audience,
             feed_key: request.feed_key.to_vec(),
@@ -690,50 +687,6 @@ fn test_audience(keys: &[u8]) -> proto::CapabilityAudience {
         keys: keys.iter().map(|key| proto::AdmittedKey {
             key: Some(proto::CapabilityKey { cell: "cell".to_owned(), key_digest: vec![*key; 32].into() }), erase: false, export: false,
         }).collect(),
-    }
-}
-
-#[test]
-fn census_wire_preserves_the_validated_register() -> rtdb_value::error::Result<()> {
-    use rtdb_value::{census::{CensusGroup, CensusRegister}, id::TableRef, place::Selector};
-
-    let table = TableRef::new("sys", "items");
-    let groups = vec![
-        CensusGroup { name: "items".into(), table: table.clone(), selector: Selector::Family(b"items".to_vec()) },
-        CensusGroup {
-            name: "home".into(), table,
-            selector: Selector::Places([b"west".to_vec(), b"east".to_vec()].into_iter().collect()),
-        },
-    ];
-    let register = CensusRegister::new(5, groups)?;
-    let mut wire = rtdb_adapter_api::typed::census_register_to_wire(&register);
-    let decoded = census_register(Some(&wire))?;
-    assert_eq!(decoded, register);
-    assert_eq!(decoded.digest(), register.digest());
-    wire.version = 0;
-    assert!(census_register(Some(&wire)).is_err());
-    Ok(())
-}
-
-fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::error::Result<rtdb_value::census::CensusRegister> {
-    use rtdb_value::census::{CensusGroup, CensusRegister};
-    use rtdb_value::id::TableRef;
-
-    match declaration {
-        Some(declaration) => {
-            let groups = declaration
-                .groups
-                .iter()
-                .map(|group| {
-                    let invalid = |message: &str| Anomaly::from_code(rtdb_value::errors::CENSUS_REGISTER, message.to_owned());
-                    let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
-                    let selector = selector(group.selector.as_ref()).map_err(invalid)?;
-                    Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
-                })
-                .collect::<rtdb_value::error::Result<_>>()?;
-            CensusRegister::new(declaration.version, groups)
-        }
-        None => Ok(CensusRegister::ungrouped()),
     }
 }
 
@@ -1293,7 +1246,6 @@ mod tests {
         assert_eq!(decoded.placement.stale_work_bound_micros, request.stale_work_bound_micros);
         assert_eq!(decoded.placement.audience, capability_audience(Some(&test_audience(&[2, 1]))).unwrap().0);
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
-        assert_eq!(decoded.placement.census, rtdb_value::census::CensusRegister::ungrouped());
 
         assert_eq!(decoded.placement.statement.bytes(), [0x5a; 32]);
         assert!(DecodedCreate::try_from(proto::CreateRequest { lineage_policy: 0, ..request.clone() }).is_err(), "a create says its lineage policy");

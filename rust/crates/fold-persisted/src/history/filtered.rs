@@ -10,13 +10,12 @@ use rtdb_value::error::Result;
 use super::{DbHead, GlobalGenerations};
 
 impl DbHead {
-    /// This fork child's head with only the retained counts and grouped residues of the places `filter` selects whole,
-    /// without the parent's named globals, and with the census declaration in force alone.
+    /// This fork child's head with only the retained counts and grouped residues of the places `filter` selects whole
+    /// and without the parent's named globals.
     ///
     /// A filter selects rows, and no row stands behind a named global. Its name is a caller's text, and its versions tell when
     /// the parent changed it, so whoever guesses the name would learn of a change outside the filter. A generation is
     /// compared under the incarnation of one database, so none of the parent's could be expected of the child.
-    /// A replaced declaration names groups that no read of the child is counted under.
     /// Refuses a filter that splits a place holding one by row id ([`ForkScopeFilter::admits_summary`]).
     pub fn admitting(&self, filter: &ForkScopeFilter) -> Result<Self> {
         let counts = self.index.erasure.counts_admitted(filter)?;
@@ -26,8 +25,6 @@ impl DbHead {
         index.erasure.kept_counts = counts;
         index.grouped_expiry_carries = grouped;
         index.global_generations = GlobalGenerations::default();
-        let register = self.census_register().clone();
-        next.census_mut().history = crate::census::CensusHostRegister::from_birth(register);
         Ok(next)
     }
 }
@@ -76,22 +73,6 @@ mod tests {
         let parent = head().with_set_globals(&change).unwrap();
         assert_eq!(parent.global_generation_at(&named, Version(5)), Some(Version(5)));
         assert_eq!(parent.admitting(&whole_home()).unwrap().global_generation_at(&named, Version(5)), None);
-    }
-
-    #[test]
-    fn a_filtered_head_names_no_group_of_a_replaced_declaration() {
-        use rtdb_value::census::{CensusGroup, CensusRegister};
-
-        let register = |version, name: &str| CensusRegister::new(version, vec![CensusGroup {
-            name: name.into(), table: rows(), selector: Selector::Family(name.as_bytes().to_vec()),
-        }]).unwrap();
-        let (old, new) = (register(1, "ward-a"), register(2, "ward-b"));
-        let parent = head().with_census_register(old.clone())
-            .with_edited_census(5, crate::census::CensusFold::empty(new.clone())).unwrap();
-        assert_eq!(parent.census_register_at(4), &old);
-        let child = parent.admitting(&whole_home()).unwrap();
-        assert_eq!((child.census_register_at(0), child.census_register()), (&new, &new));
-        assert!(child.census().history.replacing().is_empty());
     }
 
     #[test]

@@ -159,7 +159,6 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::RowAddresses>().expect("unique schema family");
     inventory.add::<crate::history::RowAddressHistory>().expect("unique schema family");
     inventory.add::<crate::history::GroupedExpiryCarries>().expect("unique schema family");
-    inventory.add::<crate::sections::CensusRegisterEdit>().expect("unique schema family");
     inventory.add::<crate::sections::CensusSnapshot>().expect("unique schema family");
     inventory.add::<crate::census::CensusHostRegister>().expect("unique schema family");
     inventory.add::<crate::sections::CatalogPublish>().expect("unique schema family");
@@ -411,10 +410,10 @@ fn require_projected_cut(meta: &DbHead, fork: &crate::durable_roots::ForkRoot) -
     }
     if let Some(image) = &fork.filtered
         && (inherited != Some(Version(image.position)) || meta.filtered_birth_census().is_none_or(|birth| !roots_step::census_fits(
-            birth.position, image.position, birth.time == image.time, birth.aggregate.register() == meta.census_register(),
+            birth.position, image.position, birth.time == image.time,
         )))
     {
-        return Err(install_refused("the filtered root has no census for its birth cut and register"));
+        return Err(install_refused("the filtered root has no census for its birth cut"));
     }
     if !roots_step::is_met(fork.shared.as_ref().map(|image| meta.census_fold().time() == image.time)) {
         return Err(install_refused("the shared root has no census at its cap"));
@@ -1132,19 +1131,6 @@ mod tests {
         assert_eq!(child.meta.admitted_schemas(), above.admitted_schemas());
         let refusal = open_pinned_fork(pin, &reader).await.unwrap_err();
         assert!(refusal.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), "{refusal:?}");
-    }
-
-    #[tokio::test]
-    async fn a_fork_child_inherits_its_parents_census_register_from_the_pinned_root() {
-        use rtdb_value::census::{CensusGroup, CensusRegister};
-
-        let catalogs = catalogs();
-        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(vec![1]) }]).unwrap();
-        let parent = parent_meta().with_census_register(register.clone());
-        let head = open_pinned_fork(pinned(&catalogs, &parent).await, &catalogs).await.unwrap();
-        assert_eq!(head.meta.census_register(), &register);
-        assert_eq!(head.meta.census_register().digest(), register.digest());
-        assert_eq!(head.meta.census_fold().moment_time(), Timestamp(900));
     }
 
     /// Two heads of one log stand on one published root: an attempt that was never published, and the writer after it. (Unrun.)

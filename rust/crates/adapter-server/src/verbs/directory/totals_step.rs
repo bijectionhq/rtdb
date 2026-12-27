@@ -1,4 +1,4 @@
-//! A logical census reports each database in request order and each measurement under one name.
+//! A read of table totals reports each database in request order and each table once.
 
 use rtdb_value::lex;
 use std::cmp::Ordering;
@@ -26,7 +26,7 @@ pub(super) fn names_advance(left: &[u8], right: &[u8]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> bytes > 0 && complete,
 ))]
-pub(super) fn group_fits(bytes: usize, complete: bool) -> bool {
+pub(super) fn name_fits(bytes: usize, complete: bool) -> bool {
     complete && bytes != 0
 }
 
@@ -42,21 +42,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_reordered_database_cannot_supply_a_census_or_a_refusal() {
+    fn a_reordered_database_cannot_supply_totals_or_a_refusal() {
         assert_eq!(slot(b"db1", b"db1", Some(7)), Some(7));
         assert_eq!(slot(b"db1", b"db2", Some(7)), None);
         assert_eq!(slot(b"db1", b"db1", None::<u8>), None);
     }
 
     #[test]
-    fn census_names_use_strict_byte_order_including_prefixes() {
+    fn table_names_use_strict_byte_order_including_prefixes() {
         assert!(names_advance(b"a", b"a\0"));
         assert!(!names_advance(b"a\0", b"a"));
         assert!(!names_advance(b"a", b"a"));
         assert!(names_advance(b"z", "é".as_bytes()));
-        assert!(!group_fits(0, true));
-        assert!(!group_fits(1, false));
-        assert!(group_fits(1, true));
+        assert!(!name_fits(0, true));
+        assert!(!name_fits(1, false));
+        assert!(name_fits(1, true));
     }
 
     #[test]

@@ -22,7 +22,6 @@
     "proof::directory_step::head_numbers_stand": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::owner_advances": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::frontier_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -44,7 +43,6 @@
     "proof::directory_step::head_moved": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::head_stands": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::log_cut_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::groups_fit": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::covers_time": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::none_there": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::generation_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -105,23 +103,6 @@
     "proof::laws::a_node_that_writes_also_reads": "verification/verus/w18_c10_steps/laws.rs"
   },
   "controls": {
-    "zero_census_register": {
-      "defect": "A census register with version zero is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "    version != 0 && digest == 32",
-          "replace": "    digest == 32"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "registered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "owner_repeats_end": {
       "defect": "An owner returns a page ending at its exclusive start.",
       "mutate": [
@@ -611,23 +592,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "function": "log_cut_told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_dir_groups_fit": {
-      "defect": "Refuses a census that has as many groups as it may have.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "    groups <= most\n",
-          "replace": "    groups < most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "groups_fit",
           "category": "postcondition not satisfied"
         }
       ]

@@ -47,7 +47,6 @@ use rtdb_cell_records::records::{
     HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RestoreStatement, RouteGeneration,
     TerminalSealEvidenceRecord,
 };
-use rtdb_value::census::CensusRegister;
 use rtdb_history::fork_scope::ForkScopeFilter;
 use crate::decide::LossEvidence;
 use super::drop_park_step::{OrderedScope, ordered_scope};
@@ -166,7 +165,6 @@ pub enum LifecycleRequest {
         lineage_policy: LineagePolicy,
         /// Signed in the birth and kept for the database's life. RTDB never interprets it.
         statement: rtdb_history::lineage::BirthStatement,
-        census: CensusRegister,
         audience: rtdb_domain::tenant::TenantSelectors,
         /// Explicit Erase and Export extensions, each naming a stable assigned key of `audience`.
         ceilings: rtdb_domain::tenant::ExplicitCeilings,
@@ -287,12 +285,6 @@ pub enum LifecycleRequest {
         db: Db,
         evidence: TerminalSealEvidenceRecord,
     },
-    EditCensusRegister {
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-        declaration: CensusRegister,
-    },
     /// A retired order refused before receipt lookup.
     Extension { name: DatabaseName, pool: Pool, db: Db, order: ExtensionPayload },
 }
@@ -305,7 +297,6 @@ impl LifecycleRequest {
             | Self::Drop { name, .. }
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
-            | Self::EditCensusRegister { name, .. }
             | Self::Extension { name, .. } => Some(name),
             Self::Suspend { .. } | Self::Resume { .. } | Self::SealTerminal { .. } => None,
             Self::PrepareFork { parent, .. } => parent.as_ref(),
@@ -328,7 +319,6 @@ impl LifecycleRequest {
             | Self::EditHistoryWindow { pool, .. }
             | Self::ClearQuarantine { pool, .. }
             | Self::SealTerminal { pool, .. }
-            | Self::EditCensusRegister { pool, .. }
             | Self::Extension { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
@@ -343,7 +333,7 @@ impl LifecycleRequest {
             Self::Restore { .. } => Order::Restore,
             Self::DiscardFork { .. } | Self::Drop { .. } | Self::Suspend { .. } | Self::Resume { .. } | Self::MovePool { .. }
             | Self::EditHistoryWindow { .. } | Self::ClearQuarantine { .. } | Self::SealTerminal { .. }
-            | Self::EditCensusRegister { .. } | Self::Extension { .. } => Order::Other,
+            | Self::Extension { .. } => Order::Other,
         }
     }
 
@@ -356,7 +346,7 @@ impl LifecycleRequest {
             Self::DiscardFork { target, .. } => target.parent,
             Self::Drop { db, .. } | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. }
-            | Self::SealTerminal { db, .. } | Self::EditCensusRegister { db, .. } | Self::Extension { db, .. } => *db,
+            | Self::SealTerminal { db, .. } | Self::Extension { db, .. } => *db,
         }
     }
 
@@ -413,7 +403,7 @@ impl LifecycleRequest {
             Self::DiscardFork { .. } => 10,
             Self::SealTerminal { .. } => 11,
             // 12 was retired with the operator's retry key for a declared loss, whose statement has its own digest.
-            Self::EditCensusRegister { .. } => 13,
+            // 13 was retired with the operator edit of a census declaration.
             Self::PrepareFork { .. } => 16,
             Self::Attach { .. } => 17,
             // Retired placed orders: 18 (split), 19 (merge), 21 (owner loss).
@@ -428,12 +418,11 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { founder, history_window, planned, custody, lineage_policy, statement, census, audience, ceilings, .. } => {
+            Self::Create { founder, history_window, planned, custody, lineage_policy, statement, audience, ceilings, .. } => {
                 h.update(planned.0.as_bytes());
                 h.update(statement.bytes());
                 window(&mut h, *history_window);
                 h.update([step::lineage_policy_tag(matches!(lineage_policy, LineagePolicy::Immutable)), u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
-                json(&mut h, census)?;
                 json(&mut h, audience)?;
                 // A birth without extensions keeps its original fingerprint.
                 if !ceilings.is_empty() {
@@ -523,10 +512,6 @@ impl LifecycleRequest {
             Self::SealTerminal { db, evidence, .. } => {
                 h.update(db.0.as_bytes());
                 h.update(evidence.digest());
-            }
-            Self::EditCensusRegister { db, declaration, .. } => {
-                h.update(db.0.as_bytes());
-                json(&mut h, declaration)?;
             }
             Self::Extension { db, order, .. } => {
                 h.update(db.0.as_bytes());
@@ -624,7 +609,6 @@ pub enum LifecycleAct {
         window: Duration,
         custody: rtdb_history::disposal::Custody,
         lineage_policy: LineagePolicy,
-        census: CensusRegister,
         access: TenantAccess,
         statement: rtdb_history::lineage::BirthStatement,
         claim: IdClaim,
@@ -700,7 +684,6 @@ pub enum LifecycleAct {
         window: Duration, evidence: LossEvidence,
         /// Who declared the loss, and when. The End records it.
         stated: rtdb_cell_records::records::LossStated },
-    EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
     Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }
 
@@ -708,8 +691,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, custody, lineage_policy, census, custody_edep, access, statement, .. } => {
-                Self::Create { name, db, window, custody, lineage_policy, census, custody_edep, access, statement, claim: IdClaim::Again }
+            Self::Create { name, db, window, custody, lineage_policy, custody_edep, access, statement, .. } => {
+                Self::Create { name, db, window, custody, lineage_policy, custody_edep, access, statement, claim: IdClaim::Again }
             }
             other => other,
         }
@@ -723,7 +706,7 @@ impl LifecycleAct {
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::RefuseMove { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
-            | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. }
+            | Self::DeclareLost { db, .. }
             | Self::Extension { db, .. } => Some(*db),
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
             Self::RetirePool { .. } => None,
@@ -741,7 +724,7 @@ impl LifecycleAct {
             | Self::Adopt { .. } | Self::MarkMoved { .. } | Self::RefuseMove { .. } => false,
             Self::Fork { .. } | Self::PrepareFork { .. } | Self::Attach { .. } | Self::DiscardFork { .. }
             | Self::Drop { scope: DropScope::Ordinary, .. } | Self::Restore { .. } | Self::Suspend { .. } | Self::Resume { .. }
-            | Self::EditHistoryWindow { .. } | Self::SealTerminal { .. } | Self::EditCensusRegister { .. }
+            | Self::EditHistoryWindow { .. } | Self::SealTerminal { .. }
             | Self::Extension { .. } => true,
         }
     }

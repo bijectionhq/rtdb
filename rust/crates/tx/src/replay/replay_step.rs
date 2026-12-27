@@ -173,34 +173,30 @@ pub enum CensusTransitionKind {
     Birth,
     None,
     Restore,
-    Edit,
     LineageMask,
     Invalid,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Birth <==> !has_restore && !has_edit && !has_mask && has_fork_deferred,
-        out is None <==> !has_restore && !has_edit && !has_mask && !has_fork_deferred && !has_snapshot,
-        out is Restore <==> has_restore && !has_edit && !has_mask,
-        out is Edit <==> !has_restore && has_edit && !has_mask,
-        out is LineageMask <==> !has_restore && !has_edit && has_mask && !has_tx_batch,
+        out is Birth <==> !has_restore && !has_mask && has_fork_deferred,
+        out is None <==> !has_restore && !has_mask && !has_fork_deferred && !has_snapshot,
+        out is Restore <==> has_restore && !has_mask,
+        out is LineageMask <==> !has_restore && has_mask && !has_tx_batch,
         out is Invalid <==>
-            !(!has_restore && !has_edit && !has_mask && has_fork_deferred)
-            && !(!has_restore && !has_edit && !has_mask && !has_fork_deferred && !has_snapshot)
-            && !(has_restore && !has_edit && !has_mask)
-            && !(!has_restore && has_edit && !has_mask)
-            && !(!has_restore && !has_edit && has_mask && !has_tx_batch),
+            !(!has_restore && !has_mask && has_fork_deferred)
+            && !(!has_restore && !has_mask && !has_fork_deferred && !has_snapshot)
+            && !(has_restore && !has_mask)
+            && !(!has_restore && has_mask && !has_tx_batch),
 ))]
 pub fn census_transition_kind(
     has_restore: bool,
-    has_edit: bool,
     has_mask: bool,
     has_fork_deferred: bool,
     has_snapshot: bool,
     has_tx_batch: bool,
 ) -> CensusTransitionKind {
-    if !has_restore && !has_edit && !has_mask {
+    if !has_restore && !has_mask {
         if has_fork_deferred {
             CensusTransitionKind::Birth
         } else if !has_snapshot {
@@ -208,11 +204,9 @@ pub fn census_transition_kind(
         } else {
             CensusTransitionKind::Invalid
         }
-    } else if has_restore && !has_edit && !has_mask {
+    } else if has_restore && !has_mask {
         CensusTransitionKind::Restore
-    } else if !has_restore && has_edit && !has_mask {
-        CensusTransitionKind::Edit
-    } else if !has_restore && !has_edit && has_mask && !has_tx_batch {
+    } else if !has_restore && has_mask && !has_tx_batch {
         CensusTransitionKind::LineageMask
     } else {
         CensusTransitionKind::Invalid

@@ -338,39 +338,6 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("key-range", law, original, (mutant,))
 
-    def test_census_names_and_bucket_order_survive_register_construction(self):
-        for law, original, mutant in (
-            ("the census checks that its group names are fixed, bounded and distinct",
-             "!step::fixed_name(name.as_bytes(), MAX_CENSUS_NAME_BYTES)", "false"),
-            ("the census checks that its group names are fixed, bounded and distinct",
-             "!names.insert(name)", "false"),
-            ("every census group names a table and all group selectors are validated",
-             "!step::names_table(group.table.schema.len(), group.table.table.len())", "false"),
-            ("every census group names a table and all group selectors are validated",
-             "group.selector.check().map_err(invalid)?;", ""),
-            ("census overlap compares each later selector on the same table",
-             "groups.iter().skip(index + 1)", "groups.iter().skip(index + 2)"),
-            ("census overlap compares each later selector on the same table",
-             "other.table == group.table", "true"),
-            ("census construction and deserialization share declaration validation",
-             "declaration.version, declaration.groups)", "declaration.version, Vec::new())"),
-            ("the register sorts its groups and rejects invalid or overlapping declarations before publication",
-             "step::groups_fit(groups.len(), MAX_CENSUS_GROUPS)", "step::groups_fit(0, MAX_CENSUS_GROUPS)"),
-            ("the register sorts its groups and rejects invalid or overlapping declarations before publication",
-             "groups.sort_unstable_by(|a, b| a.name.cmp(&b.name));", ""),
-            ("the register sorts its groups and rejects invalid or overlapping declarations before publication",
-             "if overlapping_groups(&groups) {", "if false {"),
-            ("the empty census starts at version one and failures keep the register code",
-             "crate::errors::CENSUS_REGISTER, message", "crate::errors::CENSUS_REGISTER, \"\""),
-            ("the census bucket uses the actual table and decoded place or the remainder",
-             "self.table == *table && ", ""),
-            ("the census bucket uses the actual table and decoded place or the remainder",
-             "group.admits(table, key)), self.groups.len()", "group.admits(table, key)), 0"),
-            ("the census digest frames version, group identities and selectors in order",
-             "hash.update(group.selector.digest_bytes());", ""),
-        ):
-            self.check_rejected_replacements("value-fields", law, original, (mutant,))
-
     def test_decimal_carrier_and_digit_handoffs(self):
         for law, original, mutant in (
             ("decimal storage reads both parameters and the physical width through dictionaries",

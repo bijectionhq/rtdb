@@ -234,21 +234,11 @@ theorem link_answers_for_rows (units : Nat) (deferred : Bool) :
     answers_for_rows units deferred ↔ Review.AnswersForRows units deferred := by
   cases deferred <;> simp [answers_for_rows, Review.AnswersForRows]
 
-theorem link_identifies_place (alone unique same : Bool) :
-    identifies_place alone unique same ↔ Review.IdentifiesPlace alone unique same := by
-  cases alone <;> cases unique <;> cases same <;> simp [identifies_place, Review.IdentifiesPlace]
-
 theorem link_asks_live_end (taken : Option Bool) :
     asks_live_end taken ↔ Review.AsksLiveEnd taken := by
   cases taken with
   | none => simp [asks_live_end, Review.AsksLiveEnd]
   | some present => cases present <;> simp [asks_live_end, Review.AsksLiveEnd]
-
-theorem link_retains_name (sighting : Option Bool) :
-    retains_name sighting ↔ Review.NameRetained sighting := by
-  cases sighting with
-  | none => simp [retains_name, Review.NameRetained]
-  | some live => cases live <;> simp [retains_name, Review.NameRetained]
 
 theorem link_needs_writer (turn : Option Bool) :
     needs_writer turn ↔ Review.RootNeedsWriter turn := by
@@ -456,9 +446,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec
 #print axioms link_answers_for_rows
-#print axioms link_identifies_place
 #print axioms link_asks_live_end
-#print axioms link_retains_name
 #print axioms link_needs_writer
 #print axioms link_owes_no_resolution
 #print axioms link_needs_evidence

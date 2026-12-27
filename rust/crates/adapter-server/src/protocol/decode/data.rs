@@ -851,55 +851,55 @@ impl DecodedSealedChanges {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CensusQuery {
+pub struct TotalsQuery {
     pub database: DatabaseId,
     pub expected_head_version: Option<NonZeroU64>,
 }
 
-/// The batch of a census as it is admitted before the right of the caller is judged. It says nothing about the ids.
+/// The batch of a read of table totals as it is admitted before the right of the caller is judged. It says nothing about the ids.
 #[derive(Clone, Copy, Debug)]
-pub struct CensusBatch<'a>(&'a [proto::LogicalCensusQuery]);
+pub struct TotalsBatch<'a>(&'a [proto::TableStorageTotalsQuery]);
 
-impl<'a> TryFrom<&'a proto::LogicalCensusRequest> for CensusBatch<'a> {
+impl<'a> TryFrom<&'a proto::TableStorageTotalsRequest> for TotalsBatch<'a> {
     type Error = Status;
 
-    fn try_from(request: &'a proto::LogicalCensusRequest) -> std::result::Result<Self, Status> {
-        const SIZE: &str = "a logical census names 1 to 1024 databases";
+    fn try_from(request: &'a proto::TableStorageTotalsRequest) -> std::result::Result<Self, Status> {
+        const SIZE: &str = "a read of table totals names 1 to 1024 databases";
         require(!request.databases.is_empty(), SIZE)?;
         require_at_most(request.databases.len(), MAX_HEADS, proto::refusal::LimitKind::BatchSize, SIZE)?;
         let mut ids = BTreeSet::new();
         for query in &request.databases {
-            require(ids.insert(query.database_id.as_ref()), "a logical census names each database once")?;
+            require(ids.insert(query.database_id.as_ref()), "a read of table totals names each database once")?;
         }
         Ok(Self(&request.databases))
     }
 }
 
-impl CensusBatch<'_> {
-    /// The answer to a caller that may read no census at all: each entry is refused, whatever its id is.
-    pub fn refused(self, reason: &proto::refusal::Reason) -> Vec<proto::LogicalCensusEntry> {
-        self.0.iter().map(|query| proto::LogicalCensusEntry {
+impl TotalsBatch<'_> {
+    /// The answer to a caller that may read no totals at all: each entry is refused, whatever its id is.
+    pub fn refused(self, reason: &proto::refusal::Reason) -> Vec<proto::TableStorageTotalsEntry> {
+        self.0.iter().map(|query| proto::TableStorageTotalsEntry {
             database_id: query.database_id.clone(),
-            outcome: Some(proto::logical_census_entry::Outcome::Refusal(proto::Refusal::for_verb(
-                Verb::LogicalCensus, reason.clone(), true,
+            outcome: Some(proto::table_storage_totals_entry::Outcome::Refusal(proto::Refusal::for_verb(
+                Verb::TableStorageTotals, reason.clone(), true,
             ))),
         }).collect()
     }
 }
 
 #[derive(Debug)]
-pub struct DecodedCensusRequest(pub Vec<CensusQuery>);
+pub struct DecodedTotalsRequest(pub Vec<TotalsQuery>);
 
-impl TryFrom<CensusBatch<'_>> for DecodedCensusRequest {
+impl TryFrom<TotalsBatch<'_>> for DecodedTotalsRequest {
     type Error = Status;
 
-    fn try_from(batch: CensusBatch<'_>) -> std::result::Result<Self, Status> {
+    fn try_from(batch: TotalsBatch<'_>) -> std::result::Result<Self, Status> {
         let mut queries = Vec::with_capacity(batch.0.len());
         for query in batch.0 {
             let database = measured(&query.database_id)?;
             let expected_head_version = query.expected_head_version.map(|version| NonZeroU64::new(version)
-                .ok_or_else(|| invalid_request_status("a logical census names a positive head version"))).transpose()?;
-            queries.push(CensusQuery { database, expected_head_version });
+                .ok_or_else(|| invalid_request_status("a read of table totals names a positive head version"))).transpose()?;
+            queries.push(TotalsQuery { database, expected_head_version });
         }
         Ok(Self(queries))
     }
@@ -1497,8 +1497,8 @@ mod tests {
             databases: vec![proto::HeadQuery { database_id: zero.clone(), incarnation_name: None }],
         };
         assert_eq!(DecodedFootprintRequest::try_from(&footprints).unwrap().0, [FootprintQuery::InvalidIdentity(zero.clone())]);
-        let census = [proto::LogicalCensusQuery { database_id: zero, expected_head_version: Some(1) }];
-        assert_eq!(DecodedCensusRequest::try_from(CensusBatch(&census)).unwrap_err().code(), tonic::Code::InvalidArgument);
+        let totals = [proto::TableStorageTotalsQuery { database_id: zero, expected_head_version: Some(1) }];
+        assert_eq!(DecodedTotalsRequest::try_from(TotalsBatch(&totals)).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
     #[test]

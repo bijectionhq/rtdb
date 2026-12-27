@@ -1047,8 +1047,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "find": "} else if !has_restore && !has_edit && has_mask && !has_tx_batch {\n        CensusTransitionKind::LineageMask",
-          "replace": "} else if !has_restore && !has_edit && has_mask {\n        CensusTransitionKind::LineageMask"
+          "find": "} else if !has_restore && has_mask && !has_tx_batch {\n        CensusTransitionKind::LineageMask",
+          "replace": "} else if !has_restore && has_mask {\n        CensusTransitionKind::LineageMask"
         }
       ],
       "expect": [

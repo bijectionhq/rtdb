@@ -142,6 +142,18 @@ The tables that RTDB keeps for itself left `sys` for `rtdb`: `rtdb.held`, `rtdb.
 A scoped-unique address can name a table of any schema of its caller, and an archived relation too.
 Names are stored, so reset the databases.
 
+=== RTDB tells the stored size of each table, and no declared groups
+
+`TableStorageTotals` of the data service answers, for each named database, the live rows and the logical bytes of keys, values and index entries of every table with a live row, at one cut.
+A name that the database never had, or a table without a live row, is not in the answer.
+A caller that has to know that nothing happened gives `expected_head_version`. A database at another head version answers `HeadChanged` with its own version and cut, and no totals.
+The declared census register is gone: `CreateRequest.census_register`, the edit of the register, its digest and version in `ReadPage` and in the totals, and the error `rtdb.census/register`.
+A caller that wants totals by place keeps an aggregate over its own rows, or reads `PlaceCensus`.
+
+A census stores no name of a place any more, so the purge of an erase no longer waits for the operator to change a register, and `rtdb_erasure_census_key_erased_total` is gone.
+
+The stored form of every root changed. A database of an earlier build is refused when it opens and has to be made anew.
+
 === A database has a lineage policy, not a class
 
 `DatabaseClass` is gone. `CreateRequest.lineage_policy` and `ServingScopeReply.lineage_policy` are `LINEAGE_POLICY_MUTABLE` or `LINEAGE_POLICY_IMMUTABLE`.
@@ -188,12 +200,11 @@ Databases and Control records of an earlier build are not read: reset them.
 
 === A census counts what is there, and no longer over time
 
-`LogicalCensus` answers the live keys and the logical bytes of each group at a cut, and nothing else.
-The first moments (`live_keys_moment` and the three others) are gone, and so are the counters of a census register, `LogicalCensusQuery.final_at_micros` and the outcome `not_final`.
-A caller that meters use over time reads the census at the times it chooses and adds up what it reads.
+A census has no first moments (`live_keys_moment` and the three others) and no counters any more, and the outcome `not_final` is gone with `final_at_micros`.
+A caller that meters use over time reads `TableStorageTotals` at the times it chooses and adds up what it reads.
 A caller that read a counter through the census reads its row instead. A `BoundedAdd` column has not changed.
 
-An erase no longer waits for a census counter, only for a group that spells the place of an erased row.
+An erase no longer waits for a census.
 The stored census has a new form, so a database of an earlier build does not open and has to be made anew.
 
 === One interface for an embedded and a hosted database
@@ -1220,7 +1231,7 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 
 === A logical census says what its time covers
 
-`LogicalCensus` promised that every later batch is timed at or after `as_of_micros`.
+`TableStorageTotals` promised that every later batch is timed at or after `as_of_micros`.
 That did not hold for an awake database: the totals ended at the last root that its head names, and `as_of_micros` was the time of the read, so batches in between were in neither this census nor, by their time, the next one.
 Totals of an awake database now hold every batch that was acknowledged before the call, and `as_of_micros` is the time of the last one.
 Take a census of an awake database again if you relied on one.
@@ -1918,7 +1929,6 @@ A feed that is far behind such a row still visits the versions between its curso
 
 An erase that a suspended database inherited moved its history floor. More than a history window after the suspension the floor passed the fence, and every read there was refused `CutRetired`.
 The automatic floor now stops at the fence for as long as the suspension stands. Erases still remove what they have to at their deadlines, and a read at the fence shows it as erased.
-One erase can wait: one that reaches a key named by a census declaration that was replaced at the time of the fence. The end of the suspension lets it go on.
 `RaiseFloor` is refused as `Suspended` for as long as the suspension stands, also by the writer itself. Resume the database first.
 A suspension that stands for longer than the history window is counted by `rtdb_suspension_outlasts_window_total`, and the new alert `RtdbSuspensionOutlastsWindow` tells an operator.
 
@@ -2222,17 +2232,17 @@ A `RetainedFootprint` that names no database now asks whether the caller may rea
 A caller without the right gets a refusal with `Unauthorized`; earlier releases sent it an empty page.
 A configured account without that right on any database now also gets `Unauthorized` for a malformed id, instead of `InvalidRequest`.
 
-`LogicalCensus`, `RetainedFloor` and `RestorableFloors` judge this right first as well.
+`TableStorageTotals`, `RetainedFloor` and `RestorableFloors` judge this right first as well.
 A caller without it that sends a malformed id now gets a reply with `Unauthorized` instead of the status `INVALID_ARGUMENT`.
 
 === Footprint reads ask the audience
 
-`RetainedFootprint`, `LogicalCensus`, `RetainedFloor` and `RestorableFloors` now answer a capability only for databases that name its stable key in their audience.
+`RetainedFootprint`, `TableStorageTotals`, `RetainedFloor` and `RestorableFloors` now answer a capability only for databases that name its stable key in their audience.
 Until now `ReadFootprint` on the whole cell read them for the databases of every tenant.
 A refused caller gets `Unauthorized` with `outside_footprint_audience` set, and the same for a database that does not exist.
 It is never `Gone`, so a refusal does not say that a database ended.
 The all-zero id is now refused as malformed.
-In a `RetainedFootprint` or `LogicalCensus` page only the entry of that database is refused, so check every entry before you add up a page.
+In a `RetainedFootprint` or `TableStorageTotals` page only the entry of that database is refused, so check every entry before you add up a page.
 
 Before the upgrade, choose one way for each client that meters databases:
 

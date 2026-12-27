@@ -117,9 +117,6 @@ pub enum LifecycleOutcome {
     QuarantineCleared {
         database: Db,
     },
-    CensusRegisterEdited {
-        database: Db,
-    },
     Refused {
         code: String,
         message: String,

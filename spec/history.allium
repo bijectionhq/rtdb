@@ -679,9 +679,6 @@ entity HistoryFold {
     restores: List<RestoreLink>
     -- The version of the last frame folded that carried no transaction; the head cut stays at the last transaction, or at a later stamped restore to the head.
     last_control: Version?
-    -- The census declaration in force at the head and the one the index head's live rows are counted under (Pass B §3.4, TB-37).
-    census_declared: Integer
-    census_counted: Integer
     -- D5: each owner records its first custody dependency and later strict increases along the retained version line.
     -- A stamped commit joins the admitted client dependency at its version.
     -- Restore and fork take the retained register at their selected cap, and a floor raise keeps its predecessor value.
@@ -1553,7 +1550,7 @@ rule RaiseFloor {
     -- What a commit ended goes as soon as the window opens at or after that commit, exactly as without this hold. An erase masks and purges in a kept state as in every other. An owner's raise passes the hold.
     -- They stop at the fence of a standing suspension too, whoever ordered it. The fence is where a decision over the suspended database reads, such as the look for legal holds before a drop, and an inherited erase moves the head whose time the window is measured from.
     -- That hold stays across an erase, a floor raise, a pool move and an unfinished resume, and it ends with the suspension: when a resume completes, a restore replaces the head or the database ends. A declared loss ends the database, and its successor is born without a suspension.
-    -- The hold delays no destruction, with one exception: a replaced census declaration whose edit has the time of the fence (CensusForgetsReplacedDeclarations). What an erase has to remove goes at its deadline from the kept history as well, and a read at the fence shows it as erased (erasure.allium PurgeWaitsForDeadlineCopies). No ordered raise is admitted while the suspension stands (RaisedFloor).
+    -- The hold delays no destruction. What an erase has to remove goes at its deadline from the kept history as well, and a read at the fence shows it as erased (erasure.allium PurgeWaitsForDeadlineCopies). No ordered raise is admitted while the suspension stands (RaisedFloor).
     -- A suspension that stands for longer than the history window is told to an operator (rtdb_suspension_outlasts_window_total).
     -- An owner's raise is clamped by every linked child, whatever the parent decided (RaisedFloor).
     -- An incremental index retains bounded evidence for actual batch positions and the gaps each predecessor covers.
@@ -1646,42 +1643,29 @@ rule TransactionEntryLeadsWithItsMetadata {
 }
 
 rule CensusCountsTheIndexHeadsLiveRows {
-    -- The index head owns the live rows its census counts; the host census register holds the declaration history, a filtered fork's birth census and the persisted census pages, and derives its tallies from the entry's index fold.
-    -- A declaration edit installs the recount that its entry names, and a recount under another declaration than the one in force is refused.
-    -- A head awaiting its recount takes no snapshot, and a census register restored over live rows counted under another declaration is refused.
+    -- The index head owns the live rows its census counts; the host census register holds a filtered fork's birth census and the persisted census pages, and derives its tallies from the entry's index fold.
+    -- The totals are kept for each table, by the keyed id of the table, so the census spells no name and no place.
+    -- They equal what the live rows of each table add up to, and a table without a live row has no entry.
+    -- Totals that differ from the rows they were stored with are refused `rtdb.census/totals-mismatch`.
     -- A commit that drops a table takes all of its rows out of the census, also where it defines the table again.
     -- An earlier build kept those rows when one commit did both, and roots hold such a census. Every opening of a database takes out each version that was written before such a commit, where the definitions still show it.
-    when: CensusRecounted(fold, declaration)
-    requires: declaration = fold.census_declared
+    when: CensusCounted(fold)
 
     ensures:
-        fold.census_counted = declaration
-}
-
-rule CensusForgetsReplacedDeclarations {
-    -- A read at a cut takes the census declaration in force there, so the head keeps a replaced one while such a cut is readable.
-    -- As the read floor rises, by a published root or by RaiseFloor, the head drops each declaration whose successor came before the floor. Every root it cuts does the same at its own floor.
-    -- It is a function of the log alone, so writer, followers and roots agree on it, and no later edit is needed.
-    -- An edit with the time of the floor keeps the declaration it replaced: a commit of the same time lies below the edit and is still readable.
-    -- So where the edit has the time of the fence of a standing suspension, the replaced declaration stays until the suspension ends, and an erase that ends a row at a place it spells waits for that (erasure.allium PurgeWaitsForCensusKeys).
-    -- The declaration a filtered birth was counted under goes when the floor passes the birth's cut. The birth's position stays.
-    when: ReadFloorRose(fold, floor)
-
-    ensures:
-        (for replaced in fold.census_declarations: replaced.is_newest or replaced.successor.time >= floor)
+        (for table in fold.live_tables: fold.census_totals[table] = table.live_rows.sum_of_sizes)
 }
 
 rule InheritedCensusMaskBindsTheAppliedPredecessor {
     -- Open each named committed issuer suffix strictly after the prefix already represented in the applied predecessor and through the entry's authenticated upper bound.
     -- Refuse a missing or retired suffix, an uncommitted upper bound or a frame that does not advance each named issuer once.
     -- Replay uses the persisted summary's census moment and the applied predecessor's rows to derive the canonical replacement root.
-    -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time, declaration and totals.
+    -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time and totals.
     when: InheritedCensusMaskReplayed(fold, predecessor, entry, derived)
     requires: fold.head = predecessor
         and derived.root_digest = entry.census_root_digest
 
     ensures:
-        fold.census_counted = fold.census_declared
+        fold.census_root_digest = derived.root_digest
 }
 
 rule AHoldSurvivesARangeSplitOnlyOnTheParent {
@@ -1951,7 +1935,7 @@ invariant AlignedBirth {
 -- It inherits a removal only where that ended a sample that the birth keeps, so it names no sample that a later erase could not find in it.
 -- Filtered births use the series identifier as the row id for the table and place selector.
 -- A filtered birth takes a retained count or grouped residue only at a place an entry selects whole, and leaves out those of every other place.
--- A filtered birth takes no named global of its parent, whose name and change versions no selected row stands behind, and only the census declaration in force at its cut.
+-- A filtered birth takes no named global of its parent, whose name and change versions no selected row stands behind.
 -- A filter that splits by row id a place holding one is refused `rtdb/fork-range` before the child's custody, since the summary names no row.
 
 -- Local family ownership.

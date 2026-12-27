@@ -34,7 +34,6 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell::residency::Residency;
 use rtdb_cell_records::standing::{Standing, SuspensionId, TerminalDecision};
-use rtdb_value::census::CensusRegister;
 use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -321,7 +320,6 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn append_history_window(&self, _db: Db, _window: Duration) -> Result<u64> { Ok(1) }
-    async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
     async fn lost_erases(&self, _db: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { Ok(Default::default()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {

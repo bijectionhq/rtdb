@@ -10,8 +10,6 @@ mod residency_w34_step;
 mod witness_w34_step;
 #[path = "../../../rust/crates/erasure/src/passes/owed_erase_w34_step.rs"]
 mod owed_erase_w34_step;
-#[path = "../../../rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs"]
-mod census_names_w34_step;
 
 mod laws;
 

@@ -4314,7 +4314,7 @@ class WriterShellTests(ShellCase):
         scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
         for verb, law in (
             ("RetainedFootprint", "data directory reads go directly to their evidence route"),
-            ("LogicalCensus", "the logical census opens evidence independently of the serving epoch"),
+            ("TableStorageTotals", "the table totals open evidence independently of the serving epoch"),
         ):
             dispatch = f"self.released_directory(Verb::{verb}, request,"
             self.check_rejected_replacements(

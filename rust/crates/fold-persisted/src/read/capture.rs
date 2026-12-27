@@ -265,11 +265,6 @@ impl AdmittedCut {
         self.cap
     }
 
-    /// The census register identity at this cut (Amendment 2).
-    pub fn census_register(&self) -> &rtdb_value::census::CensusRegister {
-        self.head.meta.census_register_at(self.selected.position())
-    }
-
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.head.snapshot().tables()
     }

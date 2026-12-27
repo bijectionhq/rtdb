@@ -2,33 +2,6 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// The places of one table a census group selects: explicit places, or one family.
-message CensusSelector {
-  message Places {
-    repeated bytes places = 1;
-  }
-  oneof kind {
-    Places places = 1;
-    bytes family = 2;
-  }
-}
-
-message CensusGroup {
-  reserved 2;
-  reserved "prefix";
-  optional string name = 1;
-  optional string schema = 3;
-  optional string table = 4;
-  optional CensusSelector selector = 5;
-}
-
-// Installs a new census register declaration version.
-message CensusRegisterEdit {
-  optional uint32 previous = 1;
-  optional uint32 version = 2;
-  repeated CensusGroup groups = 3;
-}
-
 message PersistedCensusEntry {
   optional uint32 shard = 1;
   optional bytes digest = 2;
@@ -39,31 +12,18 @@ message CensusSnapshot {
   repeated PersistedCensusEntry entries = 1;
 }
 
-// A census register declaration: its version and groups.
-message CensusDeclaration {
-  optional uint32 version = 1;
-  repeated CensusGroup groups = 2;
+// The exact totals of one table with a live row, by the keyed id that the census keeps its rows under. It tells no name.
+message CensusTableTotals {
+  optional bytes table_id = 1;
+  optional uint64 live_keys = 2;
+  optional uint64 logical_key_bytes = 3;
+  optional uint64 logical_value_bytes = 4;
+  optional uint64 index_bytes = 5;
 }
 
-// One group's exact totals.
-message CensusGroupTotals {
-  optional uint64 live_keys = 1;
-  optional uint64 logical_key_bytes = 2;
-  optional uint64 logical_value_bytes = 3;
-  optional uint64 index_bytes = 4;
-}
-
-// The exact aggregate under one declaration: one totals entry per group plus the ungrouped remainder.
+// The totals of each table that has a live row, in the order of their ids.
 message CensusAggregate {
-  optional CensusDeclaration register = 1;
-  repeated CensusGroupTotals totals = 2;
-}
-
-// One declaration in force from log position `at` on.
-message CensusDeclarationAt {
-  optional uint64 at = 1;
-  optional sint64 time = 2;
-  optional CensusDeclaration register = 3;
+  repeated CensusTableTotals tables = 1;
 }
 
 message FilteredBirthCensusEntry {
@@ -72,14 +32,11 @@ message FilteredBirthCensusEntry {
   optional CensusAggregate aggregate = 3;
 }
 
-// Snapshot of the host census register (Pass B §3.4): the declaration history, a filtered fork's birth census and the
-// persisted census pages that hold the rows. The live aggregate is the index head's (LiveRowsSnapshot).
+// Snapshot of the host census register (Pass B §3.4): a filtered fork's birth census and the persisted census pages that
+// hold the rows. The live aggregate is the index head's (LiveRowsSnapshot).
 message CensusFoldSnapshot {
-  reserved 1, 2, 3;
-  reserved "time", "moment_time", "aggregate";
-  repeated CensusDeclarationAt history = 4;
-  optional FilteredBirthCensusEntry filtered_birth = 5;
-  repeated PersistedCensusEntry persisted = 6;
+  optional FilteredBirthCensusEntry filtered_birth = 1;
+  repeated PersistedCensusEntry persisted = 2;
 }
 
 // Snapshot of the live rows an index head counts (Pass B §3.4): the census summary over them, its time and moment time.

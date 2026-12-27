@@ -23,7 +23,7 @@ The client signs one COSE_Sign1 statement with the key that its chain names, und
 | Name | yes | yes, or none |
 | Pool class, database class | yes | no |
 | Audience and explicit ceilings | yes | yes |
-| Birth statement, history window, stale-work bound, census register, custody epoch | yes | no |
+| Birth statement, history window, stale-work bound, custody epoch | yes | no |
 
 The request carries it with the SubjectPublicKeyInfo of the key.
 Control opens it against the order that the node brought, and admits the chain for the key that signed.

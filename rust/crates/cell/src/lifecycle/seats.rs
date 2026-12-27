@@ -46,7 +46,6 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{JudgedStanding, Role, Roll, SeatGrant, runtime::ReadPipeline};
 use sha2::{Digest, Sha256};
 
-use rtdb_value::census::CensusRegister;
 
 mod adopt_run;
 mod asked_dues;
@@ -532,11 +531,6 @@ impl Seats {
         own_write(serving.writer().set_history_window(window), writer_wrote_nothing).await?;
         let applied = serving.writer().applied_frontier().await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(applied.cut.basis.position())
-    }
-
-    /// Edits the census register on the writer this node holds.
-    pub async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
-        own_write(self.writer_for(db)?.writer().edit_census_register(declaration), writer_wrote_nothing).await
     }
 
     /// Evidence that `observed` is the head of this node's held seat tenure at `writer_epoch` (accepting any segment owned

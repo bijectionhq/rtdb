@@ -126,7 +126,7 @@ pub enum DataRoutes {
 pub struct PoolData {
     /// Each request is routed by its `database` field, read locally and written on, or relayed to, the database's writer.
     pub ingress: Arc<dyn AdapterIngress>,
-    /// The batched directory reads: sealed changes, pending row dues, retained footprint, logical census.
+    /// The batched directory reads: sealed changes, pending row dues, retained footprint, table storage totals.
     pub heads: Arc<NodeHeads>,
 }
 
@@ -214,7 +214,7 @@ impl AdmittedRoutes for DataService {
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS
             | data_paths::LOOKUP_WAKEUP_LANE | data_paths::LOOKUP_WAKEUP_LAYOUT => Some(Route::Read),
             data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT
-            | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
+            | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::TABLE_STORAGE_TOTALS
             | data_paths::CAPABILITIES => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
             _ => None,
@@ -2139,7 +2139,7 @@ fn route_group_code(path: &str) -> u8 {
         data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
         | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
         | data_paths::RAISE_FLOOR | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS
-        | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS | data_paths::CAPABILITIES => 3,
+        | data_paths::RETAINED_FLOOR | data_paths::TABLE_STORAGE_TOTALS | data_paths::CAPABILITIES => 3,
         _ => 0,
     }
 }
@@ -2279,8 +2279,8 @@ impl DataService {
             data_paths::RETAINED_FLOOR => {
                 unary_route!(service, request, retained_floor, proto::RetainedFloorRequest, proto::RetainedFloorReply)
             }
-            data_paths::LOGICAL_CENSUS => {
-                unary_route!(service, request, logical_census, proto::LogicalCensusRequest, proto::LogicalCensusReply)
+            data_paths::TABLE_STORAGE_TOTALS => {
+                unary_route!(service, request, table_storage_totals, proto::TableStorageTotalsRequest, proto::TableStorageTotalsReply)
             }
             data_paths::CAPABILITIES => unary_route!(service, request, capabilities, proto::Empty, proto::Capabilities),
             _ => Box::pin(async move { Ok(unimplemented()) }),
@@ -2680,7 +2680,7 @@ mod tests {
         }
         for path in [
             data_paths::PENDING_ROW_DUES, data_paths::WAKEUP_DEBT,
-            data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::LOGICAL_CENSUS,
+            data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::TABLE_STORAGE_TOTALS,
             data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");

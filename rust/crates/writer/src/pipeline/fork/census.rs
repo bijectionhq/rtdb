@@ -21,9 +21,7 @@ pub(super) struct MaterializedCensus {
 }
 
 impl MaterializedCensus {
-    pub(super) fn new(meta: &DbHead, cut: Cut) -> Self {
-        Self { cut, fold: CensusFold::empty(meta.census_register().clone()) }
-    }
+    pub(super) fn new(cut: Cut) -> Self { Self { cut, fold: CensusFold::empty() } }
 
     pub(super) fn add(&mut self, meta: &DbHead, keys: &LineageKeys, rows: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<()> {
         let table = rows.table();

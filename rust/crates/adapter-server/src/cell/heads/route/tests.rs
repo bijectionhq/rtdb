@@ -2918,7 +2918,7 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
 #[tokio::test]
 async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unauthorized_for_uncovered() {
     use proto::{
-        logical_census_entry::Outcome as CensusOutcome,
+        table_storage_totals_entry::Outcome as TotalsOutcome,
         refusal::{Effect, Gone, GoneCause, Rescope},
         retained_footprint_entry::Outcome as FootprintOutcome,
     };
@@ -3045,14 +3045,14 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let uncovered_by_db = issue(Coverage::Database { id: *other.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], other.0), labels: LabelCoverage::All });
     let uncovered_by_feed = issue(Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![0xff; 16], vec![0xff; 17]).unwrap()] });
 
-    let census_query = |db| CensusQuery {
+    let totals_query = |db| TotalsQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_version),
     };
     let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
     assert_eq!(footprint[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
-    let census = configured.logical_census(vec![census_query(moved)]).await.into_parts().0;
-    assert_eq!(census[0].outcome, Some(proto::logical_census_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
+    let totals = configured.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
+    assert_eq!(totals[0].outcome, Some(proto::table_storage_totals_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
     let moved_id = DatabaseId(moved.0.into_bytes());
 
     // A child without an Attach route still belongs to the preparation pool.
@@ -3091,8 +3091,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         let backend = route.bind(Arc::clone(principal), None);
         let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
         assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_moved_refusal.clone())));
-        let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
-        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_moved_refusal.clone())));
+        let totals = backend.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
+        assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(expected_moved_refusal.clone())));
     }
     let outside_audience = proto::Refusal::new(
         Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() }),
@@ -3102,8 +3102,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         let backend = route.bind(Arc::clone(principal), None);
         let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
         assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_audience.clone())));
-        let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
-        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_audience.clone())));
+        let totals = backend.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
+        assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(outside_audience.clone())));
     }
     // A chain of one pool that may read the database learns that a wider ceiling helps, and not where the database is.
     let outside_ceiling = Reason::Unauthorized(proto::refusal::Unauthorized { outside_pool_ceiling: true, ..Default::default() });
@@ -3114,8 +3114,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let outside_ceiling = proto::Refusal::new(outside_ceiling, crate::protocol::RefusalEffect::NotApplied);
     let fp = one_pool.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_ceiling.clone())));
-    let census = one_pool.logical_census(vec![census_query(moved)]).await.into_parts().0;
-    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_ceiling)));
+    let totals = one_pool.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
+    assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(outside_ceiling)));
     // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
     // not cover it learns nothing.
     let born_moved_refusal = proto::Refusal::new(
@@ -3125,18 +3125,18 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let cell_backend = route.bind(covered_by_cell, None);
     let fp = cell_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.into_parts().0;
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(born_moved_refusal.clone())));
-    let census = cell_backend.logical_census(vec![census_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(born_moved_refusal)));
+    let totals = cell_backend.table_storage_totals(vec![totals_query(born_in_dest)]).await.into_parts().0;
+    assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(born_moved_refusal)));
     let uncovered_backend = route.bind(uncovered_by_db, None);
     let fp = uncovered_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.into_parts().0;
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_audience.clone())));
-    let census = uncovered_backend.logical_census(vec![census_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_audience)));
+    let totals = uncovered_backend.table_storage_totals(vec![totals_query(born_in_dest)]).await.into_parts().0;
+    assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(outside_audience)));
 }
 
 #[tokio::test]
 async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_root_of_the_chain() {
-    use proto::{logical_census_entry::Outcome as CensusOutcome, retained_footprint_entry::Outcome as FootprintOutcome};
+    use proto::{table_storage_totals_entry::Outcome as TotalsOutcome, retained_footprint_entry::Outcome as FootprintOutcome};
     use rtdb_database::attached::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
@@ -3181,13 +3181,13 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
             let bound = fixture.heads.clone().bind(issue(coverage, RightSet::only(Right::Read).with(Right::ReadFootprint)), None);
             let id = DatabaseId(asked.0.into_bytes());
             let footprints = bound.retained_footprint(vec![footprint_query(asked), footprint_query(own)]).await.into_parts().0;
-            let censuses = bound.logical_census(vec![CensusQuery { database: id, expected_head_version }]).await.into_parts().0;
+            let totals = bound.table_storage_totals(vec![TotalsQuery { database: id, expected_head_version }]).await.into_parts().0;
             assert_eq!(footprints.len(), 2, "a refused database has its own entry");
             assert_eq!(matches!(footprints[0].outcome, Some(FootprintOutcome::Footprint(_))), answers, "{asked:?}");
-            assert_eq!(matches!(censuses[0].outcome, Some(CensusOutcome::Census(_))), answers, "{asked:?}");
+            assert_eq!(matches!(totals[0].outcome, Some(TotalsOutcome::Totals(_))), answers, "{asked:?}");
             assert_eq!([
                 footprints[0].outcome == Some(FootprintOutcome::Refusal(refusal.clone())),
-                censuses[0].outcome == Some(CensusOutcome::Refusal(refusal.clone())),
+                totals[0].outcome == Some(TotalsOutcome::Refusal(refusal.clone())),
                 bound.retained_floor(id).await.err().as_ref() == Some(&outside),
                 bound.restorable_floors(id).await.err().as_ref() == Some(&outside),
             ], [!answers; 4], "{asked:?}");

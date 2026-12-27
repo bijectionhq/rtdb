@@ -117,15 +117,8 @@ fn nothing_appended_is_no_denial(recorded: bool, reason: bool, effect: i32) {
     assert(effect == NOT_APPLIED || recorded || !reason ==> answer is Malformed);
 }
 
-/// Stored declarations that each come after the one before stand in one order, and no two at one position.
-proof fn declarations_stand_in_one_order(one: u64, middle: u64, last: u64)
-    requires register_step::follows(one, middle), register_step::follows(middle, last),
-    ensures register_step::follows(one, last), !register_step::follows(last, one), one != last,
-{
-}
-
-/// The refusal of a stored group names a field that is absent.
-proof fn a_refused_group_lacks_what_is_named(live: Option<u64>, key: Option<u64>, value: Option<u64>, index: Option<u64>)
+/// The refusal of stored totals names a field that is absent.
+proof fn refused_totals_lack_what_is_named(live: Option<u64>, key: Option<u64>, value: Option<u64>, index: Option<u64>)
     ensures
         register_step::totals_stated(live, key, value, index) is NoLiveKeys ==> live is None,
         register_step::totals_stated(live, key, value, index) is NoKeyBytes ==> key is None,

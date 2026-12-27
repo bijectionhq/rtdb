@@ -1,4 +1,4 @@
-//! What a stored census register must state, and which declaration may follow another.
+//! What a stored census register must state.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Where a stored declaration or birth starts.
+/// Where a stored birth starts.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -16,7 +16,7 @@ pub(super) enum EntryStart {
     NoTime,
 }
 
-/// The live totals of one stored group. A refusal names the first field that is absent.
+/// The live totals of one stored table. A refusal names the first field that is absent.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -56,35 +56,6 @@ pub(super) open spec fn totals_stated(
     }
 }
 
-/// One total for each group and one for the rows of no group.
-pub open spec fn totals_owed(groups: int) -> int { groups + 1 }
-
-pub open spec fn follows(newest: u64, at: u64) -> bool { newest < at }
-
-}
-
-/// Whether an edit names the declaration that it replaces.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> previous == newest,
-))]
-pub(super) fn names_replaced(previous: u32, newest: u32) -> bool {
-    previous == newest
-}
-
-/// Whether a declaration comes after the newest one of a stored history.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> follows(newest, at),
-))]
-pub(super) fn comes_after(newest: u64, at: u64) -> bool {
-    newest < at
-}
-
-/// Whether a floor has passed the successor of at least one declaration.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> superseded > 0,
-))]
-pub(super) fn forgets_any(superseded: usize) -> bool {
-    superseded > 0
 }
 
 /// Where a stored entry starts. The position is asked first.
@@ -101,7 +72,7 @@ pub(super) fn entry_start(position: Option<u64>, time: Option<i64>) -> EntryStar
     }
 }
 
-/// The live totals of one stored group.
+/// The live totals of one stored table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == totals_stated(live_keys, key_bytes, value_bytes, index_bytes),
 ))]
@@ -113,23 +84,4 @@ pub(super) fn stored_totals(
     let Some(value_bytes) = value_bytes else { return StoredTotals::NoValueBytes };
     let Some(index_bytes) = index_bytes else { return StoredTotals::NoIndexBytes };
     StoredTotals::Whole { live_keys, key_bytes, value_bytes, index_bytes }
-}
-
-/// How many totals an aggregate with `groups` groups has. None past the memory that an address reaches.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out { Some(owed) => owed == totals_owed(groups as int), None => totals_owed(groups as int) > usize::MAX },
-))]
-pub(super) fn totals_due(groups: usize) -> Option<usize> {
-    if groups == usize::MAX { None } else { Some(groups + 1) }
-}
-
-/// Whether an aggregate has the totals that its declaration asks for.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (totals == totals_owed(groups as int)),
-))]
-pub(super) fn has_every_total(totals: usize, groups: usize) -> bool {
-    match totals_due(groups) {
-        Some(due) => totals == due,
-        None => false,
-    }
 }

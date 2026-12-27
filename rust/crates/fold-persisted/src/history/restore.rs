@@ -487,47 +487,6 @@ mod tests {
     }
 
     #[test]
-    fn a_restore_keeps_the_census_register() -> Result<()> {
-        use rtdb_value::census::{CensusGroup, CensusRegister};
-
-        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(vec![1]) }])?;
-        let restored = at(9, 900).with_census_register(register.clone()).restored(restore(300))?;
-        assert_eq!(restored.census_register(), &register);
-        Ok(())
-    }
-
-    #[test]
-    fn a_restore_keeps_the_active_census_register_and_its_history() -> Result<()> {
-        use rtdb_value::census::{CensusGroup, CensusRegister};
-
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }])?;
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }])?;
-        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"c".to_vec()) }])?;
-        let meta = DbHead::genesis([1; 16])
-            .with_census_register(r1.clone())
-            .advance(Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(200) })?
-            .with_edited_census(3, crate::census::CensusFold::empty(r2.clone()))?
-            .advance(Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(500) })?
-            .with_edited_census(6, crate::census::CensusFold::empty(r3.clone()))?
-            .advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) })?;
-
-        let to_five = meta.restored(Restore {
-            position: 5, cap: Timestamp(500), marker_commit: Some(Timestamp(500 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        })?;
-        assert_eq!(to_five.census_register(), &r3);
-        assert_eq!(to_five.census_register_at(2), &r1);
-        assert_eq!(to_five.census_register_at(5), &r2);
-
-        let to_two = meta.restored(Restore {
-            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(200 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        })?;
-        assert_eq!(to_two.census_register(), &r3);
-        assert_eq!(to_two.census_register_at(2), &r1);
-
-        Ok(())
-    }
-
-    #[test]
     fn a_feed_cursor_inside_a_restore_gets_its_marker_and_never_a_page() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
         let mark = restored.lineage().restores()[0].mark();

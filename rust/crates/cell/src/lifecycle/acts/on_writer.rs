@@ -1,4 +1,4 @@
-//! The acts a database's own writer runs (Pass C §3.2, §3.3): a history-window or census-register edit, and the restore points read on the writer.
+//! The acts a database's own writer runs (Pass C §3.2, §3.3): a history-window edit, and the restore points read on the writer.
 //!
 //! Each runs under the database's single turn. A database this node serves runs the act on its serving writer and
 //! stays served: the writer reports at commit. A parked one is seated for the act (the wake's seal and seat
@@ -14,7 +14,6 @@ use std::future::Future;
 use std::time::Duration;
 
 use rtdb_cell_records::standing::errors::STANDING_STATE;
-use rtdb_value::census::CensusRegister;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
@@ -67,12 +66,6 @@ impl LifecycleActs {
     pub async fn edit_history_window(&self, db: Db, window: Duration) -> Result<LifecycleOutcome> {
         self.on_writer(db, |_| self.heads.append_history_window(db, window)).await?;
         Ok(LifecycleOutcome::HistoryWindowEdited { database: db, window_secs: window.as_secs() })
-    }
-
-    /// An admitted census-register edit, on the writer.
-    pub async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<LifecycleOutcome> {
-        self.on_writer(db, |_| self.heads.edit_census_register(db, declaration)).await?;
-        Ok(LifecycleOutcome::CensusRegisterEdited { database: db })
     }
 
     /// `db`'s readable floor and restorable range: the range needs the folded head and its batch times, which

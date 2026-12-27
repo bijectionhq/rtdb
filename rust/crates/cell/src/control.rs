@@ -26,7 +26,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::{StreamExt, stream};
 use bijection_effects::{WallClock, WallTime};
-use rtdb_value::census::CensusRegister;
 use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
@@ -600,7 +599,7 @@ impl ControlPlane {
         self.desk.admit_placed(&caller, order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
-            custody: request.custody, lineage_policy: request.lineage_policy, statement: request.statement, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
+            custody: request.custody, lineage_policy: request.lineage_policy, statement: request.statement, custody_edep: request.custody_edep, audience: request.audience,
             ceilings: request.ceilings,
         }, node).await.map_err(|refused| if unborn { refused } else { refused.open() })
     }
@@ -1062,8 +1061,7 @@ impl ControlPlane {
             | Request::Move { .. }
             | Request::DeclareLoss { .. }
             | Request::Route { .. }
-            | Request::SetHistoryWindow { .. }
-            | Request::EditCensusRegister { .. } => self.execute_admin_mutation(operator, caller, request, budget).await,
+            | Request::SetHistoryWindow { .. } => self.execute_admin_mutation(operator, caller, request, budget).await,
             other => self.execute_admin_query(operator, caller, other, budget).await,
         }
     }
@@ -1117,7 +1115,7 @@ impl ControlPlane {
                     founder: FounderProvision::Declare { stale_work_bound_micros, id_chosen: false },
                     custody_edep: None, name: db_name, pool, history_window: window_secs.map(Duration::from_secs),
                     planned: Db(crate::fresh_uuid(self.desk.entropy())?), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, statement,
-                    census: CensusRegister::ungrouped(), audience, ceilings: explicit_ceilings,
+                    audience, ceilings: explicit_ceilings,
                 }, budget).await?;
                 self.created_reply(name, outcome)
             }
@@ -1315,18 +1313,6 @@ impl ControlPlane {
         }
     }
 
-    async fn admin_edit_census(
-        &self, operator: &AdminCall, caller: &CallerScope, name: String, declaration: CensusRegister, budget: &DispatchBudget,
-    ) -> Result<Reply> {
-        let db_name = DatabaseName::parse(&name)?;
-        let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
-        let (now, key) = self.receipt_key(operator).await?;
-        match self.desk.admit_until(caller, &key, now, LifecycleRequest::EditCensusRegister { name: db_name, pool, db, declaration }, budget).await? {
-            LifecycleOutcome::CensusRegisterEdited { .. } => Ok(Reply::Done),
-            other => Err(unexpected_outcome(&other)),
-        }
-    }
-
     async fn execute_admin_mutation(&self, operator: &AdminCall, caller: &CallerScope, request: Request, budget: &DispatchBudget) -> Result<Reply> {
         match request {
             Request::Restore { name, as_of_micros, statement, keep_undone } => {
@@ -1359,9 +1345,6 @@ impl ControlPlane {
             }
             Request::SetHistoryWindow { name, window_secs } => {
                 self.admin_set_history_window(operator, caller, name, window_secs, budget).await
-            }
-            Request::EditCensusRegister { name, declaration } => {
-                self.admin_edit_census(operator, caller, name, declaration, budget).await
             }
             _ => Err(unsupported()),
         }

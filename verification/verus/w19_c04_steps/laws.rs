@@ -23,8 +23,8 @@ fn recovery_family_witness(
 fn more_masks_are_charged_no_less(subjects: usize, more: usize, size: usize)
     requires subjects <= more,
 {
-    let before = crate::census_step::masks_bytes(subjects, size);
-    let after = crate::census_step::masks_bytes(more, size);
+    let before = crate::expiry_step::masks_bytes(subjects, size);
+    let after = crate::expiry_step::masks_bytes(more, size);
     proof {
         vstd::arithmetic::mul::lemma_mul_inequality(subjects as int, more as int, size as int);
         assert(subjects * size <= more * size);
@@ -36,9 +36,9 @@ fn more_masks_are_charged_no_less(subjects: usize, more: usize, size: usize)
 
 /// Missing evidence cannot excuse a live expiry entry at either stage.
 fn unread_expiry_survives_without_a_root(live: usize) {
-    let unread = crate::census_step::holds_unread(false, live);
-    let absent = crate::census_step::holds_without_root(live);
-    let review = crate::census_step::may_reach(None);
+    let unread = crate::expiry_step::holds_unread(false, live);
+    let absent = crate::expiry_step::holds_without_root(live);
+    let review = crate::expiry_step::may_reach(None);
     assert(review);
     assert(unread == absent);
     assert(live > 0 ==> unread);

@@ -58,7 +58,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
 
-/// The answer of each query at one cut, with the census register in force there, and when asked for, the SHA-256 of
+/// The answer of each query at one cut, and when asked for, the SHA-256 of
 /// the stored frame committed at the cut's position (none at position zero, whose anchor is the genesis).
 /// `work` is read off the same view as the answers, in request order when asked for.
 #[derive(Debug)]
@@ -74,7 +74,6 @@ pub struct AdapterRows {
     pub local_sections: bool,
     /// The selected owner registers joined with the masks captured during admission.
     pub custody_edep: Option<u64>,
-    pub register: rtdb_value::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
     /// The answer of a read that asked for a join. Such a read has no other answer.
     pub join: Option<rtdb_typed::query::join_read::JoinAnswer>,
@@ -171,17 +170,13 @@ impl AdapterRows {
         record_answers: bool, max_page_bytes: Option<u64>, work: impl Into<read::ReadReport>,
     ) -> Result<Self> {
         let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-        let register = match at {
-            Some(position) => head.census_register_at(position).clone(),
-            None => head.census_register().clone(),
-        };
         let options = TypedReadOptions {
             record_answers,
             prefer_columnar: true,
             max_page_bytes,
             ..Default::default()
         };
-        read_typed_at(head, storage, queries, cut, register, scope, options, None, &work.into()).await
+        read_typed_at(head, storage, queries, cut, scope, options, None, &work.into()).await
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -213,12 +208,8 @@ impl AdapterRows {
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
 pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, work: impl Into<read::ReadReport>) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-    let register = match at {
-        Some(position) => head.census_register_at(position).clone(),
-        None => head.census_register().clone(),
-    };
     let options = TypedReadOptions { record_answers: true, ..Default::default() };
-    read_typed_at(head, storage, queries, cut, register, scope, options, None, &work.into()).await
+    read_typed_at(head, storage, queries, cut, scope, options, None, &work.into()).await
 }
 
 /// Answers `queries` at the head or `at` and returns exact O(1) `RTDBDIR3` zone-map pruning counters.
@@ -228,14 +219,10 @@ pub async fn read_typed_with_zone_map_stats(
     work: impl Into<read::ReadReport>,
 ) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-    let register = match at {
-        Some(position) => head.census_register_at(position).clone(),
-        None => head.census_register().clone(),
-    };
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
     let options = TypedReadOptions { record_answers: true, ..Default::default() };
     let rows = read_typed_at_mode_inner(
-        head, storage, queries, cut, register, scope, options, None, &work.into(), Some(&mut stats), None,
+        head, storage, queries, cut, scope, options, None, &work.into(), Some(&mut stats), None,
     ).await?;
     Ok((rows, stats))
 }
@@ -247,12 +234,8 @@ pub async fn read_typed_columnar(
     record_answers: bool, work: impl Into<read::ReadReport>,
 ) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-    let register = match at {
-        Some(position) => head.census_register_at(position).clone(),
-        None => head.census_register().clone(),
-    };
     let options = TypedReadOptions { record_answers, prefer_columnar: true, ..Default::default() };
-    read_typed_at(head, storage, queries, cut, register, scope, options, None, &work.into()).await
+    read_typed_at(head, storage, queries, cut, scope, options, None, &work.into()).await
 }
 
 /// Columnar variant of [`read_typed_with_zone_map_stats`].
@@ -262,14 +245,10 @@ pub async fn read_typed_columnar_with_zone_map_stats(
     record_answers: bool, work: impl Into<read::ReadReport>,
 ) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-    let register = match at {
-        Some(position) => head.census_register_at(position).clone(),
-        None => head.census_register().clone(),
-    };
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
     let options = TypedReadOptions { record_answers, prefer_columnar: true, ..Default::default() };
     let rows = read_typed_at_mode_inner(
-        head, storage, queries, cut, register, scope, options, None, &work.into(), Some(&mut stats), None,
+        head, storage, queries, cut, scope, options, None, &work.into(), Some(&mut stats), None,
     ).await?;
     Ok((rows, stats))
 }
@@ -281,13 +260,9 @@ pub async fn read_typed_with_index_stats(
     options: TypedReadOptions, work: impl Into<read::ReadReport>,
 ) -> Result<(AdapterRows, IndexCoverageStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-    let register = match at {
-        Some(position) => head.census_register_at(position).clone(),
-        None => head.census_register().clone(),
-    };
     let mut index_stats = IndexCoverageStats::default();
     let rows = read_typed_at_mode_inner(
-        head, storage, queries, cut, register, scope, options, None, &work.into(), None, Some(&mut index_stats),
+        head, storage, queries, cut, scope, options, None, &work.into(), None, Some(&mut index_stats),
     ).await?;
     Ok((rows, index_stats))
 }
@@ -313,17 +288,17 @@ async fn seek_limited_ranges(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_value::census::CensusRegister, scope: &ScopeFilter, options: TypedReadOptions,
+    scope: &ScopeFilter, options: TypedReadOptions,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
 ) -> Result<AdapterRows> {
-    read_typed_at_mode_inner(head, storage, queries, cut, register, scope, options, tokens, work, None, None).await
+    read_typed_at_mode_inner(head, storage, queries, cut, scope, options, tokens, work, None, None).await
         .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Unrestricted)))
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn read_typed_at_mode_inner(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_value::census::CensusRegister, scope: &ScopeFilter, options: TypedReadOptions,
+    scope: &ScopeFilter, options: TypedReadOptions,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
     stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,
@@ -741,7 +716,7 @@ async fn read_typed_at_mode_inner(
         witnessed_lo: head.witnessed_lo(),
         order_time: head.order_time(cut),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
-        register, answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
+        answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })

@@ -21,7 +21,7 @@ mod sums;
 mod summary;
 mod timeline;
 
-pub use change::{CountedChange, CountedPut, MeasuredImage};
+pub use change::CountedChange;
 pub use counted::{CensusEvent, NewestImage, Returned, census_counts, newest_image, predates_generation, returned};
 pub use fold::CensusFold;
 pub use hidden::{commit_version, hidden_by_drop};
@@ -33,8 +33,9 @@ pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
 use timeline::Contribution;
 
+use std::collections::BTreeMap;
+
 use rtdb_format::SystemColumn;
-use rtdb_value::census::CensusRegister;
 use rtdb_value::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{
@@ -82,30 +83,17 @@ impl From<RowSize> for Totals {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "AggregateWire")]
+/// The totals of each table at a cut, by the id that the census keeps its rows under ([`table_id`]).
+///
+/// A table without a live row has no entry, so two aggregates of the same rows are equal. The id is keyed and tells no name: who
+/// answers a reader asks for the tables that the head names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Aggregate {
-    register: CensusRegister,
-    totals: Vec<Totals>,
+    tables: BTreeMap<Iid, Totals>,
 }
 
-#[derive(Deserialize)]
-struct AggregateWire {
-    register: CensusRegister,
-    totals: Vec<Totals>,
-}
-
-impl TryFrom<AggregateWire> for Aggregate {
-    type Error = Anomaly;
-
-    fn try_from(wire: AggregateWire) -> Result<Self> {
-        let AggregateWire { register, totals } = wire;
-        if !census_step::fits_register(totals.len(), register.groups().len()) {
-            return Err(register_mismatch());
-        }
-        Ok(Self { register, totals })
-    }
-}
+/// The totals of each table that has a live row, by its name.
+pub type TableTotals = BTreeMap<TableRef, Totals>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilteredBirthCensus {
@@ -115,48 +103,27 @@ pub struct FilteredBirthCensus {
 }
 
 impl Aggregate {
-    pub fn empty(register: CensusRegister) -> Self {
-        let totals = vec![Totals::default(); register.groups().len() + 1];
-        Self { register, totals }
-    }
+    /// The totals of the table `id`, which are zero where it has no live row.
+    pub fn table(&self, id: Iid) -> Totals { self.tables.get(&id).copied().unwrap_or_default() }
 
-    pub fn register(&self) -> &CensusRegister { &self.register }
+    /// How many tables have a live row.
+    pub fn table_count(&self) -> usize { self.tables.len() }
 
-    pub fn groups(&self) -> impl ExactSizeIterator<Item = (&str, Totals)> {
-        self.register.groups().iter().zip(&self.totals).map(|(group, total)| (group.name.as_str(), *total))
-    }
+    /// The totals of all tables together.
+    pub fn total(&self) -> Result<Totals> { self.tables.values().try_fold(Totals::default(), |sum, &totals| sum.plus(totals)) }
 
-    #[allow(clippy::indexing_slicing, reason = "An aggregate holds one total past its groups; `AggregateWire` with another count is refused.")]
-    pub fn ungrouped(&self) -> Totals { self.totals[self.register.groups().len()] }
-
-    /// Moves one row's measured size, the row of `table` at storage key `key`, as a test recount does, here and in the
-    /// writer.
-    #[doc(hidden)]
-    pub fn replace(&mut self, table: &TableRef, key: &[u8], before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
-        let bucket = self.register.bucket(table, key);
-        self.replace_in(bucket, before, after)
-    }
-
-    fn replace_in(&mut self, bucket: usize, before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
-        let group = self.totals.get_mut(bucket).ok_or_else(register_mismatch)?;
-        let mut next = *group;
+    /// Moves the measured size of one row of the table `id`.
+    fn replace(&mut self, id: Iid, before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
+        let mut next = self.table(id);
         if let Some(before) = before { next = next.without(before.into())?; }
         if let Some(after) = after { next = next.plus(after.into())?; }
-        *group = next;
-        Ok(())
-    }
-
-    pub fn merge(&mut self, shard: &Self) -> Result<()> {
-        if self.register != shard.register {
-            return Err(register_mismatch());
-        }
-        self.totals = self.totals.iter().zip(&shard.totals).map(|(&left, &right)| left.plus(right)).collect::<Result<_>>()?;
+        if census_step::holds_rows(next.live_keys) { self.tables.insert(id, next); } else { self.tables.remove(&id); }
         Ok(())
     }
 }
 
-pub(crate) fn register_mismatch() -> Anomaly {
-    Anomaly::from_code(crate::errors::REGISTER_MISMATCH, "The census totals do not match the register declaration")
+pub(crate) fn totals_mismatch() -> Anomaly {
+    Anomaly::from_code(crate::errors::TOTALS_MISMATCH, "The census totals do not match the rows that they count")
 }
 
 pub fn includes(table: &TableRef) -> bool {

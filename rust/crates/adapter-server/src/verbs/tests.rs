@@ -18,7 +18,7 @@ use super::*;
 use crate::verbs;
 use crate::protocol::{
     change_feed::{self, CHANGE_FEED_BYTES}, interests::WatchedWitness,
-    decode::data::DecodedCensusRequest,
+    decode::data::DecodedTotalsRequest,
     watch::{watch_memory, watch_subscription_refusal},
 };
 
@@ -29,11 +29,6 @@ const BOUND: DatabaseId = DatabaseId(DATABASE);
 fn no_custody(position: u64) -> Option<proto::EdepEvidence> {
     use rtdb_adapter_api::evidence::edep;
     edep::encode(None, edep::Opening::SingleLog, position).unwrap()
-}
-
-fn ungrouped_register() -> (u32, Bytes) {
-    let register = rtdb_value::census::CensusRegister::ungrouped();
-    (register.version(), Bytes::copy_from_slice(&register.digest()))
 }
 
 /// One submit session's replies as a transport serves them: in request order, ending after a session-ending reply.
@@ -204,13 +199,10 @@ impl TestBackend {
 
 impl TestBackend {
     async fn read(&self, request: DecodedRead) -> Outcome<ReadStream> {
-        let (register_version, register_digest) = ungrouped_register();
         let page = |position, complete| proto::ReadPage {
             cut: Some(cut(position)),
             answers: (0..request.query_count).map(|_| proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() }).collect(),
             complete,
-            register_version,
-            register_digest: register_digest.clone(),
             edep_evidence: no_custody(position),
             ..Default::default()
         };
@@ -786,60 +778,11 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
     assert_eq!(*backend.started.lock().unwrap(), vec![request]);
 }
 
-#[tokio::test]
-async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_it_across_chunks() {
-    let (register_version, register_digest) = ungrouped_register();
-    let valid = proto::ReadPage {
-        cut: Some(cut(1)),
-        complete: true,
-        register_version,
-        register_digest: register_digest.clone(),
-        ..Default::default()
-    };
+#[test]
+fn a_read_page_answers_every_query() {
+    let valid = proto::ReadPage { cut: Some(cut(1)), complete: true, ..Default::default() };
     assert!(data::read_page(&valid, 0, false).is_ok());
-    assert!(data::read_page(&valid, 1, false).is_err(), "a page answers every query");
-    assert!(data::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, 0, false).is_err());
-    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, 0, false).is_err());
-    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0, false).is_err());
-
-    let edited = rtdb_value::census::CensusRegister::new(2, vec![
-        rtdb_value::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) },
-    ]).unwrap();
-    let second_version = edited.version();
-    let second_digest = Bytes::copy_from_slice(&edited.digest());
-    let first_digest = register_digest.clone();
-    let reader = move |_: DecodedRead| async move {
-        let chunks = [
-            Ok(proto::ReadPage {
-                cut: Some(cut(8)),
-                complete: false,
-                register_version,
-                register_digest: first_digest,
-                edep_evidence: no_custody(8),
-                ..Default::default()
-            }),
-            Ok(proto::ReadPage {
-                cut: Some(cut(8)),
-                complete: true,
-                register_version: second_version,
-                register_digest: second_digest,
-                edep_evidence: no_custody(8),
-                ..Default::default()
-            }),
-        ];
-        Ok(stream::iter(chunks).boxed() as ReadStream)
-    };
-    let mut output = read_with(reader, proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() });
-    let reply = output.next().await.unwrap().unwrap();
-    assert!(matches!(
-        reply.outcome,
-        Some(proto::read_reply::Outcome::Page(page))
-            if page.register_version == register_version && page.register_digest == register_digest
-    ));
-    let error = output.next().await.unwrap().unwrap_err();
-    assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(error.message(), "adapter read changed its admitted cut or evidence");
-    assert!(output.next().await.is_none());
+    assert!(data::read_page(&valid, 1, false).is_err());
 }
 
 fn streamed_read() -> proto::ReadRequest {
@@ -2497,7 +2440,6 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
 
 #[test]
 fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
-    let (register_version, register_digest) = ungrouped_register();
     let answer = proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() };
     let place_plan = proto::PlanReceipt {
         domain: proto::plan_receipt::PlanDomain::Scan as i32,
@@ -2514,8 +2456,6 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
     };
     let mut page = proto::ReadPage {
         answers: vec![answer.clone(), answer],
-        register_version,
-        register_digest,
         ..Default::default()
     };
     assert!(data::read_page(&page, 2, false).is_ok());
@@ -2554,8 +2494,6 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
     };
     let mut describe_page = proto::ReadPage {
         answers: vec![described],
-        register_version: page.register_version,
-        register_digest: page.register_digest,
         work: vec![proto::QueryWork {
             access: proto::query_work::AccessPath::NoAccess as i32,
             executor: proto::query_work::Executor::TypedPages as i32,
@@ -2571,9 +2509,8 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
 }
 
 fn held_page(position: u64) -> proto::ReadPage {
-    let (register_version, register_digest) = ungrouped_register();
     proto::ReadPage {
-        cut: Some(cut(position)), complete: true, register_version, register_digest, edep_evidence: no_custody(position), ..Default::default()
+        cut: Some(cut(position)), complete: true, edep_evidence: no_custody(position), ..Default::default()
     }
 }
 
@@ -2672,13 +2609,10 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
         let chunks = [(false, first), (true, second)]
             .into_iter()
             .map(|(complete, evidence)| {
-                let (register_version, register_digest) = ungrouped_register();
                 Ok(proto::ReadPage {
                     cut: Some(cut(8)),
                     complete,
                     evidence: Some(evidence),
-                    register_version,
-                    register_digest,
                     edep_evidence: no_custody(8),
                     ..Default::default()
                 })
@@ -2708,12 +2642,9 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
     for (database, matching) in [(DATABASE, true), ([9; 16], false)] {
         let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() };
         let reader = move |_: DecodedRead| async move {
-            let (register_version, register_digest) = ungrouped_register();
             let chunks = [
                 Ok(proto::ReadPage {
                     cut: Some(cut(8)),
-                    register_version,
-                    register_digest,
                     edep_evidence: no_custody(8),
                     ..Default::default()
                 }),
@@ -3134,35 +3065,35 @@ fn confirm_scopes_names_up_to_1024_distinct_databases() {
 }
 
 #[test]
-fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_identity() {
-    use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
+fn a_head_change_of_table_totals_carries_its_current_cut_and_a_valid_suspension_identity() {
+    use proto::{SuspensionIdentity, table_storage_totals_entry::{HeadChanged, Outcome}};
     let database_id = head_query(1).database_id;
-    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
+    let request = proto::TableStorageTotalsQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
     let valid_cut = proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) };
     let valid_held = SuspensionIdentity {
         retry_key: Bytes::from_static(&[5; 16]),
         scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 2 }, "p", "c")),
     };
-    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), current_log_cut: None, held: Some(valid_held.clone()),
+    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut.clone()), current_log_cut: None, held: Some(valid_held.clone()),
     })).is_ok());
-    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), current_log_cut: None, held: None,
+    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut.clone()), current_log_cut: None, held: None,
     })).is_ok());
-    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: None, current_log_cut: None, held: None,
+    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: None, current_log_cut: None, held: None,
     })).is_err());
-    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(),
+    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3,
         current_cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(0), time_micros: Some(1) }),
         current_log_cut: None, held: None,
     })).is_err());
-    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()),
+    assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut.clone()),
         current_log_cut: None, held: Some(SuspensionIdentity { retry_key: Bytes::from_static(&[5; 4]), ..valid_held.clone() }),
     })).is_err());
-        assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
-        current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut),
+        assert!(directory::table_totals_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        current_head_version: 3, current_cut: Some(valid_cut),
         current_log_cut: None, held: Some(SuspensionIdentity {
             scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 0 }, "p", "c")),
             ..valid_held
@@ -3171,82 +3102,69 @@ fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_i
 }
 
 #[test]
-fn a_logical_census_carries_every_total_of_every_group() {
-    use proto::{CensusTotals, LogicalCensus, logical_census::{Contents, Group, Groups}, logical_census_entry::Outcome};
+fn table_totals_carry_every_number_of_every_table_once() {
+    use proto::{TableStorageTotals, TableTotals, table_storage_totals::{Contents, Tables}, table_storage_totals_entry::Outcome};
 
     let database_id = head_query(1).database_id;
-    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
-    let totals = || CensusTotals {
-        live_keys: Some(2), logical_key_bytes: Some(12), logical_value_bytes: Some(34), index_bytes: Some(56),
+    let request = proto::TableStorageTotalsQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
+    let totals = |schema: &str, name: &str| TableTotals {
+        table: Some(proto::Table { schema: schema.into(), name: name.into() }),
+        live_rows: Some(2), key_bytes: Some(12), value_bytes: Some(34), index_bytes: Some(56),
     };
-    let groups = || Groups { groups: vec![Group { name: "rows".into(), totals: Some(totals()) }], ungrouped: Some(totals()) };
-    let stands = |groups| directory::logical_census_reply(&request, &Outcome::Census(LogicalCensus {
+    let stands = |tables| directory::table_totals_reply(&request, &Outcome::Totals(TableStorageTotals {
         head_version: 2,
         cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) }),
         log_cut: None,
-        register_version: 1,
-        register_digest: vec![4; 32].into(),
         as_of_micros: 500,
-        contents: Some(Contents::Groups(groups)),
+        contents: Some(Contents::Tables(Tables { tables })),
     })).is_ok();
-    assert!(stands(groups()));
+    assert!(stands(vec![]), "a database without a live row has no table to name");
+    assert!(stands(vec![totals("app", "a"), totals("app", "b"), totals("rtdb", "a")]));
+    assert!(!stands(vec![totals("app", "a"), totals("app", "a")]), "each table once");
+    assert!(!stands(vec![totals("rtdb", "a"), totals("app", "b")]));
 
+    let whole = || totals("app", "rows");
     for lost in [
-        CensusTotals { live_keys: None, ..totals() }, CensusTotals { logical_key_bytes: None, ..totals() },
-        CensusTotals { logical_value_bytes: None, ..totals() }, CensusTotals { index_bytes: None, ..totals() },
+        TableTotals { live_rows: None, ..whole() }, TableTotals { key_bytes: None, ..whole() },
+        TableTotals { value_bytes: None, ..whole() }, TableTotals { index_bytes: None, ..whole() },
+        TableTotals { table: None, ..whole() }, totals("", "rows"), totals("app", ""),
     ] {
-        assert!(!stands(Groups { ungrouped: Some(lost.clone()), ..groups() }));
-        assert!(!stands(Groups { groups: vec![Group { name: "rows".into(), totals: Some(lost) }], ..groups() }), "a lost total is no empty group");
+        assert!(!stands(vec![lost]), "a lost number is no zero");
     }
-    assert!(!stands(Groups { ungrouped: None, ..groups() }));
-    let named = |name: String| Group { name, totals: Some(totals()) };
-    let most = rtdb_value::census::MAX_CENSUS_GROUPS;
-    assert!(stands(Groups { groups: (0..most).map(|at| named(format!("g{at:03}"))).collect(), ..groups() }));
-    assert!(!stands(Groups { groups: (0..=most).map(|at| named(format!("g{at:03}"))).collect(), ..groups() }));
 }
 
 #[test]
-fn a_logical_census_without_a_named_head_is_total() {
-    use proto::{LogicalCensus, logical_census::{Contents, Groups}, logical_census_entry::{HeadChanged, Outcome}};
+fn table_totals_without_a_named_head_never_answer_a_changed_head() {
+    use proto::{TableStorageTotals, table_storage_totals::{Contents, Tables}, table_storage_totals_entry::{HeadChanged, Outcome}};
 
     let database_id = head_query(1).database_id;
     let cut = Some(proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) });
-    let request = proto::LogicalCensusQuery { database_id, expected_head_version: None };
-    let totals = proto::CensusTotals {
-        live_keys: Some(0), logical_key_bytes: Some(0), logical_value_bytes: Some(0), index_bytes: Some(0),
-    };
-    let census = Outcome::Census(LogicalCensus {
-        head_version: 7, cut: cut.clone(), log_cut: None, register_version: 1, register_digest: vec![4; 32].into(), as_of_micros: 500,
-        contents: Some(Contents::Groups(Groups { groups: vec![], ungrouped: Some(totals) })),
+    let request = proto::TableStorageTotalsQuery { database_id, expected_head_version: None };
+    let totals = Outcome::Totals(TableStorageTotals {
+        head_version: 7, cut: cut.clone(), log_cut: None, as_of_micros: 500, contents: Some(Contents::Tables(Tables { tables: vec![] })),
     });
-    assert!(directory::logical_census_reply(&request, &census).is_ok());
+    assert!(directory::table_totals_reply(&request, &totals).is_ok());
 
-    let changed = Outcome::HeadChanged(HeadChanged {
-        current_head_version: 7, current_cut: cut, current_log_cut: None, held: None, register_version: 1, register_digest: vec![4; 32].into(),
-    });
-    assert!(directory::logical_census_reply(&request, &changed).is_err());
+    let changed = Outcome::HeadChanged(HeadChanged { current_head_version: 7, current_cut: cut, current_log_cut: None, held: None });
+    assert!(directory::table_totals_reply(&request, &changed).is_err());
 }
 
 #[test]
-fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
-    use crate::protocol::decode::data::{CensusBatch, DecodedCensusRequest};
+fn table_totals_refuse_empty_oversized_or_duplicate_batches() {
+    use crate::protocol::decode::data::{TotalsBatch, DecodedTotalsRequest};
 
-    let decode = |request: &proto::LogicalCensusRequest| CensusBatch::try_from(request).and_then(DecodedCensusRequest::try_from);
+    let decode = |request: &proto::TableStorageTotalsRequest| TotalsBatch::try_from(request).and_then(DecodedTotalsRequest::try_from);
 
-    let mut legacy = vec![0x0a, 16];
-    legacy.extend([4; 16]);
-    legacy.extend([0x10, 1]);
-    let retired = proto::LogicalCensusRequest::decode(legacy.as_slice()).unwrap();
-    assert!(decode(&retired).is_err());
-    let mut batch = proto::LogicalCensusRequest { databases: (1u128..=1024).map(|id| proto::LogicalCensusQuery {
+    assert!(decode(&proto::TableStorageTotalsRequest::default()).is_err());
+    let mut batch = proto::TableStorageTotalsRequest { databases: (1u128..=1024).map(|id| proto::TableStorageTotalsQuery {
         database_id: id.to_be_bytes().to_vec().into(), expected_head_version: Some(1),
     }).collect() };
-    let DecodedCensusRequest(decoded) = decode(&batch).unwrap();
+    let DecodedTotalsRequest(decoded) = decode(&batch).unwrap();
     assert_eq!(decoded.len(), 1024);
     assert_eq!(decoded[0].database, DatabaseId(1u128.to_be_bytes()));
     assert_eq!(decoded[1023].database, DatabaseId(1024u128.to_be_bytes()));
     assert_eq!(decoded[0].expected_head_version.map(std::num::NonZeroU64::get), Some(1));
-    batch.databases.push(proto::LogicalCensusQuery {
+    batch.databases.push(proto::TableStorageTotalsQuery {
         database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: Some(1),
     });
     assert!(decode(&batch).is_err());
@@ -3835,7 +3753,7 @@ fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
     assert!(directory::sealed_change_page(&page(103, None), range, &interests).is_err(), "the seal names log positions only");
 
     let read = |position, frame: Option<proto::FrameEvidence>| proto::ReadPage {
-        cut: Some(cut(position)), complete: true, register_version: 1, register_digest: Bytes::from_static(&[1; 32]),
+        cut: Some(cut(position)), complete: true,
         evidence: Some(proto::ReadCutEvidence {
             anchor: Some(Anchor::Record(Record { frame_digest: Bytes::from_static(&[3; 32]) })),
             sealed: Some(sealed.clone()), frame, ..Default::default()
@@ -4399,13 +4317,10 @@ fn a_write_of_a_fence_has_no_form_on_the_wire() {
 
 #[test]
 fn adapter_read_page_validates_clock_bounds_evidence() {
-    let (register_version, register_digest) = ungrouped_register();
     let valid_bounds = rtdb_value::lapse::ClockBounds::new(500_000, 10_000_000, 3_000).unwrap();
     let page = proto::ReadPage {
         cut: Some(cut(1)),
         complete: true,
-        register_version,
-        register_digest,
         clock_bounds: Some(rtdb_adapter_api::evidence::clock_bounds::encode_unsealed(valid_bounds).unwrap()),
         ..Default::default()
     };

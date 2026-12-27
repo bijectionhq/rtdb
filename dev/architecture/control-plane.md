@@ -1139,7 +1139,7 @@ The two are never compared with each other, and a version is never searched for 
 | --- | --- |
 | `SuspensionReceipt.fence_cut`, `ResumptionReceipt.resumed_cut`, `ResumeRequest.expected_head`, `RestoreRequest.fence_cut`, `Suspended.fence_cut`, `fence_version` in `DropStatement.Family` and in `FrozenFenceMember` | version |
 | `RestoreRequest.to`, `RestoreDone`, `Undone`, every `cap`, `RestorableFloor`, `RaisedFloor`, `RetainedFloor`, the parent's cut of a fork, the source of a split, a subscription, row changes, reads, fences, erases, pins, `LogRegressed`, `CursorExpired`, `Rescope.surviving_prefix`, `RecoveryCertifiedHead.cut` | version |
-| `LogicalCensus.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
+| `TableStorageTotals.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
 | `HeadMoved.head`, `SealTerminal.expected_head`, `TerminalSealed.final` | version |
 | `HeadEvidence.cut`, `PoolWatchHead.cut`, `PoolWatchChange.committed`, `PoolWatchDatabaseCursor.committed`, `LastRestoreEvidence.marker`, `SealsAfterRequest.through`, `RetainedFootprint.cut`, `CutRetired` of a retired head | log position |
 | `ParkedHead.through`, `GenesisStart.position`, `RestoredRecordOpening.marker_position`, `Incarnation.restored_at`, `Retirement.marker`, `WriterContinuation.restored_at`, `covered_position`, the position in a signed end of a database, `RestoreCutEvidence.source_through` | log position |

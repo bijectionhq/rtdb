@@ -1039,9 +1039,8 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 }
 
 #[tokio::test]
-async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
-    use rtdb_value::census::{CensusGroup, CensusRegister};
-    use rtdb_value::{scope::{ScopeGrant, ScopeTagColumn}, place::Selector};
+async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
+    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -1052,11 +1051,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let db = Db(Uuid::from_u128(24));
     register_database(&registers, "orders", db).await;
     let private = TableName::new("app", "private_rows").unwrap();
-    let group = |name: &str, table: TableName| CensusGroup {
-        name: name.into(), table: table.table_ref(), selector: Selector::Family(PLACE.to_vec()),
-    };
-    let census = CensusRegister::new(1, vec![group("private", private.clone()), group("public", table())]).unwrap();
-    cell.logs().bear(db.0, &fixtures::lineage::empty_birth(census)).await.unwrap();
+    cell.create(db.0).await;
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let adapter::Mutation::Define(mut def) = define() else { unreachable!() };
@@ -1090,15 +1085,15 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let absent = Bytes::copy_from_slice(Uuid::from_u128(999).as_bytes());
     let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
-    let reply = client.logical_census(directory_request("reader", proto::LogicalCensusRequest {
-        databases: [id.clone(), absent].into_iter().map(|database_id| proto::LogicalCensusQuery {
+    let reply = client.table_storage_totals(directory_request("reader", proto::TableStorageTotalsRequest {
+        databases: [id.clone(), absent].into_iter().map(|database_id| proto::TableStorageTotalsQuery {
             database_id, expected_head_version: Some(current),
         }).collect(),
     })).await.unwrap().into_inner();
-    let Some(proto::logical_census_reply::Outcome::Read(censuses)) = reply.outcome else { panic!("{reply:?}") };
-    assert_eq!(censuses.databases.len(), 2);
-    for entry in censuses.databases {
-        assert_eq!(entry.outcome, Some(proto::logical_census_entry::Outcome::Refusal(expected.clone())));
+    let Some(proto::table_storage_totals_reply::Outcome::Read(entries)) = reply.outcome else { panic!("{reply:?}") };
+    assert_eq!(entries.databases.len(), 2);
+    for entry in entries.databases {
+        assert_eq!(entry.outcome, Some(proto::table_storage_totals_entry::Outcome::Refusal(expected.clone())));
     }
     let reply = client.retained_footprint(directory_request("reader", proto::RetainedFootprintRequest {
         databases: vec![proto::HeadQuery { database_id: id.clone(), incarnation_name: None }],
@@ -1114,22 +1109,22 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
 
     // The right is judged before the id: only a caller that has it learns that an id is malformed.
     let malformed = Bytes::from_static(b"fifteen bytes..");
-    let census = || proto::LogicalCensusRequest {
-        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: Some(0) }],
+    let totals = || proto::TableStorageTotalsRequest {
+        databases: vec![proto::TableStorageTotalsQuery { database_id: malformed.clone(), expected_head_version: Some(0) }],
     };
     let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
     let restorable = || proto::RestorableFloorsRequest { database_id: malformed.clone() };
-    let reply = client.logical_census(directory_request("reader", census())).await.unwrap().into_inner();
-    let Some(proto::logical_census_reply::Outcome::Read(censuses)) = reply.outcome else { panic!("{reply:?}") };
-    assert_eq!(censuses.databases, [proto::LogicalCensusEntry {
-        database_id: malformed.clone(), outcome: Some(proto::logical_census_entry::Outcome::Refusal(expected.clone())),
+    let reply = client.table_storage_totals(directory_request("reader", totals())).await.unwrap().into_inner();
+    let Some(proto::table_storage_totals_reply::Outcome::Read(entries)) = reply.outcome else { panic!("{reply:?}") };
+    assert_eq!(entries.databases, [proto::TableStorageTotalsEntry {
+        database_id: malformed.clone(), outcome: Some(proto::table_storage_totals_entry::Outcome::Refusal(expected.clone())),
     }]);
     let reply = client.retained_floor(directory_request("reader", retained())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
     let reply = client.restorable_floors(directory_request("reader", restorable())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected)));
     for refused in [
-        client.logical_census(directory_request("footprints", census())).await.unwrap_err(),
+        client.table_storage_totals(directory_request("footprints", totals())).await.unwrap_err(),
         client.retained_floor(directory_request("footprints", retained())).await.unwrap_err(),
         client.restorable_floors(directory_request("footprints", restorable())).await.unwrap_err(),
     ] {

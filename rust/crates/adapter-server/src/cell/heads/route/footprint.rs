@@ -2,7 +2,7 @@ use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::{AnswerRelease, ConfiguredFootprint};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
-    Census, CensusAt, CensusContents, CensusCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
+    StorageTotals, TotalsAt, TotalsContents, TotalsCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
 use rtdb_database::serving::AttachmentAccess;
 use std::num::NonZeroU64;
@@ -197,51 +197,49 @@ impl BoundHeads {
         Ok((retained, release))
     }
 
-    pub(super) async fn censuses(&self, queries: Vec<CensusQuery>) -> UnaryAnswer<Vec<proto::LogicalCensusEntry>> {
-        use proto::logical_census_entry::Outcome;
+    pub(super) async fn storage_totals(&self, queries: Vec<TotalsQuery>) -> UnaryAnswer<Vec<proto::TableStorageTotalsEntry>> {
+        use proto::table_storage_totals_entry::Outcome;
 
         let grant = &self.footprint_grant();
         let entries = stream::iter(queries).map(|query| async move {
             let database_id = Bytes::copy_from_slice(&query.database.0);
-            let answer = self.census(query, &database_id, grant).await;
-            let entry = |outcome| proto::LogicalCensusEntry { database_id, outcome: Some(outcome) };
+            let answer = self.storage_totals_of(query, &database_id, grant).await;
+            let entry = |outcome| proto::TableStorageTotalsEntry { database_id, outcome: Some(outcome) };
             match answer {
                 Ok((outcome, release)) => {
                     let (outcome, closure) = outcome.split();
                     UnaryAnswer::cleared(closure.over(entry(outcome)), release)
                 }
-                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::LogicalCensus, within_ceiling(&self.principal, reason), true)))),
+                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::TableStorageTotals, within_ceiling(&self.principal, reason), true)))),
             }
         }).buffered(IN_FLIGHT).collect().await;
         UnaryAnswer::batch(entries)
     }
 
-    async fn census(
-        &self, query: CensusQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
-    ) -> Reply<(Cleared<proto::logical_census_entry::Outcome>, AnswerRelease)> {
-        use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
+    async fn storage_totals_of(
+        &self, query: TotalsQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
+    ) -> Reply<(Cleared<proto::table_storage_totals_entry::Outcome>, AnswerRelease)> {
+        use proto::{SuspensionIdentity, table_storage_totals_entry::{HeadChanged, Outcome}};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
         let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant, self.footprint_reach(grant)).await?;
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
         let expected = query.expected_head_version.map(NonZeroU64::get);
-        let result = node.access.logical_census(pool, *database, expected, node.footprint_inventory.as_ref()).await;
+        let result = node.access.table_storage_totals(pool, *database, expected, node.footprint_inventory.as_ref()).await;
         let release = grant.release(self.renewed().await?, &binding)?;
-        let cut_message = |cut: CensusCut| proto::Cut {
+        let cut_message = |cut: TotalsCut| proto::Cut {
             database_id: database_id.clone(), position: Some(cut.version.0), time_micros: cut.time_micros,
         };
-        let log_cut = |cut: CensusCut| cut.log_position.map(|position| proto::LogCut {
+        let log_cut = |cut: TotalsCut| cut.log_position.map(|position| proto::LogCut {
             database_id: database_id.clone(), log_position: Some(position.0), time_micros: cut.time_micros,
         });
-        let (census, closure) = result.map_err(|error| refusal(&error))?.split();
-        let outcome = match census {
-            Census::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
+        let (totals, closure) = result.map_err(|error| refusal(&error))?.split();
+        let outcome = match totals {
+            StorageTotals::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
                 current_head_version: current.version,
                 current_cut: Some(cut_message(current.cut)),
                 current_log_cut: log_cut(current.cut),
-                register_version: current.register.version(),
-                register_digest: current.register.digest().to_vec().into(),
                 held: current.held.map(|held| SuspensionIdentity {
                     retry_key: held.retry_key.into(),
                     scope: Some(proto::ServingScope {
@@ -253,15 +251,13 @@ impl BoundHeads {
                     }),
                 }),
             }),
-            Census::At(CensusAt { version, cut, register, as_of, contents }) => {
-                Outcome::Census(proto::LogicalCensus {
+            StorageTotals::At(TotalsAt { version, cut, as_of, contents }) => {
+                Outcome::Totals(proto::TableStorageTotals {
                     head_version: version,
                     cut: Some(cut_message(cut)),
                     log_cut: log_cut(cut),
-                    register_version: register.version(),
-                    register_digest: register.digest().to_vec().into(),
                     as_of_micros: as_of.0,
-                    contents: Some(census_contents(contents)),
+                    contents: Some(totals_contents(contents)),
                 })
             }
         };
@@ -283,26 +279,20 @@ fn told_bound(bytes: FootprintBound) -> (Bound, BoundReason) {
     }
 }
 
-fn census_contents(contents: CensusContents) -> proto::logical_census::Contents {
-    use proto::logical_census::{Contents, Group, Groups};
+fn totals_contents(contents: TotalsContents) -> proto::table_storage_totals::Contents {
+    use proto::table_storage_totals::{Contents, Tables};
 
     match contents {
-        CensusContents::WriterQuarantined => Contents::Unknown(proto::CensusUnknown::WriterQuarantined.into()),
-        CensusContents::Exact(aggregate) => Contents::Groups(Groups {
-            groups: aggregate.groups().map(|(name, totals)| Group {
-                name: name.to_owned(), totals: Some(census_totals(totals)),
+        TotalsContents::WriterQuarantined => Contents::Unknown(proto::TotalsUnknown::WriterQuarantined.into()),
+        TotalsContents::Exact(tables) => Contents::Tables(Tables {
+            tables: tables.into_iter().map(|(table, totals)| proto::TableTotals {
+                table: Some(proto::Table { schema: table.schema.to_string(), name: table.table.to_string() }),
+                live_rows: Some(totals.live_keys),
+                key_bytes: Some(totals.logical_key_bytes),
+                value_bytes: Some(totals.logical_value_bytes),
+                index_bytes: Some(totals.index_bytes),
             }).collect(),
-            ungrouped: Some(census_totals(aggregate.ungrouped())),
         }),
-    }
-}
-
-fn census_totals(totals: rtdb_cell::head_access::Totals) -> proto::CensusTotals {
-    proto::CensusTotals {
-        live_keys: Some(totals.live_keys),
-        logical_key_bytes: Some(totals.logical_key_bytes),
-        logical_value_bytes: Some(totals.logical_value_bytes),
-        index_bytes: Some(totals.index_bytes),
     }
 }
 

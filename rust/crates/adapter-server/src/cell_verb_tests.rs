@@ -9,7 +9,7 @@ use crate::cell::heads::route::{refused, test_fixtures::{
     Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_query, footprint_reader,
     query, reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 }};
-use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{CensusQuery, DecodedSealedChanges}}, proto::{self, Empty, refusal::Reason}};
+use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{TotalsQuery, DecodedSealedChanges}}, proto::{self, Empty, refusal::Reason}};
 use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
@@ -125,34 +125,31 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::InvalidRequest(_)), .. }))));
     assert!(matches!(answer[2].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     let current = fixture.log.head(&rtdb_log::log_address::log_ref(&address(allowed))).await.unwrap().unwrap().version.0;
-    let lookup = |db, expected_head_version| CensusQuery {
+    let lookup = |db, expected_head_version| TotalsQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_head_version),
     };
-    let (entries, release) = bound.logical_census(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
+    let (entries, release) = bound.table_storage_totals(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
     assert_eq!(release.unwrap().windows().len(), 2);
-    use proto::logical_census_entry::Outcome as CensusOutcome;
+    use proto::table_storage_totals_entry::Outcome as TotalsOutcome;
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].database_id, query(allowed).database_id);
     assert_eq!(entries[1].database_id, query(denied).database_id);
-    let Some(CensusOutcome::Census(census)) = entries[0].outcome.as_ref() else {
-        panic!("expected census outcome: {:?}", entries[0].outcome);
+    let Some(TotalsOutcome::Totals(totals)) = entries[0].outcome.as_ref() else {
+        panic!("expected totals: {:?}", entries[0].outcome);
     };
-    assert_eq!(census.head_version, current);
-    assert_eq!(census.register_version, 1);
-    assert_eq!(census.register_digest.len(), 32);
-    assert!(census.as_of_micros >= 0, "LogicalCensus carries keeper-witnessed as_of_micros");
-    let Some(proto::logical_census::Contents::Groups(groups)) = census.contents.as_ref() else {
-        panic!("expected exact census groups: {:?}", census.contents);
+    assert_eq!(totals.head_version, current);
+    assert!(totals.as_of_micros >= 0, "TableStorageTotals carries keeper-witnessed as_of_micros");
+    let Some(proto::table_storage_totals::Contents::Tables(tables)) = totals.contents.as_ref() else {
+        panic!("expected exact totals: {:?}", totals.contents);
     };
-    assert_eq!(groups.ungrouped.as_ref().unwrap().live_keys, Some(0));
-    assert!(matches!(entries[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(tables.tables.is_empty(), "no table has a live row");
+    assert!(matches!(entries[1].outcome.as_ref(), Some(TotalsOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
 
-    let (entries, release) = bound.logical_census(vec![lookup(allowed, current + 1)]).await.into_parts();
+    let (entries, release) = bound.table_storage_totals(vec![lookup(allowed, current + 1)]).await.into_parts();
     assert_eq!(release.unwrap().windows().len(), 2);
-    assert!(matches!(entries[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
+    assert!(matches!(entries[0].outcome.as_ref(), Some(TotalsOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
-            && changed.register_version == 1 && changed.register_digest.len() == 32
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: Some(0), time_micros: None })));
     let read_only = Leaf { rights: RightSet::only(Right::Read), ..leaf };
     let signed = Signed::sign(&read_only, key.signer().as_ref()).unwrap();
@@ -168,9 +165,9 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), crate::protocol::RefusalEffect::NotApplied);
     for denied_principal in [beside, empty_labels] {
         let denied = route.bind(denied_principal, None);
-        let (census, release) = denied.logical_census(vec![lookup(allowed, current)]).await.into_parts();
+        let (totals, release) = denied.table_storage_totals(vec![lookup(allowed, current)]).await.into_parts();
         assert!(release.is_none());
-        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(not_applied.clone())));
+        assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(not_applied.clone())));
         let (footprint, release) = denied.retained_footprint(vec![footprint_query(allowed)]).await.into_parts();
         assert!(release.is_none());
         assert_eq!(footprint[0].outcome, Some(Outcome::Refusal(not_applied.clone())));

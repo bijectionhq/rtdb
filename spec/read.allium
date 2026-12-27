@@ -586,8 +586,6 @@ value CapturedRead {
     -- The durable basis still resolves declarations, and a supplied system-time cap still restricts visibility.
     basis: Basis
     statement_instant_micros: Integer
-    census_register_version: Integer
-    census_register_digest: Bytes
     tracked: Boolean
     claim: QueryClaim?
 }
@@ -2418,7 +2416,7 @@ entity FollowedRead {
     -- Every database watch event and every pool feed page carries its own release from observation through queuing to delivery, including each fragment of a split page.
     -- A lapsed queued release ends the stream before the answer enters it.
     -- Subscription acknowledgements, plain refusals, public grant roots and pool capacity carry no database answer.
-    -- RetainedFloor, RestorableFloors, RetainedFootprint and LogicalCensus consume a whole-database ReadFootprint release minted after each observation.
+    -- RetainedFloor, RestorableFloors, RetainedFootprint and TableStorageTotals consume a whole-database ReadFootprint release minted after each observation.
     -- A capability requires a current Permit on the exact birth in its pool, and a configured principal requires its current whole grant on the bound name.
     -- A batch joins every answered entry's release, including unknown bounds and changed heads, and preserves refusal entries without giving them a release.
     -- A refusal-only batch carries no answer and spends no release.
@@ -2604,7 +2602,7 @@ rule CaptureReadAtCut {
     -- So a scoped position that a restore undid is refused, and no later batch takes its number.
     -- Capturing a read refuses any cut strictly inside (cap, marker) of an in-place restore with Undone{marker, cap},
     -- requires the cut at or above restorable_floor and covered by the retained log, and attaches QueryClaim when tracked.
-    when: ReadCaptured(session, target_cut, statement_instant, tracked, footprint, key_gen, census_ver, census_digest)
+    when: ReadCaptured(session, target_cut, statement_instant, tracked, footprint, key_gen)
     requires: target_cut.value >= session.snapshot.restorable_floor.value
         and session.snapshot.complete_shards
         and session.shard_epoch_current
@@ -2618,8 +2616,6 @@ rule CaptureReadAtCut {
         session.current_read = CapturedRead {
             basis: b,
             statement_instant_micros: statement_instant,
-            census_register_version: census_ver,
-            census_register_digest: census_digest,
             tracked: tracked,
             claim: if tracked then QueryClaim {
                 basis: b,
@@ -2842,7 +2838,7 @@ surface ReadSurface {
     context session: ReadSession
 
     guarantee CapturedRead {
-        -- Every successful read reports one immutable Basis ordering cuts within the database and carrying CensusRegister version and digest.
+        -- Every successful read reports one immutable Basis ordering cuts within the database.
         session.current_read != null implies session.current_read.basis.version.value >= session.snapshot.restorable_floor.value
     }
 

@@ -718,8 +718,6 @@ pub async fn typed_read_page(
         complete: pages_step::whole_read(read.scan.is_some(), read.answers.iter().any(answers_section_rows)),
         evidence,
         work: read.work.iter().map(query_work).collect(),
-        register_version: read.register.version(),
-        register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
         definitions,
         speculative: None,
         edep_evidence,

@@ -246,14 +246,6 @@ theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged :
   | false => rfl
   | true => exact False.elim (complete h candidate)
 
-/-- Only a live row in the current root can release the name. -/
-def NameRetained (sighting : Option Bool) : Prop :=
-  sighting ≠ some true
-
-/-- In a group of several places only a unique matching prefix identifies the row's place. -/
-def IdentifiesPlace (alone unique same : Bool) : Prop :=
-  alone = true ∨ (unique = true ∧ same = true)
-
 /-- A missing ledger or an undecodable key gives no exclusion. -/
 def AsksLiveEnd (taken : Option Bool) : Prop :=
   taken ≠ some false
@@ -264,16 +256,6 @@ theorem a_skipped_live_end_was_excluded {taken : Option Bool} (skipped : ¬ Asks
   · exact excluded
   · exact False.elim (skipped excluded)
 
-theorem ambiguous_places_keep_the_name {unique same : Bool}
-    (ambiguous : unique = false)
-    (sighting : Option Bool)
-    (identified : sighting = some true → IdentifiesPlace false unique same) :
-    NameRetained sighting := by
-  intro live
-  have h := identified live
-  simp [IdentifiesPlace, ambiguous] at h
-
-#print axioms ambiguous_places_keep_the_name
 #print axioms a_skipped_live_end_was_excluded
 
 /-- A missing image or unresolved erase supplies no turn reading. -/

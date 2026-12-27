@@ -1,4 +1,4 @@
-//! Which head a census is of, what time it is read at, and what a moved head makes of a read.
+//! Which head the totals are of, what time it is read at, and what a moved head makes of a read.
 //!
 //! `verification/verus/w18_c06_steps` mounts this file.
 

@@ -28,13 +28,12 @@ pub(super) fn names_erasures(erasures: usize) -> bool {
 
 /// One answer per query and either one work receipt per answer or no receipts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (answers == queries && version > 0 && digest == 32
-        && (if report { work == answers } else { work == 0 })),
+    ensures out <==> (answers == queries && (if report { work == answers } else { work == 0 })),
 ))]
 pub(super) fn page_is_whole(
-    queries: usize, answers: usize, version: u32, digest: usize, report: bool, work: usize,
+    queries: usize, answers: usize, report: bool, work: usize,
 ) -> bool {
-    answers == queries && version != 0 && digest == 32 && work == if report { queries } else { 0 }
+    answers == queries && work == if report { queries } else { 0 }
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -146,12 +145,12 @@ mod tests {
 
     #[test]
     fn a_page_cannot_zip_away_an_answer_or_a_receipt() {
-        assert!(page_is_whole(2, 2, 1, 32, true, 2));
-        assert!(page_is_whole(2, 2, 1, 32, false, 0));
-        assert!(!page_is_whole(2, 1, 1, 32, true, 1));
-        assert!(!page_is_whole(2, 2, 1, 32, true, 1));
-        assert!(!page_is_whole(2, 2, 1, 32, false, 1));
-        assert!(!page_is_whole(0, 0, 0, 32, false, 0));
+        assert!(page_is_whole(2, 2, true, 2));
+        assert!(page_is_whole(2, 2, false, 0));
+        assert!(!page_is_whole(2, 1, true, 1));
+        assert!(!page_is_whole(2, 2, true, 1));
+        assert!(!page_is_whole(2, 2, false, 1));
+        assert!(page_is_whole(0, 0, false, 0));
     }
 
     #[test]

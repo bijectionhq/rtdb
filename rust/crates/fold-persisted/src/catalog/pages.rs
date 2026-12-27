@@ -111,7 +111,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 pub use super::readback::LEAF_PAGE_SEQ;
 #[cfg(test)]
 use super::readback::TOP_PAGE_SEQ;
-const PAGE_FORMAT: u32 = 36;
+const PAGE_FORMAT: u32 = 37;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 

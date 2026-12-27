@@ -127,7 +127,6 @@ pub enum Request {
     /// Keep `name`'s superseded versions for `window_secs` of system time: at least one hour and at most the pool's
     /// `HistoryPolicy::max_window`. Widening applies only going forward: history the old window already let go stays gone.
     SetHistoryWindow { name: String, window_secs: u64 },
-    EditCensusRegister { name: String, declaration: rtdb_value::census::CensusRegister },
     /// `name`'s readable floor and restorable range. A parked database wakes to answer.
     RestorePoints { name: String },
     /// Read the current database bound by a name without waking it.
@@ -180,7 +179,7 @@ impl Request {
             | Self::ReadPoolKek { .. } => Effect::Observes,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
-            | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
+            | Self::SetHistoryWindow { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::SettleMember { .. }
             | Self::RotatePoolKek { .. } => Effect::Decides,
             Self::Extension(_) => Effect::Unknown,

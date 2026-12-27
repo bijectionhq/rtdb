@@ -1,12 +1,11 @@
 //! The live rows a database head counts (Pass B §3.4, TB-37): the census fold over the rows its index holds, owned by
-//! the [`crate::history::IndexHead`] so that the host census register derives its tallies from the entry's index fold.
+//! the [`crate::history::IndexHead`], since an entry changes them with the rows of its index.
 //! Its snapshot is the summary alone: the rows themselves live in the persisted census pages, which the fold driver
 //! reads back and installs.
 
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_value::census::CensusRegister;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
@@ -21,9 +20,9 @@ mod live_step;
 pub struct LiveRows(Arc<CensusFold>);
 
 impl Default for LiveRows {
-    /// The live rows of a database that holds none, counted under the ungrouped declaration in force from genesis.
+    /// The live rows of a database that holds none, at genesis.
     fn default() -> Self {
-        let aggregate = Aggregate::empty(CensusRegister::ungrouped());
+        let aggregate = Aggregate::default();
         let (time, moment_time, aggregate) = live_step::genesis(aggregate);
         Self::new(CensusFold::from(CensusSummary {
             time: Timestamp(time), moment_time: Timestamp(moment_time), aggregate,
@@ -88,10 +87,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn genesis_matches_an_empty_ungrouped_fold() {
-        assert_eq!(LiveRows::default(), LiveRows::new(CensusFold::empty(CensusRegister::ungrouped())));
+    fn genesis_matches_an_empty_fold() {
+        assert_eq!(LiveRows::default(), LiveRows::new(CensusFold::empty()));
     }
-
 
     #[test]
     fn both_live_clocks_survive_and_each_summary_field_is_required() {

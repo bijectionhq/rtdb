@@ -1,5 +1,5 @@
 //! The checks of the directory verbs: heads, seals after a cut, restore chains, the pool feed's position, poll and head
-//! replay, sealed changes, pending row dues, the retained footprint and the logical census, and their answers.
+//! replay, sealed changes, pending row dues, the retained footprint and the table totals, and their answers.
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
@@ -20,7 +20,7 @@ use rtdb_value::counter::follows;
 use rtdb_wire::told::cut::Named;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod census_step;
+mod totals_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod directory_step;
 use directory_step::{Anchor, Anchoring, PagePlace};
@@ -274,79 +274,78 @@ pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::Restor
         .map(|_| ()).map_err(|_| internal("invalid adapter restorable floors"))
 }
 
-pub(crate) fn logical_census_batch_reply(
-    request: &proto::LogicalCensusRequest, entries: &[proto::LogicalCensusEntry],
+pub(crate) fn table_totals_batch_reply(
+    request: &proto::TableStorageTotalsRequest, entries: &[proto::TableStorageTotalsEntry],
 ) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter logical census batch");
+    let invalid = || internal("invalid adapter table totals batch");
     if entries.len() != request.databases.len() { return Err(invalid()); }
     for (query, entry) in request.databases.iter().zip(entries) {
-        let outcome = census_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref()).ok_or_else(invalid)?;
-        logical_census_reply(query, outcome)?;
+        let outcome = totals_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref()).ok_or_else(invalid)?;
+        table_totals_reply(query, outcome)?;
     }
     Ok(())
 }
 
-fn require_census(valid: bool) -> Result<(), Status> {
-    if valid { Ok(()) } else { Err(internal("invalid adapter logical census")) }
+fn require_totals(valid: bool) -> Result<(), Status> {
+    if valid { Ok(()) } else { Err(internal("invalid adapter table totals")) }
 }
 
-fn log_cut_stands(request: &proto::LogicalCensusQuery, cut: Option<&proto::LogCut>) -> bool {
+fn log_cut_stands(request: &proto::TableStorageTotalsQuery, cut: Option<&proto::LogCut>) -> bool {
     cut.is_none_or(|cut| cut.database_id == request.database_id && directory_step::log_cut_told(cut.log_position, cut.time_micros.is_some()))
 }
 
-fn totals_stand(totals: &proto::CensusTotals) -> bool {
-    totals.live_keys.is_some() && totals.logical_key_bytes.is_some()
-        && totals.logical_value_bytes.is_some() && totals.index_bytes.is_some()
+/// Every number of a named table is told.
+fn totals_stand(totals: &proto::TableTotals) -> bool {
+    let told = totals.live_rows.is_some() && totals.key_bytes.is_some() && totals.value_bytes.is_some() && totals.index_bytes.is_some();
+    totals.table.as_ref().is_some_and(|table| totals_step::name_fits(table.schema.len(), told) && totals_step::name_fits(table.name.len(), told))
 }
 
-fn groups_stand(groups: &proto::logical_census::Groups) -> bool {
-    groups.ungrouped.as_ref().is_some_and(totals_stand)
-        && directory_step::groups_fit(groups.groups.len(), rtdb_value::census::MAX_CENSUS_GROUPS)
-        && groups.groups.iter().all(|group| census_step::group_fits(group.name.len(), group.totals.as_ref().is_some_and(totals_stand)))
-        && groups.groups.iter().is_sorted_by(|before, after| census_step::names_advance(before.name.as_bytes(), after.name.as_bytes()))
+/// Whether `before` comes before `after` by schema and then by name.
+fn tables_advance(before: &proto::TableTotals, after: &proto::TableTotals) -> bool {
+    let (Some(before), Some(after)) = (before.table.as_ref(), after.table.as_ref()) else { return false };
+    totals_step::names_advance(before.schema.as_bytes(), after.schema.as_bytes())
+        || before.schema == after.schema && totals_step::names_advance(before.name.as_bytes(), after.name.as_bytes())
 }
 
-/// A census is unknown only behind a quarantined writer.
-fn contents_stand(census: &proto::LogicalCensus) -> bool {
-    use proto::logical_census::Contents;
-    match census.contents.as_ref() {
-        Some(Contents::Unknown(reason)) => *reason == i32::from(proto::CensusUnknown::WriterQuarantined),
-        Some(Contents::Groups(groups)) => groups_stand(groups),
+/// The totals are unknown only behind a quarantined writer.
+fn contents_stand(totals: &proto::TableStorageTotals) -> bool {
+    use proto::table_storage_totals::Contents;
+    match totals.contents.as_ref() {
+        Some(Contents::Unknown(reason)) => *reason == i32::from(proto::TotalsUnknown::WriterQuarantined),
+        Some(Contents::Tables(tables)) => tables.tables.iter().all(totals_stand) && tables.tables.iter().is_sorted_by(|before, after| tables_advance(before, after)),
         None => false,
     }
 }
 
 /// The scope of a held suspension names a writer, and its retry key is one.
-fn suspension_stands(request: &proto::LogicalCensusQuery, held: &proto::SuspensionIdentity) -> Result<(), Status> {
+fn suspension_stands(request: &proto::TableStorageTotalsQuery, held: &proto::SuspensionIdentity) -> Result<(), Status> {
     let scope = serving_scope_reply(held.scope.as_ref(), &request.database_id)?;
-    require_census(census_step::suspension_bound(scope.writer_epoch, retry_key(&held.retry_key).is_ok()))
+    require_totals(totals_step::suspension_bound(scope.writer_epoch, retry_key(&held.retry_key).is_ok()))
 }
 
-fn moved_head(request: &proto::LogicalCensusQuery, changed: &proto::logical_census_entry::HeadChanged) -> Result<(), Status> {
-    require_census(directory_step::head_moved(request.expected_head_version, changed.current_head_version)
-        && directory_step::registered(changed.register_version, changed.register_digest.len()))?;
+fn moved_head(request: &proto::TableStorageTotalsQuery, changed: &proto::table_storage_totals_entry::HeadChanged) -> Result<(), Status> {
+    require_totals(directory_step::head_moved(request.expected_head_version, changed.current_head_version))?;
     outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
-    require_census(changed.current_cut.as_ref().is_some_and(valid_read_cut)
+    require_totals(changed.current_cut.as_ref().is_some_and(valid_read_cut)
         && log_cut_stands(request, changed.current_log_cut.as_ref()))?;
     changed.held.as_ref().map(|held| suspension_stands(request, held)).transpose().map(drop)
 }
 
-fn taken_census(request: &proto::LogicalCensusQuery, census: &proto::LogicalCensus) -> Result<(), Status> {
-    require_census(directory_step::head_stands(request.expected_head_version, census.head_version)
-        && directory_step::registered(census.register_version, census.register_digest.len()))?;
-    outcome_cut(census.cut.as_ref(), &request.database_id)?;
-    require_census(census.cut.as_ref().is_some_and(valid_read_cut) && log_cut_stands(request, census.log_cut.as_ref())
-        && contents_stand(census))
+fn taken_totals(request: &proto::TableStorageTotalsQuery, totals: &proto::TableStorageTotals) -> Result<(), Status> {
+    require_totals(directory_step::head_stands(request.expected_head_version, totals.head_version))?;
+    outcome_cut(totals.cut.as_ref(), &request.database_id)?;
+    require_totals(totals.cut.as_ref().is_some_and(valid_read_cut) && log_cut_stands(request, totals.log_cut.as_ref())
+        && contents_stand(totals))
 }
 
-pub(crate) fn logical_census_reply(
-    request: &proto::LogicalCensusQuery, outcome: &proto::logical_census_entry::Outcome,
+pub(crate) fn table_totals_reply(
+    request: &proto::TableStorageTotalsQuery, outcome: &proto::table_storage_totals_entry::Outcome,
 ) -> Result<(), Status> {
-    use proto::logical_census_entry::Outcome;
+    use proto::table_storage_totals_entry::Outcome;
     match outcome {
         Outcome::HeadChanged(changed) => moved_head(request, changed),
-        Outcome::Census(census) => taken_census(request, census),
-        Outcome::Refusal(refusal) => require_census(refusal_told(refusal) && refusal.recorded_cut.is_none()),
+        Outcome::Totals(totals) => taken_totals(request, totals),
+        Outcome::Refusal(refusal) => require_totals(refusal_told(refusal) && refusal.recorded_cut.is_none()),
     }
 }
 

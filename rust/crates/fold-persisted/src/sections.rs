@@ -25,7 +25,7 @@ pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextWriteEdit, 
 use std::collections::BTreeSet;
 
 use prost::Message;
-use sections_step::{EntryGap, GroupGap, PinGap, TableGap, Together};
+use sections_step::{EntryGap, PinGap, Together};
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::Version,
@@ -37,7 +37,7 @@ use rtdb_value::{
 use crate::{
     proto,
     schemas::{
-        CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
+        CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
         HISTORY_PIN_REQUEST_REFUSED_ID, HISTORY_PIN_REQUEST_REFUSED_NAME,
         HISTORY_PIN_REJECTED_ID, HISTORY_PIN_REJECTED_NAME,
@@ -236,95 +236,6 @@ impl Schema for Punctured {
     fn try_decode(bytes: &[u8]) -> Result<Self> { Self::read_payload(bytes).map_err(unread) }
 }
 
-/// Installs a new census register declaration version.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CensusRegisterEdit {
-    pub previous: u32,
-    pub declaration: rtdb_value::census::CensusRegister,
-}
-
-impl CensusRegisterEdit {
-    pub(crate) fn to_proto(&self) -> proto::CensusRegisterEdit {
-        let proto::CensusDeclaration { version, groups } = declaration_to_proto(&self.declaration);
-        proto::CensusRegisterEdit { previous: Some(self.previous), version, groups }
-    }
-}
-
-/// A census declaration as its protobuf messages carry it.
-pub(crate) fn declaration_to_proto(declaration: &rtdb_value::census::CensusRegister) -> proto::CensusDeclaration {
-    proto::CensusDeclaration {
-        version: Some(declaration.version()),
-        groups: declaration.groups().iter().map(|group| proto::CensusGroup {
-            name: Some(group.name.clone()),
-            schema: Some(group.table.schema.clone()),
-            table: Some(group.table.table.clone()),
-            selector: Some(proto::CensusSelector { kind: Some(match &group.selector {
-                rtdb_value::place::Selector::Places(places) => proto::census_selector::Kind::Places(
-                    proto::census_selector::Places { places: places.iter().cloned().collect() },
-                ),
-                rtdb_value::place::Selector::Family(family) => proto::census_selector::Kind::Family(family.clone()),
-            }) }),
-        }).collect(),
-    }
-}
-
-/// The census declaration a protobuf message carries, refusing any absent field and any declaration
-/// [`rtdb_value::census::CensusRegister::new`] refuses.
-pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> Result<rtdb_value::census::CensusRegister> {
-    let version = declaration.version.ok_or_else(|| invalid("A census declaration requires its version"))?;
-    let groups = declaration.groups.into_iter().map(group_from_proto).collect::<Result<Vec<_>>>()?;
-    rtdb_value::census::CensusRegister::new(version, groups)
-}
-
-fn group_from_proto(group: proto::CensusGroup) -> Result<rtdb_value::census::CensusGroup> {
-    let selector = group.selector.and_then(|selector| selector.kind).map(selector_from_proto);
-    let named = sections_step::table_fields(group.schema, group.table);
-    let (name, (schema, table), selector) =
-        sections_step::group_fields(group.name, named, selector).map_err(group_lacks)?;
-    Ok(rtdb_value::census::CensusGroup { name, table: rtdb_value::id::TableRef::new(schema, table), selector })
-}
-
-fn selector_from_proto(kind: proto::census_selector::Kind) -> rtdb_value::place::Selector {
-    match kind {
-        proto::census_selector::Kind::Places(places) => {
-            rtdb_value::place::Selector::Places(places.places.into_iter().collect())
-        }
-        proto::census_selector::Kind::Family(family) => rtdb_value::place::Selector::Family(family),
-    }
-}
-
-fn group_lacks(gap: GroupGap) -> Anomaly {
-    invalid(match gap {
-        GroupGap::Name => "A census group requires its name",
-        GroupGap::Table(TableGap::Schema) => "A census group requires its schema",
-        GroupGap::Table(TableGap::Table) => "A census group requires its table",
-        GroupGap::Selector => "A census group requires its selector",
-    })
-}
-
-impl Schema for CensusRegisterEdit {
-    const NAME: &'static str = CENSUS_REGISTER_EDIT_NAME;
-    const ID: SchemaId = CENSUS_REGISTER_EDIT_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(self.to_proto().encode_to_vec())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::CensusRegisterEdit::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::CensusRegisterEdit> for CensusRegisterEdit {
-    type Error = Anomaly;
-
-    fn try_from(edit: proto::CensusRegisterEdit) -> Result<Self> {
-        let previous = edit.previous.ok_or_else(|| invalid("A census register edit requires its previous version"))?;
-        let declaration = declaration_from_proto(proto::CensusDeclaration { version: edit.version, groups: edit.groups })?;
-        Ok(Self { previous, declaration })
-    }
-}
-
 /// The persisted census snapshot digest for one shard, written before appending the entry that installs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PersistedCensus {
@@ -490,16 +401,6 @@ mod tests {
         assert!(Punctured::try_decode(&proto::Punctured { issuer: None, erase: Some(4) }.encode_to_vec()).is_err());
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 15]), erase: Some(4) }.encode_to_vec()).is_err());
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 16]), erase: None }.encode_to_vec()).is_err());
-
-        let register = rtdb_value::census::CensusRegister::new(
-            2,
-            vec![rtdb_value::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) }],
-        ).unwrap();
-        let edit = CensusRegisterEdit { previous: 1, declaration: register };
-        assert_eq!(CensusRegisterEdit::try_decode(&edit.encode().unwrap()).unwrap(), edit);
-        assert!(CensusRegisterEdit::try_decode(&proto::CensusRegisterEdit {
-            previous: None, version: Some(2), groups: Vec::new(),
-        }.encode_to_vec()).is_err());
 
         let snapshot = CensusSnapshot {
             entries: vec![PersistedCensus { shard: HOME_OWNER, digest: [13; 32] }],

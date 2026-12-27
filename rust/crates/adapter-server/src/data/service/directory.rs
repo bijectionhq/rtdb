@@ -6,7 +6,7 @@ use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use crate::protocol::{PendingRowDuesResponse, Outcome, decode::data::{
-    CensusBatch, DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedWakeupDebt,
+    TotalsBatch, DecodedTotalsRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedWakeupDebt,
 }};
 use crate::verbs::directory;
 
@@ -44,21 +44,21 @@ impl DataService {
         }).await
     }
 
-    pub(super) async fn logical_census(&self, request: Request<proto::LogicalCensusRequest>) -> Result<Response<proto::LogicalCensusReply>, Status> {
+    pub(super) async fn table_storage_totals(&self, request: Request<proto::TableStorageTotalsRequest>) -> Result<Response<proto::TableStorageTotalsReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.released_directory(Verb::LogicalCensus, request, |heads, body| async move {
-            use proto::logical_census_reply::Outcome;
-            let batch = CensusBatch::try_from(&body)?;
+        self.released_directory(Verb::TableStorageTotals, request, |heads, body| async move {
+            use proto::table_storage_totals_reply::Outcome;
+            let batch = TotalsBatch::try_from(&body)?;
             let answer = match heads.footprint_right() {
                 Ok(()) => {
-                    let DecodedCensusRequest(queries) = DecodedCensusRequest::try_from(batch)?;
-                    heads.logical_census(queries).await
+                    let DecodedTotalsRequest(queries) = DecodedTotalsRequest::try_from(batch)?;
+                    heads.table_storage_totals(queries).await
                 }
                 Err(reason) => UnaryAnswer::refused(batch.refused(&reason)),
             };
-            directory::logical_census_batch_reply(&body, answer.reply())?;
-            Ok(answer.map(|databases| proto::LogicalCensusReply {
-                outcome: Some(Outcome::Read(proto::LogicalCensuses { databases })),
+            directory::table_totals_batch_reply(&body, answer.reply())?;
+            Ok(answer.map(|databases| proto::TableStorageTotalsReply {
+                outcome: Some(Outcome::Read(proto::TableStorageTotalsList { databases })),
             }))
         }).await
     }

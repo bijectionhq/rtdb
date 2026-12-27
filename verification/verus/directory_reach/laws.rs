@@ -6,8 +6,8 @@ verus! {
 
 /// Distinct adjacent names cannot repeat a name across the intervening measurement.
 fn census_names_do_not_repeat(a: &[u8], b: &[u8], c: &[u8]) {
-    let first = crate::census_step::names_advance(a, b);
-    let second = crate::census_step::names_advance(b, c);
+    let first = crate::totals_step::names_advance(a, b);
+    let second = crate::totals_step::names_advance(b, c);
     if first && second {
         proof {
             crate::lex::transitive(a@, b@, c@);
@@ -19,8 +19,8 @@ fn census_names_do_not_repeat(a: &[u8], b: &[u8], c: &[u8]) {
 
 /// A batch slot cannot supply the answer of a different database.
 fn one_census_database(a: &[u8], b: &[u8], answered: &[u8]) {
-    let first = crate::census_step::slot(a, answered, Some(1u8));
-    let second = crate::census_step::slot(b, answered, Some(1u8));
+    let first = crate::totals_step::slot(a, answered, Some(1u8));
+    let second = crate::totals_step::slot(b, answered, Some(1u8));
     assert(first is Some && second is Some ==> a@ == b@);
 }
 

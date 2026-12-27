@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, SegmentRef, TenureEvidence, TenureSigner, Versioned};
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::{census::Aggregate, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
+use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use crate::recovery::{Withdrawn, Won};
 use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
@@ -98,7 +98,6 @@ pub(super) enum WriterControl {
     RestoreCapTime { version: Version, reply: Reply<Option<Timestamp>> },
     SetHistoryWindow { window: Duration, reply: Reply<()> },
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
-    EditCensusRegister { declaration: rtdb_value::census::CensusRegister, reply: Reply<()> },
     ApplyLineageMasks(Reply<bool>),
     FinishErases(Reply<bool>),
     SettleHoldLease(Reply<bool>),
@@ -146,7 +145,7 @@ pub(super) enum WriterControl {
     GiveUpLostRestore { log: DatabaseLog, evidence: logkeeper_contract::LossEvidence, reply: Reply<bool> },
     GiveUpRefusedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<bool> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
-    RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
+    TableTotalsAt { time: Option<Timestamp>, reply: Reply<(TableTotals, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
     RetentionFloor { witnessed: Option<rtdb_value::lapse::WitnessedLower>, reply: Reply<RestorableFloor> },
 }
@@ -551,7 +550,6 @@ impl WriterControl {
     async fn exec_window_and_masks(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::SetHistoryWindow { window, reply } => { let r = db.set_history_window(window).await; finish(db, status, reply, r); }
-            Self::EditCensusRegister { declaration, reply } => { let r = db.edit_census_register(declaration).await; finish(db, status, reply, r); }
             Self::ApplyLineageMasks(reply) => { let r = db.apply_lineage_masks().await; finish(db, status, reply, r); }
             Self::FinishErases(reply) => { let r = db.erasure_work().finish_erases().await; finish(db, status, reply, r); }
             Self::SettleHoldLease(reply) => { let r = db.settle_hold_lease().await; finish(db, status, reply, r); }
@@ -732,7 +730,7 @@ impl WriterControl {
 
     async fn exec_census_and_retention(self, db: &mut WriterCore, status: &Observations) {
         match self {
-            Self::RecordedCensusAt { time, reply } => { let r = db.recorded_census_at(time).await; finish(db, status, reply, r); }
+            Self::TableTotalsAt { time, reply } => { let r = db.table_totals_at(time).await; finish(db, status, reply, r); }
             Self::ConfirmRecordedMasks { recorded, reply } => {
                 let r = db.confirm_recorded_masks(recorded).await;
                 finish(db, status, reply, r);
@@ -1043,11 +1041,6 @@ impl WriterHandle {
         Ok(may_hold)
     }
 
-    /// The census definitions of the applied head. They hold no row.
-    pub async fn applied_census_register(&self) -> Result<rtdb_value::census::CensusRegister> {
-        Ok(self.call_control(WriterControl::AppliedHead).await?.meta.census_register().clone())
-    }
-
     /// The cut predecessor time and census floor of the applied head. They hold no row.
     pub async fn applied_census_floor(&self) -> Result<(Option<Timestamp>, Timestamp)> {
         let head = self.call_control(WriterControl::AppliedHead).await?;
@@ -1323,10 +1316,6 @@ impl WriterHandle {
     /// ([`crate::pipeline::WriterCore::raise_floor`]).
     pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_tx::floor::FloorRaise> {
         self.call_control(|reply| WriterControl::RaiseFloor { requested, reply }).await
-    }
-
-    pub async fn edit_census_register(&self, declaration: rtdb_value::census::CensusRegister) -> Result<()> {
-        self.call_control(|reply| WriterControl::EditCensusRegister { declaration, reply }).await
     }
 
     pub async fn apply_lineage_masks(&self) -> Result<bool> {
@@ -1615,8 +1604,8 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RestoreCold { log, time, expected, reply }).await
     }
 
-    pub async fn recorded_census_at(&self, time: Option<Timestamp>) -> Result<(Aggregate, Timestamp)> {
-        self.call_control(|reply| WriterControl::RecordedCensusAt { time, reply }).await
+    pub async fn table_totals_at(&self, time: Option<Timestamp>) -> Result<(TableTotals, Timestamp)> {
+        self.call_control(|reply| WriterControl::TableTotalsAt { time, reply }).await
     }
 
     /// The evidence that clears an answer read at the recorded head, or `None` where an erase is ahead of its masks.

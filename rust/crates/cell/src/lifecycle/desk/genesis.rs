@@ -8,7 +8,6 @@ use genesis_w34_step::{Name, Need, Progress};
 use std::collections::BTreeSet;
 
 use rtdb_database::attached::TenantAccess;
-use rtdb_value::census::CensusRegister;
 use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, RegisterKey, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::PoolName;
@@ -248,7 +247,6 @@ impl LifecycleDesk {
             db: *database_id,
             window: self.policy.resolve(None)?,
             custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-            census: CensusRegister::ungrouped(),
             access: access.clone(),
             statement: *statement,
             claim: IdClaim::Genesis,

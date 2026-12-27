@@ -1057,7 +1057,6 @@ mod tests {
         use crate::lifecycle::placement::{PlacedAttach, PlacedAttachAudience, PlacedCreate};
         use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass};
         use rtdb_history::lineage::LineagePolicy;
-        use rtdb_value::census::CensusRegister;
         use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 
         let audience = TenantSelectors::provision(
@@ -1074,7 +1073,7 @@ mod tests {
             custody_edep: None, ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             stale_work_bound_micros: Some(2_592_000_000_000),
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
-            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped(), audience: audience.clone(), feed_key: Vec::new(), ceilings: Default::default(),
+            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, audience: audience.clone(), feed_key: Vec::new(), ceilings: Default::default(),
         } };
         let attach = Request::AttachPlaced(PlacedAttach {
             child: database, name: Some(name), reservation: order,

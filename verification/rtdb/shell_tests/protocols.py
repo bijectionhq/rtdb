@@ -65,14 +65,14 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 
-    def test_logical_census_requires_its_query_and_disjoint_names(self):
+    def test_table_totals_require_their_query_and_distinct_names(self):
         self.check_rejected_replacements(
-            "history-evidence-requests", "Each census entry is checked against its own query in a complete batch",
-            "census_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref())",
-            ("census_step::slot(&entry.database_id, &entry.database_id, entry.outcome.as_ref())",))
+            "history-evidence-requests", "Each entry of table totals is checked against its own query in a complete batch",
+            "totals_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref())",
+            ("totals_step::slot(&entry.database_id, &entry.database_id, entry.outcome.as_ref())",))
         self.check_rejected_replacements(
-            "history-evidence-requests", "A census names each of its groups once and in order",
-            "census_step::names_advance(before.name.as_bytes(), after.name.as_bytes())", ("true",))
+            "history-evidence-requests", "The table totals name each table once and in order",
+            "totals_step::names_advance(before.name.as_bytes(), after.name.as_bytes())", ("true",))
 
     def test_typed_query_wire_bindings(self):
         filters = "Typed predicates preserve keyset, logical structure and membership residuals"
@@ -154,15 +154,6 @@ class ProtocolsShellTests(ShellCase):
             (reply, "route::named(pool.len(), pool)", "route::named(1, pool)"),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
-
-    def test_census_register_projection_keeps_the_canonical_declaration(self):
-        law = "The canonical census declaration retains its version, ordered selector groups and tables"
-        for original, mutant in (
-            ("register.groups().iter().map(|group|", "register.groups().iter().rev().map(|group|"),
-            ("selector: Some(place_selector(&group.selector))", "selector: None"),
-            ("version: register.version(), groups", "version: 0, groups"),
-        ):
-            self.check_rejected_replacements("history-evidence-requests", law, original, (mutant,))
 
     def test_fork_replay_child_identity_and_successor(self):
         law = "Only a replay of the exact child can admit a spent or lost result with its original prefix"
@@ -710,8 +701,8 @@ class ProtocolsShellTests(ShellCase):
             ("heads.restorable_floors(&body.database_id).await",),
         )
         self.check_rejected_replacements(
-            shell, "logical census dispatches decoded identities and versions and retains its batch evidence checks",
-            "directory::logical_census_batch_reply(&body, answer.reply())?;",
+            shell, "the table totals dispatch decoded identities and versions and retain their batch evidence checks",
+            "directory::table_totals_batch_reply(&body, answer.reply())?;",
             ("let _ = &body;",),
         )
 

@@ -309,8 +309,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-          "find": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && version_matches && digest_matches && edep_matches\n}",
-          "replace": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && version_matches && digest_matches\n}"
+          "find": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && edep_matches\n}",
+          "replace": "    db_matches && speculative_matches && cut_matches && evidence_matches\n}"
         }
       ],
       "expect": [

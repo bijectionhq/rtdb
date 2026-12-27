@@ -70,13 +70,6 @@
     "theorem": "link_prior_data_spec"
   },
   {
-    "name": "a_colliding_prefix_identifies_a_place",
-    "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "find": "ensures out == (alone || (unique_prefix && matches_prefix))",
-    "replace": "ensures out == (alone || matches_prefix)",
-    "theorem": "link_identifies_place"
-  },
-  {
     "name": "a_taken_end_escapes_review",
     "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "find": "taken matches Some(named) && !named",
@@ -250,13 +243,6 @@
     "find": "if unfinished && missed == 0 { None } else { Some(missed) }",
     "replace": "if unfinished { None } else { Some(missed) }",
     "theorem": "link_shared_findings"
-  },
-  {
-    "name": "an_absent_row_releases_the_name",
-    "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "find": "sighting matches Some(live) && live",
-    "replace": "sighting matches Some(live) && !live",
-    "theorem": "link_retains_name"
   },
   {
     "name": "held_turn_releases_the_writer",

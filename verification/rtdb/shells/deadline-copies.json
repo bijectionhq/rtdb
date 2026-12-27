@@ -46,7 +46,6 @@
       ],
       "require": {
         "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(now\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?let live = match copies \\{\\s*EndedCopies::Cleared => BTreeSet::new\\(\\),\\s*EndedCopies::Named \\{ ends \\} => ends,\\s*EndedCopies::Stored => return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\),\\s*EndedCopies::Wake \\{ enrollment \\} => \\{\\s*return Ok\\(Standing::owed\\(ImagesHeld::Wake \\{ enrollment \\}, due, now\\)\\);\\s*\\}\\s*\\};\\s*let names_ended_row = match &kept \\{\\s*Some\\(\\(_, places\\)\\) => self\\.names_ended_row\\(member, places, &live\\)\\.await\\?,\\s*None => !live\\.is_empty\\(\\),\\s*\\};\\s*if names_ended_row \\{ return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\); \\}",
-        "a member retires its images only once no kept census declaration names an erased row": "if\\s+let\\s+Some\\(\\(_,\\s+places\\)\\)\\s+=\\s+&kept\\s+&&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position,\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+due,\\s+now\\)\\);\\s+\\}",
         "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+images\\.reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+due,\\s+now\\)\\);\\s+\\}",
         "writer need is read at the resolved image version": "let turn = resolved\\(image, &resolutions, &closed\\)\\?\\s*\\.map\\(\\|from\\| image\\.reservation_register\\(\\)\\.holds_turn_from\\(from\\)\\);\\s*Ok\\(retained::needs_writer\\(turn\\)\\)",
         "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);",
@@ -183,16 +182,12 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/erasure/census_names.rs"
+        "rust/crates/erasure/src/passes/erasure/expiry_names.rs"
       ],
       "require": {
-        "a counted row is live only in the present table and under no mask": "let current = !predates_generation\\(\\(self\\.generation\\)\\(table\\),\\s+Some\\(version\\)\\);\\s+census_step::is_unheld\\(current\\.then\\(\\|\\| self\\.masks\\.erases\\(table,\\s+iid,\\s+time,\\s+version,\\s+ordinal\\)\\)\\)",
-        "a place is live only by a row known to be there and under no mask": "identifies_place\\(alone,\\s+told,\\s+iid\\.0\\[\\.\\.4\\]\\s+==\\s+own\\)\\s+\\&\\&\\s+self\\.shown\\(table,\\s+iid,\\s+counted\\)",
-        "the group and the prefix witness belong to this same place": "(?s)let Some\\(\\(bucket, group\\)\\) = groups\\.iter\\(\\)\\.enumerate\\(\\)\\.find\\(\\|\\(_, group\\)\\| census_step::counts_place\\(group\\.table == \\*table, group\\.selector\\.admits\\(place\\)\\)\\)\\s*else \\{ return false \\};\\s*let Selector::Places\\(places\\) = &group\\.selector else \\{ return false \\};.*?let own = prefix\\(place\\);\\s*let alone = census_step::is_one_place\\(places\\.len\\(\\)\\);\\s*let told = census_step::tells_place\\(self\\.tables\\.placement\\(table\\)\\.placed_by_key_place\\(\\)\\.then\\(\\|\\| \\{\\s*places\\.iter\\(\\)\\.filter\\(\\|other\\| other\\.as_slice\\(\\) != place\\)\\.all\\(\\|other\\| prefix\\(other\\) != own\\)\\s*\\}\\)\\);\\s*self\\.census\\.visible_rows_in\\(table_id\\(self\\.keys, table\\), bucket\\)\\.any\\(\\|\\(iid, counted\\)\\| \\{\\s*identifies_place\\(alone, told, iid\\.0\\[\\.\\.4\\] == own\\) && self\\.shown\\(table, iid, counted\\)",
         "live expiry evidence follows the exact key and the end under review": "(?s)let took = \\|key: &\\[u8\\], at: i64\\| erased\\.and_then\\(\\|erased\\| \\{\\s*rtdb_value::place::split_key\\(key\\)\\.map\\(\\|\\(place, id\\)\\| erased\\.names\\(&index, &seek::expires_key\\(place, at, id\\)\\)\\)\\s*\\}\\);\\s*for ends in ends\\.chunks\\(ENTRY_PAGE\\) \\{\\s*if self\\.has_ended_row\\(member, head, &buffers, table, ends, took\\)\\.await\\? \\{ return Ok\\(true\\); \\}.*?if self\\.has_ended_row\\(member, head, &buffers, &table, &ends, \\|_, _\\| Some\\(true\\)\\)\\.await\\? \\{ return Ok\\(true\\); \\}",
         "only a readable end of this row can release the selected expiry entry": "(?s)let keys = ends\\.iter\\(\\)\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\)\\.collect\\(\\);\\s*shown_ends\\(&resident, buffers, &self\\.storage\\.options\\(\\)\\.memory, table, head\\.cut\\(\\), keys\\)\\.await\\?\\s*\\} else \\{\\s*BTreeMap::new\\(\\)\\s*\\};\\s*let named: Vec<_> = ends\\.iter\\(\\)\\.map\\(\\|\\(key, at\\)\\| \\{\\s*let left = shown\\.get\\(key\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(\\|end\\| match end \\{\\s*ShownEnd::At\\(end\\) => Some\\(\\*end\\),\\s*ShownEnd::Never \\| ShownEnd::Unread => None,\\s*\\}\\)\\.collect\\(\\);\\s*named_end\\(\\*at, left, taken\\(key, \\*at\\)\\)\\s*\\}\\)\\.collect\\(\\);\\s*let Some\\(at\\) = holds_erase\\(&named\\) else \\{ return Ok\\(false\\) \\};\\s*let \\(key, _\\) = ends\\.get\\(at\\)\\.ok_or_else\\(\\|\\| corrupt\\([^;]+\\)\\)\\?;\\s*let iid = self\\.storage\\.lineage_keys\\(member\\)\\.await\\?\\.table\\(table\\)\\.of\\(&EntityId::Binary\\(key\\.clone\\(\\)\\)\\);\\s*let unread = [^;]+;\\s*tracing::warn!\\(.*?\\);\\s*Ok\\(true\\)",
-        "the masks are read after the root they are applied to": "let\\s+Some\\(image\\)\\s+=\\s+self\\.storage\\.open_head\\(\\&catalog\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?erase_ledger::mark\\(store,\\s+domain,\\s+self\\.storage\\.masking_marks\\(\\),\\s+\\&chain\\)\\.await\\?;",
-        "a review held by a census declaration says which groups to drop": "group: group\\.clone\\(\\) \\};[\\s\\S]*?\\.then_some\\(images::ImagesHeld::CensusKey\\s+\\{\\s+groups:\\s+named\\s+\\}\\)"
+        "the masks are read after the root they are applied to": "let\\s+Some\\(image\\)\\s+=\\s+self\\.storage\\.open_head\\(\\&catalog\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?erase_ledger::mark\\(store,\\s+domain,\\s+self\\.storage\\.masking_marks\\(\\),\\s+\\&chain\\)\\.await\\?;"
       }
     },
     {
@@ -200,7 +195,7 @@
         "rust/crates/fold-persisted/src/census/register.rs"
       ],
       "require": {
-        "the declaration of a filtered birth leaves below the floor": "self\\.filtered_birth\\.as_mut\\(\\)\\.filter\\(\\|birth\\| birth\\.time < floor\\) \\{\\s*Arc::make_mut\\(birth\\)\\.aggregate = Aggregate::empty\\(CensusRegister::ungrouped\\(\\)\\);"
+        "the totals of a filtered birth leave below the floor": "self\\.filtered_birth\\.as_mut\\(\\)\\.filter\\(\\|birth\\| birth\\.time < floor\\) \\{\\s*Arc::make_mut\\(birth\\)\\.aggregate = Aggregate::default\\(\\);"
       }
     },
     {
@@ -208,7 +203,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "what compacts below a floor forgets declarations too": "let mut next = self\\.compact_expiry_carries\\(floor\\);\\s*next\\.census_mut\\(\\)\\.forget_below\\(floor\\);\\s*next\\.index_mut\\(\\)\\.erasure\\.compact_settlements\\(floor\\);\\s*if let Some\\(series\\) = next\\.instant_series\\(\\)\\.compact_below\\(floor\\)\\? \\{ next\\.index_mut\\(\\)\\.instant_series = series; \\}\\s*Ok\\(next\\)"
+        "what compacts below a floor forgets the totals of a filtered birth too": "let mut next = self\\.compact_expiry_carries\\(floor\\);\\s*next\\.census_mut\\(\\)\\.forget_below\\(floor\\);\\s*next\\.index_mut\\(\\)\\.erasure\\.compact_settlements\\(floor\\);\\s*if let Some\\(series\\) = next\\.instant_series\\(\\)\\.compact_below\\(floor\\)\\? \\{ next\\.index_mut\\(\\)\\.instant_series = series; \\}\\s*Ok\\(next\\)"
       }
     },
     {

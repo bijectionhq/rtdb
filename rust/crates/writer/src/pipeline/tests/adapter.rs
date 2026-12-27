@@ -2126,14 +2126,8 @@ fn recount<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, StructFields<Value>)>) -
     })
 }
 
-/// The census totals of the stored `rows` the census group `group` holds.
-fn recount_group(rows: &[(Vec<u8>, StructFields<Value>)], group: &rtdb_value::census::CensusGroup) -> Totals {
-    let table = adapter_table().table_ref();
-    recount(rows.iter().filter(|(key, _)| group.admits(&table, key)))
-}
-
 /// The place of the test row named `name`: a member of the family its name names up to its first slash, so a family
-/// census group or fork filter entry holds exactly the rows whose names start with the family and a slash.
+/// fork filter entry holds exactly the rows whose names start with the family and a slash.
 fn family_place(name: &[u8]) -> Vec<u8> {
     match name.iter().position(|byte| *byte == b'/') {
         Some(split) => [&name[..split], b"\0".as_slice(), &name[split + 1..]].concat(),
@@ -2154,11 +2148,6 @@ fn delete_in_family(name: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec(), units: Default::default() }
 }
 
-/// The census group `name` of the adapter rows `selector` admits.
-fn adapter_group(name: &str, selector: rtdb_value::place::Selector) -> rtdb_value::census::CensusGroup {
-    rtdb_value::census::CensusGroup { name: name.into(), table: adapter_table().table_ref(), selector }
-}
-
 fn family(bytes: &[u8]) -> rtdb_value::place::Selector { rtdb_value::place::Selector::Family(bytes.to_vec()) }
 
 fn places(places: &[&[u8]]) -> rtdb_value::place::Selector {
@@ -2175,30 +2164,23 @@ fn adapter_filter<const N: usize>(
     }.unwrap()).build().unwrap()
 }
 
-/// The census counts only adapter rows in its groups exactly: its ungrouped totals also hold the typed table's
-/// definition and index entries, which these tests do not recount.
+/// What the census of `database` holds of the adapter table.
+fn counted_rows(database: &WriterCore) -> Totals {
+    let head = database.head();
+    let id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), &adapter_table().table_ref());
+    head.meta.census_aggregate().table(id)
+}
+
 #[tokio::test]
 async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_parking() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_value::census::{CensusGroup, CensusRegister};
-
     let cell = Cell::new();
-    let grouped = adapter_group("rows", family(b"d"));
-    let register = CensusRegister::new(1, vec![grouped.clone()]).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = define_rows(&cell, &mut writer).await;
-    async fn assert_recount(database: &WriterCore, grouped: &CensusGroup) {
-        let rows = stored_rows(database).await;
-        let head = database.head();
-        let census = head.meta.census_aggregate();
-        assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", recount_group(&rows, grouped))]);
-    }
     for (retry, actions) in [
         (1, vec![
             put_in_family(b"d/one", b"first", &[UNIT]), put_in_family(b"d/two", b"second", &[]),
-            put_in_family(b"other", b"ungrouped", &[]),
+            put_in_family(b"other", b"beside", &[]),
         ]),
         (2, vec![put_in_family(b"d/one", b"overwritten", &[UNIT])]),
         (3, vec![delete_in_family(b"d/two")]),
@@ -2207,26 +2189,23 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
         let tx = submission(&cell, &writer, retry, vec![], actions);
         let receipt = submit(&mut writer, epoch, tx).await;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-        assert_recount(&writer, &grouped).await;
+        assert_eq!(counted_rows(&writer), recount(stored_rows(&writer).await.iter()));
     }
-    let head = writer.head();
-    assert_eq!(head.meta.census_aggregate().groups().collect::<Vec<_>>(), vec![("rows", Totals::default())],
-        "every version of d/one carried the erased unit, and d/two was deleted");
-    assert_eq!(adapter_rows(&writer).await, [(b"other".to_vec(), b"ungrouped".to_vec())]);
+    assert_eq!(counted_rows(&writer).live_keys, 1, "every version of d/one carried the erased unit, and d/two was deleted");
+    assert_eq!(adapter_rows(&writer).await, [(b"other".to_vec(), b"beside".to_vec())]);
+    let totals = writer.table_totals_at(None).await.unwrap().0;
+    assert_eq!(totals.get(&adapter_table().table_ref()), Some(&counted_rows(&writer)));
     writer.flush_writer().park().await.unwrap();
-    assert_recount(&cell.reader(DATABASE).await, &grouped).await;
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(counted_rows(&reader), recount(stored_rows(&reader).await.iter()));
+    assert_eq!(reader.table_totals_at(None).await.unwrap().0, totals);
 }
 
 /// history.allium: a commit that drops a table and defines it again leaves no row of the earlier table in the census. (Unrun.)
 #[tokio::test]
 async fn a_table_dropped_and_defined_again_in_one_commit_starts_with_an_empty_census() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_value::census::CensusRegister;
-
     let cell = Cell::new();
-    let register = CensusRegister::new(1, vec![adapter_group("rows", family(b"d"))]).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = define_rows(&cell, &mut writer).await;
     for (retry, ops, live) in [
@@ -2236,9 +2215,7 @@ async fn a_table_dropped_and_defined_again_in_one_commit_starts_with_an_empty_ce
     ] {
         let tx = submission(&cell, &writer, retry, vec![], ops);
         assert!(matches!(submit(&mut writer, epoch, tx).await.adapter, Some(Evidence::Applied { .. })));
-        let head = writer.head();
-        let (_, totals) = head.meta.census_aggregate().groups().next().unwrap();
-        assert_eq!(totals.live_keys, live, "after submission {retry}");
+        assert_eq!(counted_rows(&writer).live_keys, live, "after submission {retry}");
     }
 }
 
@@ -2259,7 +2236,7 @@ async fn a_log_whose_mask_signs_the_census_of_an_earlier_build_opens_and_counts_
 
     let table = adapter_table().table_ref();
     let counted = |head: &rtdb_fold_persisted::head::HeadState| {
-        head.meta.census_fold().visible_rows_in(table_id(head.snapshot().lineage_keys(), &table), 0).count()
+        head.meta.census_aggregate().table(table_id(head.snapshot().lineage_keys(), &table)).live_keys
     };
     let before = child.head();
     let earlier = counted(&before);
@@ -2328,18 +2305,14 @@ async fn a_bounded_add_changes_its_counter_column_and_dates_the_census_by_its_co
 }
 
 #[tokio::test]
-async fn a_census_group_equals_a_recount_after_a_restore_and_after_an_erase() {
-    use rtdb_value::census::CensusRegister;
-
+async fn the_census_of_a_table_equals_a_recount_after_a_restore_and_after_an_erase() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let grouped = adapter_group("rows", family(b"d"));
-    writer.edit_census_register(CensusRegister::new(2, vec![grouped.clone()]).unwrap()).await.unwrap();
     let assert_counted = async |database: &WriterCore, live_keys: u64| {
-        let expected = recount_group(&stored_rows(database).await, &grouped);
+        let expected = recount(stored_rows(database).await.iter());
         assert_eq!(expected.live_keys, live_keys);
-        assert_eq!(database.head().meta.census_aggregate().groups().collect::<Vec<_>>(), vec![("rows", expected)]);
+        assert_eq!(counted_rows(database), expected);
     };
 
     let first = submission(&cell, &writer, 1, vec![], vec![
@@ -2494,37 +2467,6 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(50_000));
 }
 
-#[tokio::test]
-async fn census_register_edit_recounts_the_same_rows_under_the_new_selectors() {
-    use rtdb_value::census::CensusRegister;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = define_rows(&cell, &mut writer).await;
-    let tx = submission(&cell, &writer, 1, vec![], vec![put_in_family(b"d/one", b"first", &[]), put_in_family(b"other", b"second", &[])]);
-    submit(&mut writer, epoch, tx).await;
-    let head_before = writer.head();
-    let previous = head_before.meta.census_register().clone();
-    let grouped = adapter_group("rows", family(b"d"));
-    let edited = CensusRegister::new(previous.version() + 1, vec![grouped.clone()]).unwrap();
-    let rows = stored_rows(&writer).await;
-    let ungrouped_before = head_before.meta.census_aggregate().ungrouped();
-    writer.edit_census_register(edited.clone()).await.unwrap();
-    writer.edit_census_register(edited.clone()).await.unwrap();
-    assert!(writer.edit_census_register(previous.clone()).await.is_err());
-    assert_eq!(head_before.meta.census_register(), &previous);
-    let head_after = writer.head();
-    let census = head_after.meta.census_aggregate();
-    assert_eq!(census.register(), &edited);
-    let rows_group = recount_group(&rows, &grouped);
-    assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", rows_group)]);
-    let regrouped: [u64; 4] = std::array::from_fn(|i| census.ungrouped().values()[i] + rows_group.values()[i]);
-    assert_eq!(regrouped, ungrouped_before.values(), "the edit moves exactly the rows of family d out of the ungrouped totals");
-    writer.flush_writer().park().await.unwrap();
-    assert_eq!(cell.reader(DATABASE).await.head().meta.census_aggregate(), census);
-}
-
 fn assert_filtered_genesis(
     log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
     fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: rtdb_history::fork_scope::ForkScopeFilter,
@@ -2552,20 +2494,14 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, put_birth_root};
-    use rtdb_value::census::CensusRegister;
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, put_birth_root};
     use rtdb_tx::log_entry::RecordLog;
 
     let cell = Cell::new();
-    let left = adapter_group("left", places(&[&family_place(b"left/a")]));
-    let right = adapter_group("right", family(b"right"));
-    let register = CensusRegister::new(1, vec![left.clone(), right.clone()]).unwrap();
-    let parent_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    cell.logs.bear(DATABASE, &parent_birth).await.unwrap();
+    cell.create(DATABASE).await;
     let (mut parent, epoch) = writer_with_history(&cell).await;
-    assert_eq!(parent.head().meta.census_register(), &register);
     let initial = submission(&cell, &parent, 1, vec![], vec![
-        put_in_family(b"left/a", b"at cut", &[]), put_in_family(b"left/free", b"ungrouped", &[]),
+        put_in_family(b"left/a", b"at cut", &[]), put_in_family(b"left/free", b"free", &[]),
         put_in_family(b"right/a", b"sibling", &[]),
     ]);
     let receipt = submit(&mut parent, epoch, initial).await;
@@ -2596,13 +2532,12 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 
     let expected = vec![
         (b"left/a".to_vec(), b"at cut".to_vec()),
-        (b"left/free".to_vec(), b"ungrouped".to_vec()),
+        (b"left/free".to_vec(), b"free".to_vec()),
     ];
     let cold_child = cell.reader(CHILD).await;
     assert_eq!(adapter_rows(&cold_child).await, expected);
     let rows = stored_rows(&cold_child).await;
     let cold_head = cold_child.head();
-    assert_eq!(cold_head.meta.census_register(), &register);
     assert_eq!(cold_head.meta.fork_depth(), 0);
     assert_eq!(cold_head.meta.fork_edge(), None);
     let census = cold_head.meta.filtered_birth_census().unwrap();
@@ -2611,16 +2546,13 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(recorded, Some(cut.system_time), "the filter selects rows, and every batch time through the cut is kept");
     assert_eq!(cold_head.meta.census_fold().moment_time(), origin.birth_time);
     assert_eq!((census.position, census.time), (cut.basis.position(), cut.system_time));
-    let free = adapter_group("free", places(&[&family_place(b"left/free")]));
-    assert_eq!(census.aggregate.groups().collect::<Vec<_>>(), vec![
-        ("left", recount_group(&rows, &left)), ("right", recount_group(&rows, &right)),
-    ]);
+    assert_eq!(counted_rows(&cold_child), recount(rows.iter()));
     let registry = stored_table_rows_at(&cold_child, rtdb_tx::typed::cells::definitions(), cold_head.cut()).await;
     let [(_, definition)] = registry.as_slice() else { panic!("the selected table has one definition") };
     assert_eq!(rtdb_tx::typed::cells::decode_definition(definition).unwrap().def.table, adapter_table());
-    assert_eq!(census.aggregate.ungrouped(), recount(
-        rows.iter().filter(|(key, _)| free.admits(&adapter_table().table_ref(), key)).chain(registry.iter()).chain(&all_index_entries(&cold_child).await),
-    ), "the filtered image counts its ungrouped rows, their index entries and the selected definition");
+    assert_eq!(census.aggregate.total().unwrap(), recount(
+        rows.iter().chain(registry.iter()).chain(&all_index_entries(&cold_child).await),
+    ), "the filtered image counts its rows, their index entries and the selected definition");
     assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
     let child_files = table_files(cold_child.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!child_files.is_empty());
@@ -2635,7 +2567,6 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(present(&cell, &child_files).await);
     let writer = cell.writer(CHILD, 1).await;
     assert_eq!(adapter_rows(&writer).await, expected);
-    assert_eq!(writer.head().meta.census_register(), &register);
     assert_eq!(writer.head().meta.fork_depth(), 0);
     let seat = writer.db_log.seat().unwrap();
     let segment = seat.segment();
@@ -2723,7 +2654,7 @@ async fn each_child_of_a_split_scans_counts_exports_and_erases_only_its_own_rows
         let rows = stored_rows(child).await;
         let registry = stored_table_rows_at(child, rtdb_tx::typed::cells::definitions(), head.cut()).await;
         assert_eq!(
-            head.meta.census_aggregate().ungrouped(),
+            head.meta.census_aggregate().total().unwrap(),
             recount(rows.iter().chain(&registry).chain(&all_index_entries(child).await)), "the count",
         );
         child.flush_writer().park().await.unwrap();
@@ -3121,9 +3052,8 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let rows = stored_rows(&child).await;
     let child_head = child.head();
     let aggregate = &child_head.meta.filtered_birth_census().unwrap().aggregate;
-    assert_eq!(aggregate.groups().len(), 0);
     let registry = stored_table_rows_at(&child, rtdb_tx::typed::cells::definitions(), child_head.cut()).await;
-    assert_eq!(aggregate.ungrouped(), recount(rows.iter().chain(&registry).chain(&all_index_entries(&child).await)));
+    assert_eq!(aggregate.total().unwrap(), recount(rows.iter().chain(&registry).chain(&all_index_entries(&child).await)));
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
@@ -4091,77 +4021,6 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(writer.head().meta.live_pins(Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(now))).count(), 1, "the pin still stands");
     assert_eq!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap(), Default::default());
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
-}
-
-/// A census group spells the place of an erased row. The erase waits while no live row is there, and settles once a row is
-/// put there again: the place then belongs to live data.
-#[tokio::test]
-async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live_row_is_there() {
-    use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_value::census::CensusRegister;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    writer.edit_census_register(CensusRegister::new(2, vec![adapter_group("vip", places(&[b"ada"]))]).unwrap()).await.unwrap();
-    let subject = submission(&cell, &writer, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
-    submit(&mut writer, epoch, subject).await;
-    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
-    submit(&mut writer, epoch, erase).await;
-    writer.forks().retained_root(None).await.unwrap();
-    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
-    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
-    let log = cell.logs.observer(DATABASE);
-    let collect = async || collect_past_uploads(&cell, &log).await;
-    collect().await;
-    let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
-        panic!("the group spells the place of the erased row");
-    };
-    assert_eq!(held, ImagesHeld::CensusKey { groups: ["vip".to_owned()].into() });
-
-    let again = submission(&cell, &writer, 3, vec![], vec![put_in_family(b"ada", b"again", &[])]);
-    submit(&mut writer, epoch, again).await;
-    writer.forks().retained_root(None).await.unwrap();
-    collect().await;
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
-}
-
-/// An operator drops a group that spells an erased place between the erase and its purge, with one register edit. The erase waits
-/// while a cut below the edit is readable, and settles once the history floor passed it. No second edit is made.
-#[tokio::test]
-async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_passed_it() {
-    use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_value::census::CensusRegister;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    writer.edit_census_register(CensusRegister::new(2, vec![adapter_group("gone", places(&[b"gone"]))]).unwrap()).await.unwrap();
-    let row = submission(&cell, &writer, 1, vec![], vec![put_in_family(b"gone", b"erase", &[UNIT])]);
-    submit(&mut writer, epoch, row).await;
-    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
-    submit(&mut writer, epoch, erase).await;
-    writer.forks().retained_root(None).await.unwrap();
-    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
-    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
-    let log = cell.logs.observer(DATABASE);
-    let collect = async || collect_past_uploads(&cell, &log).await;
-
-    writer.edit_census_register(CensusRegister::new(3, Vec::new()).unwrap()).await.unwrap();
-    writer.forks().retained_root(None).await.unwrap();
-    collect().await;
-    let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
-        panic!("a cut below the edit still reads the replaced declaration");
-    };
-    assert_eq!(held, ImagesHeld::CensusKey { groups: ["gone".to_owned()].into() });
-
-    let later = submission(&cell, &writer, 3, vec![], vec![put_value(b"other", b"free")]);
-    submit(&mut writer, epoch, later).await;
-    let passed = writer.head().cut().basis.position();
-    writer.raise_floor(passed).await.unwrap();
-    assert!(writer.head().meta.census_declarations().all(|declaration| declaration.groups().is_empty()));
-    collect().await;
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
@@ -7615,26 +7474,23 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 }
 
 #[tokio::test]
-async fn a_fork_and_a_register_edit_each_date_the_census_by_their_own_time() {
+async fn a_fork_of_each_kind_dates_the_census_by_its_own_time() {
     use rtdb_fold_persisted::{
         meta::DEFAULT_HISTORY_WINDOW,
         persisted::history::ForkFrom,
-        durable_roots::{ColdImage, put_birth_root},
+        durable_roots::put_birth_root,
     };
-    use rtdb_value::census::CensusRegister;
     use rtdb_value::coord::TimedCut as Cut;
 
     let cell = Cell::new();
-    let register = CensusRegister::new(1, vec![adapter_group("left", family(b"left"))]).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     cell.logs.set_time(5_000);
     let epoch = define_rows(&cell, &mut parent).await;
 
     let first = submission(&cell, &parent, 1, vec![], vec![
         put_in_family(b"left/a", b"at cut", &[]),
-        put_in_family(b"other", b"ungrouped", &[]),
+        put_in_family(b"other", b"beside", &[]),
     ]);
     cell.logs.set_time(10_000);
     let r1 = submit(&mut parent, epoch, first).await;
@@ -7694,11 +7550,6 @@ async fn a_fork_and_a_register_edit_each_date_the_census_by_their_own_time() {
     cell.logs.set_time(850_000);
     submit(&mut child_writer, child_epoch, child_write).await;
     assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(850_000));
-
-    // (4) A register edit dates the census by its keeper commit time.
-    cell.logs.set_time(950_000);
-    child_writer.edit_census_register(CensusRegister::new(2, vec![adapter_group("left", family(b"left"))]).unwrap()).await.unwrap();
-    assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(950_000));
 }
 
 /// A seek at the head holds each key's versions visible there, and answers as the same seek over its retained history:
@@ -10485,9 +10336,9 @@ async fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     assert_eq!(retention_hold_sources(&root).await, copy);
     let head = root.head();
     let recounted = rtdb_fold_persisted::persisted::rebuild_census(
-        &head, &root.buffers, &root.options.memory, head.cut(), head.meta.census_register().clone(),
+        &head, &root.buffers, &root.options.memory, head.cut(),
     ).await.unwrap();
-    assert_eq!(head.meta.census_aggregate().ungrouped().values(), recounted.aggregate().ungrouped().values(), "the marker's census counts the copy");
+    assert_eq!(head.meta.census_aggregate(), recounted.aggregate(), "the marker's census counts the copy");
     compact_all(&cell, DATABASE, &mut root).await;
     assert_eq!(retention_hold_sources(&root).await, copy, "a rewrite takes its cap from the same function");
 

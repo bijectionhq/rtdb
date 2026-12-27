@@ -1,5 +1,5 @@
 //! What the answers of the directory verbs must state: the cut and the anchor of a sealed page, the order of incarnations,
-//! and when a head, a census or a footprint answers what was asked.
+//! and when a head, table totals or a footprint answers what was asked.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -176,12 +176,6 @@ pub(super) fn log_cut_told(position: Option<u64>, timed: bool) -> bool {
     }
 }
 
-/// Whether a census has no more groups than it may have.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> groups <= most))]
-pub(super) fn groups_fit(groups: usize, most: usize) -> bool {
-    groups <= most
-}
-
 /// Whether the time of an answer is no earlier than that of its cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (cut is Some ==> order is Some && cut->0 <= order->0),
@@ -292,14 +286,6 @@ pub(super) fn parked_fits(chain: usize, through: u64, at: u64) -> bool {
 ))]
 pub(super) fn refusal_fits(version: u64, stated: &[bool], told: bool) -> bool {
     version == 0 && none_there(stated) && told
-}
-
-/// A census and a moved head both identify the register by version and digest.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (version > 0 && digest == 32),
-))]
-pub(super) fn registered(version: u32, digest: usize) -> bool {
-    version != 0 && digest == 32
 }
 
 /// What the floor claims about a birth. The floor itself is checked separately by restorable_floor.
@@ -456,14 +442,6 @@ mod tests {
         assert!(!replacement_fits(true, true, true, 11, 8, 2, None));
         assert!(!replacement_fits(true, false, true, 10, 8, 2, None));
         assert!(!replacement_fits(false, true, true, 10, 8, 2, None));
-    }
-
-    #[test]
-    fn a_census_register_has_a_version_and_a_whole_digest() {
-        use super::registered;
-        assert!(registered(1, 32));
-        assert!(!registered(0, 32));
-        assert!(!registered(1, 31));
     }
 
     #[test]

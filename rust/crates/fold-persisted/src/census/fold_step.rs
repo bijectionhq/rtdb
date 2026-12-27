@@ -1,4 +1,4 @@
-//! Order, grouping and change rules for the rows of a census fold.
+//! Order and change rules for the rows of a census fold.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -38,14 +38,6 @@ pub(super) fn later(at: i64, held: i64) -> i64 {
 ))]
 pub(super) fn change_due(change: Option<i64>, at: i64) -> bool {
     match change { Some(time) => time <= at, None => false }
-}
-
-/// Whether a put may write a row: a new one, or one that is held in the same group.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (held is None || held == Some(bucket)),
-))]
-pub(super) fn admits_put(held: Option<usize>, bucket: usize) -> bool {
-    match held { Some(held) => held == bucket, None => true }
 }
 
 /// Whether a counted version is of an earlier table of its name. Version zero names no transaction, so it does not tell.

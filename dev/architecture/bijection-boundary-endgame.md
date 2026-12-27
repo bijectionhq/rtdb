@@ -52,7 +52,7 @@ No primitive names a pool, a member, a shard or a route.
 | `Submit` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
 | `Place` | Commit, as an edit of a system table. |
 | `Read`, `ReadIndex` | Read. A sealed database is a cut that no longer moves, and `Read` answers it as such. |
-| `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
+| `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `TableStorageTotals`, `EraseStatus` | Read, over system tables. |
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
 | `Changes` | Watch. The history of a sealed database is a range that ends. |
 | `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. No client can send them (built, unverified). They still stand in the data service. |

@@ -195,22 +195,12 @@ value PlaceSelector {
     family: Bytes?
 }
 
-value CensusGroup {
-    -- A group names a table and a selector.
-    -- A row is in the group of its table whose selector admits the place its storage key names, else ungrouped.
-    -- Groups of one table are disjoint; there is no raw key-prefix group.
-    name: String
-    table: String?
-    selector: PlaceSelector?
-    quantity: Integer
-}
-
--- RTDB validates and orders the declaration for both the wire declaration and the register digest.
-value CensusRegister {
-    version: Integer
-    digest: Bytes
-    groups: List<CensusGroup>
-    ungrouped_quantity: Integer
+value TableTotals {
+    -- What one table holds at a cut: its live rows and the logical bytes of their keys, values and index entries.
+    live_rows: Integer
+    key_bytes: Integer
+    value_bytes: Integer
+    index_bytes: Integer
 }
 
 value BirthReleaseCheck {
@@ -248,8 +238,9 @@ entity ReclamationState {
     erased_through: history/Version
     disposed: Boolean
     generation_series_destroyed: Boolean
-    -- Exact census (Amendments 1 & 2):
-    census_register: CensusRegister
+    -- Exact census:
+    -- The totals of each table that has a live row, by its keyed table id.
+    table_totals: Map<Bytes, TableTotals>
     census_as_of_micros: Integer
     quarantined: Boolean
 
@@ -257,11 +248,6 @@ entity ReclamationState {
         -- RetentionSafety: every object reachable from a retained root, live pin or active fork edge remains stored.
         for obj in reachable_objects:
             retained_objects.contains(obj)
-    }
-
-    invariant CensusRegisterAtMost64Groups {
-        -- A per-database CensusRegister holds at most 64 typed-selector groups.
-        census_register.groups.length <= 64
     }
 }
 
@@ -826,7 +812,7 @@ rule EraseImageRetirement {
     -- The claims of a running job are renewed by a second claim with a later end and the same projection and keyring; the former claim stays until it lapses, and each renewal raises the admission revision of its object, so a close that read the claims before it is refused.
     -- Orphan collection samples its keeper lower bound strictly before listing upload claims so any upload lease judged lapsed had already expired before the listing began and no concurrent `Publish` or log-tail handoff can be missed.
     -- An unprojected log-tail or rewrite claim alone proves nothing, because a fenced writer can have stored an object for a position another record took.
-    -- A census snapshot hands off from its temporary tracked writer-epoch claim to a log-tail claim carrying its publication keyring, and once its log record commits (lineage mask, census register edit, or restore) promotes that log-tail claim to record its committed projection version (`LogTail { position, projected }`) so post-erase reviews pass while collection reclaims superseded snapshots once a root covers `position`.
+    -- A census snapshot hands off from its temporary tracked writer-epoch claim to a log-tail claim carrying its publication keyring, and once its log record commits (lineage mask or restore) promotes that log-tail claim to record its committed projection version (`LogTail { position, projected }`) so post-erase reviews pass while collection reclaims superseded snapshots once a root covers `position`.
     -- The image review waits for a passed audit of the erase, and again after an audit failed until a later one that passed answers it.
     -- An erase job's upload at a strictly later erase position (`at > position`) is clean only if no audit of this erase ever failed (`AuditFailed`, recorded before the pass plans a later erase); the erase's own stopped unaudited upload (`at == position`) holds until reconciled or reclaimed after its keeper-witnessed attempt lease lapses (F13-6).
     -- The review reads the erase-job claims and unbounded retired-key leases of every database the member descends from, because an ancestor's job claims its patches of the member's files under the ancestor.
@@ -1340,19 +1326,23 @@ rule FamilyErasureReclaimUsesDurableOwnerInventory {
 
 rule UpdateCensusAtCommitTime {
     -- The census holds point-in-time quantities, dated by the keeper-witnessed census moment of the last batch in them.
+    -- Each table has its own totals, and a table without a live row has none.
     -- It keeps no sum of a quantity over time. Whoever measures use over time reads the census at the moments it chooses and adds up what it reads.
-    when: CensusDeltaApplied(state, delta_qty, census_moment_micros)
+    when: CensusDeltaApplied(state, table, delta, census_moment_micros)
     requires: not state.quarantined and census_moment_micros >= state.census_as_of_micros
 
     ensures:
-        state.census_register.ungrouped_quantity = state.census_register.ungrouped_quantity + delta_qty
+        state.table_totals[table] = state.table_totals[table] + delta
         state.census_as_of_micros = census_moment_micros
 }
 
-rule AnswerLogicalCensus {
-    -- LogicalCensus answers totals at a cut together with the moment as_of. No batch after the cut has a census moment or a commit time below as_of.
+rule AnswerTableStorageTotals {
+    -- TableStorageTotals answers the live rows and the logical bytes of keys, values and index entries of each table at a cut, together with the moment as_of.
+    -- The census holds a table by its keyed id, and the answer names it from the definitions at the same cut.
+    -- A caller that measures a period gives the head version it knows. A head at another version is answered HeadChanged, with the version it has, and no totals.
+    -- No batch after the cut has a census moment or a commit time below as_of.
     -- Law: after a batch with the census moment t no batch of the database has a census moment below t.
-    -- UpdateCensusAtCommitTime, RestoreCensusUsesTheMarkerMoment and EditCensusRegister each refuse a lower one, so replay refuses it as well. A grant starts its commit time at the census moment.
+    -- UpdateCensusAtCommitTime and RestoreCensusUsesTheMarkerMoment each refuse a lower one, so replay refuses it as well. A grant starts its commit time at the census moment.
     -- An awake database is read on a copy at the durable end of its log, which a fresh quorum round names. No writer waits for the read.
     -- Its as_of is the moment of the last batch in the totals. The clock proves nothing there, since a batch that was granted earlier can still land.
     -- A quiet database answers the moment of its last batch as well. The census asks no writer for a Beacon.
@@ -1362,7 +1352,7 @@ rule AnswerLogicalCensus {
     -- The caller names a head only for a park or a suspension that it holds. Without one a moving head does not end the read.
     -- Whether as_of is late enough is for the caller to judge.
     -- Totals leave only under the masks of every committed erase.
-    when: LogicalCensusRead(state, as_of_micros)
+    when: TableStorageTotalsRead(state, as_of_micros)
     requires: not state.quarantined
 
     ensures:
@@ -1380,19 +1370,6 @@ rule RestoreCensusUsesTheMarkerMoment {
         state.census_as_of_micros = marker_commit
 }
 
-rule EditCensusRegister {
-    -- Amendment 2: editing the CensusRegister advances the register version, enforces <= 64 groups, and dates the recount by the census moment of the edit.
-    when: CensusRegisterEdited(state, next_register, census_moment_micros)
-    requires: not state.quarantined
-        and next_register.version > state.census_register.version
-        and next_register.groups.length <= 64
-        and census_moment_micros >= state.census_as_of_micros
-
-    ensures:
-        state.census_register = next_register
-        state.census_as_of_micros = census_moment_micros
-}
-
 ---- Invariants
 
 invariant DisposedSeriesDestroysOnlyWithoutRetainers {
@@ -1401,9 +1378,9 @@ invariant DisposedSeriesDestroysOnlyWithoutRetainers {
 }
 
 invariant QuarantineYieldsUnknownCensus {
-    -- Amendment 2: writer quarantine is the sole unknown census state; otherwise totals are exact.
+    -- Writer quarantine is the sole unknown census state; otherwise totals are exact.
     for s in ReclamationState:
-        not s.quarantined implies s.census_register.version >= 1
+        not s.quarantined implies (for totals in s.table_totals.values: totals.live_rows >= 1)
 }
 
 entity DisposalSettled {

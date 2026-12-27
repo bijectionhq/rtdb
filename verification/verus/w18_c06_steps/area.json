@@ -1,9 +1,9 @@
 {
-  "summary": "Pure decisions for record payloads, peer adapters, logical censuses, event file magic, joined read work and window pages.",
+  "summary": "Pure decisions for record payloads, peer adapters, table storage totals, event file magic, joined read work and window pages.",
   "caller_sources": [
     "rust/crates/unit-store/src/record_payload.rs",
     "rust/crates/cell/src/peer/node.rs",
-    "rust/crates/cell/src/head_access/logical_census.rs",
+    "rust/crates/cell/src/head_access/table_storage_totals.rs",
     "rust/crates/format/src/event_file.rs",
     "rust/crates/typed/src/read/work.rs",
     "rust/crates/query-operators/src/window.rs",
@@ -31,10 +31,10 @@
     "proof::record_payload_step::is_record": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
     "proof::node_step::age_millis": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::node_step::offered": "rust/crates/cell/src/peer/node/node_step.rs",
-    "proof::logical_census_step::is_asked_head": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-    "proof::logical_census_step::read_time": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-    "proof::logical_census_step::stood_still": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-    "proof::logical_census_step::head_fate": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+    "proof::totals_step::is_asked_head": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
+    "proof::totals_step::read_time": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
+    "proof::totals_step::stood_still": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
+    "proof::totals_step::head_fate": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
     "proof::event_file_step::lacks_bytes": "rust/crates/format/src/event_file/event_file_step.rs",
     "proof::event_file_step::filled_after": "rust/crates/format/src/event_file/event_file_step.rs",
     "proof::work_step::raised": "rust/crates/typed/src/read/work/work_step.rs",
@@ -296,14 +296,14 @@
       "defect": "Answers for another head than the one asked for.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "find": "        Some(asked) => asked == version,\n",
           "replace": "        Some(_) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "function": "is_asked_head",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "Dates a read before the moment of its totals.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "find": "if keepers >= totals { keepers } else { totals }",
           "replace": "if keepers >= totals { keepers } else { keepers }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "function": "read_time",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "Takes a head that moved on for the one that was read.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "find": "    before == after\n",
           "replace": "    before <= after\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "function": "stood_still",
           "category": "postcondition not satisfied"
         }
@@ -347,14 +347,14 @@
       "defect": "Tells of a moved database that it ended.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "find": "    if elsewhere {\n        HeadFate::Moved\n",
           "replace": "    if elsewhere {\n        HeadFate::Ended\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
           "function": "head_fate",
           "category": "postcondition not satisfied"
         }

@@ -32,7 +32,7 @@ mod extent;
 mod fold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_bound;
-pub(crate) mod census_names;
+pub(crate) mod expiry_names;
 pub(crate) mod frames;
 pub(crate) mod holders;
 pub(crate) mod images;
@@ -794,9 +794,6 @@ pub enum ErasureIncident {
     /// keep the newest point incomplete. It is empty where a pass over a relative withdrew the point: the next pass of
     /// `database` completes a newer one, or names what that one misses.
     RecoveryPointLost { database: Uuid, objects: String },
-    /// The group `group` of a census declaration of `database` names the place of a row the erase at `position` of `issuer`
-    /// erased, and no live row is at it. The erase stays pending until an operator replaces the declaration.
-    CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, group: String },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, the unit postings that the erase at `position` of `issuer` covers are still
     /// stored, because `waits_for` databases have not resolved it, `members` among them. They hold digests of units, and no value.
     PostingsHeldLate { issuer: Uuid, position: u64, erase_by: Timestamp, waits_for: usize, members: Vec<Uuid> },
@@ -1004,11 +1001,6 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::RecoveryPointLost.metric(), %database, %objects,
                     "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Where objects are named here, put their bytes back, from a version that the provider keeps. The next collection pass of the database then makes a new recovery point");
                 Some((IncidentKind::RecoveryPointLost, Some(*database)))
-            }
-            Self::CensusKeyErased { issuer, position, database, group } => {
-                tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, %group,
-                    "A census group names the place of an erased row, so the erase waits. Replace the census register without it, once. The replaced declaration leaves with the roots cut after the history floor passed that edit, and RaiseFloor to a later commit does that at once");
-                Some((IncidentKind::CensusKeyErased, Some(*database)))
             }
             Self::PostingsHeldLate { issuer, position, erase_by, waits_for, members } => {
                 tracing::error!(metric = IncidentKind::PostingsHeldLate.metric(), %issuer, position, erase_by = erase_by.0, waits_for,

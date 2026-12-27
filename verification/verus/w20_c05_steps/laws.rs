@@ -3,7 +3,7 @@
 use vstd::prelude::*;
 use crate::{array_step, operator_step, physical_step, score_step};
 use crate::{answer_step, reply_step};
-use crate::{census_step, named_rows};
+use crate::{expiry_step, named_rows};
 
 verus! {
 
@@ -31,7 +31,7 @@ fn what_lies_above_a_record_is_past_the_empty_cut(at: u64, later: u64, digest: u
 }
 
 fn each_reported_slot_preserves_its_receipt(queries: usize, answers: usize, work: usize, index: usize, described: Option<bool>) {
-    let whole = reply_step::page_is_whole(queries, answers, 1, 32, true, work);
+    let whole = reply_step::page_is_whole(queries, answers, true, work);
     if whole && index < answers {
         let slot = if index < work { Some(index) } else { None };
         let route = reply_step::answer_work(described, true, slot);
@@ -44,8 +44,8 @@ fn each_reported_slot_preserves_its_receipt(queries: usize, answers: usize, work
     }
 }
 
-fn every_reported_answer_gets_one_work_receipt(queries: usize, answers: usize, work: usize, version: u32, digest: usize) {
-    let whole = reply_step::page_is_whole(queries, answers, version, digest, true, work);
+fn every_reported_answer_gets_one_work_receipt(queries: usize, answers: usize, work: usize) {
+    let whole = reply_step::page_is_whole(queries, answers, true, work);
     assert(whole ==> work == answers && answers == queries);
 }
 
@@ -97,32 +97,21 @@ proof fn an_index_within_an_array_names_a_place(index: int, len: usize)
 /// Expiry pages resume at the smallest extension of the last key.
 fn a_page_never_begins_at_the_last_key_again(last: Vec<u8>) {
     let ghost before = last@;
-    let next = census_step::key_after(last);
+    let next = expiry_step::key_after(last);
     assert(next@.len() == before.len() + 1);
     assert(next@ != before);
     assert(next@[before.len() as int] == 0u8);
     assert(forall|i: int| 0 <= i < before.len() ==> #[trigger] next@[i] == before[i]);
 }
 
-/// A prefix collision cannot discharge a group with several places.
-fn a_group_needs_an_unambiguous_place(places: usize, unique: Option<bool>, same: bool, masked: Option<bool>) {
-    let alone = census_step::is_one_place(places);
-    let told = census_step::tells_place(unique);
-    let at_place = named_rows::identifies_place(alone, told, same);
-    let live = at_place && census_step::is_unheld(masked);
-    let held = named_rows::retains_name(Some(live));
-    assert(!held <==> (masked == Some(false) && (places == 1 || (unique == Some(true) && same))));
-}
-
 /// A missing listing never provides an exclusion for a live expiry entry.
 fn missing_expiry_evidence_cannot_release_an_entry(live: usize) {
-    let unread = census_step::holds_unread(false, live);
-    let unrooted = census_step::holds_without_root(live);
-    let may_reach = census_step::may_reach(None);
+    let unread = expiry_step::holds_unread(false, live);
+    let unrooted = expiry_step::holds_without_root(live);
+    let may_reach = expiry_step::may_reach(None);
     let asked = named_rows::asks_live_end(None);
-    let held = named_rows::retains_name(None);
     assert(unread == unrooted && (live > 0 ==> unread));
-    assert(may_reach && asked && held);
+    assert(may_reach && asked);
 }
 
 /// An earlier unaccounted expiry entry cannot be skipped in favour of a later incident.

@@ -335,14 +335,6 @@ impl CapturedHead {
         resolve_feed_hold(name, pin, after, witnessed, self.floor_version().0, bound)
     }
 
-    pub fn census_register(&self) -> &rtdb_value::census::CensusRegister {
-        self.0.meta.census_register()
-    }
-
-    pub fn census_register_at(&self, position: u64) -> &rtdb_value::census::CensusRegister {
-        self.0.meta.census_register_at(position)
-    }
-
     pub async fn exact(&self, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {
         exact(self, storage, basis).await
     }

@@ -614,7 +614,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
     desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
     let mut changed = request.clone();
@@ -656,7 +656,7 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
         history_window: None,
         planned: db,
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
     let key = |principal: &str, key: &str| ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
     let alice = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
@@ -707,7 +707,7 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
         history_window: None,
         planned: db,
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
     let asked = async |principal: &str, key: &str, name: &str| {
         let caller = CallerScope::Pool { principal: principal.into(), pool: Pool::new("p1") };
@@ -797,7 +797,7 @@ async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
         history_window: None,
         planned: Db(Uuid::from_u128(planned)),
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: key.into() };
     let alice = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
@@ -844,7 +844,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: Some(Duration::from_secs(7200)),
         planned: db,
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
 
     // First call dispatches once and persists the typed receipt.
@@ -867,7 +867,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: None,
         planned: Db(Uuid::from_u128(11)),
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
 
@@ -886,7 +886,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: outside,
+        ceilings: outside,
     };
     let other_key = ReceiptKey { key: "req-ceiling".into(), ..key.clone() };
     assert_eq!(desk.admit(&caller, &other_key, 1_002, outside_ceiling).await.unwrap_err().code,
@@ -904,7 +904,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: Some(Duration::from_secs(90_000)),
         planned: Db(Uuid::from_u128(12)),
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
     let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
     let mut short_window = bad_window.clone();
@@ -977,7 +977,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
         history_window: None,
         planned: db,
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
 
     let (a, b) = futures::join!(
@@ -1034,7 +1034,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
         history_window: None,
         planned: Db(Uuid::from_u128(99)),
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
 
     let err = desk.admit(&caller, &expired_key, 6_000, req.clone()).await.unwrap_err();
@@ -1328,9 +1328,9 @@ fn a_create_fingerprint_binds_its_lineage_policy() {
         history_window: None,
         planned: Db(Uuid::from_u128(1)),
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
-    let LifecycleRequest::Create { name, pool, history_window, planned, census, .. } = data.clone() else {
+    let LifecycleRequest::Create { name, pool, history_window, planned, .. } = data.clone() else {
         unreachable!()
     };
     let ledger = LifecycleRequest::Create {
@@ -1343,7 +1343,7 @@ fn a_create_fingerprint_binds_its_lineage_policy() {
         history_window,
         planned,
         custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Immutable,
-        census: census.clone(), ceilings: Default::default(),
+        ceilings: Default::default(),
     };
     assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
     let mut managed = data.clone();

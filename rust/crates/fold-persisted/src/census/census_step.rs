@@ -16,12 +16,12 @@ pub(crate) open spec fn weighed(total: u64, cells: u64, key: u64, entered: bool)
 }
 }
 
-/// Whether an aggregate has one total for each group and one for the rows of no group.
+/// Whether an aggregate keeps an entry for a table with `live` rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (totals == groups + 1),
+    ensures out <==> (live > 0),
 ))]
-pub(crate) fn fits_register(totals: usize, groups: usize) -> bool {
-    totals > 0 && totals - 1 == groups
+pub(crate) fn holds_rows(live: u64) -> bool {
+    live > 0
 }
 
 /// The weight of the cells of an entry after one more. None where the weight has no room.

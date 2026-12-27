@@ -29,7 +29,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("HISTORY_FLOOR_RAISED", "retention.proto", "HistoryFloorRaised"),
         ("PUNCTURED", "erasure.proto", "Punctured"),
         ("LINEAGE_MASK", "erasure.proto", "LineageMask"),
-        ("CENSUS_REGISTER_EDIT", "census.proto", "CensusRegisterEdit"),
         ("CENSUS_SNAPSHOT", "census.proto", "CensusSnapshot"),
         ("CENSUS_FOLD_SNAPSHOT", "census.proto", "CensusFoldSnapshot"),
         ("LIVE_ROWS_SNAPSHOT", "census.proto", "LiveRowsSnapshot"),

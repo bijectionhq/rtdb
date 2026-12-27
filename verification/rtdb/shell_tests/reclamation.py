@@ -73,7 +73,7 @@ class ReclamationShellTests(ShellCase):
              "live_step::clocks(self.0.time().0, self.0.moment_time().0)", "live_step::clocks(self.0.time().0, self.0.time().0)"),
             ("each accessor selects its own clock",
              "Timestamp(live_step::moment_time(self.clocks()))", "Timestamp(live_step::time(self.clocks()))"),
-            ("genesis installs the original ungrouped register at both origins",
+            ("genesis starts with no totals at both origins",
              "time: Timestamp(time), moment_time: Timestamp(moment_time)", "time: Timestamp(0), moment_time: Timestamp(moment_time)"),
             ("the live summary stores both clocks and the encoded aggregate",
              "self.time().0, self.moment_time().0", "self.time().0, self.time().0"),
@@ -88,8 +88,6 @@ class ReclamationShellTests(ShellCase):
 
     def test_inherited_census_requires_the_exact_predecessor_and_issuer_bounds(self):
         for law, original, mutant in (
-            ("a row is counted in the group of its own table and key",
-             "register.bucket(table, &self.key)", "register.bucket(table, &[])"),
             ("a redacted operation deletes the version and only an erase removes its history",
              "StoredOperation::Redacted => Self::Delete,", "StoredOperation::Redacted => Self::Erase,"),
             ("the ordered suffix is between the represented prefix and the exact committed endpoint",

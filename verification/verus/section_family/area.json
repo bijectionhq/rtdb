@@ -85,8 +85,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/section_family.rs",
-          "find": "Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals",
-          "replace": "Self::Restored => false,\n            Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals"
+          "find": "Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals",
+          "replace": "Self::Restored => false,\n            Self::HistoryWindow | Self::HistoryFloorRaised\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals"
         }
       ],
       "expect": [
@@ -153,8 +153,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/section_family.rs",
-          "find": "Self::SchemaAdmitted | Self::Restored | Self::CensusRegisterEdit | Self::LineageMask => true,",
-          "replace": "Self::SchemaAdmitted | Self::CensusRegisterEdit | Self::LineageMask => true,\n            Self::Restored => false,"
+          "find": "Self::SchemaAdmitted | Self::Restored | Self::LineageMask => true,",
+          "replace": "Self::SchemaAdmitted | Self::LineageMask => true,\n            Self::Restored => false,"
         }
       ],
       "expect": [
@@ -199,13 +199,13 @@
         }
       ]
     },
-    "sectionfamily_commits_beyond_erasure_answers_false_for_restored_historywindow_censusregist": {
-      "defect": "`commits_beyond_erasure` answers `false` where it must answer `true` for `Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit`.",
+    "sectionfamily_commits_beyond_erasure_answers_false_for_restored_historywindow": {
+      "defect": "`commits_beyond_erasure` answers `false` where it must answer `true` for `Self::Restored | Self::HistoryWindow`.",
       "mutate": [
         {
           "file": "rust/crates/history/src/section_family.rs",
-          "find": "Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit => true,",
-          "replace": "Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit => false,"
+          "find": "Self::Restored | Self::HistoryWindow => true,",
+          "replace": "Self::Restored | Self::HistoryWindow => false,"
         }
       ],
       "expect": [

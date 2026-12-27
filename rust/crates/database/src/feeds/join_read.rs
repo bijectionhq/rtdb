@@ -9,7 +9,7 @@ use rtdb_typed::{
     read::{Admission, ReadReport},
     workspace::Account,
 };
-use rtdb_value::{census::CensusRegister, coord::TimedCut as Cut, error::Result, scope::ScopeFilter};
+use rtdb_value::{coord::TimedCut as Cut, error::Result, scope::ScopeFilter};
 
 use super::{TypedReadOptions, read_typed_at};
 use crate::{errors::broken_read, read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
@@ -18,7 +18,6 @@ struct HeldPages<'a> {
     head: &'a CapturedHead,
     storage: &'a DatabaseFiles,
     cut: Cut,
-    register: CensusRegister,
     scope: &'a ScopeFilter,
     /// Of the read that the join belongs to, so that its evidence covers every table that the join looked at.
     report: &'a ReadReport,
@@ -29,7 +28,7 @@ struct HeldPages<'a> {
 impl JoinPages for HeldPages<'_> {
     async fn page(&mut self, query: Query) -> Result<JoinPage> {
         let page = read_typed_at(
-            self.head, self.storage, &[query], self.cut, self.register.clone(), self.scope, TypedReadOptions::default(), None, self.report,
+            self.head, self.storage, &[query], self.cut, self.scope, TypedReadOptions::default(), None, self.report,
         ).await?;
         let answered = page.answers.into_iter().next().ok_or_else(|| broken_read("A join page has no answer"))?;
         let Answer::Rows { rows, resume } = answered.answer else {
@@ -51,10 +50,10 @@ impl JoinPages for HeldPages<'_> {
 
 /// The answer, and the memory that it is held against until it is on its way.
 pub(crate) async fn read_join_at(
-    head: &CapturedHead, storage: &DatabaseFiles, join: &JoinQuery, cut: Cut, register: CensusRegister, scope: &ScopeFilter,
+    head: &CapturedHead, storage: &DatabaseFiles, join: &JoinQuery, cut: Cut, scope: &ScopeFilter,
     report: &ReadReport,
 ) -> Result<(JoinAnswer, ReadBudget)> {
-    let mut pages = HeldPages { head, storage, cut, register, scope, report, budget: storage.read_budget()? };
+    let mut pages = HeldPages { head, storage, cut, scope, report, budget: storage.read_budget()? };
     let answer = read_join(&mut pages, join, Account::default()).await?;
     Ok((answer, pages.budget))
 }

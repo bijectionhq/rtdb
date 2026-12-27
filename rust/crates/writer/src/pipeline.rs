@@ -604,33 +604,6 @@ impl WriterCore {
         Ok(())
     }
 
-    pub async fn edit_census_register(&mut self, declaration: rtdb_value::census::CensusRegister) -> Result<()> {
-        self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
-        self.refresh().await?;
-        let epoch = self.authority()?;
-        let head = self.counted_head()?;
-        if head.meta.census_register() == &declaration { return Ok(()); }
-        let previous = head.meta.census_register().version();
-        let time = self.census_moment().await?;
-        let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory).await?;
-        let at_lsn = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
-        let version = self.require_prefix()?.stream.version(at_lsn)?;
-        let stored_census = self.persist_census_snapshot(epoch, at_lsn, &census).await?;
-        let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
-            previous, declaration,
-        })?;
-        let snapshot = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest))?;
-        self.writes().append_sections(epoch, rtdb_history::Entry::new(vec![edit, snapshot])?).await?;
-        if let Err(error) = self.claim_committed_census(version, &stored_census).await {
-            tracing::warn!(database = %self.options.database, code = %error.code.name,
-                "Could not claim a census register edit at its version");
-        }
-        // The edit is recorded, so an error behind it does not undo it.
-        self.flush_writer().flush().await.map_err(Anomaly::with_prior_use_unknown)?;
-        self.flush_writer().publish_catalog(epoch).await.map_err(Anomaly::with_prior_use_unknown)?;
-        Ok(())
-    }
-
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
     /// [`rtdb_fold_persisted::catalog::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
@@ -875,16 +848,13 @@ impl WriterCore {
         self.recorded_census_at(time).await.map(|(aggregate, _)| aggregate)
     }
 
-    pub async fn recorded_census_at(
+    async fn recorded_census_at(
         &self, time: Option<Timestamp>,
     ) -> Result<(rtdb_fold_persisted::census::Aggregate, Timestamp)> {
-        use rtdb_fold_persisted::census::Aggregate;
-
         let state = self.require_prefix()?;
         let home = state.transactions.head();
         let time = time.unwrap_or_else(|| home.meta.census_fold().time());
         let moment_time = home.meta.census_fold().moment_time();
-        let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
         let read = self.erasure_reader.require_reading()?;
 
         let mut fold = match self.erasure().masked(home)?.birth_census(&self.buffers, &self.options.memory).await? {
@@ -894,9 +864,14 @@ impl WriterCore {
         fold.advance_at(time, moment_time)?;
         let catalog = home.snapshot().table_catalog();
         let placed_masks = home.meta.source_erasures(read.erasures());
-        let totals = fold.aggregate_with_erases(home.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;
-        aggregate.merge(&totals)?;
+        let aggregate = fold.aggregate_with_erases(home.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;
         Ok((aggregate, moment_time))
+    }
+
+    /// The totals of each table at `time`, by its name, and the moment that no later batch is timed below.
+    pub async fn table_totals_at(&self, time: Option<Timestamp>) -> Result<(rtdb_fold_persisted::census::TableTotals, Timestamp)> {
+        let (counted, moment_time) = self.recorded_census_at(time).await?;
+        Ok((self.require_prefix()?.transactions.head().named_totals(&counted)?, moment_time))
     }
 
 

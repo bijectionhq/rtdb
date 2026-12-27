@@ -817,7 +817,7 @@ rule GroupCommitQueuedWrites {
     -- One raise can pass more history than the limit, so the stock can exceed it by the packs that raise passed and by what the log still held.
     -- Client is the class of every application batch, history pin placement or renewal and turn reservation or redemption, so no client command can take the headroom above T - T/4.
     -- Ending a turn, releasing a hold or pin and every publication or cut that lets the keepers trim keep their classes above the client limit; a lapse recorded with a redemption travels in the redemption's client group.
-    -- When too few keepers have space for a quorum, client commands and settings that can be changed later (the history window, the census register) are refused log flush pressure at any stock, while owed work, releases and publications still go.
+    -- When too few keepers have space for a quorum, client commands and settings that can be changed later (such as the history window) are refused log flush pressure at any stock, while owed work, releases and publications still go.
     -- A segment comes due to roll when it alone holds T/4 bytes, at least one, and some record in it is not a publication, a cut or a bare Beacon; it waits for an unpublished cut as an age roll does.
     -- A quota refusal, an append every keeper refused and crowded keepers are one pressure state, kept across the writers a seat installs, with one relief path: publish the pending cut, cut and publish the rows live when pressure was noted, roll, publish the boundary root, drop the sealed segments.
     -- A forced roll does not supersede an unpublished cut, since that cut's root may be what the drop needs. A fence, an unknown append, a refused append or a lifetime still forces a roll at once.

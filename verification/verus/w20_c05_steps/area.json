@@ -1,12 +1,12 @@
 {
-  "summary": "Pure decisions for physical plans, the operator listener, array calls, data answers, erased census names and text scorers.",
+  "summary": "Pure decisions for physical plans, the operator listener, array calls, data answers, the expiry entries of erased rows and text scorers.",
   "caller_sources": [
     "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/pushdown.rs",
     "rust/crates/adapter-server/src/admin/root_admin.rs",
     "rust/crates/eval/src/run/arrays.rs",
     "rust/crates/adapter-server/src/verbs/data.rs",
-    "rust/crates/erasure/src/passes/erasure/census_names.rs",
+    "rust/crates/erasure/src/passes/erasure/expiry_names.rs",
     "rust/crates/query/src/text_score_admission.rs"
   ],
   "flags": [
@@ -55,23 +55,14 @@
     "proof::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::needs_exact_seal": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::laws::every_reported_answer_gets_one_work_receipt": "verification/verus/w20_c05_steps/laws.rs",
-    "proof::census_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::is_unheld": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::counts_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::is_one_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::tells_place": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::generation_of": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::masks_bytes": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::holds_unread": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::holds_without_root": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::may_reach": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::census_step::key_after": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "proof::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::expiry_step::masks_bytes": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
+    "proof::expiry_step::holds_unread": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
+    "proof::expiry_step::holds_without_root": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
+    "proof::expiry_step::may_reach": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
+    "proof::expiry_step::key_after": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
     "proof::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "proof::laws::a_group_needs_an_unambiguous_place": "verification/verus/w20_c05_steps/laws.rs",
     "proof::laws::missing_expiry_evidence_cannot_release_an_entry": "verification/verus/w20_c05_steps/laws.rs",
     "proof::laws::the_first_missing_end_blocks_the_page": "verification/verus/w20_c05_steps/laws.rs",
     "proof::score_step::aliases_left": "rust/crates/query/src/text_score_admission/score_step.rs",
@@ -120,37 +111,21 @@
       "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"if is_whole_sort(offset, fetch)","replace":"if is_whole_sort(false, fetch)"}],
       "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"order_step","category":"postcondition not satisfied"}]
     },
-    "a_matching_prefix_releases_a_colliding_place": {
-      "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-        "find": "    alone || (unique_prefix && matches_prefix)\n",
-        "replace": "    alone || matches_prefix\n"
-      }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "identifies_place", "category": "postcondition not satisfied"}]
-    },
     "a_missing_listing_excludes_expiry_entries": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
         "find": "match reached { Some(found) => found, None => true }",
         "replace": "match reached { Some(found) => found, None => false }"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs", "function": "may_reach", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "function": "may_reach", "category": "postcondition not satisfied"}]
     },
     "skip_the_zero_extension_of_the_last_key": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
+        "file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs",
         "find": "next.push(0);",
         "replace": "next.push(1);"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs", "function": "key_after", "category": "postcondition not satisfied"}]
-    },
-    "a_missing_root_releases_a_name": {
-      "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-        "find": "match sighting { Some(live) => !live, None => true }",
-        "replace": "match sighting { Some(live) => !live, None => false }"
-      }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "retains_name", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs", "function": "key_after", "category": "postcondition not satisfied"}]
     },
     "a_missing_expiry_end_is_overlooked": {
       "mutate": [{
@@ -233,8 +208,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
-          "find": "answers == queries && version != 0",
-          "replace": "answers <= queries && version != 0"
+          "find": "answers == queries && work ==",
+          "replace": "answers <= queries && work =="
         }
       ],
       "expect": [

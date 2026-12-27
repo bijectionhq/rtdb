@@ -1383,20 +1383,20 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A restore of a suspended database retires the epoch as well. WriterContinuation then names the restore, and it names the retirement only when the restore that the caller named still opened the live incarnation.
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
 -- It asks for the cell's region after it read each scope, and refuses the scope where another region replaced the cell or may have. Its caller renews on the answer its permission to send rows that it already holds.
--- An admitted LogicalCensus request decodes distinct database identities before the directory reads them, and a positive head version where it names one.
+-- An admitted TableStorageTotals request decodes distinct database identities before the directory reads them, and a positive head version where it names one.
 -- It answers HeadChanged only to a request that names a head version. It carries the totals at its cut and the moment that dates them, and no sum over time.
 -- Every cut of a census is a version. The log position of a recorded cut has a field of its own, because the two differ on an imported database.
 -- An admitted RetainedFootprint request decodes each distinct database identity, retaining a malformed identity in its own refusal entry in request order.
 -- RetainedFootprint judges whether the caller may read footprints at all before it looks at the identities: a malformed identity is refused as InvalidRequest to a caller with the right and as Unauthorized to one without it.
 -- A capability has the right by its own rights over all labels, and a configured account by its default or any of its named grants. The right on a named database is judged afterwards in its entry.
 -- A RetainedFootprint request without a database asks only for that right. It is answered with an empty page, or with a refusal of the whole reply.
--- LogicalCensus, RetainedFloor and RestorableFloors judge the same right before they look at the identities or at the expected head versions. A caller without it is refused Unauthorized, in each entry of a census.
+-- TableStorageTotals, RetainedFloor and RestorableFloors judge the same right before they look at the identities or at the expected head versions. A caller without it is refused Unauthorized, in each entry of the reply.
 -- The all-zero identity names no database, and the four footprint reads refuse it as they refuse a malformed one, before the audience is asked.
 -- To a caller with the right they refuse a malformed identity, or a head version of zero, as an invalid argument.
 -- An empty census, one of more than 1024 entries and one that repeats an identity are refused as invalid before the right is judged.
 -- A RetainedFootprint answer gives the order time of its recorded cut beside the time of the data, as the later of that time and the commit time of the newest in-place restore.
 -- It is never below the time of the data and does not go back with a restore, and it is absent only where neither time is recorded.
--- On Data and Cell the LogicalCensus, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
+-- On Data and Cell the TableStorageTotals, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
 -- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
 -- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
 -- The pool feed and feed position are bound to no writer epoch, and naming one is refused Forbidden.

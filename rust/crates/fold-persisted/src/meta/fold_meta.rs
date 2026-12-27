@@ -405,18 +405,6 @@ impl DbHead {
 
     pub fn admitted_schemas(&self) -> &AdmittedSchemas { &self.index.admitted }
 
-    pub fn census_register(&self) -> &rtdb_value::census::CensusRegister { self.census_fold().aggregate().register() }
-
-    pub fn census_register_at(&self, position: u64) -> &rtdb_value::census::CensusRegister {
-        self.census().register_at(position)
-    }
-
-    /// Every census declaration this head stores: its history and the one its filtered birth was counted under.
-    pub fn census_declarations(&self) -> impl Iterator<Item = &rtdb_value::census::CensusRegister> {
-        self.census().declarations()
-            .chain(self.filtered_birth_census().map(|birth| birth.aggregate.register()))
-    }
-
     pub fn census_aggregate(&self) -> &crate::census::Aggregate { self.census_fold().aggregate() }
 
     pub fn census_fold(&self) -> &crate::census::CensusFold { self.index.live.census() }
@@ -448,7 +436,7 @@ impl DbHead {
         self
     }
 
-    /// This head without what no read at or above `floor` needs: carries of folded expiries, replaced census declarations, the
+    /// This head without what no read at or above `floor` needs: carries of folded expiries, the totals of a filtered birth, the
     /// events that kept totals settled, and the edits and erase marks of the instant series.
     pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Self> {
         let mut next = self.compact_expiry_carries(floor);
@@ -456,22 +444,6 @@ impl DbHead {
         next.index_mut().erasure.compact_settlements(floor);
         if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }
         Ok(next)
-    }
-
-    pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Result<Self> {
-        let register = census.aggregate().register().clone();
-        let time = self.index.cut.system_time;
-        let index = self.index_mut();
-        index.live = LiveRows::new(census);
-        index.decided_through.decide(rtdb_value::coord::Version(at));
-        self.census_mut().declare(at, time, register)?;
-        Ok(self)
-    }
-
-    pub fn with_census_register(mut self, census: rtdb_value::census::CensusRegister) -> Self {
-        self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(census.clone()));
-        self.census_mut().history = crate::census::CensusHostRegister::from_birth(census);
-        self
     }
 
     pub fn filtered_birth_census(&self) -> Option<&crate::census::FilteredBirthCensus> {
@@ -1366,47 +1338,6 @@ mod tests {
     }
 
     #[test]
-    fn census_register_history_tracks_edits_evicts_below_floor_and_validates_decode() -> Result<()> {
-        use rtdb_value::census::{CensusGroup, CensusRegister};
-
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }])?;
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }])?;
-        let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"c".to_vec()) }])?;
-
-        let meta = DbHead::genesis([1; 16]).with_census_register(r1.clone())
-            .advance(timed(2, 100))?
-            .with_edited_census(3, crate::census::CensusFold::empty(r2.clone()))?
-            .advance(timed(5, 200))?;
-        assert_eq!(meta.census_register(), &r2);
-        assert_eq!(meta.census_register_at(0), &r1);
-        assert_eq!(meta.census_register_at(2), &r1);
-        assert_eq!(meta.census_register_at(3), &r2);
-        assert_eq!(meta.census_register_at(5), &r2);
-
-        let decoded = restored(&meta)?;
-        assert_eq!(decoded.census_register_at(2), &r1);
-        assert_eq!(decoded.census_register_at(3), &r2);
-
-        assert_eq!(meta.compact_below(Timestamp(100))?.census().history, meta.census().history);
-        let evicted = meta.compact_below(Timestamp(150))?;
-        assert_eq!((evicted.census().history.replacing().len(), evicted.census_register_at(3)), (0, &r2));
-        let evicted = evicted.with_edited_census(6, crate::census::CensusFold::empty(r3.clone()))?;
-        assert_eq!(evicted.census().history.replacing().len(), 1);
-        assert_eq!(evicted.census_register_at(3), &r2);
-        assert_eq!(evicted.census_register_at(5), &r2);
-        assert_eq!(evicted.census_register_at(6), &r3);
-
-        // A census register snapshot whose newest declaration is not the one the live rows are counted under is refused.
-        let stale = DbHead::genesis([1; 16]).with_census_register(r1).advance(timed(7, 300))?;
-        let census = <crate::census::CensusHostRegister as rtdb_value::schema::Schema>::NAME;
-        let spliced = rtdb_history::Entry::new(evicted.snapshots()?.sections().iter()
-            .filter(|section| section.family() != census).cloned()
-            .chain(stale.snapshots()?.section(census).cloned()).collect())?;
-        assert_eq!(DbHead::restore(&spliced, &crate::catalog::roots::base_inventory()).unwrap_err().code.name, "rtdb.census/register-mismatch");
-        Ok(())
-    }
-
-    #[test]
     fn tied_ancestor_masks_distinguish_source_versions_and_receiving_deadline_arms() {
         use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, Slot};
         use std::sync::Arc;
@@ -1495,7 +1426,7 @@ mod tests {
         )?;
         assert_eq!(next.census_fold().time(), Timestamp(20));
         assert_eq!(next.census_fold().moment_time(), Timestamp(10));
-        assert_eq!(next.census_aggregate().ungrouped(), crate::census::Totals::default());
+        assert_eq!(next.census_aggregate(), &crate::census::Aggregate::default());
 
         let regressed = next.advance_at(
             Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(21) },

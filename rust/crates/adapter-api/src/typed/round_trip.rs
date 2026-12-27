@@ -1297,31 +1297,3 @@ fn a_lost_number_of_a_request_is_refused_and_never_read_as_zero() {
     let refused = super::order(&[proto::OrderKey { column, descending: None }]).unwrap_err();
     assert_eq!(refused.message(), "order.descending is missing");
 }
-
-#[test]
-fn census_register_preserves_canonical_order_and_selector_identity() {
-    use crate::cell::v1::selector::{Kind, Places};
-    use rtdb_value::{census::{CensusGroup, CensusRegister}, id::TableRef, place::Selector};
-
-    let register = CensusRegister::new(7, vec![
-        CensusGroup {
-            name: "zones".into(), table: TableRef::new("app", "places"),
-            selector: Selector::Places(BTreeSet::from([vec![255], vec![0, 7]])),
-        },
-        CensusGroup {
-            name: "families".into(), table: TableRef::new("app", "items"),
-            selector: Selector::Family(b"north".to_vec()),
-        },
-    ]).unwrap();
-    let wire = protobuf(census_register_to_wire(&register));
-    assert_eq!(wire.version, 7);
-    assert_eq!(wire.groups.len(), 2);
-    assert_eq!(wire.groups[0].name, "families");
-    assert_eq!(wire.groups[0].table, Some(proto::Table { schema: "app".into(), name: "items".into() }));
-    assert_eq!(wire.groups[0].selector.as_ref().unwrap().kind, Some(Kind::Family(Bytes::from_static(b"north"))));
-    assert_eq!(wire.groups[1].name, "zones");
-    assert_eq!(wire.groups[1].table, Some(proto::Table { schema: "app".into(), name: "places".into() }));
-    assert_eq!(wire.groups[1].selector.as_ref().unwrap().kind, Some(Kind::Places(Places {
-        places: vec![Bytes::from_static(&[0, 7]), Bytes::from_static(&[255])],
-    })));
-}

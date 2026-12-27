@@ -189,10 +189,9 @@ impl HiddenRows<'_> {
 }
 
 pub async fn rebuild_census(
-    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    cut: Cut, register: rtdb_value::census::CensusRegister,
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
 ) -> Result<crate::census::CensusFold> {
-    let mut census = crate::census::CensusFold::empty(register);
+    let mut census = crate::census::CensusFold::empty();
     census.advance(cut.system_time)?;
     let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
     for table in tables { count_table(head, storage, memory, cut, table, &mut census).await?; }

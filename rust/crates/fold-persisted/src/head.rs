@@ -588,9 +588,16 @@ impl HeadState {
         self.replacing_meta(meta)
     }
 
-    pub fn with_edited_census(self, at: u64, census: crate::census::CensusFold) -> Result<Self> {
-        let meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, census)?);
-        Ok(self.replacing_meta(meta))
+    /// The totals of `counted`, a census of this head's rows, by the name of each table that has a live row.
+    /// Refuses a census that counts a table this head has no name for, since its rows would be left out of the answer.
+    pub fn named_totals(&self, counted: &crate::census::Aggregate) -> Result<crate::census::TableTotals> {
+        let keys = self.snapshot().lineage_keys();
+        let named: crate::census::TableTotals = self.catalog().tables().chain(self.snapshot().table_names())
+            .map(|table| (table, counted.table(crate::census::table_id(keys, table))))
+            .filter(|(_, totals)| *totals != crate::census::Totals::default())
+            .map(|(table, totals)| (table.clone(), totals)).collect();
+        if !head_step::names_every_table(named.len(), counted.table_count()) { return Err(crate::census::totals_mismatch()); }
+        Ok(named)
     }
 
     pub async fn read_census_snapshot(&self, digest: rtdb_value::hash::Digest) -> Result<crate::census::CensusFold> {
@@ -602,10 +609,9 @@ impl HeadState {
         &self, restore: &RestoreRecord, snapshot: &crate::sections::CensusSnapshot,
     ) -> Result<crate::census::CensusFold> {
         let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
-        if census.aggregate().register() != self.meta.census_register() || census.time() != restore.cap
-            || restore.marker_commit != Some(census.moment_time())
+        if census.time() != restore.cap || restore.marker_commit != Some(census.moment_time())
         {
-            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted restore census disagrees with the restored cut or register"));
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted restore census disagrees with the restored cut"));
         }
         Ok(census)
     }
@@ -618,7 +624,7 @@ impl HeadState {
     ) -> Result<Option<BirthCensus>> {
         let owed = self.meta.census_fold();
         let Some(cut) = owed.deferred_boundary() else { return Ok(None) };
-        let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut, self.meta.census_register().clone()).await?;
+        let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut).await?;
         let mut gone = 0;
         if let Some(parent) = self.meta.ancestors().first() {
             let emptied = crate::persisted::count_rows_erased_after(self, buffers, memory, cut, parent.database_id, &mut census).await?;
@@ -639,26 +645,8 @@ impl HeadState {
             deferred.is_some(),
             deferred.is_some_and(|cut| census.time() == cut.system_time),
             census.moment_time() == owed.moment_time(),
-            census.aggregate().register() == self.meta.census_register(),
         ) {
-            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted birth census disagrees with the inherited cut or register"));
-        }
-        Ok(census)
-    }
-
-    pub async fn load_edited_census(
-        &self, previous: u32, declaration: &rtdb_value::census::CensusRegister,
-        snapshot: &crate::sections::CensusSnapshot,
-    ) -> Result<crate::census::CensusFold> {
-        if !head_step::census_edit_version_advances(self.meta.census_register().version(), previous, declaration.version()) {
-            return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
-        }
-        let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
-        if !head_step::edited_census_matches(
-            census.aggregate().register() == declaration,
-            census.time() == self.meta.census_fold().time(),
-        ) {
-            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted register census disagrees with the cut or declaration"));
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted birth census disagrees with the inherited cut"));
         }
         Ok(census)
     }
@@ -737,12 +725,11 @@ impl HeadState {
         let census = self.read_census_snapshot(digest).await?;
         let before = self.meta.census_fold();
         if !head_step::lineage_mask_census_matches(
-            census.aggregate().register() == before.aggregate().register(),
             census.time() == before.time(),
             census.moment_time().0,
             before.moment_time().0,
         ) {
-            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The lineage mask census disagrees with the cut or register"));
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The lineage mask census disagrees with the cut"));
         }
         let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
         BoundedCatalog::check_census_digest(&derived, digest)?;
@@ -778,22 +765,9 @@ impl HeadState {
     ) -> Result<crate::census::CensusFold> {
         let restored = self.restored(restore.clone())?;
         let cut = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
-        let mut census = crate::persisted::rebuild_census(&restored, buffers, memory, cut, self.meta.census_register().clone()).await?;
+        let mut census = crate::persisted::rebuild_census(&restored, buffers, memory, cut).await?;
         let before = self.meta.census_fold();
         census.succeed(before, at)?;
-        Ok(census)
-    }
-
-    pub async fn rebuild_census_register(
-        &self, previous: u32, declaration: rtdb_value::census::CensusRegister, at: Timestamp,
-        buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<crate::census::CensusFold> {
-        if !head_step::census_edit_version_advances(self.meta.census_register().version(), previous, declaration.version()) {
-            return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
-        }
-        let cut = Cut { system_time: self.meta.census_fold().time(), ..self.cut() };
-        let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
-        census.start_at(at.max(self.meta.census_fold().moment_time()));
         Ok(census)
     }
 

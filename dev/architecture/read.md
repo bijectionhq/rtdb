@@ -328,7 +328,7 @@ The cursor does not bind file inventory.
 
 ## Scope and invariants
 
-`rtdb-fold-persisted::read` captures an immutable `ReadCapture` at one admitted cut carrying `Basis`, `CensusRegister` version and digest, and readiness verdict (`Regressed | Writable | Fresh | Replaying | AtCut`).
+`rtdb-fold-persisted::read` captures an immutable `ReadCapture` at one admitted cut carrying `Basis` and readiness verdict (`Regressed | Writable | Fresh | Replaying | AtCut`).
 `rtdb-database` owns the serving handle, read selectors, change feeds and the `DatabaseFiles` contract used by native reads, including reads of enrolled exact-basis replicas.
 Temporal resolution and index derivation order row events at one system time by transaction version, then by ordinal within the transaction.
 Within one authenticated partition, `EventHeader::precedence` assigns bucket zero to unpositioned commits and buckets 1 through 2^64 to signed transaction IDs in increasing order.
@@ -1668,7 +1668,7 @@ This section records how release is gated, the endgame in which every release sp
     `FeedPosition` and `PoolWatch` release the selected intervals after observation.
   - `DatabaseRoute` releases the confirmed route under the capability's destination ceiling and birth coverage or the configured whole read.
     `RouteChanges` and `RouteSnapshot` require a fresh whole-cell journal permit, including for a cursor floor.
-  - `RetainedFloor`, `RestorableFloors`, `RetainedFootprint` and `LogicalCensus` from the exact footprint permit or the configured grant on the bound name that `FootprintGrant::release` obtains after each observation.
+  - `RetainedFloor`, `RestorableFloors`, `RetainedFootprint` and `TableStorageTotals` from the exact footprint permit or the configured grant on the bound name that `FootprintGrant::release` obtains after each observation.
     `UnaryAnswer::batch` joins every successful entry's release, including a changed census head or an unknown bound, while preserving the order of answers and refusals.
     Only a batch with no answers has no release.
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
@@ -1697,7 +1697,7 @@ This section records how release is gated, the endgame in which every release sp
   A page opens at most `FORK_OPENS_PER_PAGE` (8) members the node does not already follow, and the unflushed-log quota of each bounds its replay.
   Past that an armed or fired page refuses `rtdb.cell/deadline-page-forks`, which is retryable and always served at a limit of 8, and a pool feed page names those members among the databases it clipped.
   A database that cannot be judged now (no open head in the pool, no birth record, or a member that is quarantined, moving or changing its suspension) has none of its deadlines listed, and a pool feed page names it among the databases it clipped.
-  A logical census confirms the recorded masks its totals were computed under as its last step (`Cleared::under_recorded_masks`) and refuses `rtdb.census/masks-changed` otherwise.
+  A read of the table totals confirms the recorded masks its totals were computed under as its last step (`Cleared::under_recorded_masks`) and refuses `rtdb.census/masks-changed` otherwise.
   The live typed and SQL reads need the same evidence: `StreamEgress::admit` and `DeliveryGrant::deliver` take a `DeliveryGrant`, and custody (`UnjudgedGrant`) becomes one only by consuming a `Cleared`.
   Every grant of a streamed answer comes from one of two owners: `AnswerRead::grant`, which rechecks the family closure of a typed read, or `QueryDelivery::grant`, which asks the statement's `QueryDeliveryGuard`.
   Flight SQL statements on an attached database, both `rtdb.v1` change feeds and pgwire are opened with `HeldQueryDelivery` as that guard.

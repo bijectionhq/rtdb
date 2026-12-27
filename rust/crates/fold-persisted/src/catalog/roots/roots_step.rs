@@ -107,10 +107,10 @@ pub(super) fn birth_depth(filtered: bool, depth: u32) -> u32 { if filtered { 0 }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !lineage || !parent))]
 pub(super) fn belongs(lineage: bool, parent: bool) -> bool { lineage && parent }
 
-/// Whether the census of a filtered birth is the one of its image: at its position and time, and under its register.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> counted == position && time && register))]
-pub(super) fn census_fits(counted: u64, position: u64, time: bool, register: bool) -> bool {
-    counted == position && time && register
+/// Whether the census of a filtered birth is the one of its image: at its position and time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> counted == position && time))]
+pub(super) fn census_fits(counted: u64, position: u64, time: bool) -> bool {
+    counted == position && time
 }
 
 /// To whom the catalog of a birth belongs. A catalog of another database is taken only over a declared loss.

@@ -74,7 +74,7 @@ pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work:
 
     let invalid = || internal("invalid adapter read page");
     if !reply_step::page_is_whole(
-        query_count, page.answers.len(), page.register_version, page.register_digest.len(), report_work, page.work.len(),
+        query_count, page.answers.len(), report_work, page.work.len(),
     ) {
         return Err(invalid());
     }

@@ -59,8 +59,6 @@
     "proof::sections_step::three_together": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::two_together": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::pin_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-    "proof::sections_step::table_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-    "proof::sections_step::group_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::entry_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::is_base": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::names_shards": "rust/crates/fold-persisted/src/sections/sections_step.rs",
@@ -817,40 +815,6 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
           "function": "pin_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c07_sections_table_fields": {
-      "defect": "Says that the schema is missing where the table is.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-          "find": "=> Err(TableGap::Table)",
-          "replace": "=> Err(TableGap::Schema)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-          "function": "table_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c07_sections_group_fields": {
-      "defect": "Says that the name of a group is missing where its selector is.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-          "find": "=> Err(GroupGap::Selector)",
-          "replace": "=> Err(GroupGap::Name)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-          "function": "group_fields",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,7 @@
 {
   "summary": "Whether the review of an erase may pass over the entries that the expiry indexes have of the rows that it reached. An entry may stay only while a version of the row stands that has its end. Otherwise the erase stays owed. An end of the live index that the erase did not take is not asked, because the index can be ahead of the root. Also which version of a counted row stands after an erase.",
   "caller_sources": [
-    "rust/crates/erasure/src/passes/erasure/census_names.rs",
+    "rust/crates/erasure/src/passes/erasure/expiry_names.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs"
   ],
   "flags": [
@@ -20,8 +20,6 @@
     "proof::laws::a_named_row_without_a_version_holds": "verification/verus/named_rows/laws.rs",
     "proof::laws::an_entry_goes_by_the_end_of_its_version": "verification/verus/named_rows/laws.rs",
     "proof::laws::a_busy_row_holds_no_erase": "verification/verus/named_rows/laws.rs",
-    "proof::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "proof::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs"
   },
   "controls": {
@@ -175,40 +173,6 @@
           "file": "verification/verus/named_rows/laws.rs",
           "function": "a_busy_row_holds_no_erase",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "identifies_place": {
-      "defect": "A colliding prefix keeps an erased place.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "find": "    alone || (unique_prefix && matches_prefix)",
-          "replace": "    alone || matches_prefix"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "function": "identifies_place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retains_name": {
-      "defect": "A missing current root releases the erased name.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "find": "Some(live) => !live, None => true",
-          "replace": "Some(live) => !live, None => false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "function": "retains_name",
-          "category": "postcondition not satisfied"
         }
       ]
     },

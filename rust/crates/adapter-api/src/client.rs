@@ -47,7 +47,7 @@ pub mod data_paths {
     pub const RETAINED_FLOOR: &str = "/rtdb.data.v1.Data/RetainedFloor";
     pub const RESTORABLE_FLOORS: &str = "/rtdb.data.v1.Data/RestorableFloors";
     pub const RAISE_FLOOR: &str = "/rtdb.data.v1.Data/RaiseFloor";
-    pub const LOGICAL_CENSUS: &str = "/rtdb.data.v1.Data/LogicalCensus";
+    pub const TABLE_STORAGE_TOTALS: &str = "/rtdb.data.v1.Data/TableStorageTotals";
     pub const PLACE_CENSUS: &str = "/rtdb.data.v1.Data/PlaceCensus";
     pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
 }
@@ -296,7 +296,7 @@ where
     unary!(retained_floor, data_paths::RETAINED_FLOOR, data::RetainedFloorRequest, data::RetainedFloorReply);
     unary!(restorable_floors, data_paths::RESTORABLE_FLOORS, data::RestorableFloorsRequest, data::RestorableFloorsReply);
     unary!(raise_floor, data_paths::RAISE_FLOOR, data::RaiseFloorRequest, data::RaiseFloorReply);
-    unary!(logical_census, data_paths::LOGICAL_CENSUS, data::LogicalCensusRequest, data::LogicalCensusReply);
+    unary!(table_storage_totals, data_paths::TABLE_STORAGE_TOTALS, data::TableStorageTotalsRequest, data::TableStorageTotalsReply);
     unary!(place_census, data_paths::PLACE_CENSUS, data::PlaceCensusRequest, data::PlaceCensusReply);
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
 }
@@ -503,7 +503,7 @@ mod tests {
         client.restorable_floors(data::RestorableFloorsRequest::default()).await.unwrap_err();
         client.retained_floor(data::RetainedFloorRequest::default()).await.unwrap_err();
         client.raise_floor(data::RaiseFloorRequest::default()).await.unwrap_err();
-        client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
+        client.table_storage_totals(data::TableStorageTotalsRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
@@ -511,7 +511,7 @@ mod tests {
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
             data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
-            data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
+            data_paths::TABLE_STORAGE_TOTALS, data_paths::CAPABILITIES,
         ]);
     }
 

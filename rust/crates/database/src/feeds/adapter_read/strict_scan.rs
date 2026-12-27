@@ -79,7 +79,7 @@ fn scan_work(examined: usize, returned: usize, serve_ns: u64) -> QueryWork {
 
 pub(crate) async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
-    register: rtdb_value::census::CensusRegister, scope: &ScopeFilter,
+    scope: &ScopeFilter,
     report: &read::ReadReport,
 ) -> Result<AdapterRows> {
     let (cells, project, limit) = strict_shape(query)?;
@@ -140,7 +140,7 @@ pub(crate) async fn read_strict_scan_at(
         witnessed_lo: head.witnessed_lo(),
         order_time: head.order_time(cut),
         cut, incarnation: head.incarnation_at(version.0), local_sections: true, custody_edep: report.evidence().cover,
-        register, answers, join: None, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
+        answers, join: None, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],
         scan: Some(ScanPage { window, predecessor }), frame: None,
         work,

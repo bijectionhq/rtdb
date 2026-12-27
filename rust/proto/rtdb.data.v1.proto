@@ -37,7 +37,7 @@ import public "data/types.proto";
 //                                       persistent interest index, or the changes
 //                                       of a sealed database through its last cut
 //   /rtdb.data.v1.Data/PendingRowDues, WakeupDebt,
-//     EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, LogicalCensus
+//     EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, TableStorageTotals
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
 // Cell lifecycle, head inspection, the watch session and the pool feed live in
@@ -123,6 +123,6 @@ service Data {
   rpc RestorableFloors(RestorableFloorsRequest) returns (RestorableFloorsReply);
   rpc RetainedFloor(RetainedFloorRequest) returns (RetainedFloorReply);
   rpc RaiseFloor(RaiseFloorRequest) returns (RaiseFloorReply);
-  rpc LogicalCensus(LogicalCensusRequest) returns (LogicalCensusReply);
+  rpc TableStorageTotals(TableStorageTotalsRequest) returns (TableStorageTotalsReply);
   rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
 }

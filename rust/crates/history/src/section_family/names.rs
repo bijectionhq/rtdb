@@ -38,7 +38,6 @@ names! {
     HistoryWindow => "rtdb.fold.HistoryWindow",
     HistoryFloorRaised => "rtdb.fold.HistoryFloorRaised",
     Punctured => "rtdb.fold.Punctured",
-    CensusRegisterEdit => "rtdb.fold.CensusRegisterEdit",
     CensusSnapshot => "rtdb.fold.CensusSnapshot",
     CatalogPublish => "rtdb.fold.CatalogPublish",
     RootPublish => "rtdb.fold.RootPublish",

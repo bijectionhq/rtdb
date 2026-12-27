@@ -17,12 +17,6 @@ pub(crate) enum Together<T> {
 /// The first field that a history pin lacks.
 pub(crate) enum PinGap { Name, Time, Expiry, Class }
 
-/// The part of a table's name that a census entry lacks.
-pub(crate) enum TableGap { Schema, Table }
-
-/// The first field that a census group lacks.
-pub(crate) enum GroupGap { Name, Table(TableGap), Selector }
-
 /// Why a persisted census entry is refused.
 pub(crate) enum EntryGap { Shard, Repeated, Digest }
 
@@ -78,42 +72,6 @@ pub(super) fn pin_fields<N>(
         (Some(_), Some(_), None, _) => Err(PinGap::Expiry),
         (Some(_), Some(_), Some(_), None) => Err(PinGap::Class),
         (Some(name), Some(time), Some(expires), Some(class)) => Ok((name, time, expires, class)),
-    }
-}
-
-/// The two parts of a table's name.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Ok(held) => schema == Some(held.0) && table == Some(held.1),
-        Err(TableGap::Schema) => schema is None,
-        Err(TableGap::Table) => schema is Some && table is None,
-    },
-))]
-pub(super) fn table_fields<S, T>(schema: Option<S>, table: Option<T>) -> Result<(S, T), TableGap> {
-    match (schema, table) {
-        (None, _) => Err(TableGap::Schema),
-        (Some(_), None) => Err(TableGap::Table),
-        (Some(schema), Some(table)) => Ok((schema, table)),
-    }
-}
-
-/// The fields that every census group names. `table` is what [`table_fields`] says of its table.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Ok(held) => name == Some(held.0) && table == Ok::<T, TableGap>(held.1) && selector == Some(held.2),
-        Err(GroupGap::Name) => name is None,
-        Err(GroupGap::Table(gap)) => name is Some && table == Err::<T, TableGap>(gap),
-        Err(GroupGap::Selector) => name is Some && table is Ok && selector is None,
-    },
-))]
-pub(super) fn group_fields<N, T, S>(
-    name: Option<N>, table: Result<T, TableGap>, selector: Option<S>,
-) -> Result<(N, T, S), GroupGap> {
-    match (name, table, selector) {
-        (None, _, _) => Err(GroupGap::Name),
-        (Some(_), Err(gap), _) => Err(GroupGap::Table(gap)),
-        (Some(_), Ok(_), None) => Err(GroupGap::Selector),
-        (Some(name), Ok(table), Some(selector)) => Ok((name, table, selector)),
     }
 }
 

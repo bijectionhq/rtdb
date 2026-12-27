@@ -1,18 +1,10 @@
 {
   "checks": [
     {
-      "paths": [
-        "rust/crates/adapter-api/src/typed.rs"
-      ],
-      "require": {
-        "The canonical census declaration retains its version, ordered selector groups and tables": "(?s)pub fn census_register_to_wire\\(register: &rtdb_value::census::CensusRegister\\).*?let groups = register\\.groups\\(\\)\\.iter\\(\\)\\.map\\(\\|group\\| CensusGroup \\{\\s*name: group\\.name\\.clone\\(\\), table: Some\\(table_reference\\(&group\\.table\\)\\), selector: Some\\(place_selector\\(&group\\.selector\\)\\),\\s*\\}\\)\\.collect\\(\\);\\s*CensusRegister \\{ version: register\\.version\\(\\), groups \\}"
-      }
-    },
-    {
       "paths": ["rust/crates/adapter-server/src/verbs/directory.rs"],
       "require": {
-        "Each census entry is checked against its own query in a complete batch": "if entries\\.len\\(\\) != request\\.databases\\.len\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*for \\(query, entry\\) in request\\.databases\\.iter\\(\\)\\.zip\\(entries\\) \\{\\s*let outcome = census_step::slot\\(&query\\.database_id, &entry\\.database_id, entry\\.outcome\\.as_ref\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*logical_census_reply\\(query, outcome\\)\\?;",
-        "A census names each of its groups once and in order": "(?s)fn groups_stand\\(.*?groups\\.groups\\.iter\\(\\)\\.is_sorted_by\\(\\|before, after\\| census_step::names_advance\\(before\\.name\\.as_bytes\\(\\), after\\.name\\.as_bytes\\(\\)\\)\\)"
+        "Each entry of table totals is checked against its own query in a complete batch": "if entries\\.len\\(\\) != request\\.databases\\.len\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*for \\(query, entry\\) in request\\.databases\\.iter\\(\\)\\.zip\\(entries\\) \\{\\s*let outcome = totals_step::slot\\(&query\\.database_id, &entry\\.database_id, entry\\.outcome\\.as_ref\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*table_totals_reply\\(query, outcome\\)\\?;",
+        "The table totals name each table once and in order": "(?s)fn tables_advance\\(.*?totals_step::names_advance\\(before\\.schema\\.as_bytes\\(\\), after\\.schema\\.as_bytes\\(\\)\\)\\s*\\|\\| before\\.schema == after\\.schema && totals_step::names_advance\\(before\\.name\\.as_bytes\\(\\), after\\.name\\.as_bytes\\(\\)\\)"
       }
     },
     {
@@ -48,7 +40,7 @@
       ],
       "require": {
         "restorable floor directory calls pass decoded database identities": "self\\.released_directory\\(Verb::RestorableFloors, request, \\|heads, body\\| async move \\{\\s*use proto::restorable_floors_reply::Outcome;\\s*let database_id = body\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RestorableFloorsReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = heads\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(body\\)\\?;\\s*Ok\\(match heads\\.restorable_floors\\(database\\)\\.await \\{\\s*Ok\\(\\(floors, release\\)\\) => \\{\\s*directory::restorable_floors_reply\\(&database_id, &floors\\)\\?;",
-        "logical census dispatches decoded identities and versions and retains its batch evidence checks": "self\\.released_directory\\(Verb::LogicalCensus, request, \\|heads, body\\| async move \\{\\s*use proto::logical_census_reply::Outcome;\\s*let batch = CensusBatch::try_from\\(&body\\)\\?;\\s*let answer = match heads\\.footprint_right\\(\\) \\{\\s*Ok\\(\\(\\)\\) => \\{\\s*let DecodedCensusRequest\\(queries\\) = DecodedCensusRequest::try_from\\(batch\\)\\?;\\s*heads\\.logical_census\\(queries\\)\\.await\\s*\\}\\s*Err\\(reason\\) => UnaryAnswer::refused\\(batch\\.refused\\(&reason\\)\\),\\s*\\};\\s*directory::logical_census_batch_reply\\(\\&body, answer\\.reply\\(\\)\\)\\?;",
+        "the table totals dispatch decoded identities and versions and retain their batch evidence checks": "self\\.released_directory\\(Verb::TableStorageTotals, request, \\|heads, body\\| async move \\{\\s*use proto::table_storage_totals_reply::Outcome;\\s*let batch = TotalsBatch::try_from\\(&body\\)\\?;\\s*let answer = match heads\\.footprint_right\\(\\) \\{\\s*Ok\\(\\(\\)\\) => \\{\\s*let DecodedTotalsRequest\\(queries\\) = DecodedTotalsRequest::try_from\\(batch\\)\\?;\\s*heads\\.table_storage_totals\\(queries\\)\\.await\\s*\\}\\s*Err\\(reason\\) => UnaryAnswer::refused\\(batch\\.refused\\(&reason\\)\\),\\s*\\};\\s*directory::table_totals_batch_reply\\(\\&body, answer\\.reply\\(\\)\\)\\?;",
         "pending row dues dispatches the decoded request": "self\\.unary_directory\\(Verb::PendingRowDues, request, epoch, \\|heads, body, _\\| async move \\{\\s*let decoded = DecodedPendingRowDues::try_from\\(body\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(\\&decoded\\.database\\.0\\);\\s*let answer = UnaryAnswer::from_read\\(heads\\.pending_row_dues\\(decoded\\)\\.await, \\|result\\| pending_row_dues_reply\\(database_id, result\\)\\);"
       }
     }

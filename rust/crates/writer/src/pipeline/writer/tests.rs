@@ -1771,7 +1771,7 @@ async fn control_reads_refuse_cleanly_without_a_recovered_prefix() {
     assert!(matches!(applied, Err(error) if error.code.name == "rtdb/no-writer"));
     let floors = handle.applied_fence_floors().await;
     assert!(matches!(floors, Err(error) if error.code.name == "rtdb/no-writer"));
-    let census = handle.recorded_census_at(None).await;
+    let census = handle.table_totals_at(None).await;
     assert!(matches!(census, Err(error) if error.code.name == "rtdb/no-writer"));
 }
 

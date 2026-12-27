@@ -9,7 +9,7 @@ use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_catalog::
 
 use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, timestamp::Timestamp};
 
-use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{Defined, HeadLimits, Map}};
+use crate::{census::CensusHostRegister, history::DbHead, meta::{Defined, HeadLimits, Map}};
 use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};
@@ -215,7 +215,6 @@ impl DbHead {
             index,
             rest: HostRegisters(
                 CensusHostRegister {
-                    history: census_registers, // (1)
                     filtered_birth: _, // (2)
                     persisted: _, // (2): the child's census pages are its own
                 },
@@ -326,14 +325,6 @@ impl DbHead {
         }).collect::<Map<_, _>>();
         let selected = cut.unwrap_or(*head);
         let census_cutoff = selected.basis.position();
-        let mut census_registers = census_registers.as_ref().clone();
-        census_registers.rewind(Version(census_cutoff));
-        let active_register = census_registers.newest();
-        let live = if live.aggregate().register() == active_register {
-            live.clone()
-        } else {
-            LiveRows::new(crate::census::CensusFold::empty(active_register.clone()))
-        };
         let mut fork_caps = fork_caps.clone();
         if let Some(cap) = cap { fork_caps.add_birth(cap); }
         let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent);
@@ -363,7 +354,7 @@ impl DbHead {
             grouped_expiry_carries: grouped_expiry_carries.through(selected),
             global_generations: global_generations.through(selected.basis.version()),
             custody_edep: custody_edep.through(selected.basis.version()),
-            live,
+            live: live.clone(),
             structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced_all()),
             index_rows: super::IndexRows::inherited(parent.index_rows_whole()),
             cold_index: cold_index.clone(),
@@ -377,10 +368,7 @@ impl DbHead {
             },
             ..fresh
         };
-        let rest = HostRegisters(
-            CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
-            fresh_reservations,
-        );
+        let rest = HostRegisters(fresh_census, fresh_reservations);
         let meta = Head { index: Arc::new(index), rest }.with_limits(limits)?;
         meta.advance(Cut { basis: Basis::new(child, root.version.0), system_time: root.time })
             .map(|child| child.with_generation_floors(&generation_floors.0))
@@ -967,30 +955,6 @@ mod tests {
             let refused = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), HeadLimits::default()).unwrap_err();
             assert_eq!(refused.code.name, "rtdb/fork-past-root");
         }
-        Ok(())
-    }
-
-    #[test]
-    fn a_fork_child_inherits_the_census_register_in_force_at_its_fork_cut() -> Result<()> {
-        use rtdb_value::census::{CensusGroup, CensusRegister};
-
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }])?;
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }])?;
-        let parent = DbHead::genesis(PARENT)
-            .with_census_register(r1.clone())
-            .advance(timed(1, 100))?
-            .with_edited_census(2, crate::census::CensusFold::empty(r2.clone()))?
-            .advance(timed(3, 300))?;
-
-        let at_head = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
-        assert_eq!(at_head.census_register(), &r2);
-        assert_eq!(at_head.census_register_at(1), &r1);
-        assert_eq!(at_head.census_register_at(2), &r2);
-
-        let before_edit = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 100)), lineage(3), HeadLimits::default())?;
-        assert_eq!(before_edit.census_register(), &r1);
-        assert_eq!(before_edit.census_register().digest(), r1.digest());
-        assert_eq!(before_edit.census_register_at(1), &r1);
         Ok(())
     }
 

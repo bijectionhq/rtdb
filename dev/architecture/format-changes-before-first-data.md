@@ -26,6 +26,16 @@ Databases that a build before `3872593b5c` wrote were refused already, because t
 All need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
 This comes from reading. Nobody opened an old database with the new build.
 
+**The census of a database.** The totals of a census are kept for each table, by its keyed id, and no longer for the groups of a declared register.
+
+| Record | What changed | What would happen without the refusal at the opening |
+|---|---|---|
+| The aggregate of a census (`rtdb.fold.CensusAggregate`), in the live rows, in a filtered birth and in each census root | one entry for each table with a live row, in place of a declaration and its groups | The totals of an earlier root would be read as those of no table |
+| The register of the census (`rtdb.fold.CensusFoldSnapshot`) | the history of declarations is gone, and `filtered_birth` and `persisted` have the numbers 1 and 2 | The persisted pages of an earlier root would not be found |
+| The edit of the register (`rtdb.fold.CensusRegisterEdit`) | gone | A log that holds one is refused as an unknown section |
+
+The root format is 25, the page format 37 and the census snapshot format 5, so an earlier root is refused by its format.
+
 **Pages of events.** Two later changes of a page's bytes need the reset too. The opening does not tell such a page.
 
 - A page that a build before `a4255c9082` wrote can hold bytes under a null. A read or an erase that meets such a page is refused with the name of the file.

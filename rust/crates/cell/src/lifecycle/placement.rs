@@ -10,7 +10,6 @@ use async_trait::async_trait;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::LifecycleOutcome, standing::ReceiptKey};
 use rtdb_history::lineage::{BirthStatement, LineagePolicy};
 use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
-use rtdb_value::census::CensusRegister;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -34,7 +33,6 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     pub custody: rtdb_history::disposal::Custody,
     pub lineage_policy: LineagePolicy,
     pub statement: BirthStatement,
-    pub census: CensusRegister,
     pub audience: A,
     /// The birth's explicit Erase and Export extensions, each naming a stable assigned key of the final audience.
     #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
@@ -44,9 +42,9 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
 
 impl<A> PlacedCreate<A> {
     pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
-        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, lineage_policy, statement, census, audience, ceilings, feed_key } = self;
+        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, lineage_policy, statement, audience, ceilings, feed_key } = self;
         Ok(PlacedCreate {
-            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, lineage_policy, statement, census,
+            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, lineage_policy, statement,
             audience: admit(audience)?, ceilings, feed_key,
         })
     }
@@ -96,7 +94,6 @@ impl DatabaseCreate {
             custody: rtdb_history::disposal::Custody::Managed,
             lineage_policy: LineagePolicy::Mutable,
             statement: self.statement,
-            census: CensusRegister::ungrouped(),
             custody_edep: None,
             audience,
             // The audience is the administrator's proved account, which takes Erase and Export from configured grants.

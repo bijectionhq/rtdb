@@ -1,12 +1,11 @@
 {
-  "summary": "Diagnostic projection, operator admission, terminal evidence, lineage readers, float layouts and census registers.",
+  "summary": "Diagnostic projection, operator admission, terminal evidence, lineage readers and float layouts.",
   "caller_sources": [
     "rust/crates/value/src/diagnostics.rs",
     "rust/crates/adapter-server/src/admin/operator.rs",
     "rust/crates/log/src/terminal_register.rs",
     "rust/crates/reclaim/src/reach.rs",
     "rust/crates/columnar/src/documents/floats.rs",
-    "rust/crates/value/src/census.rs",
     "rust/crates/format/src/diagnostic.rs"
   ],
   "flags": [
@@ -65,14 +64,6 @@
     "proof::floats_step::masked_children": "rust/crates/columnar/src/documents/floats_step.rs",
     "proof::floats_step::needs_offsets": "rust/crates/columnar/src/documents/floats_step.rs",
     "proof::floats_step::copy_reservation": "rust/crates/columnar/src/documents/floats_step.rs",
-    "proof::census_step::valid_version": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::groups_fit": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::name_length": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::name_byte": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::fixed_name": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::names_table": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::intersects": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::bucket_index": "rust/crates/value/src/census_step.rs",
     "proof::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::with_child": "rust/crates/format/src/diagnostic/charges.rs",
@@ -92,9 +83,7 @@
     "proof::laws::interning_twice_keeps_the_first_number": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::only_the_named_member_is_excluded": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::a_variable_list_never_pads_a_missing_row": "verification/verus/w21_c16_steps/laws.rs",
-    "proof::laws::one_more_row_costs_one_cell": "verification/verus/w21_c16_steps/laws.rs",
-    "proof::laws::the_ungrouped_bucket_is_bounded": "verification/verus/w21_c16_steps/laws.rs",
-    "proof::laws::a_found_bucket_precedes_the_remainder": "verification/verus/w21_c16_steps/laws.rs"
+    "proof::laws::one_more_row_costs_one_cell": "verification/verus/w21_c16_steps/laws.rs"
   },
   "controls": {
     "retained_wire_omits_owner": {
@@ -867,142 +856,6 @@
         {
           "file": "rust/crates/columnar/src/documents/floats_step.rs",
           "function": "copy_reservation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_valid_version": {
-      "defect": "Rejects the first register version.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    version > 0\n",
-          "replace": "    version > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "valid_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_groups_fit": {
-      "defect": "Rejects a full register of groups.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "(groups: usize, limit: usize) -> bool {\n    groups <= limit\n",
-          "replace": "(groups: usize, limit: usize) -> bool {\n    groups < limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "groups_fit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_name_length": {
-      "defect": "Accepts empty names.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    bytes > 0 && bytes <= limit\n",
-          "replace": "    bytes <= limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "name_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_name_byte": {
-      "defect": "Rejects hyphens in fixed names.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_' || byte == b'-'\n",
-          "replace": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "name_byte",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_fixed_name": {
-      "defect": "The last byte of a bounded declaration name escapes the alphabet check.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    while at < name.len() {",
-          "replace": "    while at < name.len() - 1 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "fixed_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_names_table": {
-      "defect": "Accepts a missing schema or table.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    schema != 0 && table != 0\n",
-          "replace": "    schema != 0 || table != 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "names_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_intersects": {
-      "defect": "Rejects overlapping selectors of different tables.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    same_table && overlaps\n",
-          "replace": "    overlaps\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "intersects",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_bucket_index": {
-      "defect": "Routes ungrouped rows into the first bucket.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    match found { Some(index) => index, None => count }\n",
-          "replace": "    match found { Some(index) => index, None => 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "bucket_index",
           "category": "postcondition not satisfied"
         }
       ]

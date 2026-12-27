@@ -11,18 +11,11 @@ use rtdb_fold_persisted::{
     persisted::history::ForkFrom,
     durable_roots::{ColdImage, ForkCut, put_birth_root},
 };
-use rtdb_value::census::CensusRegister;
-use rtdb_history::fork_scope::ForkScopeFilter;
-use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::WriterHandle;
 use uuid::Uuid;
 
 use super::hosted_cell::HostedCell;
-
-/// The birth image of an empty database under `register`, with the default history window.
-pub fn empty_birth(register: CensusRegister) -> ColdImage {
-    ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap()
-}
 
 /// Bears `child` in `cell` as a fork of `parent` at its retained root `(at, root)`, cut at the head, with the default
 /// history window.
@@ -36,14 +29,6 @@ pub async fn adopt_native_fork(cell: &HostedCell, parent: &WriterHandle, child: 
     let from = position.map_or(ForkFrom::Head, ForkFrom::Position);
     let origin = parent.cold_fork_point(child, from).await.unwrap();
     let birth = parent.shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    adopt(cell, child, &birth).await;
-}
-
-/// Bears `child` in `cell` as a cold fork of the parked `parent` at `cut` keeping only the rows `filter` selects, and
-/// adopts it in `child`'s log.
-pub async fn adopt_filtered_fork(cell: &HostedCell, parent: &WriterHandle, child: Uuid, cut: TimedCut, filter: &ForkScopeFilter) {
-    let origin = parent.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     adopt(cell, child, &birth).await;
 }
 

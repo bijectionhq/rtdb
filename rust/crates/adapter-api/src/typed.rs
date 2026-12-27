@@ -173,16 +173,6 @@ pub fn fork_inheritance_to_wire(
     Ok(Inherits::Filter(ForkFilter { entries }))
 }
 
-/// Encode the same validated, canonical declaration that supplies the register digest.
-pub fn census_register_to_wire(register: &rtdb_value::census::CensusRegister) -> crate::cell::v1::CensusRegister {
-    use crate::cell::v1::{CensusGroup, CensusRegister};
-
-    let groups = register.groups().iter().map(|group| CensusGroup {
-        name: group.name.clone(), table: Some(table_reference(&group.table)), selector: Some(place_selector(&group.selector)),
-    }).collect();
-    CensusRegister { version: register.version(), groups }
-}
-
 pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
     let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
     match step::prepare_index_admitted(visibility.is_some(), uncovered_fields.is_empty(), wire.owner.len(), StageLease::MAX_OWNER_BYTES) {

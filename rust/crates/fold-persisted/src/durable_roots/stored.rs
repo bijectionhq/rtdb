@@ -19,7 +19,7 @@ pub struct Terms {
     pub audience: [u8; 32],
 }
 
-/// An empty birth root, before its census register. The window is in microseconds.
+/// An empty birth root. The window is in microseconds.
 #[derive(CanonicalCodec)]
 pub struct EmptyBirth {
     pub window: u64,

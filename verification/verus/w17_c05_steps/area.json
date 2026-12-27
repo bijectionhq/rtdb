@@ -19,6 +19,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::census_step::holds_rows": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::resumable_step::run_total": "rust/crates/typed/src/query/resumable/resumable_step.rs",
     "proof::resumable_step::replays_one_page": "rust/crates/typed/src/query/resumable/resumable_step.rs",
     "proof::resumable_step::within_window": "rust/crates/typed/src/query/resumable/resumable_step.rs",
@@ -62,7 +63,6 @@
     "proof::message_step::effect_tag": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::status_effect": "rust/crates/adapter-api/src/message_step.rs",
     "proof::laws::refusal_effect_crosses": "verification/verus/w17_c05_steps/laws.rs",
-    "proof::census_step::fits_register": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::weight_with": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::entries_with": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::enters_index": "rust/crates/fold-persisted/src/census/census_step.rs",
@@ -93,6 +93,23 @@
     "proof::laws::a_hash_goes_on_from_its_beginning": "verification/verus/w17_c05_steps/laws.rs"
   },
   "controls": {
+    "w17_c05_census_holds_rows": {
+      "defect": "A table without a live row keeps its totals.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
+          "find": "    live > 0\n",
+          "replace": "    live == 0 || live > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
+          "function": "holds_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "status_loses_uncertainty": {
       "defect": "The writer reports a potentially applied write as definite.",
       "mutate": [{"file":"rust/crates/adapter-api/src/message_step.rs","find":"if may_have_applied(recorded, uncertain) { 2 } else { 1 }","replace":"if may_have_applied(recorded, uncertain) { 1 } else { 1 }"}],
@@ -784,23 +801,6 @@
         {
           "file": "rust/crates/adapter-api/src/message_step.rs",
           "function": "may_have_applied",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c05_census_fits_register": {
-      "defect": "Admits an aggregate with a total too few.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    totals > 0 && totals - 1 == groups\n",
-          "replace": "    totals > 0 && totals - 1 <= groups\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "function": "fits_register",
           "category": "postcondition not satisfied"
         }
       ]

@@ -26,7 +26,6 @@ carried_by! {
     HistoryWindow => crate::sections::HistoryWindow,
     HistoryFloorRaised => crate::sections::HistoryFloorRaised,
     Punctured => crate::sections::Punctured,
-    CensusRegisterEdit => crate::sections::CensusRegisterEdit,
     CensusSnapshot => crate::sections::CensusSnapshot,
     CatalogPublish => crate::sections::CatalogPublish,
     RootPublish => crate::sections::RootPublish,

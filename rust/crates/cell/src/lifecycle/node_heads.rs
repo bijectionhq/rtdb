@@ -15,7 +15,6 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_value::census::CensusRegister;
 
 use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreFrontier, SealOp, SealOutcome, Unsealed, VerifiedDiscardBirth, WriterSeat};
 use super::desk::{HeadView, LostErases};
@@ -403,9 +402,6 @@ impl HeadAuthority for NodeHeads {
         self.seats.append_history_window(db, window).await
     }
 
-    async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
-        self.seats.edit_census_register(db, declaration).await
-    }
 
 
     async fn restore_points(&self, db: Db) -> Result<RestorePoints> {

@@ -35,7 +35,7 @@ pub enum Verb {
     RestorableFloors,
     RetainedFloor,
     RaiseFloor,
-    LogicalCensus,
+    TableStorageTotals,
     Capabilities,
     ReadCellRecovery,
     ReadSurvivingRecoveryCertificate,
@@ -119,7 +119,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::Place | Verb::PlaceCensus | Verb::Changes
         | Verb::LookupWakeupLane | Verb::LookupWakeupLayout | Verb::PendingRowDues
         | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
-        | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::LogicalCensus
+        | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::TableStorageTotals
         | Verb::Capabilities | Verb::ReadCellRecovery | Verb::ReadSurvivingRecoveryCertificate | Verb::GetCellAccount
         | Verb::ListCellAccounts | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots

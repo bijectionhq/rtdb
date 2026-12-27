@@ -1769,12 +1769,12 @@ fn a_top_page_without_a_salt_is_neither_written_nor_opened() {
     assert_eq!(empty.top_digest(Lsn(0)).unwrap_err().code, crate::errors::CORRUPT_PAGE);
 }
 
-/// The digests of a root outlive its page. The page names the places that a census group selects, so without its salt
-/// they would tell whether a guess of such a place is right.
+/// The digests of a root outlive its page. The page holds the census totals of each table, so without its salt they
+/// would tell whether a guess of what an erased row weighed is right.
 #[tokio::test]
-async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_group_place() {
+async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_total() {
     use crate::catalog::roots::{base_inventory, write_root};
-    use rtdb_value::{census::{CensusGroup, CensusRegister}, place::Selector};
+    use rtdb_value::{id::Iid, time::Interval};
 
     let units = rtdb_unit_store::memory::MemoryUnits::new();
     let store = Arc::clone(units.writer());
@@ -1782,13 +1782,13 @@ async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_group_plac
     let cold = || PageCache::new(MemoryBudget::new(0));
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), cold());
     // Everything else of the state is known to the one who guesses.
-    let state = |place: &[u8]| {
-        let counted = CensusRegister::new(1, vec![CensusGroup {
-            name: "member".into(), table: table(), selector: Selector::Places([place.to_vec()].into()),
-        }]).unwrap();
-        empty.with_head_image_with(&DbHead::genesis([1; 16]).with_census_register(counted), &crate::BaseHead, &base_inventory()).unwrap()
+    let state = |value_bytes: u64| {
+        let mut meta = DbHead::genesis([1; 16]);
+        let size = crate::census::RowSize { key_bytes: 8, value_bytes, index_bytes: 0 };
+        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), Timestamp(1), Interval::ALL, size).unwrap();
+        empty.with_head_image_with(&meta, &crate::BaseHead, &base_inventory()).unwrap()
     };
-    let (erased, through) = (state(b"alice@example.com"), Lsn(7));
+    let (erased, through) = (state(17), Lsn(7));
     let (root, written) = write_root(&erased, &empty, through, &store).await.unwrap();
     let kept = [root.digest, written.fold_digest(through).unwrap()];
     // The root that replaces it is of the same state here. That is the most that a later page can disclose.
@@ -1807,9 +1807,9 @@ async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_group_plac
     };
     let salt = page(root).await.unwrap();
     assert!(confirms(salt), "the page gives the salt while it stands, so the guess is exact");
-    let (_, mut other) = write_root(&state(b"bob@example.com"), &empty, through, &store).await.unwrap();
+    let (_, mut other) = write_root(&state(18), &empty, through, &store).await.unwrap();
     other.root.salt = salt;
-    assert!(!kept.contains(&other.top_digest(through).unwrap()), "the digest does depend on the selected place");
+    assert!(!kept.contains(&other.top_digest(through).unwrap()), "the digest does depend on the total");
 
     units.retire(&root_key(&root, &names).unwrap()).await.unwrap();
     assert_eq!(page(root).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);
@@ -1953,7 +1953,7 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     };
     meta.census_fold_mut().advance(at)?;
     for n in 0..4096 {
-        meta.census_fold_mut().put(row_id(n), &rtdb_value::id::TableRef::new("app", "rows"), b"x", at, valid, size)?;
+        meta.census_fold_mut().put(row_id(n), at, valid, size)?;
     }
     let first = empty.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
     assert!(first.write_delta(&empty, Lsn(1))?.pages.len() > 256);
@@ -1962,7 +1962,7 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     assert!(first.section_sizes().on(RootPage::Registers) > 0);
     assert_eq!(reopened.section_sizes(), first.section_sizes(), "an opener counts what the writer counted");
     let mut meta = reopened.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap();
-    assert_eq!(meta.census_aggregate().ungrouped().live_keys, 4096);
+    assert_eq!(meta.census_aggregate().table(Iid::MIN).live_keys, 4096);
 
     meta.census_fold_mut().erase(row_id(4))?;
     let next = reopened.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
@@ -1971,14 +1971,13 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
     assert_eq!(delta.life_edges()?.len(), delta.pages.len());
     let changes = reopened.changes_to(&next).await?;
     assert!(changes.retired_pages.len() < 32);
-    assert_eq!(next.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
+    assert_eq!(next.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())?.unwrap().census_aggregate().table(Iid::MIN).live_keys, 4095);
     Ok(())
 }
 
 #[tokio::test]
 async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats() -> Result<()> {
     use crate::census::{CensusFold, RowSize};
-    use rtdb_value::census::CensusRegister;
     use rtdb_value::{id::Iid, time::Interval};
 
     let unit_store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1988,7 +1987,7 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
     let db = uuid::Uuid::from_u128(19);
     let catalog = BoundedCatalog::empty(super::database_id(db), registry(), raw_store.clone(), keys.clone(), cache);
 
-    let mut census = CensusFold::empty(CensusRegister::ungrouped());
+    let mut census = CensusFold::empty();
     let at = Timestamp(10);
     let valid = Interval::new(at, Timestamp::MAX)?;
     let size = RowSize { key_bytes: 9, value_bytes: 17, index_bytes: 0 };
@@ -1996,7 +1995,7 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
     for n in 0..200u32 {
         let mut iid = [0; 16];
         iid[..4].copy_from_slice(&n.to_le_bytes());
-        census.put((Iid::MIN, Iid(iid)), &rtdb_value::id::TableRef::new("app", "rows"), b"k", at, valid, size)?;
+        census.put((Iid::MIN, Iid(iid)), at, valid, size)?;
     }
     let (digest, written) = write_census_snapshot(db, &census, &keys, &unit_store).await?;
     assert!(written.len() > 2);

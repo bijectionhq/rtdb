@@ -13,6 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::head_step::names_every_table": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::builder_step::bitmap_clear_count": "rust/crates/columnar/src/builders/builder_step.rs",
     "proof::builder_step::bitmap_growth_needed": "rust/crates/columnar/src/builders/builder_step.rs",
     "proof::builder_step::bitmap_needs_byte": "rust/crates/columnar/src/builders/builder_step.rs",
@@ -38,12 +39,10 @@
     "proof::event_step::shows_delete_units": "rust/crates/format/src/event/event_step.rs",
     "proof::event_step::stored_event_bytes": "rust/crates/format/src/event/event_step.rs",
     "proof::head_step::birth_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
-    "proof::head_step::census_edit_version_advances": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::cold_archive_precheck_valid": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::cold_archives_already_empty": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::cold_meta_update": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::cold_successor_verdict": "rust/crates/fold-persisted/src/head/head_step.rs",
-    "proof::head_step::edited_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::has_own_erase_above": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::holds_cold_successor_state": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::lineage_mask_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
@@ -99,6 +98,23 @@
     "proof::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"
   },
   "controls": {
+    "w8_head_totals_lose_a_table": {
+      "defect": "An answer leaves out a table that its census counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    named == counted\n",
+          "replace": "    named <= counted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "names_every_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w8_builder_bitmap_clear_count_always_zero": {
       "defect": "Reports zero clear bits even when appending false bits.",
       "mutate": [
@@ -512,31 +528,14 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/head/head_step.rs",
-          "find": "    has_deferred && time_matches && moment_matches && register_matches\n}",
-          "replace": "    time_matches && moment_matches && register_matches\n}"
+          "find": "    has_deferred && time_matches && moment_matches\n}",
+          "replace": "    time_matches && moment_matches\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/head/head_step.rs",
           "function": "birth_census_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_head_census_edit_allows_same_version": {
-      "defect": "Allows census register edit without strictly advancing version.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
-          "find": "    active_version == previous && next_version > previous\n}",
-          "replace": "    active_version == previous && next_version >= previous\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
-          "function": "census_edit_version_advances",
           "category": "postcondition not satisfied"
         }
       ]
@@ -609,23 +608,6 @@
         }
       ]
     },
-    "w8_head_edited_census_ignores_time": {
-      "defect": "Accepts an edited census with a mismatched cut time.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
-          "find": "    register_matches && time_matches\n}",
-          "replace": "    register_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
-          "function": "edited_census_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w8_head_has_own_erase_allows_equal": {
       "defect": "Reports an own erase above position when last_erase equals position.",
       "mutate": [
@@ -665,8 +647,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/head/head_step.rs",
-          "find": "    register_matches && time_matches && census_moment >= before_moment\n}",
-          "replace": "    register_matches && time_matches\n}"
+          "find": "    time_matches && census_moment >= before_moment\n}",
+          "replace": "    time_matches\n}"
         }
       ],
       "expect": [

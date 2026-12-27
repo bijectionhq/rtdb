@@ -4,53 +4,21 @@
 //! [`CensusFold::apply`](super::CensusFold::apply).
 
 use rtdb_format::event::StoredOperation;
-use rtdb_value::census::CensusRegister;
-use rtdb_value::{error::Result, id::TableRef, ordered::StructFields, value::Value};
+use rtdb_value::{error::Result, id::TableRef};
 
 use super::{RowSize, measure};
 
-/// The image of a put, measured. Which group it counts in follows from its key ([`Self::counted`]), which can still change
-/// where the key holds the position of the decision.
-pub struct MeasuredImage {
-    /// The storage key of the row.
-    pub key: Vec<u8>,
-    size: RowSize,
-}
-
-impl MeasuredImage {
-    pub fn of(table: &TableRef, definition: Option<&crate::meta::BranchTable>, cells: StructFields<Value>) -> Result<Self> {
-        let (key, size) = measure(table, definition, cells)?;
-        Ok(Self { key, size })
-    }
-
-    /// The group that the row counts in under `register`.
-    pub fn counted(&self, register: &CensusRegister, table: &TableRef) -> CountedPut {
-        CountedPut::in_group(register.bucket(table, &self.key), self.size)
-    }
-}
-
-/// A put with the group that it counts in.
-pub struct CountedPut {
-    pub(super) bucket: usize,
-    pub(super) size: RowSize,
-}
-
-impl CountedPut {
-    pub fn in_group(bucket: usize, size: RowSize) -> Self { Self { bucket, size } }
-}
-
+#[derive(Clone, Copy)]
 pub enum CountedChange {
-    Put(CountedPut),
+    Put(RowSize),
     Delete,
     Erase,
 }
 
 impl CountedChange {
-    pub fn of(
-        register: &CensusRegister, table: &TableRef, definition: Option<&crate::meta::BranchTable>, operation: StoredOperation,
-    ) -> Result<Self> {
+    pub fn of(table: &TableRef, definition: Option<&crate::meta::BranchTable>, operation: StoredOperation) -> Result<Self> {
         Ok(match operation {
-            StoredOperation::Put(cells) => Self::Put(MeasuredImage::of(table, definition, cells)?.counted(register, table)),
+            StoredOperation::Put(cells) => Self::Put(measure(table, definition, cells)?.1),
             StoredOperation::Delete(_) | StoredOperation::Redacted => Self::Delete,
             StoredOperation::Erase => Self::Erase,
         })

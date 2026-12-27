@@ -56,7 +56,6 @@
     "proof::fold_step::regresses": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::later": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::change_due": "rust/crates/fold-persisted/src/census/fold_step.rs",
-    "proof::fold_step::admits_put": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::earlier_table": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::counts_any": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::images_step::owes_no_resolution": "rust/crates/erasure/src/passes/erasure/images_step.rs",
@@ -546,23 +545,6 @@
         {
           "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
           "function": "change_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c01_census_fold_admits_put": {
-      "defect": "Lets a put move a row to another group.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "Some(held) => held == bucket, None",
-          "replace": "Some(_) => true, None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "function": "admits_put",
           "category": "postcondition not satisfied"
         }
       ]

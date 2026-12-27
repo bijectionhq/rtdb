@@ -79,7 +79,6 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::{BufMut, Bytes, BytesMut};
-use rtdb_value::census::CensusRegister;
 use rtdb_domain::names::CellName;
 use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, LineagePolicy};
@@ -464,7 +463,7 @@ pub enum ColdRoot {
     /// A loss successor names the never-flushed predecessor and stays parked until its checked `End` names the successor.
     /// The first writer signs `lineage_policy` and `terms` in the database's birth. A loss successor is always of mutable lineage.
     Empty {
-        window: Duration, terms: BirthTerms, lost: Option<Uuid>, lineage_policy: LineagePolicy, census: CensusRegister,
+        window: Duration, terms: BirthTerms, lost: Option<Uuid>, lineage_policy: LineagePolicy,
         custody_edep: Option<u64>,
     },
     Root(RootRef),
@@ -647,12 +646,12 @@ impl ColdImage {
     /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration, terms: BirthTerms) -> Result<Self> {
-        Self::empty_birth(window, CensusRegister::ungrouped(), LineagePolicy::Mutable, terms)
+        Self::empty_birth(window, LineagePolicy::Mutable, terms)
     }
 
     /// The birth root of a Create, whose repeat writes the same bytes again. A release that changes this must first finish or end every open Create.
-    pub fn empty_birth(window: Duration, census: CensusRegister, lineage_policy: LineagePolicy, terms: BirthTerms) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, terms, lost: None, lineage_policy, census, custody_edep: None }, RootBasis::Empty)
+    pub fn empty_birth(window: Duration, lineage_policy: LineagePolicy, terms: BirthTerms) -> Result<Self> {
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, terms, lost: None, lineage_policy, custody_edep: None }, RootBasis::Empty)
     }
 
     /// Includes the admitted client stamp in the authenticated birth image before it is registered.
@@ -945,8 +944,8 @@ impl ColdRoot {
         let mut bytes = BytesMut::new();
         bytes.put_u8(FORMAT);
         match self {
-            Self::Empty { window, terms, lost, lineage_policy, census, .. } => {
-                encode_empty_bare(&mut bytes, *window, *terms, *lost, *lineage_policy, census)?;
+            Self::Empty { window, terms, lost, lineage_policy, .. } => {
+                encode_empty_bare(&mut bytes, *window, *terms, *lost, *lineage_policy)?;
             }
             Self::Root(root) => {
                 bytes.put_u8(ROOT);
@@ -1105,7 +1104,7 @@ fn apply_witnessed_floor(root: &mut ColdRoot, witnessed_floor: Option<u64>) -> R
 }
 
 fn encode_empty_bare(
-    bytes: &mut BytesMut, window: Duration, terms: BirthTerms, lost: Option<Uuid>, lineage_policy: LineagePolicy, census: &CensusRegister,
+    bytes: &mut BytesMut, window: Duration, terms: BirthTerms, lost: Option<Uuid>, lineage_policy: LineagePolicy,
 ) -> Result<()> {
     bytes.put_u8(EMPTY);
     bytes.put_u64(crate::sections::FOLD_ENCODER);
@@ -1118,10 +1117,6 @@ fn encode_empty_bare(
         roots_step::EmptyBirthKind::InvalidImmutableSuccessor => return Err(malformed("an immutable lineage has no loss successor")),
     };
     bytes.put_slice(&image(&stored::EmptyBirth { window: window_micros(window)?, terms: stored_terms(terms), lineage_policy: stored_policy }));
-    let mut declaration = Vec::new();
-    ciborium::into_writer(census, &mut declaration)
-        .map_err(|_| malformed("an empty birth root's census register could not be encoded"))?;
-    bytes.put_slice(&declaration);
     Ok(())
 }
 
@@ -1175,9 +1170,8 @@ fn decode_empty_bare(bytes: &[u8]) -> Result<ColdRoot> {
         stored::EmptyLineage::Successor { lost } => (Some(Uuid::from_bytes(lost)), LineagePolicy::Mutable),
         stored::EmptyLineage::Immutable => (None, LineagePolicy::Immutable),
     };
-    let census = rtdb_value::cbor_record::decode(bytes)
-        .map_err(|_| malformed("an empty birth root's census register is malformed"))?;
-    Ok(ColdRoot::Empty { window, terms, lost, lineage_policy, census, custody_edep: None })
+    if !bytes.is_empty() { return Err(malformed("an empty birth root ends with its lineage policy")); }
+    Ok(ColdRoot::Empty { window, terms, lost, lineage_policy, custody_edep: None })
 }
 
 fn stored_terms(terms: BirthTerms) -> stored::Terms {
@@ -2191,8 +2185,8 @@ pub async fn put_unflushed_loss_successor(
 ) -> Result<ColdImage> {
     let birth = birth_object(store, lost).await?.ok_or_else(|| malformed("the lost database has no birth root"))?;
     let cold = match (birth.decode()?, &birth.basis) {
-        (ColdRoot::Empty { window, terms, lineage_policy, census, custody_edep: inherited, .. }, RootBasis::Empty) =>
-            ColdImage::of(&ColdRoot::Empty { window, terms, lost: Some(lost), lineage_policy, census, custody_edep: roots_step::unflushed_loss_custody(inherited, custody_edep) }, RootBasis::Empty)?,
+        (ColdRoot::Empty { window, terms, lineage_policy, custody_edep: inherited, .. }, RootBasis::Empty) =>
+            ColdImage::of(&ColdRoot::Empty { window, terms, lost: Some(lost), lineage_policy, custody_edep: roots_step::unflushed_loss_custody(inherited, custody_edep) }, RootBasis::Empty)?,
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             fork.birth_time = witnessed.upper();
             fork.custody_edep = roots_step::unflushed_loss_custody(fork.custody_edep, custody_edep);
@@ -2314,7 +2308,7 @@ pub(crate) mod tests {
             ..fork.clone()
         });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9), inherited: None }, ..fork.clone() });
-        let empty_loss = ColdRoot::Empty { window: DAY, terms: terms(), lost: Some(Uuid::from_u128(9)), lineage_policy: LineagePolicy::Mutable, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None };
+        let empty_loss = ColdRoot::Empty { window: DAY, terms: terms(), lost: Some(Uuid::from_u128(9)), lineage_policy: LineagePolicy::Mutable, custody_edep: None };
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
                 owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5),
@@ -2351,8 +2345,8 @@ pub(crate) mod tests {
                 assert!(cold.encode().is_err());
             }
         }
-        for cold in [ColdRoot::Empty { window: DAY, terms: terms(), lost: None, lineage_policy: LineagePolicy::Mutable, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None },
-            ColdRoot::Empty { window: DAY, terms: terms(), lost: None, lineage_policy: LineagePolicy::Immutable, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
+        for cold in [ColdRoot::Empty { window: DAY, terms: terms(), lost: None, lineage_policy: LineagePolicy::Mutable, custody_edep: None },
+            ColdRoot::Empty { window: DAY, terms: terms(), lost: None, lineage_policy: LineagePolicy::Immutable, custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
@@ -2479,7 +2473,7 @@ pub(crate) mod tests {
     fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
         let root = ColdRoot::Root(RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
-        let empty = ColdRoot::Empty { window: DAY, terms: terms(), lost: None, lineage_policy: LineagePolicy::Mutable, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None };
+        let empty = ColdRoot::Empty { window: DAY, terms: terms(), lost: None, lineage_policy: LineagePolicy::Mutable, custody_edep: None };
         assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
         assert!(cold_root_time(&[0, 1, 2]).is_err());
     }
@@ -2507,15 +2501,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cold_root_refuses_the_format_without_a_birth_census_register() {
+    fn cold_root_refuses_a_format_from_before_birth_roots_named_an_encoder() {
         assert_eq!(ColdRoot::decode(&[14, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn a_root_from_before_named_catalogs_birth_digests_and_positions_from_zero_is_refused() {
-        assert_eq!(FORMAT, 24);
+        assert_eq!(FORMAT, 25);
         for kind in [EMPTY, ROOT, FORK, STAMPED_BIRTH, IMPORTED, OWING, WITNESSED_FLOOR] {
-            for old in [21, 22, 23] {
+            for old in [21, 22, 23, 24] {
                 assert_eq!(ColdRoot::decode(&[old, kind]).unwrap_err().code, crate::errors::ROOT_FORMAT);
             }
         }

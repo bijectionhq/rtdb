@@ -23,7 +23,7 @@ fn target_of(request: &Request) -> OperatorTarget {
         Request::Create { name, pool, .. } => OperatorTarget::Create { pool: pool.as_str().to_owned(), name: name.clone() },
         Request::Fork { parent, child, .. } => OperatorTarget::Fork { parent: parent.clone(), child: child.clone() },
         Request::Drop { name, .. } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
-        | Request::SetHistoryWindow { name, .. } | Request::EditCensusRegister { name, .. }
+        | Request::SetHistoryWindow { name, .. }
         | Request::RestorePoints { name } | Request::Resolve { name } | Request::ReadLostErases { name } => database(name),
         Request::ReadQuarantine { name } => OperatorTarget::Quarantine { name: name.clone(), database: None },
         Request::AcceptQuarantine { name, db, .. } =>

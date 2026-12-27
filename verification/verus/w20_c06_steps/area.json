@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for submission times, read admission, Flight message charges, reply forms, stored census registers and join key layouts.",
+  "summary": "Pure decisions for submission times, read admission, Flight message charges, reply forms, stored table totals and join key layouts.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/submission_time.rs",
     "rust/crates/query/src/context/admission.rs",
@@ -60,13 +60,8 @@
     "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::register_step::names_replaced": "rust/crates/fold-persisted/src/census/register_step.rs",
-    "proof::register_step::comes_after": "rust/crates/fold-persisted/src/census/register_step.rs",
-    "proof::register_step::forgets_any": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::entry_start": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::stored_totals": "rust/crates/fold-persisted/src/census/register_step.rs",
-    "proof::register_step::totals_due": "rust/crates/fold-persisted/src/census/register_step.rs",
-    "proof::register_step::has_every_total": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -96,8 +91,7 @@
     "proof::laws::no_quorum_downgrade": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::an_unsigned_answer_claims_nothing": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::nothing_appended_is_no_denial": "verification/verus/w20_c06_steps/laws.rs",
-    "proof::laws::declarations_stand_in_one_order": "verification/verus/w20_c06_steps/laws.rs",
-    "proof::laws::a_refused_group_lacks_what_is_named": "verification/verus/w20_c06_steps/laws.rs",
+    "proof::laws::refused_totals_lack_what_is_named": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_deferred_failure_stays_on_its_row": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_key_column_is_new": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs"
@@ -849,57 +843,6 @@
         }
       ]
     },
-    "w20_c06_register_names_replaced": {
-      "defect": "Takes an edit of a declaration that was replaced before.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "fn names_replaced(previous: u32, newest: u32) -> bool {\n    previous == newest",
-          "replace": "fn names_replaced(previous: u32, newest: u32) -> bool {\n    previous <= newest"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "function": "names_replaced",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c06_register_comes_after": {
-      "defect": "Takes two declarations at one position.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "fn comes_after(newest: u64, at: u64) -> bool {\n    newest < at",
-          "replace": "fn comes_after(newest: u64, at: u64) -> bool {\n    newest <= at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "function": "comes_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c06_register_forgets_any": {
-      "defect": "Keeps the first declaration that no read needs.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "fn forgets_any(superseded: usize) -> bool {\n    superseded > 0",
-          "replace": "fn forgets_any(superseded: usize) -> bool {\n    superseded > 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "function": "forgets_any",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c06_register_entry_start": {
       "defect": "Puts a time in the place of an absent one.",
       "mutate": [
@@ -930,40 +873,6 @@
         {
           "file": "rust/crates/fold-persisted/src/census/register_step.rs",
           "function": "stored_totals",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c06_register_totals_due": {
-      "defect": "Asks for no total of the rows outside every group.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "Some(groups + 1)",
-          "replace": "Some(groups)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "function": "totals_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c06_register_has_every_total": {
-      "defect": "Takes an aggregate that lacks a total.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "totals == due",
-          "replace": "totals <= due"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "function": "has_every_total",
           "category": "postcondition not satisfied"
         }
       ]

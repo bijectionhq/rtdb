@@ -2831,7 +2831,7 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
     let one = segment(&handle).await;
 
     let (mut second, won) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None }, vec![one]),
+    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, custody_edep: None }, vec![one]),
         "with no root of its own cut, the walk reaches the birth root the first wake wrote");
     assert_eq!(super::visible_docs(&second).await, 1);
     second.apply_transaction(&put(2, 2, "flushed")).await.unwrap();
@@ -3553,17 +3553,14 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
 }
 
 #[tokio::test]
-async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_reads() {
-    use rtdb_value::census::{CensusGroup, CensusRegister};
-
+async fn an_exact_shared_fork_opens_with_its_historical_totals_and_no_row_reads() {
     let cell = Cell::new();
     let log = Mem::new();
     let (parent, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &parent, cold).await;
-    let first = writer.apply_transaction(&put(1, 1, "before the register edit")).await.unwrap();
+    let first = writer.apply_transaction(&put(1, 1, "at the cut")).await.unwrap();
     let expected = writer.head().meta.census_aggregate().clone();
-    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(Vec::new()) }]).unwrap();
-    writer.edit_census_register(replacement).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "after the cut")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
@@ -3587,8 +3584,7 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
 
     async fn assert_restored_census(reader: &WriterCore, kept: &Aggregate) {
         let actual = reader.recorded_census(None).await.unwrap();
-        assert_eq!(actual.register(), kept.register());
-        assert_eq!(actual.ungrouped(), kept.ungrouped());
+        assert_eq!(&actual, kept);
         let head = reader.head();
         assert_eq!(Some(head.meta.census_fold().moment_time()), head.meta.last_restore_commit());
     }
@@ -3635,61 +3631,6 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     let row_reads = cell.row_reads();
     let reader = cell.storage.recorded_reader_state_at_head(handle, sealing).await.unwrap();
     assert_restored_census(&reader, &expected).await;
-    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
-}
-
-#[tokio::test]
-async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_row_reads() {
-    use rtdb_value::census::{CensusGroup, CensusRegister};
-
-    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(Vec::new()) }]).unwrap();
-
-    // Cold read after a register edit and park reads no rows.
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut writer = wake(&cell, &handle, cold).await;
-    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap();
-    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    writer.edit_census_register(replacement.clone()).await.unwrap();
-    let expected = writer.head().meta.census_aggregate().clone();
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let cold_edited = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let row_reads = cell.row_reads();
-    let reader = cell.storage.recorded_reader_state_at_head(handle, cold_edited).await.unwrap();
-    assert_eq!(reader.head().meta.census_register(), &replacement);
-    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
-    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
-
-    // Sealing read: replaying an uncheckpointed CensusRegister frame reads no rows.
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut writer = wake(&cell, &handle, cold).await;
-    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap();
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let before = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let before_through = before.value.recorded().0;
-    let mut writer = wake(&cell, &handle, before).await;
-    writer.edit_census_register(replacement.clone()).await.unwrap();
-    let expected = writer.head().meta.census_aggregate().clone();
-    let roots_prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(DATABASE).unwrap();
-    for object in cell.store.list(Some(&roots_prefix)).await.unwrap() {
-        if let Some(through) = object.key.as_str().rsplit('/').next().and_then(|s| s.parse::<u64>().ok())
-            && through > before_through
-        {
-            cell.lose(&object.key).await;
-        }
-    }
-    let hot = handle.head().await.unwrap();
-    let (sealing, _writer) = seal_hot(&handle, hot.version).await;
-    assert!(sealing.value.recorded().0 > before_through);
-    let row_reads = cell.row_reads();
-    let reader = cell.storage.recorded_reader_state_at_head(handle, sealing).await.unwrap();
-    assert_eq!(reader.head().meta.census_register(), &replacement);
-    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
     assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
@@ -4601,13 +4542,13 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 
     let point = rtdb_fold_persisted::durable_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
     assert_eq!(point.basis, RootBasis::Empty);
-    assert_eq!(point.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None });
+    assert_eq!(point.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, custody_edep: None });
 
     let successor = Uuid::from_u128(0x3003);
     let witnessed = rtdb_log::KeeperTime::new(&handle).witness().await.unwrap();
     let cold = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, witnessed, None).await.unwrap();
     assert_eq!(cold.basis, RootBasis::Empty);
-    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: Some(DATABASE), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None },
+    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: Some(DATABASE), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, custody_edep: None },
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
     let successor_log = handle.sibling(successor);
     successor_log.create(cold.root.clone()).await.unwrap();

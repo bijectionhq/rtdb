@@ -17,7 +17,7 @@ use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkF
 use rtdb_cell_records::records::Pool;
 use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
-use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedWakeupDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
+use crate::protocol::decode::data::{TotalsQuery, DecodedPendingRowDues, DecodedWakeupDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_value::timestamp::Timestamp;
@@ -457,8 +457,8 @@ impl BoundHeads {
         self.told(self.retained_history_floor(database).await)
     }
 
-    pub async fn logical_census(&self, queries: Vec<CensusQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::LogicalCensusEntry>> {
-        self.censuses(queries).await
+    pub async fn table_storage_totals(&self, queries: Vec<TotalsQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::TableStorageTotalsEntry>> {
+        self.storage_totals(queries).await
     }
 
     pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {

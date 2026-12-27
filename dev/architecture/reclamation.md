@@ -904,19 +904,17 @@ Not read for this question: births of root objects by `Passthrough` beyond the r
 
 ## Exact census
 
-Each database keeps a versioned `CensusRegister` of at most 64 groups plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.
-A group is a table and a place selector (`rtdb_value::place::Selector`): explicit places, or a place family matching place bytes up to the zero separator.
-A row counts in the group of its table whose selector admits the place its storage key names; groups of one table are disjoint, and there are no raw key-prefix groups.
-Clients declare groups with the shared `rtdb_value::census::CensusRegister`.
-The adapter encodes that validated register and the server applies the same validation on receipt.
-The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
+Each database keeps the exact totals of every table that has a live row, and writer quarantine is the sole unknown census state.
+The census keys the totals by the keyed id of the table, so it stores no name and no place, and an answer names the tables from the definitions at the same cut.
+A caller that wants totals by place reads `PlaceCensus` or its own rows, because RTDB keeps no declared grouping.
 The census holds what is there at a cut: live keys and the logical bytes of keys, values and index entries.
 It keeps no sum over time and no counter of its own, because metering and billing are a caller's concern: a caller reads the census when it wants to and adds up what it reads.
 A `BoundedAdd` column is an ordinary typed value, which a caller reads as it reads any row.
 
-`LogicalCensus` answers the totals at a cut and a moment `as_of`, and no batch after the cut is timed below `as_of`, neither by its census moment nor by its commit time.
+`TableStorageTotals` answers the live rows and the logical bytes of each table at a cut and a moment `as_of`, and it answers `HeadChanged` without totals where the caller expected another head version.
+No batch after the cut is timed below `as_of`, neither by its census moment nor by its commit time.
 For an awake database the order of the log proves it: `RecordOrder::check` refuses a record whose census moment lies below its predecessor's, in the writer and in every replay.
-A restore marker, a register edit and an inherited erase are held to the same order.
+A restore marker and an inherited erase are held to the same order.
 The census reads a copy of the database at the durable end of its log, and `as_of` is the moment of the last batch in it.
 A busy writer pays nothing for it: the node that answers replays the records since the newest root, and the writer neither waits nor holds a commit back.
 A quiet database answers the moment of its last batch too, and no writer is asked for a Beacon.

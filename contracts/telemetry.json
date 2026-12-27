@@ -643,18 +643,6 @@
       ]
     },
     {
-      "name": "rtdb_erasure_census_key_erased_total",
-      "kind": "counter",
-      "emitted": "rtdb_erasure_census_key_erased_total",
-      "otlp_unit": "",
-      "labels": {
-        "code": []
-      },
-      "sources": [
-        "rust/crates/reclaim/src/physical.rs"
-      ]
-    },
-    {
       "name": "rtdb_erasure_closed_units_short_total",
       "kind": "counter",
       "emitted": "rtdb_erasure_closed_units_short_total",

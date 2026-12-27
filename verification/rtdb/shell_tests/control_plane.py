@@ -2499,19 +2499,6 @@ class ControlPlaneShellTests(ShellCase):
             "Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => moved,", ("Ok(moved) => moved,",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "a counted row is live only in the present table and under no mask",
-            "!predates_generation((self.generation)(table), Some(version))", ("true",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a counted row is live only in the present table and under no mask",
-            "current.then(|| self.masks.erases(table, iid, time, version, ordinal))",
-            ("Some(false)", "current.then_some(false)"),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a member retires its images only once no kept census declaration names an erased row",
-            "&& let Some(held) = self.census_names_erased(", ("&& let Some(held) = self.no_census(",),
-        )
-        self.check_rejected_replacements(
             "deadline-copies", "a member retires its images only once no kept root holds a turn from before the erase",
             "if kept.is_some() && let Some(held) = self.turns_before(member, images.reflected_at).await? {",
             ("if kept.is_some() && let Some(held) = self.turns_before(member, position).await? {",),
@@ -2544,23 +2531,19 @@ class ControlPlaneShellTests(ShellCase):
             "self.reservations.range(..=through).next().is_some()", ("self.reservations.range(..through).next().is_some()",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "a review held by a census declaration says which groups to drop",
-            "CensusKey { groups: named }", ("CensusKey { groups: BTreeSet::new() }",),
+            "deadline-copies", "the totals of a filtered birth leave below the floor",
+            "Arc::make_mut(birth).aggregate = Aggregate::default();", ("",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "the declaration of a filtered birth leaves below the floor",
-            "Arc::make_mut(birth).aggregate = Aggregate::empty(CensusRegister::ungrouped());", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "what compacts below a floor forgets declarations too",
+            "deadline-copies", "what compacts below a floor forgets the totals of a filtered birth too",
             "next.census_mut().forget_below(floor);", ("",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "what compacts below a floor forgets declarations too",
+            "deadline-copies", "what compacts below a floor forgets the totals of a filtered birth too",
             "next.index_mut().erasure.compact_settlements(floor);", ("",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "what compacts below a floor forgets declarations too",
+            "deadline-copies", "what compacts below a floor forgets the totals of a filtered birth too",
             "if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }", ("",),
         )
         self.check_rejected_replacements(
@@ -2570,14 +2553,6 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "deadline-copies", "a counter is judged by every entry that names a row the erase ended",
             "erases.push(subjects);", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a place is live only by a row known to be there and under no mask",
-            "identifies_place(alone, told, iid.0[..4] == own) && self.shown", ("self.shown",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "the group and the prefix witness belong to this same place",
-            "all(|other| prefix(other) != own)", ("any(|other| prefix(other) != own)",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "live expiry evidence follows the exact key and the end under review",

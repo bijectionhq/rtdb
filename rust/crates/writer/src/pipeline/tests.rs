@@ -66,7 +66,6 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
             terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             lost: None,
             lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable,
-            census: rtdb_value::census::CensusRegister::ungrouped(),
             custody_edep: None,
         }.opened_birth().unwrap(),
     ).await.unwrap();
@@ -2420,7 +2419,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     assert!(after.head.version > before.head.version, "applying the inherited erase mask advances the child head version");
 
     let reader = cell.reader(CHILD).await;
-    assert_eq!(visible_docs(&reader).await, expected.ungrouped().live_keys);
+    assert_eq!(visible_docs(&reader).await, expected.total().unwrap().live_keys);
     drop(reader);
     let row_reads = cell.row_reads();
 
@@ -4071,7 +4070,7 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let rows = visible_docs(&writer).await;
     let document = StructFields::from([("text".into(), Value::Utf8("superseded".into()))]);
     let value_bytes = document_bytes(&document).unwrap();
-    assert_eq!(writer.head().meta.census_aggregate().ungrouped(), Totals {
+    assert_eq!(writer.head().meta.census_aggregate().total().unwrap(), Totals {
         live_keys: rows, logical_key_bytes: rows * 9, logical_value_bytes: rows * value_bytes, index_bytes: 0,
     });
     assert_eq!(cell.reader(DATABASE).await.state().compaction_horizon(), writer.state().compaction_horizon(),
@@ -4081,11 +4080,10 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
 #[tokio::test]
 async fn census_native_secondary_index_bytes_match_the_live_recount_across_declarations_and_mutations() {
     use rtdb_fold_persisted::{
-        census::{self, Aggregate},
+        census,
         meta::IndexDefinition,
         persisted::ReadKey,
     };
-    use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_tx::transact::Declaration;
 
@@ -4113,7 +4111,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX })
             .unwrap().admit(0, 0).unwrap();
         let set = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers(), &keys, cut, &mut admission).await.unwrap();
-        let mut expected = Aggregate::empty(head.meta.census_register().clone());
+        let mut expected = census::Totals::default();
         for (_, events) in set.range(&table(), &[], &[]).unwrap() {
             let mut active = None;
             for event in events {
@@ -4126,14 +4124,15 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
                 }
             }
             if let Some(cells) = active {
-                let (key, size) = census::measure(&table(), definition, cells).unwrap();
-                expected.replace(&table(), &key, None, Some(size)).unwrap();
+                let (_, size) = census::measure(&table(), definition, cells).unwrap();
+                expected.live_keys += 1;
+                expected.logical_key_bytes += size.key_bytes;
+                expected.logical_value_bytes += size.value_bytes;
+                expected.index_bytes += size.index_bytes;
             }
         }
-        let folded = head.meta.census_aggregate();
-        assert_eq!(folded.register(), expected.register());
-        assert_eq!(folded.ungrouped(), expected.ungrouped());
-        assert_eq!(folded.groups().collect::<Vec<_>>(), expected.groups().collect::<Vec<_>>());
+        let id = census::table_id(head.snapshot().lineage_keys(), &table());
+        assert_eq!(head.meta.census_aggregate().table(id), expected);
     }
 
     writer.apply_transaction(&put_doc(1, 1, vec![
@@ -4142,7 +4141,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     writer.apply_transaction(&put_doc(2, 2, vec![
         ("tag", Value::Utf8("beta".into())), ("body", Value::Utf8("second".into())),
     ])).await.unwrap();
-    assert_eq!(writer.head().meta.census_aggregate().ungrouped().index_bytes, 0);
+    assert_eq!(writer.head().meta.census_aggregate().total().unwrap().index_bytes, 0);
     assert_recount(&writer).await;
 
     // Adding ordered, compound, and ranked secondary indexes on a populated table updates index_bytes immediately.
@@ -4150,7 +4149,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         table: table(),
         change: Declaration::Index(IndexDefinition { name: "by_tag".into(), column: "tag".into(), additional_columns: Vec::new() }),
     })).await.unwrap();
-    assert!(writer.head().meta.census_aggregate().ungrouped().index_bytes > 0);
+    assert!(writer.head().meta.census_aggregate().total().unwrap().index_bytes > 0);
     assert_recount(&writer).await;
 
     writer.apply_transaction(&request(4, CatalogEffect::Declare {
@@ -4185,7 +4184,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let definition = head.meta.table(&table()).unwrap();
     assert!(definition.side_indexes.is_empty());
     assert!(definition.staged_side_indexes.contains_key("body_search"));
-    assert_eq!(head.meta.census_aggregate().ungrouped().live_keys, 2);
+    assert_eq!(head.meta.census_aggregate().total().unwrap().live_keys, 2);
     assert_eq!(writer.apply_transaction(&create).await.unwrap_err().code, rtdb_tx::errors::SQL_INDEX_BUILDING);
     assert_eq!(writer.head().cut().basis, stage.basis);
 
@@ -4214,7 +4213,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let definition = head.meta.table(&table()).unwrap();
     assert!(definition.side_indexes.contains_key("body_search"));
     assert!(definition.staged_side_indexes.is_empty());
-    assert_eq!(head.meta.census_aggregate().ungrouped().live_keys, 3);
+    assert_eq!(head.meta.census_aggregate().total().unwrap().live_keys, 3);
     let before_drop = writer.head().cut().system_time;
     assert_recount(&writer).await;
 
@@ -4234,11 +4233,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     })).await.unwrap();
     assert_recount(&writer).await;
 
-    // Register edit and cold replay preserve the exact secondary-index bytes.
-    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "positive".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(vec![0x80]) }]).unwrap();
-    writer.edit_census_register(replacement).await.unwrap();
-    assert_recount(&writer).await;
-
+    // Cold replay preserves the exact secondary-index bytes.
     writer.flush_writer().park().await.unwrap();
     assert_recount(&cell.reader(DATABASE).await).await;
 

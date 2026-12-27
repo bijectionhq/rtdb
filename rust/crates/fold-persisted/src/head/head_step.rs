@@ -1,7 +1,7 @@
 //! Pure verified state-decision steps for `head.rs`.
 //!
 //! Covers cold-archive replacement/successor admission, successor-scope reuse,
-//! restore emptiness preconditions, census snapshot/register consistency gates,
+//! restore emptiness preconditions, census snapshot consistency gates,
 //! write-candidate disjunction, tail-sketch marking, batch-history clearing,
 //! cold metadata dispatch, and restore-line checks for held readers.
 //!
@@ -79,46 +79,36 @@ pub fn has_own_erase_above(own_last_erase: u64, position: u64) -> bool {
     own_last_erase > position
 }
 
-/// Whether a persisted birth census agrees with the deferred cut, moment time, and register.
+/// Whether a persisted birth census agrees with the deferred cut and moment time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_deferred && time_matches && moment_matches && register_matches),
+    ensures out <==> (has_deferred && time_matches && moment_matches),
 ))]
 pub fn birth_census_matches(
     has_deferred: bool,
     time_matches: bool,
     moment_matches: bool,
-    register_matches: bool,
 ) -> bool {
-    has_deferred && time_matches && moment_matches && register_matches
+    has_deferred && time_matches && moment_matches
 }
 
-/// Whether a census register edit strictly advances the currently active register version.
+/// Whether the totals of an answer name every table that its census counts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (active_version == previous && next_version > previous),
+    ensures out <==> named == counted,
 ))]
-pub fn census_edit_version_advances(active_version: u32, previous: u32, next_version: u32) -> bool {
-    active_version == previous && next_version > previous
+pub fn names_every_table(named: usize, counted: usize) -> bool {
+    named == counted
 }
 
-/// Whether a persisted edited census matches the declared register and active fold time.
+/// Whether a persisted lineage-mask census agrees with the cut time and a non-regressing moment time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (register_matches && time_matches),
-))]
-pub fn edited_census_matches(register_matches: bool, time_matches: bool) -> bool {
-    register_matches && time_matches
-}
-
-/// Whether a persisted lineage-mask census agrees with the active register, cut time, and non-regressing moment time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (register_matches && time_matches && census_moment >= before_moment),
+    ensures out <==> (time_matches && census_moment >= before_moment),
 ))]
 pub fn lineage_mask_census_matches(
-    register_matches: bool,
     time_matches: bool,
     census_moment: i64,
     before_moment: i64,
 ) -> bool {
-    register_matches && time_matches && census_moment >= before_moment
+    time_matches && census_moment >= before_moment
 }
 
 /// Disjunction over live, flushed, and overlay write indicators for `may_have_written_since`.

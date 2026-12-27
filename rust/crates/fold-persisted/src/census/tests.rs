@@ -1,37 +1,26 @@
 use std::collections::BTreeMap;
 
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_value::census::CensusGroup;
-use rtdb_value::place::{Selector, row_key};
+use rtdb_value::place::row_key;
 use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 use super::*;
 
-fn table() -> TableRef { TableRef::new("public", "docs") }
+const DOCS: Iid = Iid([1; 16]);
+const NOTES: Iid = Iid([2; 16]);
 
-/// The storage key of the test row named `place/id`: its place is the name up to its first slash, so the families `d`
-/// and `s` hold exactly the names starting `d/` and `s/`.
+/// The storage key of the test row named `place/id`: its place is the name up to its first slash.
 fn stored(name: &[u8]) -> Vec<u8> {
     let split = name.iter().position(|byte| *byte == b'/').unwrap_or(name.len());
     row_key(&name[..split], &name[split..])
-}
-
-fn register(version: u32) -> CensusRegister {
-    CensusRegister::new(version, vec![
-        CensusGroup { name: "data".into(), table: table(), selector: Selector::Family(b"d".to_vec()) },
-        CensusGroup { name: "search".into(), table: table(), selector: Selector::Family(b"s".to_vec()) },
-    ]).unwrap()
 }
 
 fn row(key: &[u8], value: &[u8], index_bytes: u64) -> RowSize {
     RowSize { key_bytes: key.len() as u64, value_bytes: value.len() as u64, index_bytes }
 }
 
-fn recount(rows: &BTreeMap<&[u8], RowSize>, prefix: Option<&[u8]>) -> Totals {
-    rows.iter().filter(|(key, _)| match prefix {
-        Some(prefix) => key.starts_with(prefix),
-        None => !key.starts_with(b"d/") && !key.starts_with(b"s/"),
-    }).fold(Totals::default(), |mut total, (_, size)| {
+fn recount(sizes: impl IntoIterator<Item = RowSize>) -> Totals {
+    sizes.into_iter().fold(Totals::default(), |mut total, size| {
         total.live_keys += 1;
         total.logical_key_bytes += size.key_bytes;
         total.logical_value_bytes += size.value_bytes;
@@ -40,118 +29,92 @@ fn recount(rows: &BTreeMap<&[u8], RowSize>, prefix: Option<&[u8]>) -> Totals {
     })
 }
 
-fn assert_recount(aggregate: &Aggregate, rows: &BTreeMap<&[u8], RowSize>) {
-    assert_eq!(aggregate.groups().collect::<Vec<_>>(), vec![
-        ("data", recount(rows, Some(b"d/"))),
-        ("search", recount(rows, Some(b"s/"))),
-    ]);
-    assert_eq!(aggregate.ungrouped(), recount(rows, None));
+/// `aggregate` holds the live rows of `rows`, by table, and names no table without one.
+fn assert_recount(aggregate: &Aggregate, rows: &BTreeMap<RowId, RowSize>) {
+    let mut tables = BTreeMap::<Iid, Vec<RowSize>>::new();
+    for (&(table, _), &size) in rows { tables.entry(table).or_default().push(size); }
+    assert_eq!(aggregate.tables, tables.into_iter().map(|(table, sizes)| (table, recount(sizes))).collect());
+    assert_eq!(aggregate.total().unwrap(), recount(rows.values().copied()));
 }
 
 #[test]
 fn census_fold_roundtrip_preserves_current_rows_and_valid_time_transitions() -> Result<()> {
-    use rtdb_value::id::Iid;
-
-    let subject = (Iid::MIN, Iid([1; 16]));
-    let ungrouped = (Iid::MIN, Iid([2; 16]));
+    let subject = (DOCS, Iid([1; 16]));
+    let beside = (NOTES, Iid([2; 16]));
     let original = row(b"d/a", b"first", 3);
     let next = row(b"d/a", b"overwrite", 5);
     let other = row(b"other", b"remaining", 2);
-    let mut census = CensusFold::empty(register(1));
-    census.put(subject, &table(), &stored(b"d/a"), Timestamp(1), Interval::ALL, original)?;
-    census.put(ungrouped, &table(), &stored(b"other"), Timestamp(2), Interval::ALL, other)?;
-    census.put(subject, &table(), &stored(b"d/a"), Timestamp(3), Interval::new(Timestamp(5), Timestamp(8))?, next)?;
-    assert_recount(census.aggregate(), &BTreeMap::from([(&b"d/a"[..], original), (&b"other"[..], other)]));
+    let mut census = CensusFold::empty();
+    census.put(subject, Timestamp(1), Interval::ALL, original)?;
+    census.put(beside, Timestamp(2), Interval::ALL, other)?;
+    census.put(subject, Timestamp(3), Interval::new(Timestamp(5), Timestamp(8))?, next)?;
+    assert_recount(census.aggregate(), &BTreeMap::from([(subject, original), (beside, other)]));
 
     let mut encoded = Vec::new();
     ciborium::into_writer(&census, &mut encoded).unwrap();
     let mut census: CensusFold = ciborium::from_reader(encoded.as_slice()).unwrap();
     census.advance(Timestamp(5))?;
-    assert_recount(census.aggregate(), &BTreeMap::from([(&b"d/a"[..], next), (&b"other"[..], other)]));
+    assert_recount(census.aggregate(), &BTreeMap::from([(subject, next), (beside, other)]));
     census.delete(subject, Timestamp(6), Interval::new(Timestamp(6), Timestamp(7))?)?;
-    assert_recount(census.aggregate(), &BTreeMap::from([(&b"other"[..], other)]));
+    assert_recount(census.aggregate(), &BTreeMap::from([(beside, other)]));
     census.advance(Timestamp(7))?;
-    assert_recount(census.aggregate(), &BTreeMap::from([(&b"d/a"[..], next), (&b"other"[..], other)]));
+    assert_recount(census.aggregate(), &BTreeMap::from([(subject, next), (beside, other)]));
     census.erase(subject)?;
     census.advance(Timestamp(8))?;
-    assert_recount(census.aggregate(), &BTreeMap::from([(&b"other"[..], other)]));
+    assert_recount(census.aggregate(), &BTreeMap::from([(beside, other)]));
     Ok(())
 }
 
 #[test]
-fn census_replacements_match_a_recount_of_grouped_and_ungrouped_keys() -> Result<()> {
-    let mut aggregate = Aggregate::empty(register(1));
+fn census_replacements_match_a_recount_of_each_table() -> Result<()> {
+    let mut aggregate = Aggregate::default();
     let mut rows = BTreeMap::new();
+    let (a, b, c) = ((DOCS, Iid([1; 16])), (DOCS, Iid([2; 16])), (NOTES, Iid([1; 16])));
     assert_recount(&aggregate, &rows);
-    for (key, after) in [
-        (&b"d/a"[..], Some(row(b"d/a", b"first", 3))),
-        (&b"d/a"[..], Some(row(b"d/a", b"second", 1))),
-        (&b"s/b"[..], Some(row(b"s/b", b"indexed", 7))),
-        (&b"other"[..], Some(row(b"other", b"retained", 2))),
-        (&b"d/a"[..], None),
-        (&b"s/b"[..], None),
+    for (id, after) in [
+        (a, Some(row(b"d/a", b"first", 3))),
+        (a, Some(row(b"d/a", b"second", 1))),
+        (b, Some(row(b"s/b", b"indexed", 7))),
+        (c, Some(row(b"other", b"retained", 2))),
+        (a, None),
+        (b, None),
     ] {
         let before = match after {
-            Some(size) => rows.insert(key, size),
-            None => rows.remove(key),
+            Some(size) => rows.insert(id, size),
+            None => rows.remove(&id),
         };
-        aggregate.replace(&table(), &stored(key), before, after)?;
+        aggregate.replace(id.0, before, after)?;
         assert_recount(&aggregate, &rows);
     }
-    Ok(())
-}
-
-#[test]
-fn merged_census_shards_match_a_recount_of_the_disjoint_union() -> Result<()> {
-    let mut rows = BTreeMap::new();
-    let mut merged = Aggregate::empty(register(1));
-    for shard in [
-        &[(&b"d/one"[..], b"one".as_slice(), 5), (b"other", b"outside", 0)][..],
-        &[(b"d/two", b"two", 3), (b"s/three", b"three", 17)],
-    ] {
-        let mut aggregate = Aggregate::empty(register(1));
-        for &(key, value, index) in shard {
-            let size = row(key, value, index);
-            rows.insert(key, size);
-            aggregate.replace(&table(), &stored(key), None, Some(size))?;
-        }
-        merged.merge(&aggregate)?;
-        assert_recount(&merged, &rows);
-    }
-    let before = merged.clone();
-    assert!(merged.merge(&Aggregate::empty(register(2))).is_err());
-    assert_eq!(merged, before);
+    assert_eq!(aggregate.table_count(), 1, "a table without a live row has no entry");
     Ok(())
 }
 
 #[test]
 fn a_restored_census_takes_the_time_of_its_restore_and_gives_back_none() -> Result<()> {
-    let a = (Iid::MIN, Iid([1; 16]));
+    let a = (DOCS, Iid([1; 16]));
     let first = row(b"d/a", b"first", 3);
-    let mut census = CensusFold::empty(register(1));
-    census.put(a, &table(), &stored(b"d/a"), Timestamp(3), Interval::ALL, first)?;
+    let mut census = CensusFold::empty();
+    census.put(a, Timestamp(3), Interval::ALL, first)?;
     let mut restored = census.clone();
-    census.put(a, &table(), &stored(b"d/a"), Timestamp(11), Interval::ALL, row(b"d/a", b"second", 7))?;
+    census.put(a, Timestamp(11), Interval::ALL, row(b"d/a", b"second", 7))?;
     assert_eq!(restored.succeed(&census, Timestamp(10)).unwrap_err().code, crate::errors::MOMENT_REGRESSED);
-    assert_eq!(restored.succeed(&CensusFold::empty(register(2)), Timestamp(15)).unwrap_err().code, crate::errors::REGISTER_MISMATCH);
     assert_eq!(restored.moment_time(), Timestamp(3));
     restored.succeed(&census, Timestamp(15))?;
     assert_eq!((restored.time(), restored.moment_time()), (Timestamp(3), Timestamp(15)));
-    assert_recount(restored.aggregate(), &BTreeMap::from([(&b"d/a"[..], first)]));
+    assert_recount(restored.aggregate(), &BTreeMap::from([(a, first)]));
     Ok(())
 }
 
 #[test]
 fn a_census_leaves_out_the_versions_of_an_earlier_table() -> Result<()> {
-    let bucket = register(1).bucket(&table(), &stored(b"d/a"));
     let valid = Interval::new(Timestamp(1), Timestamp(50))?;
     let counting = |versions: &[(u8, u64)]| -> Result<CensusFold> {
-        let mut fold = CensusFold::empty(register(1));
+        let mut fold = CensusFold::empty();
         for &(iid, version) in versions {
             let id = (Iid::MIN, Iid([iid; 16]));
             let at = Timestamp(version as i64);
-            let put = CountedPut::in_group(bucket, row(b"d/a", b"value", 0));
-            fold.apply(id, at, valid, EraseMark { time: at, version, ordinal: 0 }, CountedChange::Put(put))?;
+            fold.apply(id, at, valid, EraseMark { time: at, version, ordinal: 0 }, CountedChange::Put(row(b"d/a", b"value", 0)))?;
         }
         Ok(fold)
     };
@@ -168,19 +131,16 @@ fn a_census_leaves_out_the_versions_of_an_earlier_table() -> Result<()> {
 
 #[test]
 fn a_census_total_refuses_overflow_and_underflow_without_changing_the_totals() -> Result<()> {
-    let mut aggregate = Aggregate::empty(register(1));
+    let mut aggregate = Aggregate::default();
     let large = RowSize { key_bytes: u64::MAX, value_bytes: 0, index_bytes: 0 };
     let small = row(b"s/key", b"value", 1);
-    aggregate.replace(&table(), &stored(b"s/large"), None, Some(large))?;
+    aggregate.replace(DOCS, None, Some(large))?;
     let before = aggregate.clone();
-    assert!(aggregate.replace(&table(), &stored(b"s/key"), None, Some(small)).is_err());
-    assert!(aggregate.replace(&table(), &stored(b"d/missing"), Some(small), None).is_err());
+    assert!(aggregate.replace(DOCS, None, Some(small)).is_err());
+    assert!(aggregate.replace(NOTES, Some(small), None).is_err());
     assert_eq!(aggregate, before);
-    let mut shard = Aggregate::empty(register(1));
-    shard.replace(&table(), &stored(b"d/key"), None, Some(small))?;
-    shard.replace(&table(), &stored(b"s/key"), None, Some(small))?;
-    assert!(aggregate.merge(&shard).is_err());
-    assert_eq!(aggregate, before);
+    aggregate.replace(NOTES, None, Some(small))?;
+    assert!(aggregate.total().is_err(), "each table fits, and their sum does not");
     Ok(())
 }
 
@@ -203,7 +163,7 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
         (16, Event::Write(Interval::from_micros(18, 19)?, Some(first))),
     ];
     let mut timeline = RowTimeline::empty(Timestamp::MIN);
-    let mut aggregate = Aggregate::empty(register(1));
+    let mut aggregate = Aggregate::default();
     for now in 0..=21 {
         let before = timeline.current();
         timeline.advance(Timestamp(now))?;
@@ -213,7 +173,7 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
                 Event::Erase => timeline.erase(Timestamp(now))?,
             }
         }
-        aggregate.replace(&table(), &stored(key), before, timeline.current())?;
+        aggregate.replace(DOCS, before, timeline.current())?;
         let recount_at = |valid_at| history.iter().rev().filter(|(at, _)| *at <= now)
             .find_map(|(_, event)| match event {
                 Event::Write(valid, size) if valid.contains(Timestamp(valid_at)) => Some(*size),
@@ -222,7 +182,7 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
             }).flatten();
         let visible = recount_at(now);
         assert_eq!(timeline.current(), visible, "cut {now}");
-        assert_recount(&aggregate, &visible.into_iter().map(|size| (key, size)).collect());
+        assert_recount(&aggregate, &visible.into_iter().map(|size| ((DOCS, Iid([1; 16])), size)).collect());
         let next_change = ((now + 1)..=22).find(|&at| recount_at(at) != visible).map(Timestamp);
         assert_eq!(timeline.next_change(), next_change, "cut {now}");
     }
@@ -248,7 +208,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
         (other, b"d/y".as_slice(), 2, Interval::ALL, "untouched"),
         (subject, b"d/x".as_slice(), 3, Interval::new(later, Timestamp::MAX)?, "reinserted"),
     ];
-    let mut census = CensusFold::empty(register(1));
+    let mut census = CensusFold::empty();
     census.advance(at)?;
     let document = |key: &[u8], value: &str| StructFields::from([
         ("_id".into(), Value::Binary(stored(key))),
@@ -277,14 +237,14 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
         for time in [at, later] {
             unmasked.advance(time)?;
             folded.advance(time)?;
-            let mut visible = BTreeMap::<Iid, (u64, &[u8], RowSize)>::new();
+            let mut visible = BTreeMap::<Iid, (u64, RowSize)>::new();
             for (iid, key, ordinal, valid, value) in entries {
                 if valid.contains(time) {
-                    visible.insert(iid, (ordinal, key, measure(&table, None, document(key, value))?.1));
+                    visible.insert(iid, (ordinal, measure(&table, None, document(key, value))?.1));
                 }
             }
-            visible.retain(|iid, (ordinal, _, _)| *iid != subject || *ordinal != hidden);
-            let visible = visible.into_values().map(|(_, key, size)| (key, size)).collect();
+            visible.retain(|iid, (ordinal, _)| *iid != subject || *ordinal != hidden);
+            let visible = visible.into_iter().map(|(iid, (_, size))| ((table_id, iid), size)).collect();
             let projected = unmasked.aggregate_with_erases(&keys, std::iter::once(&table), &masks)?;
             assert_recount(&projected, &visible);
             assert_recount(folded.aggregate(), &visible);
@@ -340,7 +300,7 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     assert_eq!(sized.index_bytes, expected);
     assert_eq!(measure(&table, None, cells.clone())?.1.index_bytes, 0);
 
-    let mut census = CensusFold::empty(register(1));
+    let mut census = CensusFold::empty();
     let at = Timestamp(1);
     census.advance(at)?;
     census.apply_event(&table, None, table_id, at, StoredEvent {
@@ -349,10 +309,10 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
         iid, system_from: at, commit_position: 0, valid_time: Interval::ALL, entity_key: None,
         operation: StoredOperation::Put(cells), recency: None,
     })?;
-    assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, 0);
+    assert_eq!(census.aggregate().table(table_id).index_bytes, 0);
     census.update_index_bytes((table_id, iid), at, &[(Interval::new(at, Timestamp::MAX)?, expected)])?;
-    assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, expected);
+    assert_eq!(census.aggregate().table(table_id).index_bytes, expected);
     census.update_index_bytes((table_id, iid), at, &[(Interval::new(at, Timestamp::MAX)?, 0)])?;
-    assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, 0);
+    assert_eq!(census.aggregate().table(table_id).index_bytes, 0);
     Ok(())
 }

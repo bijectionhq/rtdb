@@ -205,16 +205,14 @@ fn check_read_page(
     }
     check_read_page_seal(cut, evidence, require_cut_evidence, strict_scan)?;
     let admitted = basis.get_or_insert_with(|| {
-        (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_evidence.clone())
+        (cut.clone(), evidence.cloned(), speculative, page.edep_evidence.clone())
     });
     if !verbs_step::read_page_basis_matches(
         cut.database_id.as_ref() == bound.0,
-        admitted.4 == speculative,
+        admitted.2 == speculative,
         &admitted.0 == cut,
         admitted.1.as_ref() == evidence,
-        admitted.2 == page.register_version,
-        admitted.3 == page.register_digest,
-        admitted.5 == page.edep_evidence,
+        admitted.3 == page.edep_evidence,
     ) {
         return Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied));
     }

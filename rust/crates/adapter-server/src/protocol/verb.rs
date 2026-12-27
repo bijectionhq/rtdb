@@ -51,7 +51,7 @@ verbs! {
     RestorableFloors,
     RetainedFloor,
     RaiseFloor,
-    LogicalCensus,
+    TableStorageTotals,
     Capabilities,
     ReadCellRecovery,
     ReadSurvivingRecoveryCertificate,

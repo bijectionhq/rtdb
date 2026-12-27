@@ -1,6 +1,6 @@
 //! Composition laws for the decisions shared with the callers.
 
-use crate::{census_step, diagnostics_step, floats_step, operator_step, reach_step, terminal_register_step};
+use crate::{diagnostics_step, floats_step, operator_step, reach_step, terminal_register_step};
 use vstd::prelude::*;
 
 verus! {
@@ -118,17 +118,5 @@ proof fn one_more_row_costs_one_cell(rows: int, size: int)
     ensures floats_step::allocation(rows + 1, size) == floats_step::allocation(rows, size) + size,
 {
     assert((rows + 1) * size == rows * size + size) by (nonlinear_arith);
-}
-
-proof fn the_ungrouped_bucket_is_bounded(groups: usize, limit: usize)
-    requires census_step::fits(groups as int, limit as int),
-    ensures census_step::bucket(None, groups) <= limit,
-{
-}
-
-proof fn a_found_bucket_precedes_the_remainder(index: usize, count: usize)
-    requires index < count,
-    ensures census_step::bucket(Some(index), count) < census_step::bucket(None, count),
-{
 }
 }

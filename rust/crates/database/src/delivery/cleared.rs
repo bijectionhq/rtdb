@@ -59,9 +59,9 @@ pub enum NoErasable {
     ForkFilter,
     /// The bytes a database retains.
     Footprint,
-    /// The groups a database declared for its census, its cut and its suspension identity, with no total, or
-    /// the totals of a birth root that holds no row.
-    CensusRegister,
+    /// The cut of the table totals of a database and its suspension identity, with no total, or the totals of a birth root
+    /// that holds no row.
+    TableTotals,
 }
 
 /// A check made outside the view a value was read from, after the value was computed. Each case names the whole check,

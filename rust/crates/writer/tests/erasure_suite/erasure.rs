@@ -156,7 +156,7 @@ async fn a_parked_fork_restores_after_an_inherited_erase_and_counts_no_erased_ro
     let meta = restored.applied_head().await.unwrap().meta.clone();
     assert!(meta.last_restore_commit().unwrap() > t_e, "the marker follows the erase the fork reads under");
     assert_eq!(visible_docs(&restored).await, 2, "the kept row and the child's own");
-    assert_eq!(meta.census_aggregate().ungrouped().values()[0], 2, "the census the marker names counts no erased row");
+    assert_eq!(meta.census_aggregate().total().unwrap().live_keys, 2, "the census the marker names counts no erased row");
 }
 
 /// The erase's `erase_by − rate-adjusted key lease`, by which its punctures land.

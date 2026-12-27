@@ -662,7 +662,7 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, custody, lineage_policy, statement, census, custody_edep, audience, ceilings, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, custody, lineage_policy, statement, custody_edep, audience, ceilings, .. } => {
                 ceilings.require_within(audience)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
@@ -671,7 +671,6 @@ impl LifecycleDesk {
                     db: *planned,
                     window,
                     custody: *custody, lineage_policy: *lineage_policy,
-                    census: census.clone(),
                     access: TenantAccess::restricted(audience.clone(), ceilings.clone()),
                     statement: *statement,
                     claim: IdClaim::First,
@@ -742,9 +741,6 @@ impl LifecycleDesk {
                         )).with_remedy(rtdb_value::error::Remedy::RetentionTooLong { greatest_seconds: self.policy.max_window().as_secs() }).into());
                 }
                 LifecycleAct::SealTerminal { db: *db, evidence: evidence.clone() }
-            }
-            LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
-                LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
             }
             LifecycleRequest::Extension { .. } => return Err(rtdb_cell_records::extension::unsupported().into()),
         };

@@ -30,7 +30,6 @@ pub enum SectionFamily {
     HistoryWindow,
     HistoryFloorRaised,
     Punctured,
-    CensusRegisterEdit,
     CensusSnapshot,
     CatalogPublish,
     RootPublish,
@@ -105,7 +104,7 @@ pub open spec fn masks(family: SectionFamily) -> bool {
 }
 
 pub open spec fn commits(family: SectionFamily) -> bool {
-    family is HistoryWindow || family is CensusRegisterEdit || family is Restored
+    family is HistoryWindow || family is Restored
 }
 
 /// A family that a record outside any transaction can carry without changing what a read of the database answers.
@@ -120,7 +119,7 @@ pub open spec fn silent(family: SectionFamily) -> bool {
 /// A family that a record can carry without deciding a transaction or a restore. A record of such sections alone leaves
 /// every row and every batch time as the last decision left them, but for what an inherited erase hides.
 pub open spec fn undecided(family: SectionFamily) -> bool {
-    silent(family) || controls(family) || family is CensusRegisterEdit || family is LineageMask
+    silent(family) || controls(family) || family is LineageMask
         || family is TextEraseCorrections || family is CustodyEdep
 }
 
@@ -143,7 +142,7 @@ pub open spec fn owed(family: SectionFamily) -> LogWork {
         LogWork::Flush
     } else if family is HistoryPinReleased || family is LineageMask {
         LogWork::Settlement
-    } else if family is HistoryWindow || family is CensusRegisterEdit {
+    } else if family is HistoryWindow {
         LogWork::Deferrable
     } else {
         LogWork::Control
@@ -157,7 +156,7 @@ pub open spec fn typed_only(family: SectionFamily) -> bool {
 }
 
 pub open spec fn rereads(family: SectionFamily) -> bool {
-    family is SchemaAdmitted || family is Restored || family is CensusRegisterEdit || family is LineageMask
+    family is SchemaAdmitted || family is Restored || family is LineageMask
 }
 
 pub open spec fn bound_as(family: SectionFamily) -> Option<BoundSection> {
@@ -198,7 +197,7 @@ impl SectionFamily {
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished
             | Self::FencesEnrolled => true,
-            Self::SchemaAdmitted | Self::Restored | Self::Punctured | Self::CensusRegisterEdit
+            Self::SchemaAdmitted | Self::Restored | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
@@ -216,7 +215,7 @@ impl SectionFamily {
             | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
-            | Self::HistoryWindow | Self::CensusRegisterEdit | Self::CensusSnapshot | Self::TxBatch
+            | Self::HistoryWindow | Self::CensusSnapshot | Self::TxBatch
             | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
@@ -232,7 +231,7 @@ impl SectionFamily {
             Self::Restored | Self::Punctured | Self::LineageMask => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
-            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit | Self::CensusSnapshot
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusSnapshot
             | Self::CatalogPublish | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut
             | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
             | Self::TextEraseCorrections | Self::EventAdmission | Self::DecisionBinding
@@ -246,7 +245,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == commits(self)))]
     pub fn commits_beyond_erasure(self) -> bool {
         match self {
-            Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit => true,
+            Self::Restored | Self::HistoryWindow => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
@@ -270,7 +269,7 @@ impl SectionFamily {
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::StagingRootEdit
             | Self::FencesEnrolled => false,
-            Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit
+            Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
@@ -287,7 +286,7 @@ impl SectionFamily {
         match self {
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
-            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TextEraseCorrections
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled | Self::LineageMask
@@ -306,7 +305,7 @@ impl SectionFamily {
             Self::SchemaAdmitted | Self::CensusSnapshot | Self::CustodyEdep | Self::EdepHeadRestore => true,
             Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::Restored | Self::HistoryPin
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
-            | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit | Self::CatalogPublish
+            | Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
@@ -323,7 +322,7 @@ impl SectionFamily {
             Self::EventAdmission | Self::DecisionBinding | Self::WakeupRetirements | Self::CustodyEdep => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
-            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
@@ -340,7 +339,7 @@ impl SectionFamily {
             Self::CatalogPublish | Self::RootPublish => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
-            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
@@ -357,7 +356,7 @@ impl SectionFamily {
             Self::CatalogPublish | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut
             | Self::SketchesDropped => LogWork::Flush,
             Self::HistoryPinReleased | Self::LineageMask => LogWork::Settlement,
-            Self::HistoryWindow | Self::CensusRegisterEdit => LogWork::Deferrable,
+            Self::HistoryWindow => LogWork::Deferrable,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryFloorRaised
             | Self::Punctured | Self::CensusSnapshot | Self::TxBatch | Self::RowAddresses
@@ -377,7 +376,7 @@ impl SectionFamily {
             | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta | Self::WakeupRetirements => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
-            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
@@ -390,7 +389,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == rereads(self)))]
     pub fn rereads_fold(self) -> bool {
         match self {
-            Self::SchemaAdmitted | Self::Restored | Self::CensusRegisterEdit | Self::LineageMask => true,
+            Self::SchemaAdmitted | Self::Restored | Self::LineageMask => true,
             Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
@@ -413,7 +412,7 @@ impl SectionFamily {
             Self::DecisionBinding => Some(BoundSection::DecisionBinding),
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
-            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::TextWriteUpdates
             | Self::TextEraseCorrections | Self::TableDefinitions | Self::ScopedHoldEdit

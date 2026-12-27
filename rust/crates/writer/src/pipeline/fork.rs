@@ -311,7 +311,7 @@ impl Forks<'_> {
             let meta = head.meta.materialized_through(own_through);
             let series = filtered_series(&head, &meta, filter)?;
             let labels = rtdb_fold_persisted::persisted::SelectedLabels::of_series(head.snapshot().lineage_keys(), &series, memory)?;
-            let mut birth_census = census::MaterializedCensus::new(&meta, cut);
+            let mut birth_census = census::MaterializedCensus::new(cut);
             let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
             let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census, labels), birth_version, cut).await?;
             let meta = filtered_meta(meta, birth_census.finish(fork.birth_time)?, series, fork.witnessed_floor);
@@ -961,7 +961,7 @@ mod bitemporal_o1_tests {
         let mut parent = cell.writer(DATABASE, 1).await;
         // The control writes only what the child inherits, then what the child writes.
         let mut control = cell.writer(CONTROL, 1).await;
-        let counted = |db: &WriterCore| db.head().meta.census_aggregate().ungrouped().values();
+        let counted = |db: &WriterCore| db.head().meta.census_aggregate().total().unwrap().values();
 
         cell.at(100);
         let first = parent.apply_transaction(&put_with_valid(1, 1, "kept", 0, 1000)).await.unwrap();
@@ -976,7 +976,7 @@ mod bitemporal_o1_tests {
         put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
         cell.logs.observer(CHILD).create(forked.root).await.unwrap();
         let unwritten = cell.reader(CHILD).await;
-        assert_eq!(unwritten.recorded_census(None).await.unwrap().ungrouped().values(), inherited);
+        assert_eq!(unwritten.recorded_census(None).await.unwrap().total().unwrap().values(), inherited);
 
         cell.at(300);
         let mut child = cell.writer(CHILD, 1).await;
@@ -985,13 +985,13 @@ mod bitemporal_o1_tests {
         control.apply_transaction(&put_with_valid(4, 3, "the child's", 0, 1000)).await.unwrap();
         let expected = counted(&control);
         assert_eq!(counted(&child), expected);
-        assert_eq!(child.recorded_census(None).await.unwrap().ungrouped().values(), expected);
+        assert_eq!(child.recorded_census(None).await.unwrap().total().unwrap().values(), expected);
 
         let replayed = cell.reader(CHILD).await;
         assert_eq!(counted(&replayed), expected, "replay from the birth root loads the persisted census");
         child.flush_writer().flush().await.unwrap();
         let rooted = cell.reader(CHILD).await;
-        assert_eq!(rooted.recorded_census(None).await.unwrap().ungrouped().values(), expected);
+        assert_eq!(rooted.recorded_census(None).await.unwrap().total().unwrap().values(), expected);
     }
 
     #[tokio::test]

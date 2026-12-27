@@ -1225,8 +1225,8 @@ impl Committed {
     ) -> Result<Self> {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window, lost, census, custody_edep, .. } =>
-                Self::from_cold_empty(database, catalogs, receipt_retention, *window, *lost, census, custody_edep).await,
+            ColdRoot::Empty { window, lost, custody_edep, .. } =>
+                Self::from_cold_empty(database, catalogs, receipt_retention, *window, *lost, custody_edep).await,
             ColdRoot::Root(root) => Self::from_cold_root(database, catalogs, receipt_retention, root, cold).await,
             ColdRoot::Imported(imported) => Self::from_cold_imported(database, catalogs, receipt_retention, imported, cold).await,
             ColdRoot::Fork(fork) => {
@@ -1266,10 +1266,10 @@ impl Committed {
     async fn from_cold_empty(
         database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
         window: std::time::Duration, lost: Option<Uuid>,
-        census: &rtdb_value::census::CensusRegister, custody_edep: &Option<u64>,
+        custody_edep: &Option<u64>,
     ) -> Result<Self> {
         let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
-        let mut meta = DbHead::clone(&head.meta).with_census_register(census.clone());
+        let mut meta = DbHead::clone(&head.meta);
         if let Some(lost) = lost { meta = meta.succeeding_loss(*lost.as_bytes()); }
         let head = head.with_meta(Arc::new(meta.with_edep_at(Version(1), *custody_edep)?));
         let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
@@ -1992,18 +1992,17 @@ impl Committed {
     async fn prepare_census(
         &self, lsn: Lsn, entry: &Entry<Record>,
     ) -> Result<Option<PreparedCensus>> {
-        use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::{CensusRegisterEdit, CensusSnapshot}};
+        use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::CensusSnapshot};
 
         let version = self.version_of(lsn)?;
         if self.rooted(version) { return Ok(None); }
         let sections = &entry.sections;
         let restore = sections.decode_section::<rtdb_history::lineage::Restored>()?;
-        let edit = sections.decode_section::<CensusRegisterEdit>()?;
         let mask = sections.decode_section::<LineageMask>()?;
         let snapshot = sections.decode_section::<CensusSnapshot>()?;
         let head = self.transactions.head();
-        let kind = census_kind_for(head, entry, restore.is_some(), edit.is_some(), mask.is_some(), snapshot.is_some());
-        let Some(census) = self.load_prepared_census(head, version, sections, kind, restore, edit, mask, snapshot.as_ref()).await? else {
+        let kind = census_kind_for(head, entry, restore.is_some(), mask.is_some(), snapshot.is_some());
+        let Some(census) = self.load_prepared_census(head, version, sections, kind, restore, mask, snapshot.as_ref()).await? else {
             return Ok(None);
         };
         Ok(Some(PreparedCensus { predecessor: self.head, version, sections: sections.clone(), fold: census }))
@@ -2014,7 +2013,6 @@ impl Committed {
         &self, head: &HeadState, version: Version, sections: &rtdb_history::Entry,
         kind: replay_step::CensusTransitionKind,
         restore: Option<rtdb_history::lineage::Restored>,
-        edit: Option<rtdb_fold_persisted::sections::CensusRegisterEdit>,
         mask: Option<rtdb_fold_persisted::history::lineage_mask::LineageMask>,
         snapshot: Option<&rtdb_fold_persisted::sections::CensusSnapshot>,
     ) -> Result<Option<CensusTransition>> {
@@ -2024,10 +2022,6 @@ impl Committed {
                 Ok(Some(CensusTransition::Census(head.load_birth_census(snapshot.ok_or_else(missing_census_snapshot)?).await?))),
             replay_step::CensusTransitionKind::Restore =>
                 Ok(Some(self.prepare_restore_census(head, version, restore.ok_or_else(missing_census_snapshot)?, snapshot).await?)),
-            replay_step::CensusTransitionKind::Edit => {
-                let edit = edit.ok_or_else(missing_census_snapshot)?;
-                Ok(Some(CensusTransition::Census(head.load_edited_census(edit.previous, &edit.declaration, snapshot.ok_or_else(missing_census_snapshot)?).await?)))
-            }
             replay_step::CensusTransitionKind::LineageMask =>
                 Ok(Some(self.prepare_lineage_mask_census(head, version, sections, mask.ok_or_else(missing_census_snapshot)?, snapshot).await?)),
             replay_step::CensusTransitionKind::Invalid => Err(invalid("A census snapshot must accompany one control transition")),
@@ -2077,11 +2071,6 @@ impl Committed {
         let census = self.take_prepared_census(version)?;
         let restored = restored.with_census(census);
         self.transactions.rebase(restored)
-    }
-
-    fn install_edited_census(&mut self, version: Version) -> Result<()> {
-        let census = self.take_prepared_census(version)?;
-        self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census)?)
     }
 
     fn install_lineage_mask(
@@ -2357,12 +2346,6 @@ impl Committed {
                         let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                         let evidence = entry.sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
                         self.install_lineage_mask(frame_version, &erases, evidence, &mask.rows)?;
-                    }
-                }
-                SectionFamily::CensusRegisterEdit => {
-                    let _: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
-                    if !self.rooted(frame_version) {
-                        self.install_edited_census(frame_version)?;
                     }
                 }
                 SectionFamily::Restored => {
@@ -2676,13 +2659,13 @@ fn folded_cold_publish(head: &HeadState, catalog: &BoundedCatalog, version: Vers
 
 fn census_kind_for(
     head: &HeadState, entry: &Entry<Record>,
-    has_restore: bool, has_edit: bool, has_mask: bool, has_snapshot: bool,
+    has_restore: bool, has_mask: bool, has_snapshot: bool,
 ) -> replay_step::CensusTransitionKind {
     use rtdb_fold_persisted::sections::TxBatch;
     use rtdb_value::schema::Schema;
     let fork_deferred = entry.fork.is_some() && head.meta.census_fold().deferred_boundary().is_some();
     replay_step::census_transition_kind(
-        has_restore, has_edit, has_mask, fork_deferred,
+        has_restore, has_mask, fork_deferred,
         has_snapshot, entry.sections.section(TxBatch::NAME).is_some(),
     )
 }
@@ -3628,7 +3611,7 @@ mod stream_index_tests {
     async fn a_mask_that_an_earlier_build_recorded_opens_and_an_opened_census_counts_only_present_tables() -> Result<()> {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_fold_persisted::{
-            catalog::{roots, write_census_snapshot}, census::{CountedChange, CountedPut, RowSize, table_id}, meta::BranchTable, sections::CensusSnapshot,
+            catalog::{roots, write_census_snapshot}, census::{CountedChange, RowSize, table_id}, meta::BranchTable, sections::CensusSnapshot,
         };
         use rtdb_value::{coord::{Cut, TimedCut}, id::{Iid, TableRef}, time::Interval};
 
@@ -3649,7 +3632,7 @@ mod stream_index_tests {
             for &(iid, version) in versions {
                 let size = RowSize { key_bytes: 1, value_bytes: 1, index_bytes: 0 };
                 let mark = EraseMark { time: at, version, ordinal: 0 };
-                fold.apply((id, Iid([iid; 16])), at, Interval::ALL, mark, CountedChange::Put(CountedPut::in_group(0, size)))?;
+                fold.apply((id, Iid([iid; 16])), at, Interval::ALL, mark, CountedChange::Put(size))?;
             }
             Ok(head.clone().with_census(fold))
         };
@@ -3658,18 +3641,17 @@ mod stream_index_tests {
         let earlier = counting(&[(4, 1), (5, 2)])?;
         let names = catalogs.lineage_keys.object_names();
         let mut recorded = earlier.census_for_lineage_masks(Timestamp(31), &none)?;
-        assert_eq!(recorded.aggregate().ungrouped().live_keys, 2);
+        assert_eq!(recorded.aggregate().total()?.live_keys, 2);
         let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;
         let snapshot = CensusSnapshot::base(digest);
 
         let census = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await?;
-        assert_eq!(census.aggregate().ungrouped().live_keys, 1);
+        assert_eq!(census.aggregate().total()?.live_keys, 1);
         let other = counting(&[(6, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
         assert_eq!(other.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
 
         recorded.apply((id, Iid([4; 16])), at, Interval::ALL, EraseMark { time: at, version: 2, ordinal: 0 }, CountedChange::Delete)?;
-        assert_eq!(recorded.aggregate().ungrouped(), census.aggregate().ungrouped());
-        assert_ne!(recorded.aggregate(), census.aggregate(), "the ended row was weighed until it ended");
+        assert_eq!(recorded.aggregate(), census.aggregate());
         let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;
         let snapshot = CensusSnapshot::base(digest);
         let later = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await?;
@@ -3679,7 +3661,7 @@ mod stream_index_tests {
             "a definition after the commit of the drop explains no other moment");
 
         let state = Committed::over(earlier, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await?;
-        assert_eq!(state.transactions.head().meta.census_aggregate().ungrouped().live_keys, 1);
+        assert_eq!(state.transactions.head().meta.census_aggregate().total()?.live_keys, 1);
         Ok(())
     }
 
