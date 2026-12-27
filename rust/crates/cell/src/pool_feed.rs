@@ -711,6 +711,19 @@ enum RangeRead {
     Replay(ReplayOutcome),
 }
 
+impl RangeRead {
+    fn into_page(self) -> std::result::Result<(RangePage, usize, bool), ReplayGap> {
+        match self {
+            Self::Live(page) => {
+                let examined = page.entries.len();
+                Ok((page, examined, false))
+            }
+            Self::Replay(ReplayOutcome::Page { page, examined }) => Ok((page, examined, true)),
+            Self::Replay(ReplayOutcome::ReplayRefused { gap }) => Err(gap),
+        }
+    }
+}
+
 impl PoolFeed {
     pub fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, source: Arc<dyn KeeperAdvanceSource>) -> Self {
         Self { clock, source }
@@ -792,7 +805,51 @@ impl PoolFeed {
         position: Option<&FeedPosition>,
         limit: usize,
     ) -> std::result::Result<FeedPage, FeedPollError> {
-        let mut pos = match position {
+        let mut pos = self.start_position(selection, position).await?;
+        let mut changes = Vec::new();
+        let mut remaining = page_step::page_budget(limit);
+        // A stationary live range is sampled once per page, even without a watermark.
+        let mut sampled = FeedHorizons::new();
+        let mut advanced = false;
+        while page_step::has_budget(remaining) {
+            // A moving More keeps its turn, and a range that a drain activated is read too, wherever it sorts.
+            let Some(index) = Self::unsampled_range(&pos, &sampled) else { break };
+            let cursor = pos.cursors.get(index).ok_or_else(|| FeedPollError::MalformedFrame {
+                detail: "The range to read is gone from its position".into(),
+            })?;
+
+            let read = self.read_range(cursor, remaining, selection).await?;
+            let (page, examined, from_replay) = match read.into_page() {
+                Ok(page) => page,
+                Err(gap) => return Ok(Self::at_gap(pos, sampled, advanced, changes, gap)),
+            };
+
+            let Some(left) = page_step::charge_page(remaining, page.entries.len(), examined) else {
+                return Err(FeedPollError::MalformedFrame { detail: "Keeper page exceeded its examination limit".into() });
+            };
+            decode_advances(selection, page.entries, &mut changes)?;
+            remaining = left;
+
+            let (next, moved) = Self::advance_page(
+                pos, index, selection, page.end, (examined, from_replay), &mut sampled, page.complete_through_us,
+            )?;
+            advanced |= moved;
+            pos = next;
+        }
+
+        Ok(FeedPage {
+            changes,
+            horizons: page_horizons(&pos, &sampled),
+            position: pos,
+            continuity: Continuity::Continuous,
+            end: if page_step::has_budget(remaining) { FeedPageEnd::CaughtUp } else { FeedPageEnd::More },
+        })
+    }
+
+    async fn start_position(
+        &self, selection: &[FeedInterval], position: Option<&FeedPosition>,
+    ) -> std::result::Result<FeedPosition, FeedPollError> {
+        Ok(match position {
             Some(existing) if !existing.is_empty() => {
                 let selected = |cursors: &[RangeCursor]| cursors.iter()
                     .filter(|cursor| intersects_selection(&cursor.range_id.interval, selection))
@@ -805,100 +862,80 @@ impl PoolFeed {
                 position
             }
             _ => self.lookup(selection).await?,
-        };
-        let mut changes = Vec::new();
-        let mut remaining = page_step::page_budget(limit);
-        // A stationary live range is sampled once per page, even without a watermark.
-        let mut sampled = FeedHorizons::new();
-        let mut advanced = false;
-        while remaining > 0 {
-            // A moving More keeps its turn, and a range that a drain activated is read too, wherever it sorts.
-            let open = |at: usize| pos.cursors.get(at).is_some_and(|held| !sampled.contains_key(&held.range_id));
-            let Some(index) = rtdb_value::rows::first(pos.cursors.len(), open) else { break };
-            let Some(cursor) = pos.cursors.get(index) else {
-                return Err(FeedPollError::MalformedFrame { detail: "The range to read is gone from its position".into() });
-            };
+        })
+    }
 
-            let (page, examined, from_replay) = match self.read_range(cursor, remaining, selection).await? {
-                RangeRead::Live(page) => {
-                    let examined = page.entries.len();
-                    (page, examined, false)
-                }
-                RangeRead::Replay(ReplayOutcome::Page { page, examined }) => (page, examined, true),
-                RangeRead::Replay(ReplayOutcome::ReplayRefused { gap }) => {
-                    if page_step::settle_before_gap(advanced, changes.len()) {
-                        // Settle the verified prefix, including one with no selected changes;
-                        // do not advance `cursor`, so the next read surfaces `Reset`.
-                        return Ok(FeedPage {
-                            changes,
-                            horizons: page_horizons(&pos, &sampled),
-                            position: pos,
-                            continuity: Continuity::Continuous,
-                            end: FeedPageEnd::More,
-                        });
+    fn unsampled_range(pos: &FeedPosition, sampled: &FeedHorizons) -> Option<usize> {
+        let open = |at: usize| pos.cursors.get(at).is_some_and(|held| !sampled.contains_key(&held.range_id));
+        rtdb_value::rows::first(pos.cursors.len(), open)
+    }
+
+    fn at_gap(pos: FeedPosition, sampled: FeedHorizons, advanced: bool, changes: Vec<FeedChange>, gap: ReplayGap) -> FeedPage {
+        if page_step::settle_before_gap(advanced, changes.len()) {
+            // Settle the verified prefix, including one with no selected changes;
+            // do not advance `cursor`, so the next read surfaces `Reset`.
+            return FeedPage {
+                changes,
+                horizons: page_horizons(&pos, &sampled),
+                position: pos,
+                continuity: Continuity::Continuous,
+                end: FeedPageEnd::More,
+            };
+        }
+        FeedPage {
+            changes: Vec::new(),
+            horizons: FeedHorizons::new(),
+            position: pos,
+            continuity: Continuity::Reset {
+                reason: ResetReason::Gap {
+                    range: gap.range,
+                    from: gap.from,
+                    to: gap.to,
+                },
+            },
+            end: FeedPageEnd::More,
+        }
+    }
+
+    fn advance_page(
+        mut pos: FeedPosition, index: usize, selection: &[FeedInterval], end: RangePageEnd,
+        (examined, from_replay): (usize, bool), sampled: &mut FeedHorizons, complete_through_us: Option<i64>,
+    ) -> std::result::Result<(FeedPosition, bool), FeedPollError> {
+        let cursor = pos.cursors.get(index).ok_or_else(|| FeedPollError::MalformedFrame {
+            detail: "The range to read is gone from its position".into(),
+        })?;
+        match end {
+            RangePageEnd::More { next_cursor } => {
+                if next_cursor == *cursor {
+                    match page_step::stationary(examined, from_replay) {
+                        page_step::Stationary::Examined => return Err(FeedPollError::MalformedFrame {
+                            detail: "Keeper page examined advances without advancing its cursor".into(),
+                        }),
+                        page_step::Stationary::Expired => return Err(FeedPollError::MalformedFrame {
+                            detail: "Replay made no progress on expired cursor".into(),
+                        }),
+                        page_step::Stationary::Sample => {}
                     }
-                    return Ok(FeedPage {
-                        changes: Vec::new(),
-                        horizons: FeedHorizons::new(),
-                        position: pos,
-                        continuity: Continuity::Reset {
-                            reason: ResetReason::Gap {
-                                range: gap.range,
-                                from: gap.from,
-                                to: gap.to,
-                            },
-                        },
-                        end: FeedPageEnd::More,
-                    });
-                }
-            };
-
-            let Some(left) = page_step::charge_page(remaining, page.entries.len(), examined) else {
-                return Err(FeedPollError::MalformedFrame { detail: "Keeper page exceeded its examination limit".into() });
-            };
-            decode_advances(selection, page.entries, &mut changes)?;
-            remaining = left;
-
-            match page.end {
-                RangePageEnd::More { next_cursor } => {
-                    if next_cursor == *cursor {
-                        match page_step::stationary(examined, from_replay) {
-                            page_step::Stationary::Examined => return Err(FeedPollError::MalformedFrame {
-                                detail: "Keeper page examined advances without advancing its cursor".into(),
-                            }),
-                            page_step::Stationary::Expired => return Err(FeedPollError::MalformedFrame {
-                                detail: "Replay made no progress on expired cursor".into(),
-                            }),
-                            page_step::Stationary::Sample => {}
-                        }
-                        sampled.insert(cursor.range_id.clone(), OwnerWord::new(page.complete_through_us));
-                    } else {
-                        validate_more_range(&cursor.range_id, &next_cursor)
-                            .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
-                        let Some(held) = pos.cursors.get_mut(index) else {
-                            return Err(FeedPollError::MalformedFrame { detail: "The range that was read is gone from its position".into() });
-                        };
-                        *held = next_cursor;
-                        advanced = true;
-                    }
-                }
-                RangePageEnd::Successors { ranges, start_cursors } => {
-                    let next_pos =
-                        expand_drained(&pos, selection, &cursor.range_id, &ranges, &start_cursors)
-                            .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
-                    advanced |= next_pos != pos;
-                    pos = next_pos;
+                    sampled.insert(cursor.range_id.clone(), OwnerWord::new(complete_through_us));
+                } else {
+                    validate_more_range(&cursor.range_id, &next_cursor)
+                        .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
+                    let Some(held) = pos.cursors.get_mut(index) else {
+                        return Err(FeedPollError::MalformedFrame { detail: "The range that was read is gone from its position".into() });
+                    };
+                    *held = next_cursor;
+                    return Ok((pos, true));
                 }
             }
+            RangePageEnd::Successors { ranges, start_cursors } => {
+                let next_pos =
+                    expand_drained(&pos, selection, &cursor.range_id, &ranges, &start_cursors)
+                        .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
+                let moved = next_pos != pos;
+                return Ok((next_pos, moved));
+            }
         }
-
-        Ok(FeedPage {
-            changes,
-            horizons: page_horizons(&pos, &sampled),
-            position: pos,
-            continuity: Continuity::Continuous,
-            end: if remaining == 0 { FeedPageEnd::More } else { FeedPageEnd::CaughtUp },
-        })
+        Ok((pos, false))
     }
 }
 
@@ -1201,11 +1238,7 @@ impl PoolFeedVerifier {
         let held = last.as_ref().filter(|seal| seal.end().segment == previous.id()).map(VerifiedSeal::seal);
         let point = match next {
             Head::Open { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
-                match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
-                    Ok(end) => Some((end.last, end.chain)),
-                    Err(ContinuityRefusal::HeldBehind) => return Ok(false),
-                    Err(_) => return Err(IncompleteHistory),
-                }
+                return self.links_roll(previous, held, genesis);
             }
             Head::Open { .. } => return Err(IncompleteHistory),
             Head::Sealed { .. } | Head::Ended { .. } => next.checkpoint()
@@ -1214,6 +1247,16 @@ impl PoolFeedVerifier {
         match point {
             Some((through, chain)) => check_hot_point(held, previous, through, chain),
             None => Ok(true),
+        }
+    }
+
+    fn links_roll(
+        &self, previous: &SegmentGenesis, held: Option<&BatchSeal>, genesis: &SegmentGenesis,
+    ) -> std::result::Result<bool, IncompleteHistory> {
+        match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
+            Ok(end) => check_hot_point(held, previous, end.last, end.chain),
+            Err(ContinuityRefusal::HeldBehind) => Ok(false),
+            Err(_) => Err(IncompleteHistory),
         }
     }
 

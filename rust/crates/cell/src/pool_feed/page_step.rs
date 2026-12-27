@@ -115,3 +115,11 @@ pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {
 pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {
     if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }
 }
+
+/// Exhaustion always requires another poll, even if the last read returned no selected change.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (remaining == 0),
+))]
+pub(super) fn has_budget(remaining: usize) -> bool {
+    remaining > 0
+}

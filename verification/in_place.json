@@ -13099,6 +13099,7 @@
         "rtdb_cell::pool_feed::head_read::covers": "rust/crates/cell/src/pool_feed/head_read.rs",
         "rtdb_cell::pool_feed::page_step::charge_page": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::gives_seals": "rust/crates/cell/src/pool_feed/page_step.rs",
+        "rtdb_cell::pool_feed::page_step::has_budget": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::hot_point": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::page_budget": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::pause_factor": "rust/crates/cell/src/pool_feed/page_step.rs",
@@ -13780,6 +13781,12 @@
           "file": "rust/crates/cell/src/edge/opening_step.rs",
           "find": "if used >= limit { None }",
           "replace": "if used >= limit { Some(used) }"
+        },
+        "cell_has_budget": {
+          "function": "rtdb_cell::pool_feed::page_step::has_budget",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "    remaining > 0\n}",
+          "replace": "    remaining > 1\n}"
         },
         "cell_held_seat_ignores_epoch": {
           "function": "rtdb_cell::agent::residency_step::held_seat_serves",

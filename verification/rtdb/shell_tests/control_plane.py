@@ -3369,10 +3369,12 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements("pool-feed", merge, "if blocked_by_live {", ("if false {",))
         busy = "a keeper refusal or malformed answer fails the page"
         self.check_rejected_replacements(
-            "pool-feed", busy, "\n                    return Err(FeedPollError::KeeperRefused(r));", ("\n                    break;",))
+            "pool-feed", busy, "Err(error) => Err(error),\n        };\n        answer.map(RangeRead::Replay)",
+            ("Err(_) => unreachable!(),\n        };\n        answer.map(RangeRead::Replay)",),
+        )
         self.check_rejected_replacements(
-            "pool-feed", busy, "\n                            return Err(FeedPollError::KeeperRefused(r));",
-            ("\n                            break;",),
+            "pool-feed", busy, "ReadRangeError::KeeperRefused(r) => FeedPollError::KeeperRefused(r),",
+            ("ReadRangeError::KeeperRefused(_) => unreachable!(),",),
         )
 
     def test_an_oversized_cell_item_settles_alone_unless_it_exceeds_transport(self):
@@ -3396,60 +3398,28 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_pool_feed_replays_losses_as_explicit_reset_and_never_skips_entries(self):
-        self.check_rejected_replacements(
-            "pool-feed",
-            "a hole in retained entries refuses replay",
-            ("let span = ReplaySpan { to: Some(keeper_floor), limit: remaining, selection };\n"
-             "                    match self.source.replay(cursor, &span).await {"),
-            (("let span = ReplaySpan { to: Some(keeper_floor), limit: remaining, selection };\n"
-              "                    match self.source.replay(&RangeCursor { range_id: cursor.range_id.clone(), at: span.to.clone().unwrap_or_default() }, &span).await {"),),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "a hole in retained entries refuses replay",
-            "if from_replay {",
-            ("if false && from_replay {",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
-            "if advanced || !changes.is_empty() {\n                                // Settle the verified prefix, including one with no selected changes;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    horizons: page_horizons(&pos, &sampled),\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,\n                                });\n                            }",
-            ("",),
-        )
-        for original, mutant in (
-            ("if advanced || !changes.is_empty() {", "if !changes.is_empty() {"),
-            (("*held = next_cursor;\n"
-              "                        advanced = true;"), "*held = next_cursor;"),
-            ("advanced |= next_pos != pos;", "advanced |= !changes.is_empty();"),
+        replay = "a hole in retained entries refuses replay"
+        gap = "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently"
+        prefix = "a settled position preserves even an empty prefix before a gap"
+        for law, original, mutant in (
+            (replay, "self.source.replay(cursor, &span).await", "self.source.replay(cursor, &ReplaySpan { to: None, ..span }).await"),
+            (replay, "page.end, (examined, from_replay),", "page.end, (examined, false),"),
+            (gap, "if page_step::settle_before_gap(advanced, changes.len()) {", "if false {"),
+            (prefix, "page_step::settle_before_gap(advanced, changes.len())", "page_step::settle_before_gap(false, changes.len())"),
+            (prefix, "return Ok((pos, true));", "return Ok((pos, false));"),
+            (prefix, "let moved = next_pos != pos;", "let moved = false;"),
+            (prefix, "advanced |= moved;", "advanced = moved;"),
+            ("a keeper page with examined work cannot reuse its continuing cursor",
+             "page_step::stationary(examined, from_replay)", "page_step::stationary(0, from_replay)"),
+            (gap, "reason: ResetReason::Gap {\n                    range: gap.range,",
+             "reason: ResetReason::Gap {\n                    range: pos.cursors[0].range_id.clone(),"),
+            (gap, "continuity: Continuity::Continuous,\n                end: FeedPageEnd::More,",
+             "continuity: Continuity::Continuous,\n                end: FeedPageEnd::CaughtUp,"),
+            ("a feed page reports More unless every live cursor reported no further advance",
+             "end: if page_step::has_budget(remaining) { FeedPageEnd::CaughtUp } else { FeedPageEnd::More },",
+             "end: FeedPageEnd::CaughtUp,"),
         ):
-            self.check_rejected_replacements(
-                "pool-feed", "a settled position preserves even an empty prefix before a gap",
-                original, (mutant,),
-            )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "a keeper page with examined work cannot reuse its continuing cursor",
-            "if examined != 0 {",
-            ("if !changes.is_empty() {", "if false {",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
-            "continuity: Continuity::Reset {\n                                    reason: ResetReason::Gap {\n                                        range: gap.range,\n                                        from: gap.from,\n                                        to: gap.to,\n                                    },\n                                },",
-            ("continuity: Continuity::Continuous,",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
-            "continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,",
-            ("continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::CaughtUp,",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "a feed page reports More unless every live cursor reported no further advance",
-            "end: if remaining == 0 { FeedPageEnd::More } else { FeedPageEnd::CaughtUp },",
-            ("end: FeedPageEnd::CaughtUp,", "end: if changes.is_empty() { FeedPageEnd::CaughtUp } else { FeedPageEnd::More },"),
-        )
+            self.check_rejected_replacements("pool-feed", law, original, (mutant,))
         self.check_rejected_replacements(
             "pool-feed",
             "a poll page never stands past a change it does not carry",
@@ -3530,7 +3500,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pool-feed", "keeper replay charges excluded coordinates before settling a position",
-            "remaining -= examined;", ("remaining -= changes.len();",),
+            "remaining = left;", ("remaining -= changes.len();",),
         )
         ceiling_law = "keeper replay validates the exact nested ceiling and source order before routing"
         self.check_rejected_replacements(
