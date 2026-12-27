@@ -47,13 +47,13 @@ pub enum WitnessTimeSource {
     BatchStorage,
 }
 
-/// A strict scan must be the sole query of its Read and carry no global generation requests.
+/// A strict scan must be the sole query of its Read.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        ok == (!strict_scan || (query_count == 1 && globals_empty)),
+        ok == (!strict_scan || query_count == 1),
 ))]
-pub fn strict_scan_shape_admitted(strict_scan: bool, query_count: usize, globals_empty: bool) -> bool {
-    !strict_scan || (query_count == 1 && globals_empty)
+pub fn strict_scan_shape_admitted(strict_scan: bool, query_count: usize) -> bool {
+    !strict_scan || query_count == 1
 }
 
 /// A strict scan cannot execute at genesis position 0 and requires exactly one query.
@@ -79,15 +79,14 @@ pub fn needs_cut_opening(position: u64, strict_scan: bool, has_evidence: bool) -
     ensures
         (is_exact && strict_scan && is_placed_stream) ==> (action is RefusePlacedStream),
         (is_exact && !(strict_scan && is_placed_stream)) ==> (action is AttachExact),
-        (!is_exact && is_birth && !strict_scan && globals_empty) ==> (action is AttachBirth),
-        (!is_exact && !(is_birth && !strict_scan && globals_empty)) ==> (action is RefuseInherited),
+        (!is_exact && is_birth && !strict_scan) ==> (action is AttachBirth),
+        (!is_exact && !(is_birth && !strict_scan)) ==> (action is RefuseInherited),
 ))]
 pub fn judge_cut_opening(
     is_exact: bool,
     is_placed_stream: bool,
     is_birth: bool,
     strict_scan: bool,
-    globals_empty: bool,
 ) -> CutOpeningAction {
     if is_exact {
         if strict_scan && is_placed_stream {
@@ -95,7 +94,7 @@ pub fn judge_cut_opening(
         } else {
             CutOpeningAction::AttachExact
         }
-    } else if is_birth && !strict_scan && globals_empty {
+    } else if is_birth && !strict_scan {
         CutOpeningAction::AttachBirth
     } else {
         CutOpeningAction::RefuseInherited

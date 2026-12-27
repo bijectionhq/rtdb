@@ -58,7 +58,6 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         rows: request.rows.clone(),
         fence_claims: request.fence_claims.clone(),
         incarnation: request.incarnation.clone(),
-        expect_global: request.expect_global.clone(),
         conditions: request.conditions,
         custody_edep: request.custody_edep,
         client_admission_tag: request.client_admission_tag.clone(),
@@ -107,7 +106,7 @@ mod tests {
             attempt(&mut retried);
             assert_eq!(submit_digest(&retried), digest);
         }
-        let writes: [fn(&mut proto::SubmitRequest); 14] = [
+        let writes: [fn(&mut proto::SubmitRequest); 13] = [
             |request| request.database_id = Bytes::from_static(&[2; 16]),
             |request| request.guards.push(Default::default()),
             |request| request.mutations.push(Default::default()),
@@ -116,7 +115,6 @@ mod tests {
             |request| request.rows.push(Default::default()),
             |request| request.fence_claims.push(Default::default()),
             |request| request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
-            |request| request.expect_global.push(Default::default()),
             |request| request.custody_edep = None,
             |request| request.client_admission_tag = Some(Default::default()),
             |request| request.fence_lineage = Some("lane".into()),

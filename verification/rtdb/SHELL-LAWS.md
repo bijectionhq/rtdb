@@ -13,7 +13,7 @@ Every section after this one records what became of an earlier law at the commit
 
 | Shell | Required laws | Forbidden forms | Structural checks | Reads |
 | --- | ---: | ---: | --- | --- |
-| [`adapter-controls`](shells/adapter-controls.json) | 12 | 2 | - | `adapter-server` |
+| [`adapter-controls`](shells/adapter-controls.json) | 11 | 2 | - | `adapter-server` |
 | [`adapter-erase`](shells/adapter-erase.json) | 12 | 0 | - | `adapter-server`, `database`, `typed`, `writer` |
 | [`adapter-judge-step`](shells/adapter-judge-step.json) | 28 | 0 | - | `adapter-server`, `tx`, `typed-memory`, `typed` |
 | [`adapter-window`](shells/adapter-window.json) | 10 | 0 | - | `tx`, `typed` |
@@ -46,7 +46,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-wakeup-authority`](shells/authz-wakeup-authority.json) | 7 | 1 | - | `auth`, `trust` |
-| [`authz-read-release`](shells/authz-read-release.json) | 131 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
+| [`authz-read-release`](shells/authz-read-release.json) | 128 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
 | [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 60 | 3 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
@@ -160,7 +160,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`frame-overhead`](shells/frame-overhead.json) | 6 | 0 | - | `history`, `log` |
 | [`funded-clock-range`](shells/funded-clock-range.json) | 51 | 1 | - | `database`, `fold-persisted`, `native-api`, `resolve`, `session`, `tx`, `writer` |
 | [`generation-floor`](shells/generation-floor.json) | 29 | 0 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `value`, `wire`, `writer` |
-| [`global-expectation`](shells/global-expectation.json) | 18 | 0 | - | `adapter-api`, `adapter-server`, `database`, `fold-persisted`, `tx`, `typed` |
+| [`global-expectation`](shells/global-expectation.json) | 12 | 0 | - | `fold-persisted`, `tx`, `typed` |
 | [`group-commit`](shells/group-commit.json) | 78 | 1 | - | `fold-persisted`, `log`, `tx`, `writer` |
 | [`head-annex-budget`](shells/head-annex-budget.json) | 3 | 0 | - | `log` |
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `value` |
@@ -235,13 +235,12 @@ Every section after this one records what became of an earlier law at the commit
 | [`member-service-network`](shells/member-service-network.json) | 14 | 1 | - | `cell-membership`, `cell`, `host`, `identity`, `maintenance` |
 | [`member-storage`](shells/member-storage.json) | 8 | 0 | - | `aws/terraform`, `identity-aws` |
 | [`membership-gossip-network`](shells/membership-gossip-network.json) | 7 | 0 | - | `cell-membership`, `cell`, `identity` |
-| [`membership`](shells/membership.json) | 96 | 6 | - | `cell-membership`, `cell-records`, `cell`, `host`, `log`, `writer` |
+| [`membership`](shells/membership.json) | 95 | 6 | - | `cell-membership`, `cell-records`, `cell`, `host`, `log`, `writer` |
 | [`merge-readmission`](shells/merge-readmission.json) | 7 | 0 | - | `catalog`, `fold-core`, `fold-persisted` |
 | [`multi-replay`](shells/multi-replay.json) | 61 | 2 | - | `cell`, `fold-persisted`, `history`, `log`, `session`, `tx`, `value`, `writer` |
 | [`multiplexed-replay`](shells/multiplexed-replay.json) | 1 | 0 | - | `tx` |
 | [`n1-idle-floor`](shells/n1-idle-floor.json) | 34 | 3 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `host`, `identity`, `log`, `rust/proto`, `wire`, `writer` |
 | [`named-floor`](shells/named-floor.json) | 1 | 0 | - | `erasure` |
-| [`named-global-stream`](shells/named-global-stream.json) | 3 | 0 | - | `database`, `fold-persisted` |
 | [`native-decisions`](shells/native-decisions.json) | 44 | 2 | - | `fold-persisted`, `log`, `tx`, `writer` |
 | [`no-place-owner`](shells/no-place-owner.json) | 0 | 1 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `host`, `tx` |
 | [`oidc-active-proof`](shells/oidc-active-proof.json) | 7 | 0 | - | `auth` |
@@ -289,7 +288,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`plaintext-egress`](shells/plaintext-egress.json) | 21 | 6 | - | `adapter-server`, `auth`, `blob`, `catalog`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `cli`, `database`, `effects`, `erasure`, `ffi`, `flight-sql`, `fold-persisted`, `history`, `host`, `keys`, `lineage`, `log`, `maintenance`, `pgwire`, `query-operators`, `query-scan`, `query`, `read-tiers`, `resolve`, `scratch`, `seal`, `session`, `tx`, `typed`, `unit-store`, `writer`, every crate |
 | [`policy-codes`](shells/policy-codes.json) | 11 | 1 | - | `adapter-api`, `auth`, `aws/terraform`, `trust`, `value`, `wire` |
 | [`pool-due-move`](shells/pool-due-move.json) | 19 | 0 | - | `cell-due`, `cell`, `host`, `log`, `writer` |
-| [`pool-feed`](shells/pool-feed.json) | 46 | 5 | - | `adapter-server`, `host`, `pool-feed` |
+| [`pool-feed`](shells/pool-feed.json) | 36 | 3 | - | `adapter-server`, `host`, `pool-feed` |
 | [`predicate-erasure`](shells/predicate-erasure.json) | 47 | 0 | - | `database`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `history`, `host`, `log`, `value`, `writer` |
 | [`prepared-execution`](shells/prepared-execution.json) | 2 | 0 | - | `session` |
 | [`primary-row-page`](shells/primary-row-page.json) | 17 | 0 | - | `database`, `fold-persisted`, `typed-memory`, `typed` |

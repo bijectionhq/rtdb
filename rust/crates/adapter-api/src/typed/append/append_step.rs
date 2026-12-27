@@ -198,14 +198,14 @@ pub(super) open spec fn edits(condition: ConditionCharge) -> int {
 /// An observation is carried as a mutation but charged only as a guard.
 /// Count both arms before removing observations, preserving saturation even for a malformed count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.0 == charged(guards as int + assertions(condition) + observed + claims + globals),
+    out.0 == charged(guards as int + assertions(condition) + observed + claims),
     out.1 == {
         let total = charged(primary as int + edits(condition) + fallback);
         if observed > total { 0 } else { total - observed }
     },
 ))]
 pub(super) fn record_counts(
-    guards: usize, condition: ConditionCharge, observed: usize, claims: usize, globals: usize,
+    guards: usize, condition: ConditionCharge, observed: usize, claims: usize,
     primary: usize, fallback: usize,
 ) -> (usize, usize) {
     let (assertions, edits) = match condition {
@@ -213,7 +213,7 @@ pub(super) fn record_counts(
         ConditionCharge::Mutations(count) => (0, count),
         ConditionCharge::Absent => (0, 0),
     };
-    let guards = guards.saturating_add(assertions).saturating_add(observed).saturating_add(claims).saturating_add(globals);
+    let guards = guards.saturating_add(assertions).saturating_add(observed).saturating_add(claims);
     let writes = primary.saturating_add(edits).saturating_add(fallback);
     (guards, writes.saturating_sub(observed))
 }

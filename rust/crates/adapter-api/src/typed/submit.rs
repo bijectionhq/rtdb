@@ -5,7 +5,7 @@ use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, GlobalRef, Guard, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, ScopedTuple, ScopedUnique, Submit, Term, UniqueCondition},
+    submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, ScopedTuple, ScopedUnique, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::submit::wakeup_lane::{OwedWork, WakeupInterest, WakeupMutation, wakeup_id};
@@ -198,43 +198,6 @@ pub fn wakeup_from_wire(wire: &proto::ReactionEdit) -> Result<WakeupMutation, St
     Ok(edit)
 }
 
-pub fn global_key(bytes: &[u8]) -> Result<Vec<u8>, Status> {
-    if !submit_step::key_sized(bytes.len(), model::MAX_KEY_BYTES) {
-        return Err(invalid("a named global has a nonempty bounded key"));
-    }
-    Ok(bytes.to_vec())
-}
-
-pub fn expect_global_from_wire(wire: &proto::ExpectGlobal) -> Result<Guard, Status> {
-    let record = wire.record.as_ref().ok_or_else(|| invalid("a global expectation names a record"))?;
-    Ok(Guard::Global {
-        record: global_ref_from_wire(record)?,
-        generation: Version(present("expect_global.generation", wire.generation).map_err(field_refused)?),
-    })
-}
-
-pub fn global_ref_from_wire(wire: &proto::GlobalRef) -> Result<GlobalRef, Status> {
-    use proto::global_ref::Record;
-    match wire.record.as_ref() {
-        Some(Record::Definition(def)) => Ok(GlobalRef::Definition(super::table(def.table.as_ref())?)),
-        Some(Record::Named(named)) => Ok(GlobalRef::Named(global_key(&named.key)?)),
-        None => Err(invalid("a global reference names a record")),
-    }
-}
-
-pub fn global_ref_to_wire(record: &GlobalRef) -> Result<proto::GlobalRef, Status> {
-    use proto::{GlobalRef as Wire, global_ref::{Definition, Named, Record}};
-    let record = match record {
-        GlobalRef::Definition(table) => Record::Definition(Definition { table: Some(table_to_wire(table)) }),
-        GlobalRef::Named(key) => Record::Named(Named { key: global_key(key)?.into() }),
-    };
-    Ok(Wire { record: Some(record) })
-}
-
-fn expect_to_wire(record: &GlobalRef, generation: Version) -> Result<proto::ExpectGlobal, Status> {
-    Ok(proto::ExpectGlobal { record: Some(global_ref_to_wire(record)?), generation: Some(generation.0) })
-}
-
 /// Encode a typed submission as one complete Data Submit request.
 ///
 /// The database ID identifies the routed database and must match the log identity in `submit`.
@@ -252,7 +215,7 @@ pub fn submit_to_wire(
         return Err(invalid("a typed submission must bind the routed database log"));
     }
 
-    let (guards, expect_global) = premises_to_wire(&submit.guards)?;
+    let guards = submit.guards.iter().map(guard_to_wire).collect::<Result<Vec<_>, _>>()?;
     let mut puts = BTreeMap::new();
     let mutations = mutations_to_wire(&submit.ops, &mut puts)?;
     let alternative = submit.alternative.as_ref().map(|alternative| Ok::<_, Status>(proto::Alternative {
@@ -275,9 +238,8 @@ pub fn submit_to_wire(
         bound: Some(proto::submit_request::Bound::of(writer_epoch)),
         basis_generation: basis_generation.map(speculative_generation_to_wire),
         retry_identity: Some(retry_key_to_wire(&submit.retry_key)),
-        conditions: submit_step::condition_count(guards.len(), expect_global.len()),
+        conditions: guards.len() as u64,
         guards,
-        expect_global,
         mutations,
         alternative,
         within: Some(within),
@@ -290,18 +252,6 @@ pub fn submit_to_wire(
         incarnation: Some(proto::submit_request::Incarnation::of(None)),
         expect_epochs: None,
     })
-}
-
-/// The guards of a submission, and the globals that it expects. The wire lists the two apart.
-pub(super) fn premises_to_wire(stated: &[Guard]) -> Result<(Vec<proto::Guard>, Vec<proto::ExpectGlobal>), Status> {
-    let (mut guards, mut globals) = (Vec::new(), Vec::new());
-    for guard in stated {
-        match guard {
-            Guard::Global { record, generation } => globals.push(expect_to_wire(record, *generation)?),
-            guard => guards.push(guard_to_wire(guard)?),
-        }
-    }
-    Ok((guards, globals))
 }
 
 fn window_to_wire(window: HistoryWindow) -> proto::HistoryWindow {
@@ -413,7 +363,8 @@ pub(super) fn mutation_to_wire<'a>(
         | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
         Mutation::Fence(_) | Mutation::RequireUnique(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
             premise_op(mutation),
-        Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => checked_op(mutation)?,
+        Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::Observe(_) => checked_op(mutation)?,
+        Mutation::SetGlobal { .. } => return Err(invalid("a typed global is written only by the embedded library")),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
     };
     let op = op.ok_or_else(|| invalid("a maintenance operation requires the writer's maintenance port"))?;
@@ -480,9 +431,6 @@ fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status
     Ok(Some(match mutation {
         Mutation::Erase(erase) => Op::Erase(erase_to_wire(erase)?),
         Mutation::Wakeup(edit) => Op::Reaction(wakeup_to_wire(edit)?),
-        Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
-            key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
-        }),
         Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
         _ => return Ok(None),
     }))

@@ -240,6 +240,14 @@ A caller that prepares an index reads the coverage of its stage from a `Describe
 `Handoff` is gone from `rtdb.data.v1.Data`, with its messages, the refusal `epoch_exhausted` and the codes `rtdb.multi/handoff-seal` and `rtdb.multi/handoff-successor`.
 A drain or a planned move of RTDB still hands a database to another node, and no caller asks for it.
 
+=== No caller of the wire reads or writes a global
+
+`ReadGlobalGenerations` and `SubscribeGlobalChanges` are gone from `rtdb.data.v1.Data`, with their messages.
+A `Mutation` has no `set_global` and a `SubmitRequest` no `expect_global`. A request that still has one of them is refused.
+The features `typed.global-generations-at-cut`, `typed.global-guard-ordinal` and `typed.named-global-changes` are gone.
+Keep a generation that the callers share in a row of a typed table, and guard that row.
+The embedded library still writes and guards a named global.
+
 === A family's erasure fence is stored under new keys
 
 The step is a reset for a cell whose databases have forked, or have placed or lost a retention hold.
@@ -316,7 +324,7 @@ The refusal has the cause `CAUSE_CUT_BEFORE_FLOOR`, and `least_position` is the 
 A field that was left out used to read as zero, and zero is a valid version, generation and time. These fields say now whether they are there, and a request without one is refused as `InvalidRequest` with the name of the field. Zero is still valid where it was.
 
 * `HoldDecision.NoneStands.position`, `HoldDecision.BranchRetired.position` and `RegionHoldDecision.NoneStands.read_micros`: when the legal holds were read.
-* `GenerationUnit.generation` and `ExpectGlobal.generation`.
+* `GenerationUnit.generation`.
 * The position in `RestoreRequest.to`, `RestoreRequest.fence_cut`, `SealTerminalRequest.expected_head` and `ResumeRequest.expected_head`. Their type is `NamedCut` now, with the fields and the numbers of `Cut`. Leave `time_micros` out only where the cut has no time.
 * `Hold` has one choice `at` with `place` and `source_place`. A hold with neither, or with an empty place, is refused. Until now its copies went to the empty place. `Hold.On.stands` is required, true or false.
 * `Lineage.generation` and `Lineage.store_epoch` have presence and are required, and so is `LineageStamp.ledger`. An issuer without its epoch was read as one from before the register was rebuilt. The first epoch is zero, and it is said.
@@ -2011,7 +2019,7 @@ Until this release a hold that had lost a unit on the way was carried out withou
 
 === A write states how many conditions it has
 
-`TransactRequest` counts `require`, `guards` and `requires` in the new field `conditions`. `SubmitRequest` and `PublicationPart` count `guards`, `fence_claims` and `expect_global`, and `PublishRequest` counts `expect_global`.
+`TransactRequest` counts `require`, `guards` and `requires` in the new field `conditions`. `SubmitRequest` counts `guards` and `fence_claims`.
 A request that holds another number is refused as invalid. Until this release a request that had lost its guards on the way was carried out without them.
 A caller without conditions sends what it sent before: zero, or no field, says that there is none.
 

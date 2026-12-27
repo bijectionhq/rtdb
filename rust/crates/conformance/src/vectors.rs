@@ -20,7 +20,7 @@ use rtdb_typed::{
     submit::{
         AdmittedBoundFit, Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup,
         BoundedAdd, Branch, Capacity, Condition,
-        CapacityDisclosure, DeadlineMinimumArm, EraseUnits, FieldDelta, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
+        CapacityDisclosure, DeadlineMinimumArm, EraseUnits, FieldDelta, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, UniqueCondition, UniqueGroup, WindowSide,
     },
 };
@@ -63,8 +63,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.held_aggregate_witness());
     vectors.push(f.arm_observations());
     vectors.push(f.answer_guard());
-    vectors.push(f.global_guard_ordinal());
-    vectors.push(f.named_global_changes());
     vectors.push(f.place_census());
     vectors.push(f.complete_summary_witnesses());
     vectors.push(f.summary_contributor_witnesses());
@@ -1537,74 +1535,6 @@ impl Fixture {
                     },
                     expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
                 },
-            ],
-        }
-    }
-
-    fn named_global_changes(&self) -> Vector {
-        const COMMITS: [Mark; 17] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"];
-        let (alpha, omega, ignored) = (b"named-feed-alpha", b"named-feed-omega", b"named-feed-ignored");
-        let keys = BTreeSet::from([alpha.to_vec(), omega.to_vec()]);
-        let set = |key: &[u8], digest| Mutation::SetGlobal { key: key.to_vec(), value_digest: [digest; 32] };
-        let page = |resume, save, through, edits| Check {
-            operation: Operation::GlobalChanges { keys: keys.clone(), resume, save },
-            expected: Expected::GlobalChanges { through, edits },
-        };
-        let mut operation = vec![
-            applied(self.batch(1, vec![set(alpha, 1)]), "opened"),
-            page(None, "initial", "opened", vec![]),
-        ];
-        for (index, mark) in COMMITS.into_iter().enumerate() {
-            let retry = index as u8 + 2;
-            let mut edits = vec![set(alpha, retry)];
-            if mark == "16" { edits.insert(0, set(omega, retry)); }
-            operation.push(applied(self.batch(retry, edits), mark));
-        }
-        operation.push(applied(self.batch(19, vec![set(ignored, 19)]), "head"));
-        let mut expected = COMMITS[..16].iter().map(|&mark| (alpha.to_vec(), mark)).collect::<Vec<_>>();
-        expected.push((omega.to_vec(), "16"));
-        operation.extend([
-            page(Some("initial"), "first-page", "16", expected),
-            page(Some("first-page"), "current", "head", vec![(alpha.to_vec(), "17")]),
-            page(Some("current"), "caught-up", "head", vec![]),
-        ]);
-        Vector { name: "named global pages keep same-commit changes whole and resume exclusively", features: &["typed.named-global-changes"],
-            setup: vec![], operation }
-    }
-
-    fn global_guard_ordinal(&self) -> Vector {
-        let unchanged = b"conformance-global-unchanged";
-        let changed = b"conformance-global-changed";
-        let set = |key: &[u8], digest| Mutation::SetGlobal { key: key.to_vec(), value_digest: [digest; 32] };
-        let generations = |at, changed_at| Check {
-            operation: Operation::GlobalGenerations {
-                at,
-                records: [unchanged.as_slice(), b"conformance-global-absent", changed.as_slice()].into_iter()
-                    .map(|name| GlobalRef::Named(name.to_vec())).collect(),
-            },
-            expected: Expected::GlobalGenerations(vec![Some("initial"), None, Some(changed_at)]),
-        };
-        let update = |retry, generation, expected| Check {
-            operation: Operation::GlobalGuards {
-                check: self.batch(retry, vec![set(changed, retry)]),
-                generations: vec![
-                    (GlobalRef::Named(unchanged.to_vec()), "initial"),
-                    (GlobalRef::Named(changed.to_vec()), generation),
-                ],
-            },
-            expected,
-        };
-        Vector {
-            name: "Named global generations follow their retained cut and refusals name the changed guard",
-            features: &["typed.global-generations-at-cut", "typed.global-guard-ordinal"],
-            setup: vec![],
-            operation: vec![
-                applied(self.batch(1, vec![set(unchanged, 1), set(changed, 1)]), "initial"),
-                applied(self.batch(2, vec![set(changed, 2)]), "advanced"),
-                generations("initial", "initial"),
-                generations("advanced", "advanced"),
-                update(3, "initial", Expected::Refused(Refusal::GlobalChangedAt { guard: 1 })),
-                update(4, "advanced", Expected::Applied { mark: "updated", adds: vec![] }),
             ],
         }
     }

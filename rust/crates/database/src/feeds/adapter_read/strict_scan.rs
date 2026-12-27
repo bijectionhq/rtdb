@@ -143,7 +143,7 @@ pub(crate) async fn read_strict_scan_at(
         register, answers, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],
         scan: Some(ScanPage { window, predecessor }), frame: None,
-        work, global_generations: None,
+        work,
         memory: Arc::new(budget),
     })
 }

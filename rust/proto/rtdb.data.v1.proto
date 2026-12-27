@@ -104,8 +104,6 @@ service Data {
   rpc OwnerCounterPage(OwnerCounterPageRequest) returns (.rtdb.data.v1.OwnerCounterPage);
   // Private custody only. A single answer covers one captured writer head.
   rpc ObserveTransitions(ObserveTransitionsRequest) returns (ObserveTransitionsReply);
-  rpc ReadGlobalGenerations(ReadGlobalGenerationsRequest) returns (ReadGlobalGenerationsReply);
-  rpc SubscribeGlobalChanges(SubscribeGlobalChangesRequest) returns (stream GlobalChangesPage);
   rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc ReadFenceActor(ReadFenceActorRequest) returns (ReadFenceActorReply);

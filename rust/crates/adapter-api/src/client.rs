@@ -33,10 +33,8 @@ pub mod data_paths {
     pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.data.v1.Data/DescendantBindingProbe";
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const READ_FENCES: &str = "/rtdb.data.v1.Data/ReadFences";
-    pub const SUBSCRIBE_GLOBAL_CHANGES: &str = "/rtdb.data.v1.Data/SubscribeGlobalChanges";
     pub const OWNER_COUNTER_PAGE: &str = "/rtdb.data.v1.Data/OwnerCounterPage";
     pub const OBSERVE_TRANSITIONS: &str = "/rtdb.data.v1.Data/ObserveTransitions";
-    pub const READ_GLOBAL_GENERATIONS: &str = "/rtdb.data.v1.Data/ReadGlobalGenerations";
     pub const LIST_FENCE_ENROLLMENTS: &str = "/rtdb.data.v1.Data/ListFenceEnrollments";
     pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.data.v1.Data/SwapFenceLineage";
     pub const READ_FENCE_ACTOR: &str = "/rtdb.data.v1.Data/ReadFenceActor";
@@ -245,7 +243,6 @@ where
     ///         guards: Vec::new(),
     ///         alternative: None,
     ///         fence_claims: Vec::new(),
-    ///         expect_global: Vec::new(),
     ///         expect_epochs: None,
     ///         basis_generation: None,
     ///         ..original.clone()
@@ -287,14 +284,6 @@ where
         self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), CheckedReplyCodec::new()).await
     }
 
-    pub async fn subscribe_global_changes(
-        &mut self, request: impl IntoRequest<data::SubscribeGlobalChangesRequest>,
-    ) -> Result<Response<Streaming<data::GlobalChangesPage>>, Status> {
-        self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::SUBSCRIBE_GLOBAL_CHANGES),
-            CheckedReplyCodec::new()).await
-    }
-
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
     unary!(family_relay_capabilities, data_paths::FAMILY_RELAY_CAPABILITIES, data::Empty, data::Capabilities);
     unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
@@ -306,7 +295,6 @@ where
     unary!(lookup_wakeup_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);
     unary!(owner_counter_page, data_paths::OWNER_COUNTER_PAGE, data::OwnerCounterPageRequest, data::OwnerCounterPage);
     unary!(observe_transitions, data_paths::OBSERVE_TRANSITIONS, data::ObserveTransitionsRequest, data::ObserveTransitionsReply);
-    unary!(read_global_generations, data_paths::READ_GLOBAL_GENERATIONS, data::ReadGlobalGenerationsRequest, data::ReadGlobalGenerationsReply);
     unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
     unary!(swap_fence_lineage, data_paths::SWAP_FENCE_LINEAGE, data::SwapFenceLineageRequest, data::SwapFenceLineageReply);
     unary!(

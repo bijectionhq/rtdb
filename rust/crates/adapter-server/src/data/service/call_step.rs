@@ -376,34 +376,6 @@ pub(super) fn page_route<C>(routed: bool, cutoff: Option<C>) -> PageRoute<C> {
     }
 }
 
-/// The keeper witness that a page of a subscription leaves with.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum PageWitness {
-    /// The page goes to its reader, so it carries none.
-    Nothing,
-    /// One of a round that this node takes, since the page was read here and another hop judges it.
-    Fresh,
-    /// The one that came with the page, unchanged.
-    Arrived,
-    /// The page came from a peer without one, so nothing bounds how long it may be given on. It does not leave.
-    Missing,
-}
-
-/// `from_peer` says that another node read the page, and `arrived` that it came with a witness. `routed` says that the caller
-/// is another hop.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Missing <==> from_peer && !arrived,
-    out is Arrived <==> from_peer && arrived && routed,
-    out is Fresh <==> !from_peer && routed,
-))]
-pub(super) fn page_witness(from_peer: bool, arrived: bool, routed: bool) -> PageWitness {
-    if from_peer && !arrived { return PageWitness::Missing; }
-    if !routed { return PageWitness::Nothing; }
-    if from_peer { PageWitness::Arrived } else { PageWitness::Fresh }
-}
-
 /// A routed family answer uses the member's delivery when it carries one.
 /// Only an answer without that delivery takes a round from the root.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -587,15 +559,6 @@ mod tests {
         assert_eq!(lane_named(Values::One, true), LaneNamed::Named);
         assert_eq!(lane_named(Values::One, false), LaneNamed::Refused);
         assert_eq!(lane_named(Values::More, true), LaneNamed::Refused);
-    }
-
-    #[test]
-    fn a_relayed_page_without_a_witness_does_not_leave() {
-        for routed in [false, true] {
-            assert_eq!(page_witness(true, false, routed), PageWitness::Missing);
-        }
-        assert_eq!(page_witness(true, true, false), PageWitness::Nothing);
-        assert_eq!(page_witness(false, false, true), PageWitness::Fresh);
     }
 
     #[test]

@@ -22,7 +22,7 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{Alternative, BoundGroup, Branch, DeadlineMinimumArm, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdited, global_changes},
+    submit::{Alternative, BoundGroup, Branch, DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdited},
 };
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp, key_id::GenerationUnit};
 
@@ -182,19 +182,6 @@ pub enum Operation {
         query: Query,
         intervening: Batch,
         check: Batch,
-    },
-    GlobalGuards {
-        check: Batch,
-        generations: Vec<(GlobalRef, Mark)>,
-    },
-    GlobalGenerations {
-        at: Mark,
-        records: Vec<GlobalRef>,
-    },
-    GlobalChanges {
-        keys: BTreeSet<Vec<u8>>,
-        resume: Option<Mark>,
-        save: Mark,
     },
     PinFeed { pin: u64, after: Mark, until: Timestamp },
     /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
@@ -539,8 +526,6 @@ pub enum Expected {
         ranges: Vec<(Vec<u8>, Mark)>,
         invalidated: Option<Mark>,
     },
-    GlobalGenerations(Vec<Option<Mark>>),
-    GlobalChanges { through: Mark, edits: Vec<(Vec<u8>, Mark)> },
     CensusPages(Vec<Vec<Vec<u8>>>),
     HeldCensusPage { places: Vec<Vec<u8>>, more: bool },
     SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
@@ -617,14 +602,6 @@ pub trait Runner {
         through: u64,
         interest: &Interest,
     ) -> impl Future<Output = Result<InterestEvents>>;
-    fn global_generations(
-        &mut self,
-        at: u64,
-        records: &[GlobalRef],
-    ) -> impl Future<Output = Result<Vec<(GlobalRef, Option<Version>)>>>;
-    fn global_changes(
-        &mut self, keys: &BTreeSet<Vec<u8>>, resume: Option<global_changes::Cursor>,
-    ) -> impl Future<Output = Result<global_changes::Page>>;
     fn place_census(
         &mut self,
         table: &TableName,
@@ -671,7 +648,6 @@ struct Observations {
     receipts: BTreeMap<Mark, Receipt>,
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
-    global_cursors: BTreeMap<Mark, global_changes::Cursor>,
     answers: BTreeMap<Mark, rtdb_typed::recorded_answer::AnswerObservation>,
     continuations: BTreeMap<Mark, Vec<u8>>,
     firings: BTreeMap<Mark, WakeupDue>,
@@ -966,36 +942,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let mut check = check.clone();
                 check.guards.push(sealed.guard());
                 observed.decision(runner.submit(&check).await?, expected);
-            }
-            Operation::GlobalGuards { check, generations } => {
-                let mut check = check.clone();
-                check.guards.extend(generations.iter().map(|(record, mark)| Guard::Global {
-                    record: record.clone(), generation: Version(observed.position(mark)),
-                }));
-                observed.decision(runner.submit(&check).await?, expected);
-            }
-            Operation::GlobalGenerations { at, records } => {
-                let Expected::GlobalGenerations(expected) = expected else { panic!("expected global generations") };
-                let entries = runner.global_generations(observed.position(at), records).await?;
-                assert_eq!(entries.len(), records.len());
-                assert_eq!(entries.len(), expected.len());
-                for ((record, generation), (requested, mark)) in entries.iter().zip(records.iter().zip(expected)) {
-                    assert_eq!(record, requested);
-                    assert_eq!(*generation, mark.map(|mark| Version(observed.position(mark))));
-                }
-            }
-            Operation::GlobalChanges { keys, resume, save } => {
-                let Expected::GlobalChanges { through, edits } = expected else { panic!("expected named global changes") };
-                let after = resume.map(|mark| observed.global_cursors[mark]);
-                let page = runner.global_changes(keys, after).await?;
-                assert_eq!(page.cursor.position, Version(observed.position(through)));
-                if let Some(after) = after {
-                    assert_eq!(page.cursor.incarnation, after.incarnation);
-                }
-                assert_eq!(page.changes, edits.iter().map(|(key, mark)| global_changes::Change {
-                    key: key.clone(), generation: Version(observed.position(mark)),
-                }).collect::<Vec<_>>());
-                assert!(observed.global_cursors.insert(*save, page.cursor).is_none());
             }
             Operation::PinFeed { pin, after, until } => {
                 assert!(matches!(expected, Expected::Done));

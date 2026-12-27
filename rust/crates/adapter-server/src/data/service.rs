@@ -13,8 +13,7 @@ use crate::protocol::charge;
 use crate::dispatch::{streaming_route, unary_route};
 
 mod fences;
-mod globals;
-pub(crate) use globals::relayed_globals;
+mod observation;
 mod owner_counters;
 mod wakeup_lanes;
 mod recovery;
@@ -30,7 +29,7 @@ mod index_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
 mod directory;
-use call_step::{Carried, Leaves, Listener, Needed, PageWitness, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, page_witness, reads_parked, sweeps_on};
+use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, reads_parked, sweeps_on};
 use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
@@ -213,7 +212,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::READ_PIN_REGISTER | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
-            | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
+            | data_paths::OWNER_COUNTER_PAGE | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
@@ -246,7 +245,7 @@ impl AdmittedRoutes for DataService {
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
         matches!(path, data_paths::READ | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
-            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS
+            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
     }
 }
@@ -2215,8 +2214,8 @@ fn route_group_code(path: &str) -> u8 {
         | data_paths::FAMILY_RELAY_CAPABILITIES | data_paths::FAMILY_SCAN | data_paths::FAMILY_MEMBER_PAGE
         | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::SEALED_READ => 1,
         data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
-        | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR | data_paths::SUBSCRIBE_GLOBAL_CHANGES
-        | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS
+        | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR
+        | data_paths::OWNER_COUNTER_PAGE | data_paths::OBSERVE_TRANSITIONS
         | data_paths::LOOKUP_REACTION_LAYOUT | data_paths::LOOKUP_REACTION_LANE => 2,
         data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
         | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
@@ -2346,13 +2345,8 @@ impl DataService {
     fn dispatch_wakeups(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
-            data_paths::SUBSCRIBE_GLOBAL_CHANGES => streaming_route!(
-                server_streaming, request, move |request: Request<proto::SubscribeGlobalChangesRequest>| async move { service.subscribe_global_changes(request).await },
-                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
-            ),
             data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::OBSERVE_TRANSITIONS => unary_route!(service, request, observe_transitions, proto::ObserveTransitionsRequest, proto::ObserveTransitionsReply),
-            data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
             data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_wakeup_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
             data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_wakeup_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
@@ -2568,27 +2562,6 @@ mod tests {
         assert_eq!(routed.next().await.unwrap().unwrap().relay_witness, Some(to_wire_witness(&open)));
     }
 
-    #[tokio::test]
-    async fn a_relayed_page_of_globals_requires_the_origin_witness() {
-        let session = relay_session().await;
-        let open = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: i64::MAX };
-        let past = RelayWitness { floor_us: 10, ceiling_us: 10, deadline_us: 5 };
-        let page = |witness: Option<RelayWitness>| Ok::<_, Status>(proto::GlobalChangesPage {
-            relay_witness: witness.as_ref().map(to_wire_witness), ..Default::default()
-        });
-        let monotonic = rtdb_effects::system::monotonic();
-        let pages = |pages, routed| relayed_globals(futures::stream::iter(pages).boxed(), session.clone(),
-            RelayAnchor::sample(&monotonic), Arc::clone(&monotonic), rtdb_effects::system::wall(), routed);
-        for bad in [None, Some(past)] {
-            let mut relayed = pages(vec![page(Some(open)), page(bad), page(Some(open))], false);
-            assert_eq!(relayed.next().await.unwrap().unwrap().relay_witness, None);
-            assert!(relayed.next().await.unwrap().is_err());
-            assert!(relayed.next().await.is_none());
-        }
-        let mut routed = pages(vec![page(Some(open))], true);
-        assert_eq!(routed.next().await.unwrap().unwrap().relay_witness, Some(to_wire_witness(&open)));
-    }
-
     #[test]
     fn a_final_hop_checks_the_same_witness_as_a_forwarding_hop() {
         use service_step::{MissingRelease, single_witness, unary_delivery};
@@ -2620,7 +2593,7 @@ mod tests {
     fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {
         for verb in [
             Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
-            Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ReadGlobalGenerations, Verb::ObserveTransitions,
+            Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ObserveTransitions,
             Verb::OwnerCounterPage, Verb::EraseStatus,
             Verb::ReadRecoveryCertificate,
         ] {
@@ -2970,12 +2943,6 @@ mod tests {
             }
             require_features(forwarded.metadata(), owner, false, false).unwrap();
         }
-    }
-
-    #[test]
-    fn capabilities_publish_named_global_changes() {
-        assert_eq!(DataService::route(data_paths::SUBSCRIBE_GLOBAL_CHANGES), Some(Route::Read));
-        assert!(verbs::data_features().iter().any(|name| name == "typed.named-global-changes"));
     }
 
     #[test]
@@ -4164,7 +4131,7 @@ mod tests {
         for path in [data_paths::READ, data_paths::SEALED_READ] {
             assert_eq!(service.statement_time(path), Some(Duration::from_secs(300)), "{path}");
         }
-        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::SUBSCRIBE_GLOBAL_CHANGES, data_paths::SUBMIT] {
+        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::SUBMIT] {
             assert_eq!(service.statement_time(path), None, "{path}");
         }
 

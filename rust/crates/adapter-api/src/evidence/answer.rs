@@ -30,7 +30,6 @@ enum Kind {
     PendingErase,
     UnprovenErase,
     PinRegister,
-    GlobalGenerations,
     Transitions,
     PoolWatch,
 }
@@ -42,7 +41,6 @@ impl Kind {
             Self::UnprovenErase => b"unproven-erase",
             Self::PinRegister => b"pin-register",
             Self::Transitions => b"transitions/v1",
-            Self::GlobalGenerations => b"global-generations",
             Self::PoolWatch => b"pool-watch",
         }
     }
@@ -159,17 +157,6 @@ pub fn verify_transitions(
     transitions(request, reply).verify(&reply.seal, origin, slot)
 }
 
-fn generations(database: &[u8], at: Option<u64>, records: &[proto::GlobalRef], reply: &proto::ReadGlobalGenerationsReply) -> Stated {
-    let at = at.map_or_else(Vec::new, |at| at.to_be_bytes().to_vec());
-    let asked = records.iter().map(Message::encode_to_vec).collect::<Vec<_>>();
-    let answer = proto::ReadGlobalGenerationsReply { seal: Bytes::new(), ..reply.clone() };
-    Stated {
-        kind: Kind::GlobalGenerations,
-        subject: digest([database, at.as_slice()].into_iter().chain(asked.iter().map(Vec::as_slice))),
-        content: digest([answer.encode_to_vec().as_slice()]),
-    }
-}
-
 /// The digest of the intervals a feed reader registered or a page covers.
 pub(super) fn selection(intervals: &[proto::FeedKeyInterval]) -> [u8; 32] {
     let encoded = intervals.iter().map(Message::encode_to_vec).collect::<Vec<_>>();
@@ -246,21 +233,6 @@ pub(super) fn verify_register(
     origin: Origin<'_>, slot: &PoolSignerSlot,
 ) -> Result<()> {
     register(database, accounts, answer, evidence).verify(&evidence.seal, origin, slot)
-}
-
-/// Signs `reply` as the answer to `records` of `database` at `at`.
-pub fn seal_generations(
-    reply: &mut proto::ReadGlobalGenerationsReply, database: &[u8], at: Option<u64>, records: &[proto::GlobalRef],
-    origin: Origin<'_>, signer: &PoolSigner,
-) -> Result<()> {
-    reply.seal = generations(database, at, records, reply).sign(origin, signer)?;
-    Ok(())
-}
-
-pub(super) fn verify_generations(
-    reply: &proto::ReadGlobalGenerationsReply, request: &proto::ReadGlobalGenerationsRequest, origin: Origin<'_>, slot: &PoolSignerSlot,
-) -> Result<()> {
-    generations(&request.database_id, request.at, &request.records, reply).verify(&reply.seal, origin, slot)
 }
 
 #[cfg(test)]

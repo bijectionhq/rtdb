@@ -281,7 +281,7 @@
 -- The listener's admission reads that deadline once for every admitted Data, Cell, Admin and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
 -- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
 -- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.
--- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census, a page of owner counters, the global generations and the lookups of a wakeup. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
+-- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census, a page of owner counters and the lookups of a wakeup. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
 -- It counts like the statement time, from the arrival of the request head through the last page of the answer, and the shorter of it and the call's own deadline ends the call. The refusal has the code `rtdb.adapter/read-time`, `DEADLINE_EXCEEDED` and `NOT_APPLIED`.
 -- A family scan ends after its own time. A typed feed and a typed write have no limit of the node.
 -- An answer that always has its next part ready ends there as well.
@@ -2451,11 +2451,11 @@ rule RefuseIncompatibleDefinition {
 
 
 -- R87 R94: an optional common guard names a definition version or a named global's Home generation.
+-- No request of the wire writes a global, guards one or reads its generation: only a caller of the library does.
 -- The deciding writer resolves the guard at the ordered predecessor of its own decision.
 -- A stale or absent generation refuses GlobalChanged before staging a record.
 -- GlobalChanged carries the zero-based ordinal in the assembled common guard sequence.
 -- The adapter tells it as AssertFailed with that ordinal as the guard index, and without a competitor.
--- Submit orders ordinary guards before expect_global.
 -- Publish uses the order of its manifest parts followed by its terminal part, applying that same rule within each part.
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
 -- A selected SetGlobal on Home installs the decision version as the key's generation.
@@ -2471,13 +2471,6 @@ rule RefuseIncompatibleDefinition {
 -- Replay recognizes a global or fence edit only with its transaction batch.
 -- A local marker requires an adapter frame and an inherited closure requires its own issuer, position and unit-bound resolution ticket.
 -- A family resolution carries no series edit even when it closes units.
--- SubscribeGlobalChanges projects selected named generations from the applied Home fold in ascending version and key order.
--- The exclusive cursor follows a whole committed version and carries its database incarnation.
--- A subscription from the applied head first acknowledges that cut.
--- A cursor from an old incarnation or below the retained floor refuses and requires a fresh open.
--- Only unrestricted readers can subscribe.
--- Home delivery follows the serving log's applied progress.
--- A successor Home resumes the same cursor in the same incarnation.
 -- A staged SetGlobal must belong to a Home part and Stage does not install it.
 -- Publish installs selected Home globals, selected rows, and its receipt at the same version under the ordinary SetGlobal authority.
 -- Global expectations on the staged parts, the terminal part, and Publish apply to both arms of the same decision.
@@ -2533,10 +2526,7 @@ rule RefuseIncompatibleDefinition {
 -- A failed settlement leaves its counter discoverable and does not change any other counter.
 -- Retained revisions rewind with restore and retired histories expire with the retained history floor.
 
--- The named-global subscription takes its cursor from the applied stream version and that version's incarnation.
--- A restore advances that stream version and refuses a cursor from its previous incarnation even before another row batch.
--- Restoring removes named generations above the surviving cut and changes the cursor incarnation at the marker.
--- The aligned publication exposes the applied version and its generation history in one immutable value.
+-- Restoring removes named generations above the surviving cut.
 -- A declared row bound keeps the parent's max, free and debt and the Home block's spent and headroom.
 -- The committed bounded row change and the matching change to the bound's rows land in one decision.
 -- Lowering max records debt and never retroactively refuses committed spent quantity.

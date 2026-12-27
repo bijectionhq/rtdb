@@ -25,7 +25,7 @@ use rtdb_trust::capability::PoolSignerSlot;
 use rtdb_value::error::Result;
 
 use super::answer::{self, Origin};
-use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
+use super::certificate::{required, told_cut};
 use super::reply::ReplyVerifier;
 use crate::{cell::v1 as cell, data::v1 as proto};
 pub use judge::CutStanding;
@@ -151,50 +151,6 @@ impl ReplyVerifier<'_> {
         self.answer_cut(&reply.evidence)
     }
 
-    /// Verifies the generations answered to `request`. The reply carries the frame at its cut, so the certified writer signed
-    /// the cut itself and its time. `None` at position zero, which no writer signs.
-    ///
-    /// It does not show the cut committed; [`Self::signed_cut`] with [`SignedThrough::committed`] does.
-    pub fn global_generations(
-        &self, reply: &proto::ReadGlobalGenerationsReply, request: &proto::ReadGlobalGenerationsRequest, pool: &str, slot: &PoolSignerSlot,
-    ) -> Result<Option<AppliedOpening>> {
-        let malformed = || Invalid::Malformed.anomaly();
-        let cut = required(&reply.cut)?;
-        let at_cut = told_cut(cut)?;
-        let incarnation = crate::typed::fences::incarnation(&reply.incarnation).map_err(|_| malformed())?;
-        if !cut_step::generation_scope(
-            super::reply_step::same_database(&request.database_id, &self.database),
-            at_cut.database == self.database, incarnation.database.0 == self.database,
-        ) {
-            return Err(Invalid::Identity.anomaly());
-        }
-        if !cut_step::generation_cut(request.at, at_cut.position, incarnation.marker.0)
-            || !reply.entries.iter().map(|entry| entry.record.as_ref()).eq(request.records.iter().map(Some))
-            || !reply.entries.iter().all(|entry| cut_step::generation_visible(entry.generation, at_cut.position))
-        {
-            return Err(malformed());
-        }
-        answer::verify_generations(reply, request, self.origin(pool), slot)?;
-        self.generation_opening(required(&reply.evidence)?, cut, at_cut.position)
-    }
-
-    fn generation_opening(
-        &self, evidence: &proto::ReadCutEvidence, cut: &proto::Cut, position: u64,
-    ) -> Result<Option<AppliedOpening>> {
-        use proto::read_cut_evidence::Anchor;
-        let malformed = || Invalid::Malformed.anomaly();
-        match &evidence.anchor {
-            Some(Anchor::Genesis(_)) if cut_step::genesis_at(position) => Ok(None),
-            Some(Anchor::Record(record)) => {
-                let (frame, opened) = exact_frame_at(present(&evidence.sealed)?, required(&evidence.frame)?, cut, self.database)?;
-                self.admit_writer(&frame)?;
-                if record.frame_digest.as_ref() != opened.header_digest { return Err(malformed()); }
-                Ok(Some(opened))
-            }
-            _ => Err(malformed()),
-        }
-    }
-
     fn origin<'a>(&'a self, pool: &'a str) -> Origin<'a> { Origin { cell: self.cell, pool } }
 
     fn answer_cut(&self, evidence: &Option<proto::AnswerEvidence>) -> Result<SignedThrough> {
@@ -260,19 +216,6 @@ mod tests {
     use rtdb_trust::capability::PoolSigner;
 
     use super::*;
-
-    #[test]
-    fn generation_boundaries_include_the_named_position_and_exclude_future_facts() {
-        assert!(cut_step::generation_cut(None, 0, 0));
-        assert!(cut_step::generation_cut(Some(7), 7, 7));
-        assert!(!cut_step::generation_cut(Some(6), 7, 6));
-        assert!(!cut_step::generation_cut(None, 7, 8));
-        assert!(cut_step::generation_visible(None, 0));
-        assert!(cut_step::generation_visible(Some(7), 7));
-        assert!(!cut_step::generation_visible(Some(8), 7));
-        assert!(cut_step::genesis_at(0));
-        assert!(!cut_step::genesis_at(1));
-    }
 
     #[test]
     fn only_a_matching_segment_can_be_reused_and_only_a_signed_commit_counts() {

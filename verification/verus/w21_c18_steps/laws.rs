@@ -5,13 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-fn generation_at_a_retained_cut(asked: u64, position: u64, marker: u64, version: u64) -> (out: bool)
-    ensures out <==> (position == asked && marker <= asked && version <= asked),
-{
-    cut_step::generation_cut(Some(asked), position, marker)
-        && cut_step::generation_visible(Some(version), position)
-}
-
 proof fn a_frame_needs_a_seal(sealed: bool)
     ensures (cut_step::tip_shape(sealed, true) is Some) <==> sealed,
 {

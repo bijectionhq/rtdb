@@ -65,12 +65,10 @@
     "proof::submit_step::open_ticket": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::laws::ticket_round_trip": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::ticket_reencodes": "verification/verus/w15_c10_steps/laws.rs",
-    "proof::submit_step::key_sized": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::all_distinct": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::put_ordinal": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::vector_dims": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::units_fit": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-    "proof::submit_step::condition_count": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::cell_fits": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::valid_start": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::held_through": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
@@ -106,7 +104,6 @@
     "proof::laws::budget_counts_agree": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::row_that_goes_leaves_the_total_of_before": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::estimate_of_a_filled_table_is_a_key_count": "verification/verus/w15_c10_steps/laws.rs",
-    "proof::laws::sized_key_fits_a_wrapped_one": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::restricted_reader_asks_for_labels_or_sees_nothing": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::only_label_scopes_have_no_kept_digest": "verification/verus/w15_c10_steps/laws.rs",
     "proof::laws::names_of_a_table_cost_the_same_in_any_order": "verification/verus/w15_c10_steps/laws.rs",
@@ -608,23 +605,6 @@
         }
       ]
     },
-    "w15_c10_submit_step_key_sized": {
-      "defect": "Admits an empty key.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-          "find": "    length > 0 && length <= most\n",
-          "replace": "    length <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-          "function": "key_sized",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c10_submit_step_all_distinct": {
       "defect": "Admits a place named twice.",
       "mutate": [
@@ -689,23 +669,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
           "function": "units_fit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c10_submit_step_condition_count": {
-      "defect": "Leaves out the globals.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-          "find": "    guards as u64 + globals as u64\n",
-          "replace": "    guards as u64\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-          "function": "condition_count",
           "category": "postcondition not satisfied"
         }
       ]

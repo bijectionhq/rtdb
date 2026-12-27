@@ -247,13 +247,13 @@
         }
       ]
     },
-    "changes_take_global_route": {
-      "defect": "A change stream uses the global subscription protocol.",
+    "changes_take_direct_route": {
+      "defect": "A change stream is forwarded as a plain call.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "        Forward::Changes\n",
-          "replace": "        Forward::Globals\n"
+          "replace": "        Forward::Direct\n"
         }
       ],
       "expect": [

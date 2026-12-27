@@ -2887,13 +2887,6 @@ surface ReadSurface {
 -- Legal-hold copies and their erasure attachments have their own lifecycle.
 
 
--- Data.ReadGlobalGenerations admits unrestricted database read authority at the serving writer.
--- It selects one committed cut, either the confirmed head or the exact retained cut named by the caller.
--- Every named record returns its generation from the fold at that cut, or absence if undefined there.
--- A retained cut reads the Home register at that version.
--- The reply binds the database incarnation at the cut and includes the ordinary authenticated cut evidence.
--- A capability reply's pool statement authenticates the records asked, the generations, exact cut, incarnation and cut evidence together.
-
 -- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
 -- No examined input gives no observation.
 -- The critical placed dependency arm refuses typed before any client floor changes.

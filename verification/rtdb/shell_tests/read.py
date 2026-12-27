@@ -2304,18 +2304,6 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("answer-guard", law, original, mutants)
 
-    def test_r94_named_global_stream(self):
-        shell = "named-global-stream"
-        for law, original, mutant in (
-            ("the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)",
-             "let page = fold.meta.named_global_changes_through(keys, floor, after, fold.applied_version())?;", "let page = todo!();"),
-            ("the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)",
-             "marker: Version(self.incarnation_at(through.0)),", "marker: Version(self.incarnation_at(self.head().basis.position())),"),
-            ("the Home restore fold removes the undone generations (SHARD-v2 R60, R94)",
-             "global_generations.rewind(rtdb_value::coord::Version(position));", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
-
     def test_sql_effects_follow_the_bound_expression(self):
         for law, original, mutant in (
             ("the exact window or aggregate occurrence precedes the expression key",

@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for EDN reading, CloudWatch points, step meters, vector indexes and global subscriptions.",
+  "summary": "Pure decisions for EDN reading, CloudWatch points, step meters and vector indexes.",
   "caller_sources": [
     "rust/crates/xtql/src/edn.rs",
     "rust/crates/host/src/metric_export/points.rs",
     "rust/crates/host/src/metrics/step.rs",
-    "rust/crates/sql-indexes/src/vector.rs",
-    "rust/crates/adapter-server/src/data/service/globals.rs"
+    "rust/crates/sql-indexes/src/vector.rs"
   ],
   "flags": [
     "--edition",
@@ -49,11 +48,7 @@
     "proof::vector_step::reads_nearest": "rust/crates/sql-indexes/src/vector_step.rs",
     "proof::vector_step::probe_is_fixed": "rust/crates/sql-indexes/src/vector_step.rs",
     "proof::vector_step::row_bound": "rust/crates/sql-indexes/src/vector_step.rs",
-    "proof::vector_step::registers": "rust/crates/sql-indexes/src/vector_step.rs",
-    "proof::globals_step::keys_are_distinct": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-    "proof::globals_step::page_leaves": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-    "proof::globals_step::judging_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-    "proof::globals_step::sent_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs"
+    "proof::vector_step::registers": "rust/crates/sql-indexes/src/vector_step.rs"
   },
   "controls": {
     "w23_c03_edn_form_kind": {
@@ -647,74 +642,6 @@
         {
           "file": "rust/crates/sql-indexes/src/vector_step.rs",
           "function": "registers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c03_globals_keys_are_distinct": {
-      "defect": "Takes a key that is named twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "find": "    named == kept\n",
-          "replace": "    named >= kept\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "function": "keys_are_distinct",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c03_globals_page_leaves": {
-      "defect": "Holds back a page with one change.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "find": "    changes > 0\n",
-          "replace": "    changes > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "function": "page_leaves",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c03_globals_judging_witness": {
-      "defect": "Judges a page by a witness that counts as missing.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "find": "{ None } else { arrived }",
-          "replace": "{ arrived } else { arrived }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "function": "judging_witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c03_globals_sent_witness": {
-      "defect": "Gives the witness to a reader and none to the next hop.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "find": "if forwarded { Some(arrived)",
-          "replace": "if !forwarded { Some(arrived)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-          "function": "sent_witness",
           "category": "postcondition not satisfied"
         }
       ]

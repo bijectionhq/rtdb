@@ -4,8 +4,6 @@
 mod carry_step;
 #[path = "../../../rust/crates/xtql/src/edn_step.rs"]
 mod edn_step;
-#[path = "../../../rust/crates/adapter-server/src/data/service/globals_step.rs"]
-mod globals_step;
 #[path = "../../../rust/crates/host/src/metric_export/points_step.rs"]
 mod points_step;
 #[path = "../../../rust/crates/host/src/metrics/rollover_step.rs"]

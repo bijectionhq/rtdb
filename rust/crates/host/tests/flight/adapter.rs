@@ -460,6 +460,16 @@ fn ordered_submit(database: &str, time: i64) -> proto::SubmitRequest {
     }
 }
 
+/// Defines `app.name` as a table without columns.
+fn define_plain(name: &str) -> proto::Mutation {
+    let op = proto::mutation::Op::Define(proto::TableDef {
+        table: Some(proto::Table { schema: "app".into(), name: name.into() }), valid_mode: Some(proto::ValidMode::None as i32),
+        expires: Some(false), visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
+        placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+    });
+    proto::Mutation { op: Some(op), bound_debits: Vec::new() }
+}
+
 /// Whether a Submit reply carries an outcome its writer answered, not a session-ending refusal.
 fn answered(reply: &proto::SubmitReply) -> bool {
     matches!(reply.outcome, Some(proto::submit_reply::Outcome::Applied(_) | proto::submit_reply::Outcome::Validated(_)))
@@ -590,12 +600,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
     let applied = proto::SubmitRequest {
         bound: Some(proto::submit_request::Bound::of(Some(epoch))),
-        mutations: vec![proto::Mutation {
-            op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
-                key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
-            })),
-            ..Default::default()
-        }],
+        mutations: vec![define_plain("submit_once")],
         ..ordered_submit("tenant", 51)
     };
     let original = client.submit(vec![applied.clone()]).await.unwrap().pop().unwrap();
@@ -2797,50 +2802,6 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.stop().await;
     }
 
-    #[tokio::test]
-    async fn global_generations_read_at_an_older_cut_after_the_head_advances() {
-        use rtdb_typed::submit::GlobalRef;
-
-        let running = start().await;
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-        cell.create(DATABASE).await;
-        let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
-        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
-        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 }, permit,
-        ).await.unwrap();
-
-        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let key = b"selector";
-        let write = |retry| submit(retry, vec![proto::mutation::Op::SetGlobal(proto::SetGlobal {
-            key: Bytes::from_static(key), value_digest: vec![retry; 32].into(),
-        })], vec![]);
-        let submit_reply::Outcome::Applied(first) = send(&mut client, write(1)).await else { panic!("first global edit") };
-        let submit_reply::Outcome::Applied(second) = send(&mut client, write(2)).await else { panic!("second global edit") };
-        let first = first.cut.unwrap();
-        let second = second.cut.unwrap();
-        let record = |name: &[u8]| rtdb_adapter_api::typed::global_ref_to_wire(&GlobalRef::Named(name.to_vec())).unwrap();
-        let request = |at| proto::ReadGlobalGenerationsRequest {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
-            at, records: vec![record(key), record(b"absent")],
-        };
-        let exact = client.request(request(first.position));
-        let old = client.client.read_global_generations(exact).await.unwrap().into_inner();
-        assert_eq!(old.cut, Some(first.clone()));
-        assert_eq!(old.entries[0].generation, first.position);
-        assert_eq!(old.entries[1].generation, None);
-        assert!(old.evidence.as_ref().is_some_and(|evidence| evidence.frame.is_some()));
-
-        let head = client.request(request(None));
-        let current = client.client.read_global_generations(head).await.unwrap().into_inner();
-        assert_eq!(current.cut, Some(second.clone()));
-        assert_eq!(current.entries[0].generation, second.position);
-        assert_eq!(old.incarnation, current.incarnation);
-        running.stop().await;
-    }
-
     /// Each count owns the connection fenced by its answer window, so the
     /// channel of the writes stays available.
     async fn count_apart(server: &FlightServer, at: Option<u64>) -> u64 {
@@ -3587,9 +3548,7 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
         database: "tenant".into(),
         database_id: running.database_id("tenant").to_vec().into(),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
-        mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
-            key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
-        })) }],
+        mutations: vec![define_plain("submit_once")],
         within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -3645,9 +3604,7 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
         database: "tenant".into(),
         database_id: running.database_id("tenant").to_vec().into(),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
-        mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
-            key: Bytes::copy_from_slice(&[key]), value_digest: Bytes::from_static(&[8; 32]),
-        })) }],
+        mutations: vec![define_plain(&format!("submit_{key}"))],
         within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
     let mut first = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -3688,9 +3645,7 @@ async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new()
     let submit = |key: u8| proto::SubmitRequest {
         database: "tenant".into(), database_id: Bytes::from_static(&TENANT.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
-        mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
-            key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
-        })) }],
+        mutations: vec![define_plain("submit_once")],
         within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)),
         incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
@@ -3719,6 +3674,5 @@ async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new()
     assert!(matches!(refusal.reason, Some(Reason::Unauthorized(_))), "{refusal:?}");
     let after = fixture.seat.maintenance().applied_head().await.unwrap();
     assert_eq!(after.cut(), head.cut());
-    assert_eq!(after.meta.named_generation(b"submit-once", after.cut().basis.version()), Some(head.cut().basis.version()));
     fixture.stop().await;
 }

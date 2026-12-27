@@ -167,13 +167,13 @@
         }
       ]
     },
-    "serving_strict_scan_shape_allows_globals": {
-      "defect": "Strict scan admission ignores non-empty globals.",
+    "serving_strict_scan_shape_allows_a_second_query": {
+      "defect": "Strict scan admission takes a second query.",
       "mutate": [
         {
           "file": "rust/crates/database/src/serving/serving_step.rs",
-          "find": "    !strict_scan || (query_count == 1 && globals_empty)\n}",
-          "replace": "    !strict_scan || query_count == 1\n}"
+          "find": "    !strict_scan || query_count == 1\n}",
+          "replace": "    !strict_scan || query_count >= 1\n}"
         }
       ],
       "expect": [

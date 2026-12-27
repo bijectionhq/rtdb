@@ -68,12 +68,6 @@ pub(super) fn same_log(bound: &[u8; 32], routed: &[u8; 32]) -> bool {
     true
 }
 
-/// Whether a named global has a key that its store can hold.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> sized(length as int, most as int)))]
-pub(super) fn key_sized(length: usize, most: usize) -> bool {
-    length > 0 && length <= most
-}
-
 /// Whether a list of places names none twice: as many are left when each counts once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> kept == stated))]
 pub(super) fn all_distinct(kept: usize, stated: usize) -> bool {
@@ -101,15 +95,6 @@ pub(super) fn vector_dims(components: usize) -> Option<u16> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> units <= most))]
 pub(super) fn units_fit(units: usize, most: usize) -> bool {
     units <= most
-}
-
-/// The conditions that a submission states: its guards and the globals that it expects.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires guards + globals <= u64::MAX,
-    ensures out == guards + globals,
-))]
-pub(super) fn condition_count(guards: usize, globals: usize) -> u64 {
-    guards as u64 + globals as u64
 }
 
 /// Whether a value can stand in a column. A null can stand in each.

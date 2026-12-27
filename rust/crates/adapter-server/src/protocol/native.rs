@@ -362,8 +362,7 @@ impl SubmitTransaction {
 }
 
 fn lower_common_guards(request: &proto::SubmitRequest) -> Result<Vec<tx::Guard>, Status> {
-    request.guards.iter().map(typed_wire::guard)
-        .chain(request.expect_global.iter().map(typed_wire::expect_global_from_wire)).collect()
+    request.guards.iter().map(typed_wire::guard).collect()
 }
 
 fn decode_transaction(
@@ -777,10 +776,6 @@ fn lower_mutations(
             Some(Op::SealFenceRange(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::seal(wire)?)),
             Some(Op::ConfirmFences(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::confirm(wire)?)),
             Some(Op::LineageStamp(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::stamp_write(wire)?)),
-            Some(Op::SetGlobal(change)) => Ok(tx::Mutation::SetGlobal {
-                key: typed_wire::global_key(&change.key)?,
-                value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,
-            }),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
             }
@@ -1379,31 +1374,6 @@ mod tests {
         let unit = |generation| generation_unit(&proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation });
         assert_eq!(unit(Some(0)).unwrap(), rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 0 }.to_unit());
         assert_eq!(unit(None).unwrap_err().message(), "generation is missing");
-        let expectation = proto::ExpectGlobal {
-            record: Some(proto::GlobalRef { record: Some(proto::global_ref::Record::Named(proto::global_ref::Named { key: Bytes::from_static(b"key") })) }),
-            generation: None,
-        };
-        assert_eq!(typed_wire::expect_global_from_wire(&expectation).unwrap_err().message(), "expect_global.generation is missing");
-    }
-
-    #[test]
-    fn expect_global_lowers_definition_and_named_records_and_refuses_with_conflict() {
-        use proto::global_ref::{Definition, Named, Record};
-        use rtdb_value::coord::Version;
-        let table = TableName::new("app", "records").unwrap();
-        let wanted = [
-            Record::Definition(Definition { table: Some(typed_wire::table_to_wire(&table)) }),
-            Record::Named(Named { key: bytes::Bytes::from_static(b"installed-program") }),
-        ];
-        let expectations = wanted.into_iter().map(|record| proto::ExpectGlobal {
-            record: Some(proto::GlobalRef { record: Some(record) }), generation: Some(7),
-        }).collect();
-        let request = proto::SubmitRequest { expect_global: expectations, conditions: 2, within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default() };
-        let lowered = decode_transaction(&request, None, 0, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
-        assert_eq!(lowered.guards, vec![
-            tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },
-            tx::Guard::Global { record: tx::GlobalRef::Named(b"installed-program".to_vec()), generation: Version(7) },
-        ]);
     }
 
     #[test]

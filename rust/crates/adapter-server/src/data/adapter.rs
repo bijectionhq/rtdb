@@ -540,12 +540,6 @@ impl ReadCall {
         self.attachment().member_start(wake, submit_principal(&self.principal)).await
     }
 
-    pub(crate) async fn named_global_changes(
-        &self, keys: &std::collections::BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>,
-    ) -> Result<(rtdb_typed::submit::global_changes::Page, rtdb_database::read_progress::AppliedProgress), Anomaly> {
-        self.attachment().named_global_changes(keys, after, &self.reader_scope()).await
-    }
-
     pub(crate) async fn observe_transitions(
         &self, body: proto::ObserveTransitionsRequest,
     ) -> Outcome<(Cleared<proto::ObserveTransitionsReply>, AnswerRelease)> {
@@ -578,42 +572,6 @@ impl ReadCall {
         let cleared = answer.clear(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
         self.bound_scope_after_snapshot(self.monotonic.now()).await?;
         self.authorize(rights)?.ok_or_else(|| Reason::Forbidden(Default::default()))?;
-        Ok((cleared, self.answer_release().await?))
-    }
-
-    pub(crate) async fn global_generations(
-        &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
-    ) -> Outcome<(Cleared<proto::ReadGlobalGenerationsReply>, AnswerRelease)> {
-        self.bound_scope().await?;
-        let database = self.database_id();
-        let scope = self.reader_scope();
-        let reading = self.attachment().adapter_read_global_generations(records, at, &scope, &self.cancellation)
-            .await.map_err(|error| read_cut_refusal(database, at, &error))?;
-        let answer = reading.render(|read| -> Outcome<_> {
-            let cut = read_cut(database, &read)?;
-            let answered = read.cut.basis.position();
-            let sealed = if answered == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-            let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
-                .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
-            let evidence = proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) };
-            let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
-            let entries = held.entries.iter().map(|(record, generation)| {
-                let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(Default::default()))?;
-                Ok(proto::read_global_generations_reply::Entry { record: Some(record), generation: generation.map(|at| at.0) })
-            }).collect::<Outcome<_>>()?;
-            let mut reply = proto::ReadGlobalGenerationsReply {
-                cut: Some(cut), incarnation: held.incarnation.bytes().to_vec().into(),
-                entries, evidence: Some(evidence), seal: Default::default(),
-            };
-            let asked = records.iter().map(typed_wire::global_ref_to_wire).collect::<Result<Vec<_>, _>>()
-                .map_err(|_| Reason::InvalidRequest(Default::default()))?;
-            pool_statement(&self.principal, |origin, signer| {
-                rtdb_adapter_api::evidence::answer::seal_generations(&mut reply, &database.0, at, &asked, origin, signer)
-            })?;
-            Ok(reply)
-        })?;
-        let cleared = answer.clear(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-        self.bound_scope_after_snapshot(self.monotonic.now()).await?;
         Ok((cleared, self.answer_release().await?))
     }
 

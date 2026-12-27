@@ -57,44 +57,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "Submit lowers its common global expectations with its guards (R94)": "(?s)fn lower_common_guards.*?request\\.expect_global\\.iter\\(\\)\\.map\\(typed_wire::expect_global_from_wire\\).*?guards: lower_common_guards\\(request\\)\\?,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "the retained projection uses the generation and incarnation at its cut (R94)": "(?s)fn global_generations_at\\(.*?let version = cut\\.basis\\.version\\(\\);.*?marker: Version\\(meta\\.incarnation_at\\(version\\.0\\)\\),.*?meta\\.global_generation_at\\(record, version\\)",
-        "only unrestricted readers can project Home generations (R94)": "(?s)pub async fn adapter_read_global_generations\\(.*?if \\*scope != ScopeFilter::Unrestricted \\{\\s*use .*?PermissionDenied.*?AdapterReadEvidence::Exact"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-api/src/evidence/answer.rs"
-      ],
-      "require": {
-        "the pool seal authenticates the complete answer, its position and the records asked (R94)": "let answer = proto::ReadGlobalGenerationsReply \\{ seal: Bytes::new\\(\\), \\.\\.reply\\.clone\\(\\) \\};\\s*Stated \\{\\s*kind: Kind::GlobalGenerations,\\s*subject: digest\\(\\[database, at\\.as_slice\\(\\)\\]\\.into_iter\\(\\)\\.chain\\(asked\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\),\\s*content: digest\\(\\[answer\\.encode_to_vec\\(\\)\\.as_slice\\(\\)\\]\\),[\\s\\S]*?generations\\(&request\\.database_id, request\\.at, &request\\.records, reply\\)\\.verify\\(&reply\\.seal, origin, slot\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-api/src/evidence/cut.rs"
-      ],
-      "require": {
-        "a global answer is for the position and records asked before its seal is checked (R94)": "if !cut_step::generation_cut\\(request\\.at, at_cut\\.position, incarnation\\.marker\\.0\\)\\s+\\|\\| !reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)\\s+\\|\\| !reply\\.entries\\.iter\\(\\)\\.all\\(\\|entry\\| cut_step::generation_visible\\(entry\\.generation, at_cut\\.position\\)\\)\\s+\\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}\\s+answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;\\s+self\\.generation_opening\\(required\\(&reply\\.evidence\\)\\?, cut, at_cut\\.position\\)",
-        "a generation opening checks the signed record digest or requires a genesis at zero": "Some\\(Anchor::Genesis\\(_\\)\\) if cut_step::genesis_at\\(position\\) => Ok\\(None\\),\\s+Some\\(Anchor::Record\\(record\\)\\) => \\{\\s+let \\(frame, opened\\) = exact_frame_at\\(present\\(&evidence\\.sealed\\)\\?, required\\(&evidence\\.frame\\)\\?, cut, self\\.database\\)\\?;\\s+self\\.admit_writer\\(&frame\\)\\?;\\s+if record\\.frame_digest\\.as_ref\\(\\) != opened\\.header_digest \\{ return Err\\(malformed\\(\\)\\); \\}\\s+Ok\\(Some\\(opened\\)\\)\\s+\\}\\s+_ => Err\\(malformed\\(\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "the projection is sealed and delivered under the bound scope (R94)": "(?s)pub\\(crate\\) async fn global_generations\\(.*?self\\.bound_scope\\(\\)\\.await\\?;.*?adapter_read_global_generations.*?answer::seal_generations\\(&mut reply,.*?answer\\.clear\\(&self\\.cancellation\\)\\.await.*?self\\.bound_scope_after_snapshot\\(self\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(\\(cleared, self\\.answer_release\\(\\)\\.await\\?\\)\\)"
+        "the Home restore fold removes the undone generations (SHARD-v2 R60, R94)": "(?s)pub fn restored\\(.*?global_generations\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
       }
     }
   ]

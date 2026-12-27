@@ -127,7 +127,6 @@ pub(crate) enum Forward {
     Family,
     Member,
     Changes,
-    Globals,
     Direct,
 }
 
@@ -136,18 +135,15 @@ pub(crate) enum Forward {
         out is Family <==> read_hits == Some(true),
         out is Member <==> read_hits != Some(true) && member,
         out is Changes <==> read_hits != Some(true) && !member && changes,
-        out is Globals <==> read_hits != Some(true) && !member && !changes && globals,
-        out is Direct <==> read_hits != Some(true) && !member && !changes && !globals,
+        out is Direct <==> read_hits != Some(true) && !member && !changes,
 ))]
-pub(crate) fn forward(read_hits: Option<bool>, member: bool, changes: bool, globals: bool) -> Forward {
+pub(crate) fn forward(read_hits: Option<bool>, member: bool, changes: bool) -> Forward {
     if matches!(read_hits, Some(true)) {
         Forward::Family
     } else if member {
         Forward::Member
     } else if changes {
         Forward::Changes
-    } else if globals {
-        Forward::Globals
     } else {
         Forward::Direct
     }
@@ -267,7 +263,6 @@ pub(crate) enum WriterRead {
     ReadFences,
     OwnerCounterPage,
     ObserveTransitions,
-    ReadGlobalGenerations,
     LookupReactionLane,
     LookupReactionLayout,
     ReadRecoveryCertificate,
@@ -279,7 +274,6 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
         WriterRead::ReadFences => Verb::ReadFences,
         WriterRead::OwnerCounterPage => Verb::OwnerCounterPage,
         WriterRead::ObserveTransitions => Verb::ObserveTransitions,
-        WriterRead::ReadGlobalGenerations => Verb::ReadGlobalGenerations,
         WriterRead::LookupReactionLane => Verb::LookupReactionLane,
         WriterRead::LookupReactionLayout => Verb::LookupReactionLayout,
         WriterRead::ReadRecoveryCertificate => Verb::ReadRecoveryCertificate,
@@ -291,9 +285,9 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
         Verb::Read | Verb::PlaceCensus | Verb::ReadFences | Verb::OwnerCounterPage
-        | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::LookupReactionLane
+        | Verb::ObserveTransitions | Verb::LookupReactionLane
         | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,
-        Verb::SubscribeGlobalChanges | Verb::ListFenceEnrollments | Verb::SwapFenceLineage | Verb::ReadFenceActor
+        Verb::ListFenceEnrollments | Verb::SwapFenceLineage | Verb::ReadFenceActor
         | Verb::ReadIndex | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage
         | Verb::DescendantBindingProbe | Verb::Place | Verb::Submit | Verb::Changes | Verb::SealedChanges | Verb::SealedRead
         | Verb::PendingRowDues | Verb::WakeupDebt | Verb::PinFeed | Verb::ReleaseFeedPin | Verb::ReadPinRegister
@@ -389,12 +383,11 @@ mod tests {
 
     #[test]
     fn family_headers_do_not_redirect_other_methods() {
-        assert_eq!(forward(Some(true), false, false, false), Forward::Family);
-        assert_eq!(forward(Some(false), false, false, false), Forward::Direct);
-        assert_eq!(forward(None, true, false, false), Forward::Member);
-        assert_eq!(forward(None, false, true, false), Forward::Changes);
-        assert_eq!(forward(None, false, false, true), Forward::Globals);
-        assert_eq!(forward(None, false, false, false), Forward::Direct);
+        assert_eq!(forward(Some(true), false, false), Forward::Family);
+        assert_eq!(forward(Some(false), false, false), Forward::Direct);
+        assert_eq!(forward(None, true, false), Forward::Member);
+        assert_eq!(forward(None, false, true), Forward::Changes);
+        assert_eq!(forward(None, false, false), Forward::Direct);
     }
 
     #[test]
@@ -422,7 +415,7 @@ mod tests {
     #[test]
     fn a_writer_read_has_the_verb_of_its_name() {
         for read in [
-            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ReadGlobalGenerations, WriterRead::ObserveTransitions,
+            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ObserveTransitions,
             WriterRead::LookupReactionLane, WriterRead::LookupReactionLayout, WriterRead::ReadRecoveryCertificate,
         ] {
             assert_eq!(format!("{read:?}"), format!("{:?}", writer_read_verb(read)));

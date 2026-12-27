@@ -145,9 +145,6 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
         }
         Some(Op::AddOwnerCounter(wire)) => { super::owner_counter::add_from_wire(wire)?; }
         Some(Op::SettleOwnerCounter(wire)) => { super::owner_counter::settlement_from_wire(wire)?; }
-        Some(Op::SetGlobal(wire)) => {
-            super::global_key(&wire.key)?;
-        }
         Some(Op::LineageStamp(wire)) => {
             super::fences::stamp_write(wire)?;
         }
@@ -337,7 +334,7 @@ pub fn framing(
         None => ConditionCharge::Absent,
     };
     let (guard_count, mutation_count) = append_step::record_counts(
-        request.guards.len(), charge, arm_observations(request).count(), request.fence_claims.len(), request.expect_global.len(),
+        request.guards.len(), charge, arm_observations(request).count(), request.fence_claims.len(),
         request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
     );
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
@@ -361,9 +358,6 @@ pub fn framing(
             .as_ref()
             .map(|table| (&table.schema, &table.name));
         require(tables.insert(named), "adapter rows name one table once")?;
-    }
-    for expectation in &request.expect_global {
-        operation(expectation)?;
     }
     super::fences::claims(&request.fence_claims)?;
     if let Some(expected) = proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {

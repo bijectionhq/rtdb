@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
+use std::{collections::BTreeMap, num::NonZeroUsize};
 
 use rtdb_embedded::Directory as EmbeddedDirectory;
 use rtdb_typed_memory::durable::LocalDatabase;
@@ -15,10 +15,10 @@ use rtdb_typed::{
     query::{Answer, Query},
     reservation::Order,
     submit::wakeup_lane::{WakeupLaneAddress, WakeupDebtSelection, WakeupFiring},
-    submit::{Evidence, GlobalRef, Submit, global_changes},
+    submit::{Evidence, Submit},
 };
 use rtdb_value::{
-    coord::{Cut, DatabaseId, LogId, Version},
+    coord::{DatabaseId, LogId, Version},
     scope::{DecisionScope, ScopeFilter},
     place::{place_key_range, split_key},
     timestamp::Timestamp,
@@ -529,17 +529,6 @@ impl Runner for Memory {
             }
         }
         Err("the interest feed did not settle".into())
-    }
-
-    async fn global_changes(&mut self, keys: &BTreeSet<Vec<u8>>, resume: Option<global_changes::Cursor>) -> Result<global_changes::Page> {
-        Ok(self.parent.named_global_changes(keys, resume, &ScopeFilter::Unrestricted)?)
-    }
-
-    async fn global_generations(&mut self, at: u64, records: &[GlobalRef]) -> Result<Vec<(GlobalRef, Option<Version>)>> {
-        let cut = Cut::new(self.parent.cut().basis.database_id(), at);
-        let result = self.parent.global_generations_at(cut, records, &ScopeFilter::Unrestricted)?;
-        assert_eq!(result.cut.basis, cut);
-        Ok(result.entries)
     }
 
     async fn dues(

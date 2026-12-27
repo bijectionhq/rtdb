@@ -44,8 +44,6 @@ impl<T> Answer<T> {
 /// owes no closure check. Each case names the whole content of the reply it exempts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NoErasable {
-    /// The generation counter of a common record the database defines or of a key the caller named, never its content.
-    GlobalGenerations,
     /// Raised fence numbers and confirmed incarnations under digests the fencing application derived.
     FenceRegister,
     /// Commit metering: a scope the application chose for its meter, with a count. A meter binds no unit.
@@ -215,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_reply_no_erase_reaches_holds_no_custody() {
-        let (value, grants) = Cleared::unerasable(3, NoErasable::GlobalGenerations).into_parts();
+        let (value, grants) = Cleared::unerasable(3, NoErasable::WakeupLayout).into_parts();
         assert_eq!((value, grants.len()), (3, 0));
     }
 }

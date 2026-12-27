@@ -31,8 +31,6 @@ verbs! {
     ReadFences,
     OwnerCounterPage,
     ObserveTransitions,
-    ReadGlobalGenerations,
-    SubscribeGlobalChanges,
     ListFenceEnrollments,
     SwapFenceLineage,
     ReadFenceActor,

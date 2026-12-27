@@ -1675,15 +1675,13 @@ This section records how release is gated, the endgame in which every release sp
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
   - `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` from the joint release of the interest authorities that `BoundHeads::floors_sealer` admits after the observation.
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
-  - The writer-port unary reads (`ReadFences`, `OwnerCounterPage`, `ReadGlobalGenerations`, `LookupReactionLane`, `LookupReactionLayout`) and each `SubscribeGlobalChanges` page, from `ReadCall::answer_release` after the capture.
+  - The writer-port unary reads (`ReadFences`, `OwnerCounterPage`, `LookupReactionLane`, `LookupReactionLayout`), from `ReadCall::answer_release` after the capture.
     `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
     A reply relayed from a peer writer carries the witness its origin took for it (`UnaryAnswer::relay_cutoff`, then `origin_witness`).
     The relaying hop judges that witness from its own anchor, spends the resulting release on the call's egress (`RelayAnswer`), and forwards the witness only on a routed call.
     A reply with no live witness is refused.
-    The cell ingress requires the same witness of these six reads.
+    The cell ingress requires the same witness of these reads.
     The cost is one joined keeper round for each reply that a hop relays, and none for a reply served to its own caller.
-    A `SubscribeGlobalChanges` page carries the witness itself (`GlobalChangesPage.relay_witness`), since a subscription outlives any one page.
-    The relaying node and the cell ingress judge each page by it (`relayed_globals`) and refuse a page without one.
 - `rtdb_database::delivery::cleared` ties the erasure closure check to the value it covers.
   `Answer<T>` pairs a computed answer with its own view and only `Answer::clear`, which rechecks that view's closure, yields a `Cleared<T>`.
   `Cleared::unerasable` is the other mint: it names why no erase can reach the reply (`NoErasable`).
@@ -2106,17 +2104,7 @@ A bounded follower read and a speculative read carry none, because no writer too
 A pool statement costs one signature per answer, on verbs that are not on a hot path.
 It is empty for a caller admitted without a capability and in a pool that has no signer.
 
-## Held global generations
-
-Data.ReadGlobalGenerations selects the confirmed head or an exact retained cut under unrestricted database read authority.
-It uses the ordinary cut admission and evidence path, including retention and undone refusals.
-The same fold lookup supplies the deciding owner's R94 generation check.
-Each observation names its record and has an absent generation when the record did not exist.
-The reply carries the cut's incarnation for a subsequent publication or Submit and the ordinary read cut evidence.
-A hosted capability's pool signer states the observation, its evidence, the cut and the incarnation in one [answer statement](#where-an-answer-comes-from).
-Configured local callers use their trusted connection and the same cut evidence.
-
-### Bounded physical planning
+## Bounded physical planning
 
 `rtdb_typed::planning` unifies bounded physical strategy selection across scans (`plan_scan`, `scan_receipt_from_choice`), joins (`plan_join_strategy`, `plan_join_access`, `plan_probe_access`, `plan_join_order`), grouping (`plan_group`, delegating seek legality to `resumable::plan_group_seek_with_receipt`), and ranking (`plan_rank`).
 Every entry point derives legal physical candidates strictly from admitted `rtdb_typed::algebra::Properties`, disclosure, order, exactness, staging, and memory bounds before costing any alternative.

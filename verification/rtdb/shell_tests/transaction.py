@@ -6684,6 +6684,8 @@ class TransactionShellTests(ShellCase):
              "if !global_generations.is_empty() {", ("if true {",)),
             ("the predecessor uses the line position immediately below the decision (R87 R94)",
              "predecessor.global_through = Version(position.saturating_sub(1));", ("predecessor.global_through = head(view).cut.through;",)),
+            ("the Home restore fold removes the undone generations (SHARD-v2 R60, R94)",
+             "global_generations.rewind(rtdb_value::coord::Version(position));", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -6720,8 +6722,6 @@ class TransactionShellTests(ShellCase):
              ("expected_incarnation: None,",)),
             ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
              "adapter.fences.expected_incarnation = Some(expected);", ("let _ = expected;",)),
-            ("Submit lowers its common global expectations with its guards (R94)",
-             "guards: lower_common_guards(request)?,", ("guards: Vec::new(),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -6733,36 +6733,6 @@ class TransactionShellTests(ShellCase):
              "DeliveryGuard::Judged(delivery_guard)", "DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
-
-    def test_r94_held_global_generations(self):
-        shell = "global-expectation"
-        for law, original, mutants in (
-            ("the retained projection uses the generation and incarnation at its cut (R94)",
-             "meta.global_generation_at(record, version)", ("meta.global_generation_at(record, meta.head().basis.version())",)),
-            ("the retained projection uses the generation and incarnation at its cut (R94)",
-             "marker: Version(meta.incarnation_at(version.0)),", ("marker: Version(meta.incarnation_at(meta.head().basis.position())),",)),
-            ("only unrestricted readers can project Home generations (R94)",
-             "if *scope != ScopeFilter::Unrestricted {", ("if false {",)),
-            ("the pool seal authenticates the complete answer, its position and the records asked (R94)",
-             "let answer = proto::ReadGlobalGenerationsReply { seal: Bytes::new(), ..reply.clone() };",
-             ("let answer = proto::ReadGlobalGenerationsReply { cut: reply.cut.clone(), ..Default::default() };",)),
-            ("the pool seal authenticates the complete answer, its position and the records asked (R94)",
-             "[database, at.as_slice()].into_iter()", ("[database].into_iter()",)),
-            ("a global answer is for the position and records asked before its seal is checked (R94)",
-             "cut_step::generation_cut(request.at, at_cut.position, incarnation.marker.0)",
-             ("true", "cut_step::generation_cut(None, at_cut.position, incarnation.marker.0)")),
-            ("a global answer is for the position and records asked before its seal is checked (R94)",
-             "cut_step::generation_visible(entry.generation, at_cut.position)",
-             ("true",)),
-            ("a generation opening checks the signed record digest or requires a genesis at zero",
-             "cut_step::genesis_at(position)", ("true",)),
-            ("a generation opening checks the signed record digest or requires a genesis at zero",
-             "record.frame_digest.as_ref() != opened.header_digest", ("false",)),
-            ("the projection is sealed and delivered under the bound scope (R94)",
-             "self.bound_scope_after_snapshot(self.monotonic.now()).await?;\n        Ok((cleared, self.answer_release().await?))",
-             ("Ok((cleared, self.answer_release().await?))",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_r87_escrow_parent_placement(self):
         for shell, law, original, mutants in (

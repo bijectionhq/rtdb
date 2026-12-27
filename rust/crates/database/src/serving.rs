@@ -607,20 +607,6 @@ impl HostedDatabase {
 
 }
 
-fn global_generations_at(
-    meta: &rtdb_fold_persisted::history::DbHead, cut: Cut, records: &[rtdb_typed::submit::GlobalRef],
-) -> rtdb_typed::submit::GlobalGenerationsAt {
-    let version = cut.basis.version();
-    rtdb_typed::submit::GlobalGenerationsAt {
-        cut,
-        incarnation: rtdb_typed::fence::FenceIncarnation {
-            database: rtdb_value::coord::DatabaseId(cut.basis.database_id()),
-            marker: Version(meta.incarnation_at(version.0)),
-        },
-        entries: records.iter().map(|record| (record.clone(), meta.global_generation_at(record, version))).collect(),
-    }
-}
-
 /// The premise of a feed page that is answered without a check of masks. The database began its own history, so every erase
 /// that reaches its rows is a record of its own log, and its feed tells that erase itself. A database that took in the
 /// history of another one, as a fork or as the successor of a lost one, is also reached by erases that its log never holds.
@@ -640,7 +626,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, &[], at, evidence, scope, cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
+        self.typed_read(queries, at, evidence, scope, cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
     }
 
     /// Zero-copy columnar variant of [`Self::adapter_read`] used by wire protocol serving.
@@ -663,7 +649,7 @@ impl HostedDatabase {
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read_with_epochs(queries, &[], at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries, at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// The cut that `read` is bounded by, which a followed replica may wait `until` to apply.
@@ -692,42 +678,6 @@ impl HostedDatabase {
             }
         };
         Ok((self.handle.admit_head(floor, &head).await?, head))
-    }
-
-    /// Captures a page from Home and the progress to wait on if there are no selected changes yet.
-    pub async fn named_global_changes(
-        &self, keys: &BTreeSet<Vec<u8>>,
-        after: Option<rtdb_typed::submit::global_changes::Cursor>, scope: &ScopeFilter,
-    ) -> Result<(rtdb_typed::submit::global_changes::Page, AppliedProgress)> {
-        use rtdb_typed::submit::global_changes::require_scope;
-        use rtdb_value::coord::Version;
-        require_scope(scope)?;
-        let progress = self.watch_applied().await;
-        let head = self.linearizable_head().await?;
-        let admission = self.handle.admit_replica_read(&head, None).await?;
-        let fold = head.registers().fold();
-        let birth = fold.meta.inherited_birth_version().unwrap_or_default();
-        let floor = Version(admission.floor_in_force()).max(birth);
-        let page = fold.meta.named_global_changes_through(keys, floor, after, fold.applied_version())?;
-        Ok((page, progress))
-    }
-
-    /// Projects the global register at the ordinary evidenced read cut.
-    pub async fn adapter_read_global_generations(
-        &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
-        scope: &ScopeFilter, cancellation: &CancellationToken,
-    ) -> Result<crate::delivery::cleared::Answer<crate::feeds::AdapterRows>> {
-        if *scope != ScopeFilter::Unrestricted {
-            use rtdb_value::error::{ForbiddenKind, Kind};
-            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-                "Global generations require unrestricted database read authority"));
-        }
-        let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        // A projection of the register, never presented back: a non-transactional read that holds no witness.
-        self.typed_read_with_epochs(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, scope, cancellation, Default::default(), false, None, None, false)
-            .await
-            .and_then(CommittedReadOutcome::into_read)
-            .map(|read| crate::delivery::cleared::Answer::captured(read.rows, read.delivery))
     }
 
     async fn resolve_place_census_start(
@@ -787,7 +737,7 @@ impl HostedDatabase {
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries, TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -821,7 +771,7 @@ impl HostedDatabase {
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = self.replica_cut(read, until)?;
-        self.typed_read_with_epochs(queries, &[], at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -893,12 +843,11 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn typed_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
-        at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
-        self.typed_read_with_epochs(queries, globals, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
+        self.typed_read_with_epochs(queries, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
             .await
             .and_then(CommittedReadOutcome::into_read)
     }
@@ -946,7 +895,7 @@ impl HostedDatabase {
 
     fn apply_cut_opening(
         rows: &mut crate::feeds::AdapterRows, opening: rtdb_writer::cut_evidence::CutOpening,
-        position: u64, strict_scan: bool, globals_empty: bool,
+        position: u64, strict_scan: bool,
     ) -> Result<()> {
         use rtdb_writer::cut_evidence::{CutOpening, inherited_cut};
         match opening {
@@ -960,7 +909,7 @@ impl HostedDatabase {
                 rows.frame = Some(exact.frame);
             }
             CutOpening::Birth(birth) => {
-                if !matches!(serving_step::judge_cut_opening(false, false, true, strict_scan, globals_empty), serving_step::CutOpeningAction::AttachBirth) {
+                if !matches!(serving_step::judge_cut_opening(false, false, true, strict_scan), serving_step::CutOpeningAction::AttachBirth) {
                     return Err(inherited_cut(position, rtdb_value::coord::Version(position)));
                 }
                 rows.birth = Some(birth);
@@ -972,7 +921,7 @@ impl HostedDatabase {
 
     async fn attach_cut_opening(
         &self, rows: &mut crate::feeds::AdapterRows, strict_scan: bool,
-        evidence: crate::feeds::AdapterReadEvidence, globals_empty: bool,
+        evidence: crate::feeds::AdapterReadEvidence,
     ) -> Result<()> {
         let position = rows.cut.basis.position();
         if !serving_step::needs_cut_opening(position, strict_scan, evidence != crate::feeds::AdapterReadEvidence::None) {
@@ -981,13 +930,13 @@ impl HostedDatabase {
         let opening = self.handle.read_cut_opening(position).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
                 .with_context("position", position.into()))?;
-        Self::apply_cut_opening(rows, opening, position, strict_scan, globals_empty)
+        Self::apply_cut_opening(rows, opening, position, strict_scan)
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn run_typed_read_inner(
         &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
-        globals: &[rtdb_typed::submit::GlobalRef], cut: Cut, exact: Option<u64>, admission: &ReadAdmission,
+        cut: Cut, exact: Option<u64>, admission: &ReadAdmission,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, strict_scan: bool,
         options: crate::feeds::TypedReadOptions, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         work: &rtdb_typed::read::ReadReport,
@@ -1000,17 +949,13 @@ impl HostedDatabase {
             Err(early) => return Ok(Err(early)),
         };
         let mut rows = self.execute_typed_read_queries(head, storage, queries, cut, register, scope, strict_scan, options, work).await?;
-        self.attach_cut_opening(&mut rows, strict_scan, evidence, globals.is_empty()).await?;
-        if !globals.is_empty() {
-            rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
-        }
+        self.attach_cut_opening(&mut rows, strict_scan, evidence).await?;
         Ok(Ok((rows, epochs, observed_epochs)))
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn typed_read_with_epochs(
-        &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
-        at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
@@ -1018,7 +963,7 @@ impl HostedDatabase {
     ) -> Result<CommittedReadOutcome> {
         rtdb_typed::count_contributors::redemption(&queries, at.exact().is_some())?;
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
-        if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len(), globals.is_empty()) {
+        if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
         let options = crate::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
@@ -1034,7 +979,7 @@ impl HostedDatabase {
                 let exact = at.selected(&head)?;
                 let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
                 let (mut rows, epochs, observed_epochs) = match self.run_typed_read_inner(
-                    &head, &storage, queries, globals, cut, exact, admission, evidence, scope, strict_scan, options, expect_epochs, work,
+                    &head, &storage, queries, cut, exact, admission, evidence, scope, strict_scan, options, expect_epochs, work,
                 ).await? {
                     Ok(done) => done,
                     Err(early) => return Ok(early),

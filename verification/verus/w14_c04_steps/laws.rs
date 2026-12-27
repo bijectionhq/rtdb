@@ -16,10 +16,10 @@ fn observations_move_between_both_arms_without_changing_the_charge(
         guards + conditions + observed <= usize::MAX,
 {
     let by_guard = append_step::record_counts(
-        guards, append_step::ConditionCharge::Guards(conditions), observed, 0, 0, primary, fallback,
+        guards, append_step::ConditionCharge::Guards(conditions), observed, 0, primary, fallback,
     );
     let by_write = append_step::record_counts(
-        guards, append_step::ConditionCharge::Mutations(conditions), observed, 0, 0, fallback, primary,
+        guards, append_step::ConditionCharge::Mutations(conditions), observed, 0, fallback, primary,
     );
     assert(by_guard.0 == guards + conditions + observed);
     assert(by_write.1 == primary + fallback + conditions - observed);
@@ -30,7 +30,7 @@ fn observations_move_between_both_arms_without_changing_the_charge(
 fn scoped_tuples_charge_each_side_once(tuples: usize, old_holders: usize, final_holders: usize) {
     let count = append_step::tuple_charge(tuples, old_holders, final_holders);
     let charged = append_step::record_counts(
-        0, append_step::ConditionCharge::Mutations(count), 0, 0, 0, 0, 0,
+        0, append_step::ConditionCharge::Mutations(count), 0, 0, 0, 0,
     );
     assert(charged.0 == 0 && charged.1 == append_step::charged(tuples as int + old_holders + final_holders));
 }

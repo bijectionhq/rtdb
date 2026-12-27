@@ -232,7 +232,7 @@ pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, rtdb_wire::status::S
         }),
         Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
         Guard::Answer { sealed, .. } => Wire::Answer(Bytes::copy_from_slice(sealed)),
-        Guard::Global { .. } => return Err(super::invalid("a global expectation belongs directly on Submit")),
+        Guard::Global { .. } => return Err(super::invalid("a guard on a typed global is judged only by the embedded library")),
     };
     Ok(proto::Guard { guard: Some(guard), answer_recipe })
 }

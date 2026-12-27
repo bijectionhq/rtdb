@@ -99,14 +99,6 @@ proof fn estimate_of_a_filled_table_is_a_key_count(estimate: u64, live_rows: u64
 {
 }
 
-fn sized_key_fits_a_wrapped_one(length: usize, most: usize) {
-    let sized = submit_step::key_sized(length, most);
-    let wrapped = tokens_step::wrapped_fits(length, most);
-    let payload = tokens_step::payload_fits(length, most);
-    assert(sized == wrapped);
-    assert(sized ==> payload);
-}
-
 fn restricted_reader_asks_for_labels_or_sees_nothing(everything: bool, scoped: bool, governed: bool)
     requires !(everything && scoped),
 {

@@ -10,18 +10,15 @@ rust/crates/adapter-api/src/client.rs	read	shell	one call of the method after re
 rust/crates/adapter-api/src/client.rs	ready	shell	awaits tonic readiness and reports transport failure as unavailable
 rust/crates/adapter-api/src/client.rs	reply_codec	shell	invokes the codec constructor supplied by the client declaration
 rust/crates/adapter-api/src/client.rs	submit	shell	one call of the method after ready
-rust/crates/adapter-api/src/client.rs	subscribe_global_changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method after ready
 rust/crates/adapter-api/src/disposal.rs	on_wire	shell	Projects the three statement identities and all four typed hold authorities into the corresponding oneof, including present zero positions and optional fence versions
 rust/crates/adapter-api/src/evidence/answer.rs	claim	shell	gathers the digests of a statement
 rust/crates/adapter-api/src/evidence/answer.rs	decode_cbor	shell	reads the items of a claim; answer_step::is_claim and record_field::fixed decide
 rust/crates/adapter-api/src/evidence/answer.rs	digest	shell	hashes each part behind its length; answer_step::part_word gives the word
 rust/crates/adapter-api/src/evidence/answer.rs	encode_cbor	shell	writes the four items of a claim; answer_step::claim_items counts them
-rust/crates/adapter-api/src/evidence/answer.rs	generations	shell	gathers what the statement over the generations binds
 rust/crates/adapter-api/src/evidence/answer.rs	pending	shell	gathers what the statement over a pending erase binds
 rust/crates/adapter-api/src/evidence/answer.rs	pool_watch	shell	gathers what the statement over a page binds; answer_step::counters_byte marks the counters
 rust/crates/adapter-api/src/evidence/answer.rs	register	shell	gathers what the statement over a register binds
-rust/crates/adapter-api/src/evidence/answer.rs	seal_generations	shell	signs the statement over the reply and keeps its seal; open callees: generations (this file)
 rust/crates/adapter-api/src/evidence/answer.rs	seal_pending	shell	signs the statement over the answer and keeps its seal
 rust/crates/adapter-api/src/evidence/answer.rs	seal_pool_page	shell	signs the statement over the page and keeps its seal; open callees: pool_watch (this file)
 rust/crates/adapter-api/src/evidence/answer.rs	seal_register	shell	signs the statement over the register and keeps its seal
@@ -33,7 +30,6 @@ rust/crates/adapter-api/src/evidence/answer.rs	transitions	shell	gathers what th
 rust/crates/adapter-api/src/evidence/answer.rs	unproven	shell	gathers what the statement over an unproven erase binds
 rust/crates/adapter-api/src/evidence/answer.rs	unsealed	shell	copies the evidence without its seal
 rust/crates/adapter-api/src/evidence/answer.rs	verify	shell	opens the signed claim; judge::answers decides
-rust/crates/adapter-api/src/evidence/answer.rs	verify_generations	shell	the statement's verify decides; open callees: generations (this file), verify (this file)
 rust/crates/adapter-api/src/evidence/answer.rs	verify_pending	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/answer.rs	verify_pool_page	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/answer.rs	verify_register	shell	the statement's verify decides; open callees: verify (this file)
@@ -123,8 +119,6 @@ rust/crates/adapter-api/src/evidence/commit.rs	to_wire	shell	Omits the default p
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut
 rust/crates/adapter-api/src/evidence/cut.rs	committed	shell	maps a refusal from committed_only to the downgrade anomaly
 rust/crates/adapter-api/src/evidence/cut.rs	erase_issuer	shell	opens the signed births in order and hands their child, source and position to ancestry::leads_to after same_database and erased_at
-rust/crates/adapter-api/src/evidence/cut.rs	generation_opening	shell	dispatches genesis to genesis_at and a record to exact_frame_at and admit_writer, then checks the signed digest
-rust/crates/adapter-api/src/evidence/cut.rs	global_generations	shell	projects request, cut and incarnation into generation_scope and generation_cut, checks exact record order and every generation_visible before verifying the seal
 rust/crates/adapter-api/src/evidence/cut.rs	pending_erase	shell	opens the pending variant and delegates issuer, signature and cut checks
 rust/crates/adapter-api/src/evidence/cut.rs	pin_register	shell	Checks the request and reply scope before verifying the register.
 rust/crates/adapter-api/src/evidence/cut.rs	pool_page	shell	Checks the page origin, continuation and signature before returning its position.
@@ -876,12 +870,7 @@ rust/crates/adapter-api/src/typed/submit.rs	dedicated_turn_from_wire	shell	Proje
 rust/crates/adapter-api/src/typed/submit.rs	dedicated_turn_to_wire	shell	Copies the issued owner, sequence and lapse from ticket_fields to protobuf.
 rust/crates/adapter-api/src/typed/submit.rs	enrollment_to_wire	shell	copies an interest to the wire, with its key where it has one
 rust/crates/adapter-api/src/typed/submit.rs	erase_to_wire	shell	certified: reach decides whether a hold spares rows; copies the erasure to the wire
-rust/crates/adapter-api/src/typed/submit.rs	expect_global_from_wire	shell	certified: present decides whether the generation is stated; reads the record
-rust/crates/adapter-api/src/typed/submit.rs	expect_to_wire	shell	copies an expectation to the wire
 rust/crates/adapter-api/src/typed/submit.rs	generation_unit_to_wire	shell	certified: unit_form gives the form; copies it to the wire
-rust/crates/adapter-api/src/typed/submit.rs	global_key	shell	certified: key_sized decides; copies the key
-rust/crates/adapter-api/src/typed/submit.rs	global_ref_from_wire	shell	maps each wire record to its reference; global_key and table decide
-rust/crates/adapter-api/src/typed/submit.rs	global_ref_to_wire	shell	maps each reference to its wire record; global_key decides
 rust/crates/adapter-api/src/typed/submit.rs	hold_to_wire	shell	certified: placed decides the place; copies the hold to the wire
 rust/crates/adapter-api/src/typed/submit.rs	invalid_wakeup_id	shell	builds one refusal
 rust/crates/adapter-api/src/typed/submit.rs	keyed_interest	shell	ordinary_interest and new_keyed decide; an enrollment with a range is refused
@@ -895,7 +884,6 @@ rust/crates/adapter-api/src/typed/submit.rs	ordinary_interest	shell	certified: a
 rust/crates/adapter-api/src/typed/submit.rs	owed_from_wire	shell	maps each wire kind to its answer; an unstated one is refused
 rust/crates/adapter-api/src/typed/submit.rs	owed_to_wire	shell	maps each answer to owed work to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	premise_op	shell	maps each premise operation to its wire kind
-rust/crates/adapter-api/src/typed/submit.rs	premises_to_wire	shell	puts each guard in the list of its kind
 rust/crates/adapter-api/src/typed/submit.rs	put_columns	shell	declared_identifier decides each name; puts each value or term in its list
 rust/crates/adapter-api/src/typed/submit.rs	put_image	shell	certified: valid_start decides where the valid time begins; assembles the row
 rust/crates/adapter-api/src/typed/submit.rs	put_rows_to_wire	shell	certified: cell_fits decides each value; collects the columns and encodes the rows
@@ -907,7 +895,7 @@ rust/crates/adapter-api/src/typed/submit.rs	row_op	shell	maps each row operation
 rust/crates/adapter-api/src/typed/submit.rs	scoped_tuple_to_wire	shell	copies a tuple and its holders to the wire
 rust/crates/adapter-api/src/typed/submit.rs	scoped_unique_to_wire	shell	certified: held_through gives the position; copies the condition to the wire
 rust/crates/adapter-api/src/typed/submit.rs	struct_type_of	shell	asks column_type_of about each member; declared_identifier decides each name
-rust/crates/adapter-api/src/typed/submit.rs	submit_to_wire	shell	certified: same_log decides and condition_count counts; assembles the parts of the request
+rust/crates/adapter-api/src/typed/submit.rs	submit_to_wire	shell	certified: same_log decides; assembles the parts of the request
 rust/crates/adapter-api/src/typed/submit.rs	table_op	shell	maps each definition operation to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	unique_to_wire	shell	copies a unique condition to the wire
 rust/crates/adapter-api/src/typed/submit.rs	wakeup_from_wire	shell	maps each wire kind to its edit; the readers of its fields and check decide
@@ -1601,7 +1589,6 @@ rust/crates/adapter-server/src/data/adapter.rs	erased_frame_time	shell	thin adap
 rust/crates/adapter-server/src/data/adapter.rs	erased_late	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	family_member_routing	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	floor_holder_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	global_generations	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	held	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	key_applied	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	lookup_wakeup_layout	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1610,7 +1597,6 @@ rust/crates/adapter-server/src/data/adapter.rs	member_start	shell	thin adapter d
 rust/crates/adapter-server/src/data/adapter.rs	missing_db_line	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	missing_line_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	name	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	named_global_changes	shell	passes the call on with its own arguments; open callees: reader_scope (this file)
 rust/crates/adapter-server/src/data/adapter.rs	permit_change	shell	authority_step decides
 rust/crates/adapter-server/src/data/adapter.rs	permit_lineage_swap	shell	authority_step decides
 rust/crates/adapter-server/src/data/adapter.rs	pin_feed	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1896,17 +1882,7 @@ rust/crates/adapter-server/src/data/service/fences.rs	range	shell	Encodes the ra
 rust/crates/adapter-server/src/data/service/fences.rs	read_fence_actor	shell	Reads and encodes the authenticated actor from the admitted heads.
 rust/crates/adapter-server/src/data/service/fences.rs	read_fences	shell	Decodes identifiers, invokes the confirmed read and releases a reply accepted by reply_fits.
 rust/crates/adapter-server/src/data/service/fences.rs	swap_fence_lineage	shell	the authority permits the swap; one call carries it out; open callees: unary_request (adapter-server/src/data/service/unary.rs), lineage_name (adapter-server/src/protocol/fences.rs), fence_actor (adapter-server/src/data/service.rs), run_until (adapter-server/src/data/service.rs), fence_ledger_name (adapter-server/src/cell/heads/route.rs), writer (adapter-server/src/data/service.rs), permit_change (adapter-server/src/data/adapter.rs), permit_lineage_swap (adapter-server/src/data/adapter.rs), check (adapter-server/src/data/service.rs or adapter-server/src/data/service/family_subjects.rs), fence_lineage (adapter-server/src/data/service.rs or adapter-server/src/protocol/native.rs), reply (adapter-server/src/protocol/fences.rs)
-rust/crates/adapter-server/src/data/service/globals.rs	changed_page	shell	reads pages until page_leaves lets one go, each under check_read and its own release; open callees: global_page (this file)
-rust/crates/adapter-server/src/data/service/globals.rs	global_changes_to_wire	shell	puts each value in the field that names it
-rust/crates/adapter-server/src/data/service/globals.rs	global_page	shell	reads the committed page between two checks of the bound scope
-rust/crates/adapter-server/src/data/service/globals.rs	next_page	shell	runs changed_page until the deadline; open callees: run_until (adapter-server/src/data/service.rs), changed_page (this file)
-rust/crates/adapter-server/src/data/service/globals.rs	peer_subscription	shell	opens the subscription at the node of the writer and judges its pages with relayed_globals
-rust/crates/adapter-server/src/data/service/globals.rs	read_global_generations	shell	asks page_fits for the number of records and reads them at the writer; open callees: unary_writer_read (this service)
-rust/crates/adapter-server/src/data/service/globals.rs	relayed_globals	shell	judges each page by the witness that judging_witness gives and sends on the one that sent_witness gives; page_witness decides both
-rust/crates/adapter-server/src/data/service/globals.rs	released_globals	shell	takes the keeper round that page_witness names and releases the page under its grant
-rust/crates/adapter-server/src/data/service/globals.rs	resumed_cursor	shell	reads the two fields of a cursor from the wire
-rust/crates/adapter-server/src/data/service/globals.rs	subscribe_global_changes	shell	admits the request, places it and opens the stream; open callees: at_writer (this service), global_page and released_globals (this file)
-rust/crates/adapter-server/src/data/service/globals.rs	subscribed_keys	shell	asks page_fits and keys_are_distinct about the named keys
+rust/crates/adapter-server/src/data/service/observation.rs	observe_transitions	shell	checks the length of the nonce and of the selection and reads the export at the writer; open callees: unary_writer_read (this service)
 rust/crates/adapter-server/src/data/service/owner_counters.rs	owner_counter_page	shell	opens the authenticated address with read_sweep and compares sweeps_on with the captured tenure, then seals write_sweep and renews authority for release
 rust/crates/adapter-server/src/data/service/page_release.rs	announce	shell	uses page_route to require a cutoff and takes a keeper witness only for that cutoff on a routed reply
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_page	shell	hands the transport deadline and routing bit to routed_answer_cutoff before meeting the freshly read authority and announcing
@@ -1940,13 +1916,11 @@ rust/crates/adapter-server/src/ingress.rs	connect	shell	opens the authenticated 
 rust/crates/adapter-server/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
 rust/crates/adapter-server/src/ingress.rs	forward	shell	admits the route, then ingress_step decides the forward and the witness headers; open callees: admit_route, forward_routed (this file)
 rust/crates/adapter-server/src/ingress.rs	forward_changes	shell	forwards the commands and replies of one feed; feed_claim and feed_end decide its claim and its end
-rust/crates/adapter-server/src/ingress.rs	forward_globals	shell	forwards the subscription and streams through relayed_globals with the answering peer and the original clock sample
 rust/crates/adapter-server/src/ingress.rs	forward_routed	shell	follows the route that ingress_step::forward chose and admits a direct answer by its witness; open callees: channel, send, admit_answer and the forward_ functions (this file)
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
 rust/crates/adapter-server/src/ingress.rs	lost_call	shell	maps the loss verdict to a deadline or transport status carrying the handed-off effect
 rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim to feed_status on local expiry or feed_open_status on a channel refusal
-rust/crates/adapter-server/src/ingress.rs	lost_subscription	shell	maps the loss of a read-only subscription to a deadline or a translated peer status
 rust/crates/adapter-server/src/ingress.rs	new	shell	starts with an empty channel map
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
 rust/crates/adapter-server/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
@@ -9756,7 +9730,6 @@ rust/crates/database/src/serving.rs	adapter_read	shell	thin serving wrapper dele
 rust/crates/database/src/serving.rs	adapter_read_at_least_columnar_bounded	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_columnar	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_columnar_bounded	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_read_global_generations	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_index	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_replica	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_read_replica_bounded	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -9802,7 +9775,6 @@ rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	fleet_clock_bounds	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	global_generations_at	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	incarnation	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	inherited_erase_status	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	interrupted	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -9816,7 +9788,6 @@ rust/crates/database/src/serving.rs	live_feed_hold	shell	thin serving wrapper de
 rust/crates/database/src/serving.rs	local_writer_epoch	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	lookup_wakeup_layout	shell	passes the call to the writer
 rust/crates/database/src/serving.rs	member_start	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	named_global_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	new	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	open_wakeup_lane	shell	passes the call to the writer
 rust/crates/database/src/serving.rs	operation_cancelled	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -14051,7 +14022,6 @@ rust/crates/fold-persisted/src/history/global_generations.rs	encode	shell	2 func
 rust/crates/fold-persisted/src/history/global_generations.rs	fold	shell	enters the version for each key with `enter_or_keep`
 rust/crates/fold-persisted/src/history/global_generations.rs	global_generation_at	shell	one lookup for each kind of name
 rust/crates/fold-persisted/src/history/global_generations.rs	named_generation	shell	gives back what `get`, `since` answer for its own arguments and fields
-rust/crates/fold-persisted/src/history/global_generations.rs	named_global_changes_through	shell	pages the retained versions with the applied cursor and restore incarnation
 rust/crates/fold-persisted/src/history/global_generations.rs	ordered_key	shell	compares the last stored key and passes the ordering and byte limit to the step
 rust/crates/fold-persisted/src/history/global_generations.rs	out_of_order	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/global_generations.rs	require_through	shell	refuses the version of which `ends_by` says that a line passes it

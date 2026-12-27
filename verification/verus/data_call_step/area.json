@@ -1,11 +1,10 @@
 {
-  "summary": "What the data service decides about a call beside its port: which certificate of the writer a read carries, how a reply leaves, which features the listener serves, when a suspended head is read from the parked one, which pages and cursors a sweep takes, and with which keeper witness a page of a subscription leaves.",
+  "summary": "What the data service decides about a call beside its port: which certificate of the writer a read carries, how a reply leaves, which features the listener serves, when a suspended head is read from the parked one, and which pages and cursors a sweep takes.",
   "caller_sources": [
     "rust/crates/adapter-server/src/ingress.rs",
     "rust/crates/adapter-server/src/data/service.rs",
     "rust/crates/adapter-server/src/data/service/family.rs",
     "rust/crates/adapter-server/src/data/service/fences.rs",
-    "rust/crates/adapter-server/src/data/service/globals.rs",
     "rust/crates/adapter-server/src/data/service/page_release.rs",
     "rust/crates/adapter-server/src/data/service/recovery.rs",
     "rust/crates/adapter-server/src/data/service/owner_counters.rs"
@@ -16,12 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::globals_step::keys_are_distinct": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-    "proof::globals_step::page_leaves": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-    "proof::globals_step::judging_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-    "proof::globals_step::sent_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs",
-    "proof::laws::a_peer_page_cannot_substitute_a_witness": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::subscription_checks_the_named_keys": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::read_charge": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::family_service": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::a_continuation_does_not_discount_the_query": "verification/verus/data_call_step/laws.rs",
@@ -52,14 +45,12 @@
     "proof::laws::sweep_round_trip": "verification/verus/data_call_step/laws.rs",
     "proof::laws::sweep_reencodes": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "proof::call_step::page_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::only_a_peer_certifies": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_signed_cut_was_asked_for": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_page_leaves_under_its_grant": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_read_at_an_epoch_wants_its_writer": "verification/verus/data_call_step/laws.rs",
     "proof::laws::another_pool_enters_by_scope_alone": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_sweep_does_not_outlive_its_epoch": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::a_relayed_page_has_a_witness": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::time_left": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::opening": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::lane_named": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -96,21 +87,6 @@
       "defect": "A positive due time is silently moved to zero.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"    SweepRequest::Due(at)\n}","replace":"    SweepRequest::Due(0)\n}"}],
       "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"sweep_request","category":"postcondition not satisfied"}]
-    },
-    "peer_page_leaks_the_witness": {
-      "defect": "A terminal reader receives the keeper witness meant for a relay.",
-      "mutate": [{"file":"verification/verus/data_call_step/laws.rs","find":"globals::sent_witness(witness, matches!(sends, PageWitness::Arrived))","replace":"globals::sent_witness(witness, true)"}],
-      "expect": [{"file":"verification/verus/data_call_step/laws.rs","function":"a_peer_page_cannot_substitute_a_witness","category":"assertion failed"}]
-    },
-    "peer_page_is_judged_as_local": {
-      "defect": "The relay tries to issue its own fresh witness on a peer page.",
-      "mutate": [{"file":"verification/verus/data_call_step/laws.rs","find":"page_witness(true, arrived.is_some(), routed)","replace":"page_witness(false, arrived.is_some(), routed)"}],
-      "expect": [{"file":"verification/verus/data_call_step/laws.rs","function":"a_peer_page_cannot_substitute_a_witness","category":"assertion failed"}]
-    },
-    "subscription_counts_only_deduplicated_keys": {
-      "defect": "The subscription compares the retained count with itself and accepts repeated keys.",
-      "mutate": [{"file":"verification/verus/data_call_step/laws.rs","find":"globals::keys_are_distinct(named, kept)","replace":"globals::keys_are_distinct(kept, kept)"}],
-      "expect": [{"file":"verification/verus/data_call_step/laws.rs","function":"subscription_checks_the_named_keys","category":"assertion failed"}]
     },
     "charge_queries_as_cursors": {
       "defect": "The caller reserves only the continuation rate for the expanded query.",
@@ -419,40 +395,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "function": "sweeps_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_page_is_given_on_without_a_witness": {
-      "defect": "A page that came from a peer without a keeper witness is given to its reader, and nothing bounds how old it is.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "find": "    if from_peer && !arrived { return PageWitness::Missing; }\n",
-          "replace": "    if from_peer && !arrived && routed { return PageWitness::Missing; }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "function": "page_witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_relay_takes_a_witness_of_its_own": {
-      "defect": "A hop puts a round of its own on a page that another node read, which makes the page look younger.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "find": "    if from_peer { PageWitness::Arrived } else { PageWitness::Fresh }",
-          "replace": "    PageWitness::Fresh"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "function": "page_witness",
           "category": "postcondition not satisfied"
         }
       ]

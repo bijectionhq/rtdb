@@ -167,7 +167,7 @@ The rows say what a call asks for beyond that, and what is marked.
 
 | Call | Who, beyond the door | What another caller learns |
 |---|---|---|
-| `Read`, `ReadFences`, `ReadGlobalGenerations`, `SubscribeGlobalChanges`, `Changes`, `LookupReactionLane`, `LookupReactionLayout` | A grant to read | Nothing |
+| `Read`, `ReadFences`, `Changes`, `LookupReactionLane`, `LookupReactionLayout` | A grant to read | Nothing |
 | `ReadIndex` | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
 | `PlaceCensus` | The right to footprints | Nothing |
 | `OwnerCounterPage` | A grant to read, with a scope without a row limit | Nothing |

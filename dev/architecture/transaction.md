@@ -983,18 +983,7 @@ A part whose condition lives elsewhere in the manifest can supply its false-arm 
 A staged SetGlobal belongs to a Home part and remains inert until Publish.
 The single-owner writer folds selected global edits with the selected row effects and the receipt in one transaction at the publication version.
 The ordinary SetGlobal authority check applies to the publisher: unrestricted Read and Write over every label.
-The `typed.named-global-changes` capability selects the Home subscription at every shard count.
-A subscriber names the keys and can resume after a complete version in the same incarnation.
-The writer sends generations in committed version order, using key order inside a commit.
-The first page of a new subscription establishes the applied cursor.
-Subsequent pages wake on Home's applied progress without per-append generation reads from the client.
-After placement, the live Home publication pairs its applied stream version with the generation register folded from plain and R114 decisions.
-A successor Home resumes from the exclusive cursor against its replayed log.
-The restore marker changes the cursor incarnation even when the last Home row batch precedes the restore cut.
-An expired floor or a changed incarnation requires reopening.
-The `typed.global-guard-ordinal` capability adds the failing common guard's zero-based ordinal to `GlobalChanged`.
-On the wire this is `AssertFailed` with that ordinal as its `guard_index`.
-Inline Submit orders ordinary guards before its global expectations.
+The wire carries no edit, guard or read of a global, so only a caller of the library reaches this register.
 Publish uses the assembled common guard order across manifest parts and then its terminal part.
 Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.

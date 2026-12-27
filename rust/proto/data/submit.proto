@@ -225,8 +225,8 @@ message ScopedUnique {
 }
 
 message Mutation {
-  reserved 4, 13, 19, 23, 27;
-  reserved "delete", "raise_generation_floor", "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
+  reserved 4, 13, 19, 20, 23, 27;
+  reserved "delete", "raise_generation_floor", "escrow_tenure", "set_global", "set_tenancy", "operator_seal_fence_range";
   oneof op {
     TableDef define = 1;
     DropTable drop_table = 2;
@@ -244,7 +244,6 @@ message Mutation {
     SealFenceRange seal_fence_range = 15;
     ConfirmFences confirm_fences = 16;
     LineageStamp lineage_stamp = 17;
-    SetGlobal set_global = 20;
     // Assert a guard at the ordered predecessor only if this arm is selected.
     // Requires typed.arm-observations. It does not choose or change the arm.
     Guard observe = 21;
@@ -383,7 +382,8 @@ message SubmitRequest {
     // The write may land in whichever incarnation decides it, so also after a restore that the caller does not know of.
     Empty any_incarnation = 39;
   }
-  repeated ExpectGlobal expect_global = 22;
+  reserved 22;
+  reserved "expect_global";
   reserved 23;
   reserved "external_tenure";
   reserved 24;
@@ -419,7 +419,7 @@ message SubmitRequest {
   // A retry sends the same value. Another value, or its absence where the original had one, is another request under the
   // same key. Absent, the request keeps commitments that a guess of a whole part can be tested against.
   optional bytes blinding = 37;
-  // How many conditions the request has: the entries of guards, fence_claims and expect_global together. A request that lost one of them
+  // How many conditions the request has: the entries of guards and fence_claims together. A request that lost one of them
   // would write without it, so one that holds another number is refused. Zero, or absent, says that there is none.
   uint64 conditions = 40;
   // Require independently verifiable keeper votes for a recorded decision, including on retry.

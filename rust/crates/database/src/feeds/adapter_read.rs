@@ -88,7 +88,6 @@ pub struct AdapterRows {
     pub scan: Option<ScanPage>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub work: Vec<QueryWork>,
-    pub global_generations: Option<rtdb_typed::submit::GlobalGenerationsAt>,
     /// Holds the read's memory admission through response projection.
     pub memory: Arc<ReadBudget>,
 }
@@ -741,7 +740,7 @@ async fn read_typed_at_mode_inner(
         order_time: head.order_time(cut),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
         register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
-        global_generations: None, read_bindings: Vec::new(), scan: None,
+        read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })
 }

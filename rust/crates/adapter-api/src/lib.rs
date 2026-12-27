@@ -47,9 +47,9 @@ pub mod data {
         }
 
         impl SubmitRequest {
-            /// The sender states this count after adding the last guard, fence claim or global expectation.
+            /// The sender states this count after adding the last guard or fence claim.
             pub fn held_conditions(&self) -> u64 {
-                crate::message_step::conditions(self.guards.len(), self.fence_claims.len(), self.expect_global.len())
+                crate::message_step::conditions(self.guards.len(), self.fence_claims.len())
             }
         }
 

@@ -141,28 +141,6 @@ impl super::DbHead {
         self.index.global_generations.0.get(key)?.since(through)
     }
 
-    /// The named-global projection through the applied version of this Home stream.
-    /// On placed Home a control frame, including a restore, may advance the stream without a row batch.
-    pub fn named_global_changes_through(
-        &self, keys: &std::collections::BTreeSet<Vec<u8>>, floor: Version,
-        after: Option<rtdb_typed::submit::global_changes::Cursor>, through: Version,
-    ) -> Result<rtdb_typed::submit::global_changes::Page> {
-        use rtdb_typed::{fence::FenceIncarnation, submit::global_changes::{Cursor, page}};
-        let head = Cursor {
-            position: through,
-            incarnation: FenceIncarnation {
-                database: rtdb_value::coord::DatabaseId(self.head().basis.database_id()),
-                marker: Version(self.incarnation_at(through.0)),
-            },
-        };
-        page(head, floor, after, keys, |key, after, through| {
-            self.index.global_generations.0.get(key).into_iter().flat_map(move |history| {
-                history.entries().iter().skip(history.reaching(after)).map(|(version, ())| *version)
-                    .take_while(move |version| *version <= through)
-            })
-        })
-    }
-
     pub fn definition_generation(&self, table: &TableRef, through: Version) -> Option<Version> {
         self.index.definitions.tables.get(table)?.iter().rev()
             .find(|defined| step::definition_reached(defined.basis.position(), through.0))
@@ -224,27 +202,15 @@ mod tests {
         let edit = SetGlobals(BTreeMap::from([(key.to_vec(), [7; 32])]));
         let first = parent.advance(at(1)).unwrap().with_set_globals(&edit).unwrap();
         let second = first.advance(at(2)).unwrap().with_set_globals(&edit).unwrap();
-        let keys = std::collections::BTreeSet::from([key.to_vec()]);
-        let from = parent.named_global_changes_through(&keys, Version(0), None, Version(0)).unwrap().cursor;
         let checkpoint = second.snapshots().unwrap();
         let loaded = DbHead::restore(&checkpoint, &base_inventory()).unwrap();
         assert_eq!(loaded.named_generation(key, Version(2)), Some(Version(2)));
-        let page = loaded.named_global_changes_through(&keys, Version(0), Some(from), Version(2)).unwrap();
-        assert_eq!(page.changes.iter().map(|change| change.generation).collect::<Vec<_>>(), [Version(1), Version(2)]);
-        assert_eq!(page.cursor.position, Version(2));
         let rewind = Restore {
             position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 3, through: 2, root: [4; 32],
             kept: None, scope_change: None, previous_marker: None,
         };
         let restored = loaded.restored(rewind).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
-        let refusal = restored.named_global_changes_through(&keys, Version(0), Some(page.cursor), Version(3)).unwrap_err();
-        assert_eq!(refusal.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::IncarnationChanged));
-        let start = restored.named_global_changes_through(&keys, Version(0), None, Version(3)).unwrap().cursor;
-        let from_cap = rtdb_typed::submit::global_changes::Cursor { position: Version(1), ..start };
-        let kept = restored.named_global_changes_through(&keys, Version(0), Some(from_cap), Version(3)).unwrap();
-        assert_eq!(kept.cursor, start);
-        assert!(kept.changes.is_empty());
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
             predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), frontier: Version(2), evidence: [5; 32],
         }, HeadLimits::default());
