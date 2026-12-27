@@ -38,8 +38,8 @@
       "mutate": [
         {
           "file": "rust/crates/embedded/src/replica/replica_step.rs",
-          "find": "    } else if reserved {\n        Admission::Reserved\n",
-          "replace": "    } else if reserved {\n        Admission::Open\n"
+          "find": "    Admission::Reserved\n",
+          "replace": "    Admission::Open\n"
         }
       ],
       "expect": [
