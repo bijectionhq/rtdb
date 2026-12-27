@@ -27167,6 +27167,7 @@ rust/crates/plan/src/side_index.rs	translate_order	shell	Maps substitute_named o
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.
 rust/crates/plan/src/statement.rs	returning	shell	Borrows the optional Returning payload from the three DML variants that carry one.
+rust/crates/trust/src/operator.rs	request_digest	shell	sorts JSON object keys with serde_json, serializes the request and hashes it under SigningDomain::OperatorRequest
 rust/crates/trust/src/principal/mod.rs	account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/trust/src/principal/mod.rs	account_capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/trust/src/principal/mod.rs	account_member	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
