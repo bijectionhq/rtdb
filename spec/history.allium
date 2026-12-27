@@ -1977,3 +1977,7 @@ invariant AlignedBirth {
 -- A selected change projects both ends under one scope.
 -- A newly visible row is an insert, a lost row is a removal and a hidden pair has no effect.
 -- A recovered scoped history cannot exceed its stated retention count or wrap its release sequence.
+-- The checkpoint of a maintained population binds its release cursor and the sorted strictly positive multiplicities.
+-- Reopening requires the owner's exact selected cursor.
+-- A signed-weight correction advances one release or fails without changing the prior population.
+-- An overflow, underflow, regression or scope change cannot install a partial correction.

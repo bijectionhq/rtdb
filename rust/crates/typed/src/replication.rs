@@ -2,6 +2,8 @@
 //! which committed effects may enter the scope. Hidden turns have no coordinate.
 //! A reset destroys the entire old suffix, including payloads before an erase.
 
+pub mod population;
+
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc};
 
