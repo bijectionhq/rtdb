@@ -96,7 +96,22 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
         .filter(|(at, later)| window::attributed(erase, **at, !own.units.is_empty(), own.units.is_subset(later.units)))
         .map(|(at, later)| (*at, later.evidence))
         .collect();
-    let window = own.evidence;
+    let payments = window_payments(own.evidence, &attributed);
+    let mut receipt = paid_receipt(erase, own.evidence, &payments)?;
+    receipt.work = settled_work(&receipt, positions)?;
+    Ok(receipt)
+}
+
+/// The first evidence of each kind in ledger order, retained until the window chooses how the member pays.
+struct Payment {
+    database: [u8; 16],
+    retired: bool,
+    claimed: Option<Discharge>,
+    disposed: Option<Discharge>,
+    staged: bool,
+}
+
+fn window_payments(window: &EraseEvidence, attributed: &[(u64, &EraseEvidence)]) -> Vec<Payment> {
     let retired = &window.rewrite_retired;
     let named: BTreeSet<[u8; 16]> = window.rewrite_claims.values().chain(window.rewrite_clear.values()).flatten()
         .filter(|database| !retired.contains(*database)).copied().collect();
@@ -106,31 +121,45 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
     });
     let staged = |database: &[u8; 16]| attributed.iter()
         .any(|(_, evidence)| evidence.rewrite_staged.values().any(|staged| staged.contains(database)));
-    let databases: Vec<([u8; 16], bool)> = retired.iter().map(|database| (*database, true))
-        .chain(named.iter().map(|database| (*database, false))).collect();
-    let members: Vec<Member> = databases.iter().map(|(database, retired)| Member {
-        retired: *retired, claimed: claimed(database).is_some(), disposed: disposed(database).is_some(), staged: staged(database),
+    retired.iter().map(|database| (*database, true))
+        .chain(named.iter().map(|database| (*database, false)))
+        .map(|(database, retired)| Payment {
+            database, retired, claimed: claimed(&database), disposed: disposed(&database), staged: staged(&database),
+        }).collect()
+}
+
+fn payment_ways(payments: &[Payment]) -> Result<Vec<Way>, Owed> {
+    let members: Vec<Member> = payments.iter().map(|payment| Member {
+        retired: payment.retired, claimed: payment.claimed.is_some(), disposed: payment.disposed.is_some(), staged: payment.staged,
     }).collect();
-    let ways = window::discharge(&members).map_err(|(index, debt)| {
-        let Some(&(database, _)) = databases.get(index) else { return Owed::Unread };
+    window::discharge(&members).map_err(|(index, debt)| {
+        let Some(payment) = payments.get(index) else { return Owed::Unread };
+        let database = payment.database;
         match debt {
             Debt::Disposal => Owed::Disposal { database },
             Debt::StagingHeld => Owed::StagingHeld { database },
             Debt::Rewrite => Owed::Rewrite { database },
         }
-    })?;
+    })
+}
 
+fn paid_receipt(erase: u64, window: &EraseEvidence, payments: &[Payment]) -> Result<FamilyReceipt, Owed> {
+    let ways = payment_ways(payments)?;
     let mut receipt = FamilyReceipt { positions: BTreeSet::from([erase]), ..FamilyReceipt::default() };
     // Every pass of the erase's own counts, claimed or not; a later pass counts once it discharged a database of the window.
     receipt.passes = window.swept_by_pass.keys().map(|pass| (erase, *pass)).collect();
-    for ((database, _), way) in databases.iter().zip(ways) {
-        let discharge = match way { Way::Claimed => claimed(database), Way::Disposed => disposed(database) }.ok_or(Owed::Unread)?;
+    for (payment, way) in payments.iter().zip(ways) {
+        let discharge = match way { Way::Claimed => payment.claimed, Way::Disposed => payment.disposed }.ok_or(Owed::Unread)?;
         receipt.positions.insert(discharge.at());
         if let Discharge::Rewritten { at, pass } | Discharge::Clear { at, pass } = discharge {
             receipt.passes.insert((at, pass));
         }
-        receipt.discharged.insert(*database, discharge);
+        receipt.discharged.insert(payment.database, discharge);
     }
+    Ok(receipt)
+}
+
+fn settled_work(receipt: &FamilyReceipt, positions: &BTreeMap<u64, Position<'_>>) -> Result<RewriteWork, Owed> {
     let mut keys: Vec<(u64, bool)> = Vec::with_capacity(receipt.positions.len());
     for at in &receipt.positions {
         keys.push((*at, positions.get(at).ok_or(Owed::Unread)?.evidence.recovery_settled()));
@@ -141,8 +170,7 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
         let evidence = positions.get(at).ok_or(Owed::Unread)?.evidence;
         if let Some(swept) = evidence.swept_by_pass.get(pass) { work = work.add(*swept); }
     }
-    receipt.work = work;
-    Ok(receipt)
+    Ok(work)
 }
 
 /// The discharge of `database` by a completed claim recorded at `at`: one whose pass recorded its work and found the database's

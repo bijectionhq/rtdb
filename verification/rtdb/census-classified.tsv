@@ -13069,7 +13069,11 @@ rust/crates/erasure/src/progress.rs	wrote	shell	thin erasure-progress wrapper de
 rust/crates/erasure/src/progress.rs	confirm_keyrings	shell	Confirms every followed receipt against the primary and folds each result through closing_step::with
 rust/crates/erasure/src/receipt.rs	at	shell	Projects the source position from each discharge variant without changing its coordinates
 rust/crates/erasure/src/receipt.rs	completed_claim	shell	Applies window::claim_ready to sweep and staging evidence for each pass, looking up rewrites before clear claims
-rust/crates/erasure/src/receipt.rs	settle	shell	Projects the ordered positions through window::attributed, assembles each database’s evidence for discharge and checks every contributing position with shredded before summing distinct passes
+rust/crates/erasure/src/receipt.rs	settle	shell	Collects positions under attributed and returns the paid receipt only after settled_work checks all contributing positions
+rust/crates/erasure/src/receipt.rs	settled_work	shell	Projects each contributing job into shredded before summing the work of the distinct contributing passes
+rust/crates/erasure/src/receipt.rs	paid_receipt	shell	Resolves each way against its recorded payment and collects distinct contributing positions and passes
+rust/crates/erasure/src/receipt.rs	payment_ways	shell	Supplies recorded evidence to discharge and maps its debt index back to the same database
+rust/crates/erasure/src/receipt.rs	window_payments	shell	Projects retired then standing databases into first claim and disposal records and collects staging observations in ledger order
 rust/crates/erasure/src/settlement.rs	answered	shell	purge_standing decides, and later of settlement_step.rs dates it; reads the lost regions and wraps the answer
 rust/crates/erasure/src/settlement.rs	archive_settled	shell	other_proposal of settlement_step.rs decides the refusal; prepares the receipt, arms and publishes it
 rust/crates/erasure/src/settlement.rs	audit_owed	shell	audit_owed of the evidence decides; open callees: evidence (erasure/src/progress.rs), audit_owed (erasure/src/progress.rs)
