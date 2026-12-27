@@ -321,6 +321,7 @@ impl NodeServing {
         self.databases.opener().store().keys().entropy().as_ref()
     }
 
+    pub(super) fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.monotonic.as_ref() }
     pub(super) fn next_deadline(&self) -> Option<Instant> { self.residency.holdings.lock().next_due() }
     pub(super) async fn rescheduled(&self) { self.residency.rescheduled.notified().await; }
 

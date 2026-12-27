@@ -176,6 +176,9 @@ impl Seats {
         &self, scope: &ServingScope, requested: u64, id: &[u8],
     ) -> Result<((u64, [u8; 32]), [Vec<(i64, u64)>; 2])> {
         let seat = self.physical_seat(scope).await?;
+        // Capture the held page and block count before raise_floor packs settled runs.
+        let older = self.capture_instants(&seat, id).await?;
+        let (_, before, slots, _) = self.simulated_physical(scope).await?;
         let raised = seat.writer().raise_floor(requested).await?;
         if raised.floor.position != requested {
             return Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_UNREAD,
@@ -183,8 +186,6 @@ impl Seats {
         }
         let maintenance = seat.maintenance();
         maintenance.retained_root(None).await?;
-        let older = self.capture_instants(&seat, id).await?;
-        let (_, before, slots, _) = self.simulated_physical(scope).await?;
         maintenance.compact_once(self.databases.jobs()).await?;
         let root = maintenance.retained_root(None).await?;
         let (_, after, retained, _) = self.simulated_physical(scope).await?;

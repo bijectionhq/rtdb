@@ -651,7 +651,7 @@ impl Agent {
 
     async fn run_unread_seats(&self, cancellation: CancellationToken) {
         let due = stream::unfold((), |()| async {
-            tokio::time::sleep(residency::UNREAD_SEATS_EVERY).await;
+            self.residency.monotonic().sleep(residency::UNREAD_SEATS_EVERY).await;
             Some(((), ()))
         });
         run_passes(due, stopped_by(&cancellation, &self.exit), || async move {
@@ -667,7 +667,7 @@ impl Agent {
                 let next = self.residency.next_deadline();
                 let due_at = async move {
                     match next {
-                        Some(at) => tokio::time::sleep_until(at).await,
+                        Some(at) => self.residency.monotonic().sleep_until(bijection_effects::Tick::from_std(at.into_std())).await,
                         None => std::future::pending().await,
                     }
                 };
