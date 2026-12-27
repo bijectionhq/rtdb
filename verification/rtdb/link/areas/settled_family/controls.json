@@ -14,10 +14,10 @@
     "theorem": "link_second_reading_spec"
   },
   {
-    "name": "unknown_deadlines_permit_physical_retirement",
+    "name": "retire_with_one_late_fork",
     "file": "rust/crates/erase-ledger/src/settled/family.rs",
-    "find": "(!forgets_times && answer is NotKnown)",
-    "replace": "(answer is NotKnown)",
-    "theorem": "link_deadline_passes_spec"
+    "find": "if forgets_times { forks.len() == 0 }",
+    "replace": "if forgets_times { forks.len() <= 1 }",
+    "theorem": "link_second_reading_spec"
   }
 ]

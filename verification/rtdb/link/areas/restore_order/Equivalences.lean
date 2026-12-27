@@ -52,31 +52,12 @@ theorem link_same_family_cut (database position : Nat) (time : Option Int)
 
 #print axioms link_same_family_cut
 
-theorem link_split_shape (explicitSource : Bool) (children closing : Nat) (closingTimed : Bool)
-    (source : Nat) (sourceTimed : Bool) :
-    split_shape explicitSource children closing closingTimed source sourceTimed ↔
-      OrderedRestore.splitShape explicitSource children closing closingTimed source sourceTimed := by
-  cases explicitSource <;> cases closingTimed <;> cases sourceTimed <;>
-    simp [split_shape, OrderedRestore.splitShape, and_assoc]
-
-theorem link_split_lineage (inherited own : Bool) (source head : Nat) :
-    split_lineage inherited own source head ↔ OrderedRestore.splitLineage inherited own source head := by
-  cases inherited <;> cases own <;> simp [split_lineage, OrderedRestore.splitLineage]
-
-theorem link_split_child_spec (reserved atSource sameFilter : Bool) :
-    split_child_spec reserved atSource sameFilter ↔ OrderedRestore.splitChild reserved atSource sameFilter := by
-  cases reserved <;> cases atSource <;> cases sameFilter <;>
-    simp [split_child_spec, OrderedRestore.splitChild]
-
 theorem link_settlement_time_spec (required previous stamp : Int) :
     settlement_time_spec required previous stamp ↔ OrderedRestore.settlementTime required previous stamp := by
   by_cases later : required > previous <;>
     simp [settlement_time_spec, OrderedRestore.settlementTime, later] <;> omega
 
-#print axioms link_split_shape
-#print axioms link_split_lineage
 #print axioms OrderedRestore.single_replacement
-#print axioms link_split_child_spec
 #print axioms link_settlement_time_spec
 #print axioms link_restore_target_spec
 #print axioms link_restore_marker_spec

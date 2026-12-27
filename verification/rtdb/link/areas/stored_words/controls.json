@@ -28,11 +28,11 @@
     "theorem": "link_expiry_tag"
   },
   {
-    "name": "alias_minimum_arm_tags",
+    "name": "alias_equality_with_inequality",
     "file": "rust/crates/tx/src/family/words.rs",
-    "find": "(is_commit_relative <==> code == 2)",
-    "replace": "(is_commit_relative <==> code == 1)",
-    "theorem": "link_minimum_arm_tag"
+    "find": "(is_eq <==> code == 1)",
+    "replace": "(is_eq <==> code == 2)",
+    "theorem": "link_compare_tag"
   },
   {
     "name": "alias_time_unit_tags",

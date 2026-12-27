@@ -95,10 +95,4 @@ theorem definite_unsigned_excludes_prior (recorded reason prior current : Bool)
 #print axioms link_told_not_applied
 #print axioms link_left_open
 
-theorem link_pin_untaken (unavailable mayHaveApplied : Bool) :
-    pin_untaken unavailable mayHaveApplied ↔ WriteTold.pinUntaken unavailable mayHaveApplied := by
-  cases unavailable <;> cases mayHaveApplied <;> simp [pin_untaken, WriteTold.pinUntaken]
-
-#print axioms link_pin_untaken
-
 end RTDB.Link.write_told

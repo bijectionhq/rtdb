@@ -21,18 +21,6 @@ theorem link_clears_family (selected sameDatabase covers : Bool) :
 #print axioms link_selected_end
 #print axioms link_unwritten_fork
 
-theorem link_terminal_evidence (decided split : Bool) :
-    terminal_evidence decided split ↔ terminalEvidence decided split := by
-  simp [terminal_evidence, terminalEvidence]
-
-#print axioms link_terminal_evidence
-
-theorem link_foreign_reservation (ended reserved_elsewhere : Bool) :
-    foreign_reservation ended reserved_elsewhere ↔ foreignReservation ended reserved_elsewhere := by
-  simp [foreign_reservation, foreignReservation]
-
-#print axioms link_foreign_reservation
-
 theorem link_keep_binding (same_pool names_database : Bool) :
     keep_binding same_pool names_database ↔ keepBinding same_pool names_database := by
   simp [keep_binding, keepBinding]

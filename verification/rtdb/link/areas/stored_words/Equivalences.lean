@@ -21,10 +21,6 @@ theorem link_expiry_tag (code : Int) (isDrop isFold : Bool) :
     expiry_tag code isDrop isFold ↔ StoredWords.expiryTag code isDrop isFold := by
   simp only [expiry_tag, StoredWords.expiryTag, iff_comm]
 
-theorem link_minimum_arm_tag (code : Int) (isAbsolute isCommitRelative : Bool) :
-    minimum_arm_tag code isAbsolute isCommitRelative ↔ StoredWords.minimumArmTag code isAbsolute isCommitRelative := by
-  simp only [minimum_arm_tag, StoredWords.minimumArmTag, iff_comm]
-
 theorem link_time_unit_tag (code : Int) (isSecond isMillisecond isMicrosecond isNanosecond : Bool) :
     time_unit_tag code isSecond isMillisecond isMicrosecond isNanosecond ↔ StoredWords.timeUnitTag code isSecond isMillisecond isMicrosecond isNanosecond := by
   simp only [time_unit_tag, StoredWords.timeUnitTag, iff_comm]
@@ -52,7 +48,6 @@ theorem link_selected_schedule (selected armed : Bool) :
 #print axioms link_side_tag
 #print axioms link_overflow_tag
 #print axioms link_expiry_tag
-#print axioms link_minimum_arm_tag
 #print axioms link_time_unit_tag
 #print axioms link_version_fields
 

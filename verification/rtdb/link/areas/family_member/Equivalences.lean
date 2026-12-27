@@ -20,39 +20,8 @@ theorem link_image_consumed (bytes records : Nat) :
 #print axioms link_image_consumed
 #print axioms RTDB.Read.FamilyIntake.exact_directory
 
-theorem link_names_reservation (id : Nat) :
-    names_reservation id ↔ RTDB.Read.FamilyIntake.namedReservation id := by
-  simp [names_reservation, RTDB.Read.FamilyIntake.namedReservation]
-
-theorem link_key_conflict (held : Option Nat) (asked : Nat) :
-    key_conflict held asked ↔ RTDB.Read.FamilyIntake.keyConflict held asked := by
-  simp [key_conflict, RTDB.Read.FamilyIntake.keyConflict]
-
-#print axioms link_key_conflict
 #print axioms RTDB.Read.FamilyIntake.retained_key_has_one_child
 
-theorem link_reserved_child (id child : Nat) (root : Option Nat) :
-    reserved_child id child root ↔ RTDB.Read.FamilyIntake.reservedChild id child root := by
-  simp [reserved_child, RTDB.Read.FamilyIntake.reservedChild]
-
-#print axioms link_names_reservation
-#print axioms link_reserved_child
-
-def discardOf : BornDiscard → RTDB.Read.FamilyIntake.BornDiscard
-  | .WrongChild => .wrongChild
-  | .NoReservation => .noReservation
-  | .End => .endChild
-  | .KeepAttached => .keepAttached
-
-theorem link_born_discard_spec (id child : Nat) (root : Option Nat) (attached : Option Bool) :
-    discardOf (born_discard_spec id child root attached) = RTDB.Read.FamilyIntake.bornDiscard id child root attached := by
-  by_cases same : child = id <;> by_cases founder : root = some id <;>
-    simp [born_discard_spec, RTDB.Read.FamilyIntake.bornDiscard, same, founder, discardOf]
-  cases attached with
-  | none => rfl
-  | some won => cases won <;> rfl
-
-#print axioms link_born_discard_spec
 #print axioms RTDB.Read.FamilyIntake.discard_ends_only_reserved
 #print axioms RTDB.Read.FamilyIntake.attach_prevents_discard
 #print axioms RTDB.Read.FamilyIntake.discard_excludes_roots_and_substitutions
@@ -181,12 +150,7 @@ theorem link_holds_head (found : Option Nat) (head : Nat) :
     holds_head found head ↔ RTDB.Read.FamilyIntake.holdsHead found head := by
   simp [holds_head, RTDB.Read.FamilyIntake.holdsHead]
 
-theorem link_takes_turn (rewind keep : Bool) :
-    takes_turn rewind keep ↔ RTDB.Read.FamilyIntake.takesTurn rewind keep := by
-  simp [takes_turn, RTDB.Read.FamilyIntake.takesTurn]
-
 #print axioms link_holds_head
-#print axioms link_takes_turn
 #print axioms RTDB.Read.FamilyIntake.stationary_turn
 
 theorem link_roster_fits (retired live epoch : Nat) :

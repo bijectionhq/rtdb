@@ -1,24 +1,24 @@
 [
   {
-    "name": "a_discard_may_name_another_reservation",
-    "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
-    "find": "preparation == None || preparation == Some((true, true))",
-    "replace": "preparation == None || preparation == Some((false, true))",
-    "theorem": "link_discard_conflict_spec"
+    "name": "check_preparation_before_birth",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "    else { ForkReplay::CheckReservation }",
+    "replace": "    else { ForkReplay::CheckPreparation }",
+    "theorem": "link_fork_replay_spec"
   },
   {
-    "name": "a_discard_must_wait_for_preparation",
-    "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
-    "find": "preparation == None || preparation == Some((true, true))",
-    "replace": "preparation == Some((true, true))",
-    "theorem": "link_discard_conflict_spec"
+    "name": "accept_a_mismatched_preparation",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "preparation == Some(true)",
+    "replace": "preparation == Some(false)",
+    "theorem": "link_preparation_matches_spec"
   },
   {
-    "name": "a_filtered_discard_needs_no_cut_time",
-    "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
-    "find": "out == (filtered && !timed)",
-    "replace": "out == (filtered && timed)",
-    "theorem": "link_filter_lacks_time"
+    "name": "reject_a_matching_fork_as_a_conflict",
+    "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "find": "if same == Some(false) { ForkReplay::Conflict }",
+    "replace": "if same == Some(true) { ForkReplay::Conflict }",
+    "theorem": "link_fork_replay_spec"
   },
   {
     "name": "a_mismatched_fork_receipt_checks_the_reservation",

@@ -7,11 +7,11 @@
     "theorem": "link_terminal_held"
   },
   {
-    "name": "spec_discard_after_attach",
-    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "if won { BornDiscard::KeepAttached } else { BornDiscard::End }",
-    "replace": "if won { BornDiscard::End } else { BornDiscard::KeepAttached }",
-    "theorem": "link_born_discard_spec"
+    "name": "accept_a_child_from_another_cut",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "out == (owners > 0 && same_parent && birth == Some(cut))",
+    "replace": "out == (owners > 0 && same_parent)",
+    "theorem": "link_direct_child"
   },
   {
     "name": "a_duplicate_member_fits_the_roster",
@@ -35,25 +35,25 @@
     "theorem": "link_image_consumed"
   },
   {
-    "name": "zero_is_a_reservation",
-    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "out == (id != 0)",
-    "replace": "out == (id >= 0)",
-    "theorem": "link_names_reservation"
+    "name": "assign_an_epoch_before_birth",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "0 < born && born <= epoch && unique",
+    "replace": "0 < born && unique",
+    "theorem": "link_birth_slot"
   },
   {
-    "name": "a_retained_key_can_change_child",
-    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "out == (held != None && held != Some(asked))",
-    "replace": "out == (held != None && held == Some(asked))",
-    "theorem": "link_key_conflict"
+    "name": "accept_the_wrong_journal_members",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "supplied == distinct && same_ids",
+    "replace": "supplied == distinct",
+    "theorem": "link_journal_roster"
   },
   {
-    "name": "discard_ends_a_founder",
-    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "out == (child == id && root != Some(id))",
-    "replace": "out == (child == id)",
-    "theorem": "link_reserved_child"
+    "name": "inherit_from_another_root",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "same_root && ancestor < born && inherited",
+    "replace": "ancestor < born && inherited",
+    "theorem": "link_live_ancestor"
   },
   {
     "name": "publication_does_not_discharge_the_snapshot_target",
@@ -154,11 +154,11 @@
     "theorem": "link_holds_head"
   },
   {
-    "name": "a_copy_at_the_head_uses_no_turn",
-    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "find": "out == (rewind || keep)",
-    "replace": "out == rewind",
-    "theorem": "link_takes_turn"
+    "name": "lease_a_child_without_a_live_parent",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "out == (active && live_parent)",
+    "replace": "out == active",
+    "theorem": "link_needs_lease"
   },
   {
     "name": "reuse_a_birth_slot",

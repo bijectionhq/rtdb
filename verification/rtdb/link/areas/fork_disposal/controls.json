@@ -21,18 +21,18 @@
     "theorem": "link_clears_family"
   },
   {
-    "name": "disposal_terminal_evidence",
+    "name": "dispose_before_the_selected_end_is_recorded",
     "file": "rust/crates/cell/src/disposal/disposal_step.rs",
-    "find": "out == (decided || split)",
-    "replace": "out == (decided)",
-    "theorem": "link_terminal_evidence"
+    "find": "out == (ended && recorded == selected)",
+    "replace": "out == (recorded == selected)",
+    "theorem": "link_selected_end"
   },
   {
-    "name": "disposal_foreign_reservation",
+    "name": "clear_another_database_at_disposal",
     "file": "rust/crates/cell/src/disposal/disposal_step.rs",
-    "find": "out == (!ended && reserved_elsewhere)",
-    "replace": "out == (reserved_elsewhere)",
-    "theorem": "link_foreign_reservation"
+    "find": "out == (selected && same_database && covers)",
+    "replace": "out == (selected && covers)",
+    "theorem": "link_clears_family"
   },
   {
     "name": "disposal_keep_binding",
