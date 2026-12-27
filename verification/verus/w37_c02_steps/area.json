@@ -1,7 +1,8 @@
 {
-  "summary": "Pure decisions for staged and cancelled uploads and journal windows.",
+  "summary": "Staged upload ownership, cancellation races and fenced read-back of a fork transfer.",
   "caller_sources": [
-    "rust/crates/blob/src/upload.rs"
+    "rust/crates/blob/src/upload.rs",
+    "rust/crates/blob/src/spaces.rs"
   ],
   "flags": [
     "--edition",
@@ -18,7 +19,11 @@
     "proof::upload_step::cancel_physically_settled": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::laws::an_unfenced_cancellation_settles_only_its_own_commit": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_fence_settles_every_upload": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::a_later_fence_keeps_the_settlement": "verification/verus/w37_c02_steps/laws.rs"
+    "proof::laws::a_later_fence_keeps_the_settlement": "verification/verus/w37_c02_steps/laws.rs",
+    "proof::upload_step::committed_first": "rust/crates/blob/src/upload/upload_step.rs",
+    "proof::upload_step::recheck_after_cancel": "rust/crates/blob/src/upload/upload_step.rs",
+    "proof::upload_step::attachment": "rust/crates/blob/src/upload/upload_step.rs",
+    "proof::upload_step::fenced_content": "rust/crates/blob/src/upload/upload_step.rs"
   },
   "controls": {
     "w37_c02_upload_settle_staged_upload": {
@@ -102,6 +107,74 @@
         {
           "file": "rust/crates/blob/src/upload/upload_step.rs",
           "function": "cancel_physically_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-committed-first": {
+      "defect": "Treats an early lookup miss as a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "matches!(completed, Ok(Some(_)))",
+          "replace": "matches!(completed, Ok(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "function": "committed_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-recheck-after-cancel": {
+      "defect": "Discards the concurrent lookup after release of an allocation without a transfer fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "Ok(answer) => answer.fences_transfer(),",
+          "replace": "Ok(answer) => answer.releases_allocation(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "function": "recheck_after_cancel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-attachment": {
+      "defect": "Authorizes read-back after release of an allocation without a transfer fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "if answer.fences_transfer() {",
+          "replace": "if answer.releases_allocation() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "function": "attachment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-fenced-content": {
+      "defect": "Credits an identical rival object to this upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "settle_cancelled_upload(true, content.is_some(), matches!(content, Some(true)), false)",
+          "replace": "settle_cancelled_upload(true, content.is_some(), matches!(content, Some(true)), true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "function": "fenced_content",
           "category": "postcondition not satisfied"
         }
       ]

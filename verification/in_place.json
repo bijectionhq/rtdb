@@ -7849,7 +7849,11 @@
         "rtdb_blob::upload::staged_upload_operation": "rust/crates/blob/src/upload.rs",
         "rtdb_blob::upload::upload_step::ForkCancellation::fences_transfer": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::ForkCancellation::releases_allocation": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::upload::upload_step::attachment": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::cancel_physically_settled": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::upload::upload_step::committed_first": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::upload::upload_step::fenced_content": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::upload::upload_step::recheck_after_cancel": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::settle_cancelled_upload": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
@@ -7903,6 +7907,20 @@
           "replace": "if accepted { true } else { false }",
           "defect": "Loses evidence of a prior deletion when a later version is missing."
         },
+        "blob-attachment": {
+          "function": "rtdb_blob::upload::upload_step::attachment",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "if answer.fences_transfer() {",
+          "replace": "if answer.releases_allocation() {",
+          "defect": "Authorizes read-back after release of an allocation without a transfer fence."
+        },
+        "blob-committed-first": {
+          "function": "rtdb_blob::upload::upload_step::committed_first",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "matches!(completed, Ok(Some(_)))",
+          "replace": "matches!(completed, Ok(_))",
+          "defect": "Treats an early lookup miss as a commit."
+        },
         "blob-deletion-order": {
           "function": "rtdb_blob::provider::versions::versions_w51_step::deletion_order",
           "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
@@ -7910,12 +7928,26 @@
           "replace": "if let Some(last) = current { order.insert(0, last); }",
           "defect": "Removes the current version before retiring older versions."
         },
+        "blob-fenced-content": {
+          "function": "rtdb_blob::upload::upload_step::fenced_content",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "settle_cancelled_upload(true, content.is_some(), matches!(content, Some(true)), false)",
+          "replace": "settle_cancelled_upload(true, content.is_some(), matches!(content, Some(true)), true)",
+          "defect": "Credits an identical rival object to this upload."
+        },
         "blob-fresh-cursor": {
           "function": "rtdb_blob::provider::versions::versions_w51_step::fresh_cursor",
           "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
           "find": "    if repeated { Err(()) } else { Ok(next) }\n",
           "replace": "    if !repeated { Err(()) } else { Ok(next) }\n",
           "defect": "Accepts a repeated cursor and rejects a fresh one."
+        },
+        "blob-recheck-after-cancel": {
+          "function": "rtdb_blob::upload::upload_step::recheck_after_cancel",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "Ok(answer) => answer.fences_transfer(),",
+          "replace": "Ok(answer) => answer.releases_allocation(),",
+          "defect": "Discards the concurrent lookup after release of an allocation without a transfer fence."
         },
         "false_coverage": {
           "function": "rtdb_blob::key::space::FamilySpace::covers",

@@ -3483,15 +3483,15 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "Ok(answer) => answer.fences_transfer(),", ("Ok(answer) => answer.releases_allocation(),",)
+            "if upload::recheck_after_cancel(&result)", ("if false",)
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "Either::Right((Ok(Some(_)), _))", ("Either::Right((Ok(_), _))",),
+            "if upload::committed_first(&result)", ("if result.is_ok()",),
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
-            "ByHead::Other => (true, false, false),", ("ByHead::Other => (true, true, false),",),
+            "ByHead::Other => Ok(Some(false)),", ("ByHead::Other => Ok(Some(true)),",),
         )
         self.check_rejected_replacements(
             shell, "an attempt holds at most 64 uploads at a time",

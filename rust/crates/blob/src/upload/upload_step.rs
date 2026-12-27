@@ -206,3 +206,74 @@ pub fn settle_cancelled_upload(
 pub fn cancel_physically_settled(settlement: CancelSettlement) -> bool {
     !matches!(settlement, CancelSettlement::Pending)
 }
+
+/// Only a positive reply for this exact upload can settle before cancellation answers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (*completed matches Ok(Some(_))),
+))]
+pub(crate) fn committed_first<T, E>(completed: &Result<Option<T>, E>) -> bool {
+    matches!(completed, Ok(Some(_)))
+}
+
+/// A concurrent miss can predate the final write that the fence excludes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (*cancelled == Ok(ForkCancellation::Fenced)),
+))]
+pub(crate) fn recheck_after_cancel<E>(cancelled: &Result<ForkCancellation, E>) -> bool {
+    match cancelled {
+        Ok(answer) => answer.fences_transfer(),
+        Err(_) => false,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Attachment {
+    Answer(CancelSettlement),
+    ReadBack,
+}
+
+/// An owned completion overrides a failed cancellation.
+/// Otherwise the first error is the cancellation error, and only a fenced miss authorizes read-back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (cancelled, completed) {
+        (_, Ok(Some(_))) => Ok(Attachment::Answer(CancelSettlement::Committed)),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+        (Ok(answer), Ok(None)) => if fences(answer) {
+            Ok(Attachment::ReadBack)
+        } else {
+            Ok(Attachment::Answer(CancelSettlement::Pending))
+        },
+    },
+))]
+pub(crate) fn attachment<T, E>(
+    cancelled: Result<ForkCancellation, E>, completed: Result<Option<T>, E>,
+) -> Result<Attachment, E> {
+    if committed_first(&completed) {
+        return Ok(Attachment::Answer(CancelSettlement::Committed));
+    }
+    let answer = match cancelled {
+        Ok(answer) => answer,
+        Err(error) => return Err(error),
+    };
+    if let Err(error) = completed { return Err(error); }
+    if answer.fences_transfer() {
+        Ok(Attachment::ReadBack)
+    } else {
+        Ok(Attachment::Answer(CancelSettlement::Pending))
+    }
+}
+
+/// A fenced miss with no owned completion can only report absence, rival content or a conflict.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match content {
+        Some(true) => CancelSettlement::ConvergedOther,
+        Some(false) => CancelSettlement::Conflict,
+        None => CancelSettlement::Abandoned,
+    },
+))]
+pub(crate) fn fenced_content(content: Option<bool>) -> CancelSettlement {
+    settle_cancelled_upload(true, content.is_some(), matches!(content, Some(true)), false)
+}

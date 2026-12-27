@@ -3397,8 +3397,10 @@ rust/crates/blob/src/io_region.rs	run_admitted	shell	runs the work and has the l
 rust/crates/blob/src/io_region.rs	run_admitted_unclassified	shell	offloads work and retains admission through result delivery
 rust/crates/blob/src/io_region.rs	run_async	shell	delegates asynchronous work with zero byte charge
 rust/crates/blob/src/io_region.rs	run_async_admitted	shell	runs the work and has the lease, if there is one, classify its result
+rust/crates/blob/src/io_region.rs	run_async_admitted_unclassified	shell	Keeps the admission on the spawned task through the final send and maps join or channel failure to Task.
 rust/crates/blob/src/io_region.rs	run_async_sized	shell	admits the work through admit_scheduled and runs it
 rust/crates/blob/src/io_region.rs	run_sized	shell	admits the work through admit_scheduled and runs it
+rust/crates/blob/src/io_region.rs	run_until_cancelled	shell	Uses unrestricted and sole_signal for zero or one signal, checks already cancelled tokens and races the remaining signals against work.
 rust/crates/blob/src/io_region.rs	wait	shell	waits for the tasks of the region
 rust/crates/blob/src/io_region.rs	with_class	shell	joins the class using the existing ordering
 rust/crates/blob/src/io_region.rs	with_held_view	shell	nests distinct views
@@ -3605,6 +3607,7 @@ rust/crates/blob/src/spaces.rs	create	shell	one conditional create of the qualif
 rust/crates/blob/src/spaces.rs	delete_tagged	shell	one conditional delete of the qualified key
 rust/crates/blob/src/spaces.rs	erase	shell	one erase of the key in its space; open callees: space_key (blob/src/key.rs), erase (blob/src/memory.rs)
 rust/crates/blob/src/spaces.rs	faulty	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
+rust/crates/blob/src/spaces.rs	fenced_evidence	shell	Reads the fenced key and delegates size, digest and tag checks to by_head, holds and stable_read.
 rust/crates/blob/src/spaces.rs	fill	shell	one conditional replace of the qualified key
 rust/crates/blob/src/spaces.rs	from_probed	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	get_if_changed	shell	one conditional read of the qualified key; open callees: get_if_changed (blob/src/store.rs)
@@ -3628,9 +3631,11 @@ rust/crates/blob/src/spaces.rs	read	shell	thin mounted blob-space wrapper delega
 rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
 rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
 rust/crates/blob/src/spaces.rs	resume	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
+rust/crates/blob/src/spaces.rs	settle_attached	shell	Races cancellation with the ownership lookup, follows committed_first and recheck_after_cancel, then performs only the read-back authorized by attachment.
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
 rust/crates/blob/src/spaces.rs	transfer_fork	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	unqualify_listed	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
+rust/crates/blob/src/spaces.rs	within	shell	Polls work before the deadline in the biased select and returns the winning answer.
 rust/crates/blob/src/store.rs	abort	shell	the shared store passes the call on to the store it holds
 rust/crates/blob/src/store.rs	allocate_fork	shell	the default refuses as unsupported; the shared store passes the call on to the store it holds
 rust/crates/blob/src/store.rs	cancel_fork	shell	the default refuses as unsupported; the shared store passes the call on to the store it holds

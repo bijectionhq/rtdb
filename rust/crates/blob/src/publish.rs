@@ -2,6 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publish_step;
 use publish_step as step;
+pub(crate) use publish_step::stable_read;
 
 use crate::Tag;
 use std::time::Duration;

@@ -7,6 +7,8 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod upload_step;
 
+pub(crate) use upload_step::{Attachment, attachment, committed_first, fenced_content, recheck_after_cancel};
+
 pub use upload_step::{
     CancelSettlement, ForkCancellation, StagedUploadSettlement, cancel_physically_settled, settle_cancelled_upload,
     settle_staged_upload,
@@ -52,6 +54,26 @@ pub fn staged_upload_operation(settlement: StagedUploadSettlement) -> TaggedSett
 mod tests {
     use super::*;
     use logkeeper_primitives::{settle_immutable, settle_tagged_mutation};
+
+    #[test]
+    fn only_owned_completion_overrides_cancellation_failure() {
+        let cancelled = Err("cancel");
+        let failed = Err::<Option<()>, _>("lookup");
+        assert!(!committed_first(&failed));
+        assert!(!recheck_after_cancel(&cancelled));
+        assert_eq!(attachment(cancelled, failed), Err("cancel"));
+        assert_eq!(attachment(cancelled, Ok(None::<()>)), Err("cancel"));
+        assert_eq!(attachment(cancelled, Ok(Some(()))), Ok(Attachment::Answer(CancelSettlement::Committed)));
+        for answer in [ForkCancellation::Unconfirmed, ForkCancellation::AllocationReleased, ForkCancellation::Fenced] {
+            let fenced = answer == ForkCancellation::Fenced;
+            assert_eq!(recheck_after_cancel(&Ok::<_, &str>(answer)), fenced);
+            assert_eq!(attachment(Ok(answer), failed), Err("lookup"));
+            assert_eq!(
+                attachment(Ok::<_, &str>(answer), Ok(None::<()>)),
+                Ok(if fenced { Attachment::ReadBack } else { Attachment::Answer(CancelSettlement::Pending) }),
+            );
+        }
+    }
 
     #[test]
     fn upload_observations_preserve_both_content_and_operation_identity() {

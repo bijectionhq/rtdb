@@ -322,75 +322,56 @@ impl ForkSpace<'_> {
     pub async fn settle_attached(
         &self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken, digest: [u8; 32], length: u64,
     ) -> Result<crate::upload::CancelSettlement> {
-        use crate::object::sha256;
-        let expected = ExpectedObject { sha256: digest, length: Some(length) };
-        // A stalled cancel must not hide an owned completion for the whole visit.
-        // Only positive ownership can stand alone. Re-read after a fence because
-        // an earlier miss may have raced the final commit.
+        use crate::upload::{self, Attachment, CancelSettlement};
         use futures::future::{Either, select};
+
+        let expected = ExpectedObject { sha256: digest, length: Some(length) };
         let lookup = || self.completed_fork(key, id, token, expected);
         let (cancelled, concurrent) = {
             let cancel = std::pin::pin!(self.cancel_fork(key, id, token));
             let completion = std::pin::pin!(lookup());
             match select(cancel, completion).await {
-                Either::Left((Ok(ForkCancellation::Fenced), _)) =>
-                    (Ok(ForkCancellation::Fenced), None),
-                Either::Left((result, pending)) => (result, Some(pending.await)),
-                Either::Right((Ok(Some(_)), _)) =>
-                    return Ok(crate::upload::CancelSettlement::Committed),
-                Either::Right((Ok(None) | Err(_), pending)) => (pending.await, None),
+                Either::Left((result, pending)) => {
+                    let seen = if upload::recheck_after_cancel(&result) { None } else { Some(pending.await) };
+                    (result, seen)
+                }
+                Either::Right((result, pending)) => {
+                    if upload::committed_first(&result) { return Ok(CancelSettlement::Committed); }
+                    (pending.await, None)
+                }
             }
         };
         let completed = match concurrent {
             Some(result) => result,
             None => lookup().await,
         };
-        let provider_fenced = match cancelled {
-            Ok(answer) => answer.fences_transfer(),
-            Err(error) => {
-                return match completed {
-                    Ok(Some(_)) => Ok(crate::upload::CancelSettlement::Committed),
-                    Ok(None) | Err(_) => Err(error),
-                };
-            }
+        match upload::attachment(cancelled, completed)? {
+            Attachment::Answer(answer) => Ok(answer),
+            Attachment::ReadBack => self.fenced_evidence(key, digest, length).await.map(upload::fenced_content),
+        }
+    }
+
+    async fn fenced_evidence(&self, key: &ObjectKey, digest: [u8; 32], length: u64) -> Result<Option<bool>> {
+        use crate::object::sha256;
+
+        let ctx = ReadContext::foreground();
+        let meta = match self.head(key, &ctx).await {
+            Ok(meta) => meta,
+            Err(Error::MissingObject(_)) => return Ok(None),
+            Err(error) => return Err(error),
         };
-        let (observed_present, content_matches, operation_matches) =
-            if completed?.is_some() {
-                (true, true, true)
-            } else if !provider_fenced {
-                // Provider cancellation is Unconfirmed and this exact fork upload is not confirmed
-                // committed: any non-owned observation stays Pending so an unfenced upload can
-                // never be dismissed while a late write could resurrect an erased key.
-                (false, false, false)
-            } else {
-                let ctx = ReadContext::foreground();
-                match self.head(key, &ctx).await {
-                    Ok(meta) => match by_head(&digest, Some(length), meta.sha256.as_ref(), meta.size) {
-                        ByHead::Same => (true, true, false),
-                        ByHead::Other => (true, false, false),
-                        ByHead::Unsaid => match self.get_tagged(key, &ctx).await? {
-                            Some((bytes, tag)) if tag == meta.tag => {
-                                (true, holds(&digest, Some(length), &sha256(&bytes), bytes.len() as u64), false)
-                            }
-                            Some(_) => {
-                                return Err(Error::Remote {
-                                    key: key.to_string(),
-                                    message: "Object tag changed during fork settlement read-back".into(),
-                                });
-                            }
-                            None => (false, false, false),
-                        },
-                    },
-                    Err(Error::MissingObject(_)) => (false, false, false),
-                    Err(error) => return Err(error),
-                }
-            };
-        Ok(crate::upload::settle_cancelled_upload(
-            provider_fenced,
-            observed_present,
-            content_matches,
-            operation_matches,
-        ))
+        match by_head(&digest, Some(length), meta.sha256.as_ref(), meta.size) {
+            ByHead::Same => Ok(Some(true)),
+            ByHead::Other => Ok(Some(false)),
+            ByHead::Unsaid => {
+                let Some((bytes, tag)) = self.get_tagged(key, &ctx).await? else { return Ok(None); };
+                let bytes = crate::publish::stable_read(tag == meta.tag, bytes).ok_or_else(|| Error::Remote {
+                    key: key.to_string(),
+                    message: "Object tag changed during fork settlement read-back".into(),
+                })?;
+                Ok(Some(holds(&digest, Some(length), &sha256(&bytes), bytes.len() as u64)))
+            }
+        }
     }
 
     fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {
@@ -904,6 +885,28 @@ impl OpenedProvider {
 mod tests {
     use super::*;
     use crate::{memory::MemoryBlobStore, object::sha256};
+
+    #[tokio::test]
+    async fn attached_settlement_distinguishes_ownership_from_fenced_read_back() {
+        use crate::upload::CancelSettlement;
+
+        let store = MemoryBlobStore::without_native_sha256("fork-settlement");
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let forks = opened.units.fork_uploads();
+        let key = ObjectKey::new("object").unwrap();
+        let id = ForkUploadId(uuid::Uuid::from_u128(1));
+        let bytes = Bytes::from_static(b"content");
+        let digest = sha256(&bytes);
+        let length = bytes.len() as u64;
+        let absent = forks.allocate_fork(&key, id, length).await.unwrap();
+        assert_eq!(forks.settle_attached(&key, id, &absent, digest, length).await.unwrap(), CancelSettlement::Abandoned);
+
+        let owned = forks.allocate_fork(&key, id, length).await.unwrap();
+        forks.transfer_fork(&key, id, &owned, StagePayload(bytes), digest, length).await.unwrap();
+        assert_eq!(forks.settle_attached(&key, id, &owned, digest, length).await.unwrap(), CancelSettlement::Committed);
+        assert_eq!(forks.settle_attached(&key, id, &absent, digest, length).await.unwrap(), CancelSettlement::ConvergedOther);
+        assert_eq!(forks.settle_attached(&key, id, &absent, sha256(b"another"), length).await.unwrap(), CancelSettlement::Conflict);
+    }
 
     #[tokio::test]
     async fn a_register_deadline_keeps_a_ready_reply_and_ends_a_pending_call() {
