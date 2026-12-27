@@ -12,7 +12,9 @@
     "--verify-module",
     "list_node",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "node"
   ],
   "required_functions": {
     "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
@@ -24,7 +26,13 @@
     "proof::flat_key::FlatKey::equal": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::flat_key::FlatKey::order_key": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::laws::a_flat_key_answers_as_its_order_key": "verification/verus/flat_key/laws.rs",
-    "proof::laws::the_short_way_is_the_long_way": "verification/verus/flat_key/laws.rs"
+    "proof::laws::the_short_way_is_the_long_way": "verification/verus/flat_key/laws.rs",
+    "proof::node::KeyNode::count": "rust/crates/value/src/order/node.rs",
+    "proof::node::KeyNode::member": "rust/crates/value/src/order/node.rs",
+    "proof::node::decide": "rust/crates/value/src/order/node.rs",
+    "proof::node::equal": "rust/crates/value/src/order/node.rs",
+    "proof::node::same_bytes": "rust/crates/value/src/order/node.rs",
+    "proof::node::kinds": "rust/crates/value/src/order/node.rs"
   },
   "controls": {
     "decoded_child_defect": {
@@ -244,6 +252,108 @@
         {
           "file": "verification/verus/flat_key/laws.rs",
           "function": "the_short_way_is_the_long_way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_node_count": {
+      "defect": "Hides the second member of a map entry or struct field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "Self::Entry(_) | Self::Field(_) => 2,",
+          "replace": "Self::Entry(_) | Self::Field(_) => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_node_member": {
+      "defect": "Reads the map key again in place of its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "Self::Key(if at == 0 { &entry.0 } else { &entry.1 })",
+          "replace": "Self::Key(&entry.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "function": "member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_node_decide": {
+      "defect": "Reverses the residual comparison of two key heads.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "_ => Some(rest(a, b)),",
+          "replace": "_ => Some(rest(b, a)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_node_equal": {
+      "defect": "Reverses the supplied comparison before evaluating equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "_ => Some(truth::compared(Relation::Eq, Some(place(a, b)))),",
+          "replace": "_ => Some(truth::compared(Relation::Eq, Some(place(b, a)))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "function": "equal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_node_same_bytes": {
+      "defect": "Compares a nonempty name with itself instead of the other name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "matches!(bytes(left, right), Order::Equal)",
+          "replace": "{ let _ = right; matches!(bytes(left, left), Order::Equal) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_node_kinds": {
+      "defect": "Compares map entries in encounter order instead of allowing permutations.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "(OrderKey::Map(_), OrderKey::Map(_)) => Kinds::InAnyOrder,",
+          "replace": "(OrderKey::Map(_), OrderKey::Map(_)) => Kinds::InOrder,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/node.rs",
+          "function": "kinds",
           "category": "postcondition not satisfied"
         }
       ]
