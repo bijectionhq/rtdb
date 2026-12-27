@@ -948,6 +948,25 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erase-shards", law, original, (replacement,))
 
+    def test_fork_retention_precedes_the_live_link_and_preserves_its_predecessor(self):
+        for law, original, replacement in (
+            ("custody precedes both live indexes",
+             "fork_retention::admit(store, parent, child, born.source_through).await?;", ""),
+            ("the disposal hold registers before unlink",
+             "fork_retention::register(store, parent, child).await?;", ""),
+            ("the writer and worker use the validated inventory",
+             "fork_retention::scope(store, database).await", "Ok(Vec::new())"),
+            ("rollover freezes the prior page before replacing the head",
+             "block(parent, self.ordinal)?.write(store, bytes.clone()).await?;", ""),
+            ("rollover freezes the prior page before replacing the head",
+             "previous: sha256(&bytes), children: Vec::new()", "previous: [0; 32], children: Vec::new()"),
+        ):
+            self.check_rejected_replacements("erase-shards", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "erase-retirement", "a new link checks the recorded birth before admitting its inherited cut",
+            "may_link(born.database == parent, recorded.joins(born))", ("may_link(born.database == parent, true)",),
+        )
+
     def test_collection_refuses_a_stored_owner_reference(self):
         shell = "reclaim-wiring"
         for law, original, replacement in (

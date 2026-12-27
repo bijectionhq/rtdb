@@ -131,10 +131,10 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
-        "a filtered birth is recorded before the permanent register lists it": "pub async fn acquire_filtered_copy\\([^{]*\\{\\s*if child == parent \\{ return Err\\(parent_conflict\\(\\)\\); \\}\\s*require_birth_open\\(store, child, Some\\(parent\\)\\)\\.await\\?;\\s*super::birth_records::write_birth\\(store, child, parent\\)\\.await\\?;\\s*custody::admit\\(store, parent, child, version\\)\\.await"
+        "a new link checks the recorded birth before admitting its inherited cut": "(?s)fn joins\\(&self, born: Parent\\) -> bool \\{ self\\.membership\\(\\)\\.bears\\(\\) && self\\.born_of == Some\\(born\\) \\}.*?async fn start_child_link\\([^{]*\\{\\s*let change = ChildChange::Link\\(born\\);\\s*let present = contains\\(store, &child_entry\\(parent, CHILDREN, child\\)\\?\\)\\.await\\?;\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*if !lineage_w29_step::may_link\\(born\\.database == parent, recorded\\.joins\\(born\\)\\) \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*let started = if present \\{ None \\} else \\{.*?fork_retention::admit\\(store, parent, child, born\\.source_through\\)\\.await\\?;\\s*Some\\(started\\)"
       }
     },
     {
