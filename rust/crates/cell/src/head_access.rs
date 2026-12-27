@@ -45,6 +45,8 @@ mod head_access_step;
 mod head_access_w34_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_step;
+mod deadline_reader;
+pub use deadline_reader::DeadlineReader;
 mod row_deadlines;
 mod fired_databases;
 pub use fired_databases::FiredDatabasePage;

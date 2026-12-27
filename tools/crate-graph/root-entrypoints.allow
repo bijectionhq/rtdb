@@ -149,7 +149,6 @@ rtdb-host	rust/crates/host/src/config/domain.rs	struct DomainSettings	Parses or 
 rtdb-host	rust/crates/host/src/config/domain.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/domain.rs	struct EraseRetirementSettings	Supplies the policy authorizing retirement of erased unit keys.
 rtdb-host	rust/crates/host/src/config/hosted.rs	const HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	enum ModuleSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn configured_access	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn default_compaction_threads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_duration	Parses or carries typed host startup configuration.

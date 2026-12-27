@@ -1,7 +1,7 @@
 use rtdb_history::row_deadline::{FiredKey, RowAddress, RowRange};
 use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, ArmedDueGate, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, StandingDeadlines};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, ListedDeadline, Pool, StandingDeadlines};
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::changes::FeedEnd;
@@ -189,41 +189,6 @@ pub(super) fn admit_deadline_disclosure(capability: &AdmittedCapability) -> Repl
         .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }))
 }
 
-/// Lists a due only where the capability reads the feed of its database, which covers every table and purpose there.
-struct CapabilityGate<'a> {
-    access: &'a HeadAccess,
-    capability: &'a AdmittedCapability,
-    member: Option<rtdb_domain::tenant::TenantMember<'a>>,
-    now: logkeeper_effects::WallTime,
-    readable: std::collections::BTreeMap<Db, bool>,
-}
-
-impl CapabilityGate<'_> {
-    async fn reads(&mut self, db: Db) -> rtdb_value::error::Result<bool> {
-        if let Some(&known) = self.readable.get(&db) { return Ok(known); }
-        let birth_key = self.access.admitted_birth_feed_key(db.0, self.member).await?;
-        let reads = match &birth_key {
-            Some((_, birth_key)) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
-            None => false,
-        };
-        self.readable.insert(db, reads);
-        Ok(reads)
-    }
-}
-
-#[async_trait::async_trait]
-impl FiredDueGate for CapabilityGate<'_> {
-    // Read authority for the due's table is the same feed right as for an exact selection.
-    async fn admits(&mut self, due: &FiredDue) -> rtdb_value::error::Result<bool> { self.reads(due.db).await }
-
-    async fn admits_database(&mut self, db: Db) -> rtdb_value::error::Result<bool> { self.reads(db).await }
-}
-
-#[async_trait::async_trait]
-impl ArmedDueGate for CapabilityGate<'_> {
-    async fn admits(&mut self, db: Db) -> rtdb_value::error::Result<bool> { self.reads(db).await }
-}
-
 impl BoundHeads {
     fn admit_deadline_discovery(&self, pool: &Pool) -> Reply<(&pool_watch::PoolWatch, &AdmittedCapability)> {
         let watch = self.feed_watch()?;
@@ -260,10 +225,7 @@ impl BoundHeads {
         let selected = |_: Db, timer: &EventTimer| {
             due_step::timer_selected(timer.table == request.table, request.purpose.as_ref().map(|purpose| &timer.role == purpose))
         };
-        let admits = CapabilityGate {
-            access: &self.heads.access, capability, member: self.principal.tenant_member(), now: watch.wall.now(),
-            readable: std::collections::BTreeMap::new(),
-        };
+        let admits = self.heads.access.deadline_reader(capability, self.principal.tenant_member(), watch.wall.now());
         let page = self.heads.access
             .armed_row_deadlines(request.pool.as_str(), request.window, resume.as_ref(), request.limit, admits, selected)
             .await.map_err(|error| refusal(&error))?;
@@ -305,10 +267,7 @@ impl BoundHeads {
         let now = watch.wall.now();
         let binding = fired_binding(&request, self.heads.access.cell());
         let after = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
-        let admits = CapabilityGate {
-            access: &self.heads.access, capability, member: self.principal.tenant_member(), now,
-            readable: std::collections::BTreeMap::new(),
-        };
+        let admits = self.heads.access.deadline_reader(capability, self.principal.tenant_member(), now);
         let DecodedFiredSelection::Rows { table, purpose, row_key_prefix } = &request.selection else {
             let resume = after.map(|name| FiredDatabasePosition::from_name(&name).ok_or_else(invalid_cursor)).transpose()?;
             let FiredDatabasePage { dues, unjudged, unnamed, resume } = self.heads.access

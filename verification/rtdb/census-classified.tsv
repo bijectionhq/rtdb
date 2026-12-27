@@ -1387,8 +1387,6 @@ rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	wire_route	shell	p
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	wire_unread	shell	Names the reason of an unread route on the wire.
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	admit_deadline_disclosure	shell	requires an unrestricted reader
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	admit_deadline_discovery	shell	checks reach, capability and disclosure in their order
-rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	admits	shell	reads decides; open callees: reads (this file)
-rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	admits_database	shell	asks reads of the database
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	armed_binding	shell	digests the cell, pool, window and selection of a request
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	clear_deadlines	shell	passes the listed deadlines to the one judgement
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	deadline_release	shell	collects the birth key of each database and releases the directory
@@ -1409,7 +1407,6 @@ rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	pending_capture
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	read_armed_deadlines	shell	lists, judges and carries one page of armed deadlines, and asks timer_selected and due_micros
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	read_fired_deadlines	shell	lists, judges and carries one page of fired deadlines
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	read_pending_row_dues	shell	Authenticates the selected cursor or watermark through resumes, projects deadline_progress and cut_opens, then confirms the captured reader before delivery
-rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	reads	shell	asks for the feed right once per database
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	reopen_pending_dues	shell	words the refusal of an expired token
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	selection_binding	shell	digests the pool, database and scope of a request
 rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	wire_row_due	shell	signs the statement of a due and carries it
@@ -5599,6 +5596,10 @@ rust/crates/cell/src/head_access.rs	version_line	shell	thin orchestration/IO she
 rust/crates/cell/src/head_access.rs	writer_continuation	shell	reads the serving writer through served and asks the decision continuation about it; open callees: served (this file), writer_admission (cell-records/src/standing/mod.rs), retired_through (cell-records/src/standing/mod.rs)
 rust/crates/cell/src/head_access/audience.rs	admits	shell	hands the reader to admits of the step, which decides; open callees: reader (this file)
 rust/crates/cell/src/head_access/audience.rs	reader	shell	names each kind of reader and asks the audience of the database for a member alone
+rust/crates/cell/src/head_access/deadline_reader.rs	admits	shell	reads decides; open callees: reads (this file)
+rust/crates/cell/src/head_access/deadline_reader.rs	admits_database	shell	asks reads of the database
+rust/crates/cell/src/head_access/deadline_reader.rs	deadline_reader	shell	starts the gate of one listing with no judged database
+rust/crates/cell/src/head_access/deadline_reader.rs	reads	shell	asks for the feed right once per database
 rust/crates/cell/src/head_access/ended.rs	answer	shell	maps the statement that state_end decided to its answer
 rust/crates/cell/src/head_access/ended.rs	asked_end	shell	gathers the records of the database and of the caller; ended_step::is_admitted decides; open callees: read_through (this file)
 rust/crates/cell/src/head_access/ended.rs	continued_end	shell	maps the cause of an End to the end it states; end_of and ended_step::names_heir decide

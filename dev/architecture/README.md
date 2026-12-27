@@ -571,7 +571,7 @@ Route SQL and native transactions through session, typed data and native feed an
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
 `rtdb-adapter-api` uses the passive certificate verifier of `rtdb-recovery-proof` for Cell recovery evidence, so a client links no key custody and no storage.
 `rtdb-adapter-server` uses adapter messages, auth capability bounds, trust, cell and database contracts, standing placement, log evidence, and the transaction contract.
-It asks `rtdb-cell` for the members and the envelope of a pool and takes the change-feed name of a place from the serving head, so it links no key derivation, membership view or due queue.
+It asks `rtdb-cell` for the members, the envelope and the change feed of a pool and for the databases whose deadlines a capability may list, and takes the change-feed name of a place from the serving head, so it links no key derivation, membership view or due queue.
 The adapter server uses catalog, storage, lifecycle and writer implementations in tests.
 The servers use auth for admission and the relevant session, database serving or cell ports for requests.
 Flight SQL reports the server version from `rtdb-lang`.
