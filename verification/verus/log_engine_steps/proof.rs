@@ -12,6 +12,12 @@ pub mod head_step;
 #[path = "../../../rust/crates/log/src/seat_step.rs"]
 pub mod seat_step;
 
+#[path = "../../../rust/crates/log/src/database_scope/boundary_step.rs"]
+pub mod boundary_step;
+
+#[path = "../../../rust/crates/log/src/recovery_history/window_step.rs"]
+pub mod window_step;
+
 mod laws;
 
 fn main() {}
