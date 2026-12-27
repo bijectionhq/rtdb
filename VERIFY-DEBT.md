@@ -897,6 +897,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(graph): retain the log quarantine after deadline removal (unverified) — Run `python3 tools/crate-graph/tools/test_ideal.py` during qualification and check the graph with fully resolved metadata after the Logkeeper repin.
+
 - fix(graph): align serving refusals and retire obsolete signing and vocabulary entries (unverified) — Run `cargo test --locked -p rtdb-database analytical_role_tests`, `cargo test --locked -p rtdb-adapter-feeds read_capture` and `cargo test --locked -p rtdb-host --test session_serving`.
 
 - feat(contracts): cover pool tasks, roles and class defaults in topology (unverified)

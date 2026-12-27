@@ -111,8 +111,7 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity-aws', 'rtdb-s3', 'normal'))
         self.assertTrue(ideal.permits('rtdb-s3', 'rtdb-identity', 'normal'))
-        for source in ('delivery', 'trust'):
-            self.assertFalse(ideal.permits(f'rtdb-{source}', 'rtdb-net', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-trust', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-query', 'normal'))
         for consumer in ('database', 'session', 'cell', 'adapter-services', 'flight-sql', 'native-api'):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', feeds, 'normal'))
@@ -126,8 +125,7 @@ class Architecture(unittest.TestCase):
             'seal-history': {'cell-registers'},
             'cell-bridge': {'cell-registers'},
             'cell-membership': {'cell-registers'},
-            'cell-due': {'cell-records', 'cell-registers', 'cell-membership'},
-            'cell': {'cell-records', 'cell-registers', 'seal-history', 'cell-bridge', 'cell-membership', 'cell-due'},
+            'cell': {'cell-records', 'cell-registers', 'seal-history', 'cell-bridge', 'cell-membership'},
         }
         for owner, leaves in contracts.items():
             for leaf in contracts.keys() - {owner}:

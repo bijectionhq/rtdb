@@ -12,7 +12,6 @@
   "zeroize": ["auth", "crypto", "dr-export", "dr-recovery", "embedded", "flight-sql", "grpc", "identity", "keys", "local-log", "pgwire", "read-token", "record-payload", "seal", "token-issuer", "unit-store"]
  },
  "L-shape": {
-  "anyhow": "*",
   "async-stream": ["adapter-services", "flight-sql", "native-api", "query"],
   "async-trait": "*",
   "proc-macro2": ["codec-derive"],
