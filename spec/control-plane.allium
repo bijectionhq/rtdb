@@ -2842,7 +2842,7 @@ entity DueShardTenure {
     -- Writer progress and roots produced by a park arm one durable maintenance obligation per database.
     -- A maintenance claim runs a pass at the current admitted writer, including after parking or takeover.
     -- Each DueRunner admits one director, including while its preceding run drains.
-    -- Across all directors in one process, reserve at most 64 worker permits and independently 64 directory read cycles.
+    -- Across the directors of one node, reserve at most 64 worker permits and independently 64 directory read cycles.
     -- A cycle reads revisions then topology and never awaits a worker permit.
     -- Each director keeps one directory cycle and at most one waiting acquisition of a worker permit.
     -- Each successful topology review filters pending exact prefixes by observed ownership and removes held workers.
@@ -2861,11 +2861,11 @@ entity DueShardTenure {
     -- Recheck rank after popping and before spawning.
     -- One runner keeps one worker indexed per exact shard until join, cancelling grants on shutdown.
     -- The worker, held entry and successful scanner result share one scanner permit until the last reference drops.
-    -- Across all directors, at most 64 independent promotion permits cover running and unjoined children.
+    -- Across the directors of one node, at most 64 independent promotion permits cover running and unjoined children.
     -- A promoted fire retains the director, its promotion charge and any admitted wake, without retaining scanner capacity.
     -- One tenure timer spans initial acquisition, all pages, split and merge, and competing foreground traffic.
     -- Register before the first capacity sample and retain the first zero observed for either pool through that tenure.
-    -- Broadcast to registered scanners on a scanner or promotion delivery observing zero remaining permits, even before a stale pop.
+    -- Broadcast only to registered scanners of this node on a scanner or promotion delivery observing zero remaining permits, even before a stale pop.
     -- A later release cannot retract this observation and a replacement cannot inherit it.
     -- Start with one five-second interval and never interrupt for pressure before the current listing budget expires.
     -- After expiry service a retained or new observation on the next pressure poll and sample every interval for undelivered reservations.

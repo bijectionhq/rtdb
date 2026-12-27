@@ -379,6 +379,7 @@ pub struct Agent {
 }
 
 pub struct AgentParts {
+    pub due_budget: rtdb_cell_due::due_runner::DueBudget,
     pub network: Arc<dyn rtdb_net::Network>,
     pub job_client: MemberDialer<network_caps::Job>,
     pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
@@ -422,6 +423,7 @@ fn member_wiring(
 
 /// What the timers of a node run over.
 struct DueWiring<'a> {
+    budget: rtdb_cell_due::due_runner::DueBudget,
     cell: Cell,
     pool: Pool,
     monotonic: Arc<dyn logkeeper_effects::Monotonic>,
@@ -440,7 +442,7 @@ struct DueWiring<'a> {
 impl DueWiring<'_> {
     /// The node's due runner, and the unborn births that its executor sees.
     fn runner(self) -> Result<(Arc<DueRunner>, Arc<crate::lifecycle::awaited_births::AwaitedBirths>)> {
-        let Self { cell, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, pool_acts, residency, mover, presence } = self;
+        let Self { budget, cell, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, pool_acts, residency, mover, presence } = self;
         let memory = Arc::clone(&databases.opener().settings().memory);
         let incidents = Arc::clone(databases.collection().incidents());
         let work = Arc::new(NodePoolDueWork::new(
@@ -453,6 +455,7 @@ impl DueWiring<'_> {
         }));
         let awaited_births = Arc::clone(executor.awaited_births());
         let runner = Arc::new(DueRunner::new(DueRunnerParts {
+            budget,
             cell, pool, node: presence.node().clone(), monotonic, wall, config, registers, executor, ownership,
             claims: Arc::clone(presence.due_claims()),
         }));
@@ -463,6 +466,7 @@ impl DueWiring<'_> {
 impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
+            due_budget,
             network, job_client, monotonic, wall, identity, registers, logs, databases, opened,
             attachments, addr, standing, store_admitted, options, pool_acts, read_placement, views,
         } = parts;
@@ -521,6 +525,7 @@ impl Agent {
         let pending_retirements = Arc::clone(databases.collection().pending_retirements());
         pool_acts.install(residency.acts(), &presence);
         let (due_runner, awaited_births) = DueWiring {
+            budget: due_budget,
             cell: cell_id, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, pool_acts,
             residency: &residency, mover: &mover, presence: &presence,
         }.runner()?;

@@ -1,7 +1,7 @@
-//! Which due shards a node serves: when the directory is read, which shard waits for a process slot, and which worker is
+//! Which due shards a node serves: when the directory is read, which shard waits for a node slot, and which worker is
 //! revoked.
 //!
-//! One directory read runs at a time, and what asks for one meanwhile is answered by the next. One wait for a process slot
+//! One directory read runs at a time, and what asks for one meanwhile is answered by the next. One wait for a node slot
 //! runs while a shard is pending, and it is withdrawn when none is. A shard has one worker from the slot it was given
 //! until that worker returned: a revoked worker keeps its shard, so no second one starts beside a fire that still drains.
 //! After a stop nothing is read, waited for or served anew.
@@ -26,7 +26,7 @@ use vstd::{
     std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
 };
 
-/// The wait for a process slot.
+/// The wait for a node slot.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum Admission {
@@ -49,7 +49,7 @@ pub(super) struct Director<K, H> {
     hints: BTreeMap<K, H>,
 }
 
-/// `S` is a process slot.
+/// `S` is a node slot.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum DirectorNews<K, H, S> {
@@ -270,7 +270,7 @@ verus! {
 pub(super) fn review<K: Ord + Clone, H>(
     held: &BTreeMap<K, bool>, pending: &mut VecDeque<(K, bool)>, hints: &mut BTreeMap<K, H>, listed: Vec<(K, bool)>,
 ) -> Vec<K> {
-    // As many entries as a process has slots are worth keeping room for.
+    // As many entries as a node has slots are worth keeping room for.
     const ROOM: usize = 64;
     let mut owned: BTreeMap<K, bool> = listed.into_iter().collect();
     let mut revoked = Vec::new();

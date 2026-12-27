@@ -51,6 +51,7 @@ impl ShardOwnership for Owner {
 fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owner>) -> (DueStore, DueRunner) {
     let registers = DueStore::in_memory();
     let runner = DueRunner::new(DueRunnerParts {
+        budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"),
         node: NodeId::new("n"),
         monotonic: rtdb_effects::system::monotonic(),
@@ -386,6 +387,7 @@ async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
     let old_owner = Arc::new(Owner(Mutex::new(true)));
     let (registers, old) = runner_with(exec.clone(), DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), old_owner.clone());
     let new = DueRunner::new(DueRunnerParts {
+        budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"),
         node: NodeId::new("m"),
         monotonic: rtdb_effects::system::monotonic(),
@@ -723,6 +725,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     drop(reporter);
     let exec = Arc::new(MockExecutor::default());
     let restarted = DueRunner::new(DueRunnerParts {
+        budget: Default::default(),
         cell: Cell::new("cell"), pool: pool.clone(), node: NodeId::new("next"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: rtdb_effects::system::wall(),
         config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
@@ -1088,6 +1091,7 @@ async fn a_due_that_a_clock_far_ahead_postponed_waits_no_longer_than_it_was_mean
     let registers = DueStore::in_memory();
     let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(now + year)));
     let runner = DueRunner::new(DueRunnerParts {
+        budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
         config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
@@ -1170,6 +1174,7 @@ async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
         let registers = DueStore::in_memory();
         let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(0)));
         let runner = DueRunner::new(DueRunnerParts {
+            budget: Default::default(),
             cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
             monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
             config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
@@ -1210,6 +1215,7 @@ async fn an_unbound_database_that_cannot_end_tells_after_a_day_and_then_once_a_w
     let start = 10 * day;
     let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(start)));
     let runner = DueRunner::new(DueRunnerParts {
+        budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
         config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
@@ -1551,8 +1557,7 @@ async fn saturated_idle_roots_rotate_between_runners_and_reach_the_last_root() {
     for _ in 0..2 {
         let exec = Arc::new(MockExecutor::default());
         let (store, mut runner) = runner(exec.clone());
-        assert!(Arc::ptr_eq(&runner.capacity, &WORKERS));
-        runner.capacity = Arc::clone(&capacity);
+        runner.budget.capacity = Arc::clone(&capacity);
         let last = DueBucket::roots().pop().unwrap();
         let marker = (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
             .find(|marker| marker.prefix() == last).unwrap();
@@ -1576,7 +1581,7 @@ async fn saturated_idle_roots_rotate_between_runners_and_reach_the_last_root() {
 async fn cancelled_director_drains_both_slots_before_another_run_can_enter() {
     let exec = Arc::new(MockExecutor::default());
     let (store, mut runner) = runner(exec.clone());
-    runner.capacity = Arc::new(Semaphore::new(1));
+    runner.budget.capacity = Arc::new(Semaphore::new(1));
     let runner = Arc::new(runner);
     let first = DueBucket::roots().remove(0);
     let gate = exec.gate.acquire().await.unwrap();
@@ -1594,7 +1599,7 @@ async fn cancelled_director_drains_both_slots_before_another_run_can_enter() {
     let retry = CancellationToken::new();
     let second = tokio::spawn(Arc::clone(&runner).run(retry.clone()));
     tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
-    assert_eq!(runner.capacity.available_permits(), 0);
+    assert_eq!(runner.budget.capacity.available_permits(), 0);
     assert_eq!(runner.director.available_permits(), 0);
     assert_eq!(exec.purposes.lock().len(), 2);
     assert!(!task.is_finished());
@@ -1602,7 +1607,7 @@ async fn cancelled_director_drains_both_slots_before_another_run_can_enter() {
     second.await.unwrap();
     drop(gate);
     task.await.unwrap();
-    assert_eq!(runner.capacity.available_permits(), 1);
+    assert_eq!(runner.budget.capacity.available_permits(), 1);
     assert!(store.timer_notices().subscribers.lock().is_empty());
 }
 
@@ -1641,7 +1646,7 @@ fn a_slow_map_read_does_not_hold_a_completed_worker_or_its_successor() {
         let store = DueStore::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("due")));
         let (_, mut runner) = runner(Arc::new(MockExecutor::default()));
         runner.registers = store.clone();
-        runner.capacity = Arc::new(Semaphore::new(1));
+        runner.budget.capacity = Arc::new(Semaphore::new(1));
         let stop = CancellationToken::new();
         let task = tokio::spawn(Arc::new(runner).run(stop.clone()));
         let start = Instant::now();
@@ -1663,8 +1668,8 @@ fn a_slow_map_read_does_not_hold_a_completed_worker_or_its_successor() {
 async fn abort_reaps_the_scanner_and_promoted_child_without_retiring_the_claim() {
     let exec = Arc::new(MockExecutor::default());
     let (store, mut runner) = runner(exec.clone());
-    runner.capacity = Arc::new(Semaphore::new(1));
-    runner.promotions = Arc::new(Semaphore::new(1));
+    runner.budget.capacity = Arc::new(Semaphore::new(1));
+    runner.budget.promotions = Arc::new(Semaphore::new(1));
     let runner = Arc::new(runner);
     let pool = Pool::new("p");
     let first = DueBucket::roots().remove(0);
@@ -1677,12 +1682,12 @@ async fn abort_reaps_the_scanner_and_promoted_child_without_retiring_the_claim()
         while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
     tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
-    assert_eq!(runner.promotions.available_permits(), 0);
+    assert_eq!(runner.budget.promotions.available_permits(), 0);
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     let _director = tokio::time::timeout(BUCKET_REVIEW_EVERY, runner.director.acquire()).await.unwrap().unwrap();
-    assert_eq!(runner.capacity.available_permits(), 1);
-    assert_eq!(runner.promotions.available_permits(), 1);
+    assert_eq!(runner.budget.capacity.available_permits(), 1);
+    assert_eq!(runner.budget.promotions.available_permits(), 1);
     assert!(store.timer_notices().subscribers.lock().is_empty());
     let successors = store.timers().markers_of(&pool, &marker.db().unwrap().to_string()).await.unwrap();
     assert_eq!(successors.len(), 1);
@@ -1692,8 +1697,9 @@ async fn abort_reaps_the_scanner_and_promoted_child_without_retiring_the_claim()
 
 #[tokio::test(start_paused = true)]
 async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance() {
-    let scanners = Arc::new(Semaphore::new(PROCESS_LIMIT));
-    let promotions = Arc::new(Semaphore::new(PROCESS_LIMIT));
+    let budget = DueBudget::default();
+    let scanners = budget.capacity.clone();
+    let promotions = budget.promotions.clone();
     let stop = CancellationToken::new();
     let mut tasks = JoinSet::new();
     let mut owners = Vec::new();
@@ -1703,10 +1709,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
         exec.gate.acquire().await.unwrap().forget();
         let (store, mut due) = runner(exec.clone());
         due.pool = pool.clone();
-        assert!(Arc::ptr_eq(&due.promotions, &PROMOTIONS));
-        assert!(Arc::ptr_eq(&due.saturation, &SATURATION));
-        due.capacity = scanners.clone();
-        due.promotions = promotions.clone();
+        due.budget = budget.clone();
         for root in DueBucket::roots() {
             for (at, kind) in [(0, DueKind::Collect), (1, DueKind::Maintenance)] {
                 let marker = (1..).map(|id| DueMarker::of_db(pool.clone(), at, kind, Db(Uuid::from_u128(id))))
@@ -1727,8 +1730,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
     let pool = Pool::new("p");
     let target = Arc::new(MockExecutor::default());
     let (store, mut due) = runner(target.clone());
-    due.capacity = scanners.clone();
-    due.promotions = promotions.clone();
+    due.budget = budget.clone();
     let first = DueBucket::roots().remove(0);
     let marker = (1..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
         .find(|marker| marker.prefix() == first).unwrap();
@@ -1745,7 +1747,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
     assert_eq!(promotions.available_permits(), 0);
     stop.cancel();
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(scanners.available_permits(), PROCESS_LIMIT);
+    assert_eq!(scanners.available_permits(), NODE_LIMIT);
     for (store, exec, due) in owners {
         assert!(store.timer_notices().subscribers.lock().is_empty());
         assert_eq!(due.director.available_permits(), 0);
@@ -1753,7 +1755,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
         exec.gate.add_permits(1);
     }
     while let Some(task) = tasks.join_next().await { task.unwrap(); }
-    assert_eq!(promotions.available_permits(), PROCESS_LIMIT);
+    assert_eq!(promotions.available_permits(), NODE_LIMIT);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1762,8 +1764,8 @@ async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
     let owner = Arc::new(Owner(Mutex::new(true)));
     let config = DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap();
     let (store, mut due) = runner_with(exec.clone(), config, owner.clone());
-    due.capacity = Arc::new(Semaphore::new(1));
-    due.promotions = Arc::new(Semaphore::new(1));
+    due.budget.capacity = Arc::new(Semaphore::new(1));
+    due.budget.promotions = Arc::new(Semaphore::new(1));
     let due = Arc::new(due);
     let gate = exec.gate.acquire().await.unwrap();
     let pool = Pool::new("p");
@@ -1775,12 +1777,12 @@ async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
     let stop = CancellationToken::new();
     let task = tokio::spawn(due.clone().run(stop.clone()));
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
-        while due.promotions.available_permits() != 0 { tokio::time::sleep(Duration::from_millis(50)).await; }
+        while due.budget.promotions.available_permits() != 0 { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
     *owner.0.lock() = false;
     tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
     assert!(store.timer_notices().subscribers.lock().is_empty());
-    assert_eq!(due.capacity.available_permits(), 1);
+    assert_eq!(due.budget.capacity.available_permits(), 1);
     assert!(timers.split(&pool, &parent).await.unwrap());
     let healthy = marker(DueKind::Maintenance);
     timers.arm_in_pool(&healthy, "n", None).await.unwrap();
@@ -1790,13 +1792,13 @@ async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
     }).await.unwrap();
     assert_eq!(exec.purposes.lock()[1], healthy.db().unwrap());
     assert_eq!(exec.fired.lock().len(), 1);
-    assert_eq!(due.promotions.available_permits(), 0);
+    assert_eq!(due.budget.promotions.available_permits(), 0);
     stop.cancel();
     tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
     assert!(!task.is_finished());
     drop(gate);
     task.await.unwrap();
-    assert_eq!(due.promotions.available_permits(), 1);
+    assert_eq!(due.budget.promotions.available_permits(), 1);
 }
 
 #[test]
@@ -1818,16 +1820,16 @@ fn sixty_four_pending_first_summaries_yield_to_later_maintenance_before_any_read
         fault: CallFault::Delay(delay),
     })).unwrap();
     effects.block_on(async {
-        let scanners = Arc::new(Semaphore::new(PROCESS_LIMIT));
-        let promotions = Arc::new(Semaphore::new(PROCESS_LIMIT));
+        let budget = DueBudget::default();
+        let scanners = budget.capacity.clone();
+        let promotions = budget.promotions.clone();
         let stop = CancellationToken::new();
         let mut tasks = JoinSet::new();
         let mut stores = Vec::new();
         for _ in 0..4 {
             let (_, mut due) = runner(Arc::new(MockExecutor::default()));
             due.registers = DueStore::new(opened.registers.clone().faulty(effects.consultation(), ProcessIdentity::new("due")));
-            due.capacity = scanners.clone();
-            due.promotions = promotions.clone();
+            due.budget = budget.clone();
             stores.push(due.registers.clone());
             tasks.spawn(Arc::new(due).run(stop.clone()));
         }
@@ -1840,8 +1842,7 @@ fn sixty_four_pending_first_summaries_yield_to_later_maintenance_before_any_read
         }).await.unwrap();
         let target = Arc::new(MockExecutor::default());
         let (healthy, mut due) = runner(target.clone());
-        due.capacity = scanners.clone();
-        due.promotions = promotions.clone();
+        due.budget = budget.clone();
         let first = DueBucket::roots().remove(0);
         let marker = (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
             .find(|marker| marker.prefix() == first).unwrap();
@@ -1853,10 +1854,10 @@ fn sixty_four_pending_first_summaries_yield_to_later_maintenance_before_any_read
             }
         }).await.unwrap();
         assert_eq!(*target.purposes.lock(), [marker.db().unwrap()]);
-        assert_eq!(promotions.available_permits(), PROCESS_LIMIT);
+        assert_eq!(promotions.available_permits(), NODE_LIMIT);
         stop.cancel();
         while let Some(task) = tasks.join_next().await { task.unwrap(); }
-        assert_eq!(scanners.available_permits(), PROCESS_LIMIT);
+        assert_eq!(scanners.available_permits(), NODE_LIMIT);
         assert!(stores.iter().all(|s| s.timer_notices().subscribers.lock().is_empty()));
     });
 }
@@ -1866,8 +1867,8 @@ async fn losing_a_promoted_maintenance_claim_cannot_recall_an_escaped_send() {
     let (send, mut peer) = tokio::sync::mpsc::channel(1);
     let exec = Arc::new(MockExecutor { peer: Some(send), ..MockExecutor::default() });
     let (store, mut due) = runner(exec.clone());
-    due.capacity = Arc::new(Semaphore::new(1));
-    due.promotions = Arc::new(Semaphore::new(1));
+    due.budget.capacity = Arc::new(Semaphore::new(1));
+    due.budget.promotions = Arc::new(Semaphore::new(1));
     let due = Arc::new(due);
     let pool = Pool::new("p");
     let first = DueBucket::roots().remove(0);
@@ -1878,7 +1879,7 @@ async fn losing_a_promoted_maintenance_claim_cannot_recall_an_escaped_send() {
     let stop = CancellationToken::new();
     let task = tokio::spawn(due.clone().run(stop.clone()));
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
-        while due.promotions.available_permits() != 0 { tokio::time::sleep(Duration::from_millis(50)).await; }
+        while due.budget.promotions.available_permits() != 0 { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
     assert_eq!(due.wake_permits.available_permits(), due.config.max_wake_concurrency - 1);
     stop.cancel();
@@ -1886,7 +1887,7 @@ async fn losing_a_promoted_maintenance_claim_cannot_recall_an_escaped_send() {
     timers.clear(&successor).await.unwrap();
     tokio::time::timeout(due.config.escalation_ceiling, task).await.unwrap().unwrap();
     assert_eq!(due.wake_permits.available_permits(), due.config.max_wake_concurrency);
-    assert_eq!(due.promotions.available_permits(), 1);
+    assert_eq!(due.budget.promotions.available_permits(), 1);
     assert_eq!(peer.try_recv().unwrap(), marker.db().unwrap());
     assert_eq!(exec.purposes.lock().len(), 1);
 }
@@ -1896,8 +1897,8 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
     let exec = Arc::new(MockExecutor::default());
     let gate = exec.gate.acquire().await.unwrap();
     let (store, mut due) = runner(exec.clone());
-    due.capacity = Arc::new(Semaphore::new(1));
-    due.promotions = Arc::new(Semaphore::new(1));
+    due.budget.capacity = Arc::new(Semaphore::new(1));
+    due.budget.promotions = Arc::new(Semaphore::new(1));
     let due = Arc::new(due);
     let pool = Pool::new("p");
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(17)));
@@ -1907,7 +1908,7 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
     let grant = BucketGrant { split: false, stop: CancellationToken::new() };
     let lease = Arc::new(WorkerLease {
         _director: Arc::new(due.director.clone().try_acquire_owned().unwrap()),
-        _slot: due.capacity.clone().try_acquire_owned().unwrap(),
+        _slot: due.budget.capacity.clone().try_acquire_owned().unwrap(),
     });
     let (shard, _, child, returned) = tokio::time::timeout(BUCKET_REVIEW_EVERY * 3,
         due.clone().serve_bucket(marker.prefix(), grant, ranges, lease, Rotation::default(), None)
@@ -1915,7 +1916,7 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
     let parked = Parked::default();
     parked.park(shard, child.unwrap());
     drop(returned);
-    assert_eq!(due.capacity.available_permits(), 1);
+    assert_eq!(due.budget.capacity.available_permits(), 1);
     assert_eq!(due.director.available_permits(), 0);
     drop(gate);
     tokio::time::timeout(BUCKET_REVIEW_EVERY, async {
@@ -1923,22 +1924,22 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
-    assert_eq!(due.promotions.available_permits(), 0);
+    assert_eq!(due.budget.promotions.available_permits(), 0);
     parked.reap_through(std::future::ready(())).await;
     assert!(parked.children.lock().is_empty());
-    assert_eq!(due.promotions.available_permits(), 1);
+    assert_eq!(due.budget.promotions.available_permits(), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn joined_promotion_goes_to_the_older_waiter_even_when_a_foreground_is_pending() {
     let (_, mut due) = runner(Arc::new(MockExecutor::default()));
-    due.promotions = Arc::new(Semaphore::new(1));
-    let charge = Arc::new(due.promotions.clone().try_acquire_owned().unwrap());
+    due.budget.promotions = Arc::new(Semaphore::new(1));
+    let charge = Arc::new(due.budget.promotions.clone().try_acquire_owned().unwrap());
     let mut task = JoinSet::new();
     let held = charge.clone();
     task.spawn(async move { drop(held); });
     let mut standby = Some(Standby { key: "prior".into(), _charge: charge, task });
-    let mut older = Box::pin(due.promotions.clone().acquire_owned());
+    let mut older = Box::pin(due.budget.promotions.clone().acquire_owned());
     assert!(futures::poll!(&mut older).is_pending());
     let mut foreground = Box::pin(due.promotion_after_join(&mut standby));
     let first = tokio::select! {
@@ -1950,14 +1951,14 @@ async fn joined_promotion_goes_to_the_older_waiter_even_when_a_foreground_is_pen
     drop(first);
     drop(foreground.await);
     assert!(standby.is_none());
-    assert_eq!(due.promotions.available_permits(), 1);
+    assert_eq!(due.budget.promotions.available_permits(), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_standby_that_hangs_holds_a_second_slow_act_for_one_ceiling_only() {
     let (_, mut due) = runner(Arc::new(MockExecutor::default()));
-    due.promotions = Arc::new(Semaphore::new(1));
-    let charge = Arc::new(due.promotions.clone().try_acquire_owned().unwrap());
+    due.budget.promotions = Arc::new(Semaphore::new(1));
+    let charge = Arc::new(due.budget.promotions.clone().try_acquire_owned().unwrap());
     let mut task = JoinSet::new();
     task.spawn(std::future::pending::<()>());
     let mut standby = Some(Standby { key: "hangs".into(), _charge: charge, task });
@@ -1999,20 +2000,20 @@ fn interrupted_acquisition_gets_a_longer_turn_but_revocation_does_not_wait_for_t
     effects.block_on(async {
         let (_, mut due) = runner(Arc::new(MockExecutor::default()));
         due.registers = DueStore::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("due")));
-        due.capacity = Arc::new(Semaphore::new(1));
+        due.budget.capacity = Arc::new(Semaphore::new(1));
         let due = Arc::new(due);
         let (_review, ranges) = watch::channel(RangeRevisions::new());
         let start = |rotation, stop| {
             let lease = Arc::new(WorkerLease {
                 _director: Arc::new(due.director.clone().try_acquire_owned().unwrap()),
-                _slot: due.capacity.clone().try_acquire_owned().unwrap(),
+                _slot: due.budget.capacity.clone().try_acquire_owned().unwrap(),
             });
             due.clone().serve_bucket(DueBucket::roots().remove(0), BucketGrant { split: false, stop },
                 ranges.clone(), lease, rotation, None)
         };
         let (_, first, _, held) = start(Rotation::default(), CancellationToken::new()).await;
         assert_eq!(first.extra_intervals, 1);
-        assert_eq!(due.capacity.available_permits(), 0);
+        assert_eq!(due.budget.capacity.available_permits(), 0);
         drop(held);
         let (_, second, _, held) = start(first, CancellationToken::new()).await;
         assert_eq!(second.extra_intervals, 0);
@@ -2026,17 +2027,17 @@ fn interrupted_acquisition_gets_a_longer_turn_but_revocation_does_not_wait_for_t
         assert_eq!(cancelled.extra_intervals, 0);
         assert!(due.registers.timer_notices().subscribers.lock().is_empty());
         drop(held);
-        assert_eq!(due.capacity.available_permits(), 1);
+        assert_eq!(due.budget.capacity.available_permits(), 1);
     });
 }
 
 #[tokio::test(start_paused = true)]
 async fn first_saturation_survives_release_but_never_shortens_the_listing_budget() {
     let (_, mut due) = runner(Arc::new(MockExecutor::default()));
-    due.capacity = Arc::new(Semaphore::new(1));
-    due.promotions = Arc::new(Semaphore::new(1));
-    due.saturation = Arc::new(Notify::new());
-    let first = due.capacity.try_acquire().unwrap();
+    due.budget.capacity = Arc::new(Semaphore::new(1));
+    due.budget.promotions = Arc::new(Semaphore::new(1));
+    due.budget.saturation = Arc::new(Notify::new());
+    let first = due.budget.capacity.try_acquire().unwrap();
     let mut pressure = Box::pin(due.pressure(1));
     assert!(futures::poll!(&mut pressure).is_pending());
     drop(first);
@@ -2049,10 +2050,10 @@ async fn first_saturation_survives_release_but_never_shortens_the_listing_budget
 #[tokio::test(start_paused = true)]
 async fn a_short_delivery_burst_reaches_only_registered_scanners_even_between_samples() {
     let (_, mut due) = runner(Arc::new(MockExecutor::default()));
-    due.capacity = Arc::new(Semaphore::new(1));
-    due.promotions = Arc::new(Semaphore::new(1));
-    due.saturation = Arc::new(Notify::new());
-    for pool in [&due.capacity, &due.promotions] {
+    due.budget.capacity = Arc::new(Semaphore::new(1));
+    due.budget.promotions = Arc::new(Semaphore::new(1));
+    due.budget.saturation = Arc::new(Notify::new());
+    for pool in [&due.budget.capacity, &due.budget.promotions] {
         let mut waiting = Box::pin(due.pressure(0));
         let mut cancelled = Box::pin(due.pressure(0));
         assert!(futures::poll!(&mut waiting).is_pending());
@@ -2070,13 +2071,13 @@ async fn a_short_delivery_burst_reaches_only_registered_scanners_even_between_sa
 #[tokio::test(start_paused = true)]
 async fn promotion_burst_during_initial_scan_is_retained_for_every_waiter() {
     let (_, mut due) = runner(Arc::new(MockExecutor::default()));
-    due.capacity = Arc::new(Semaphore::new(1));
-    due.promotions = Arc::new(Semaphore::new(1));
-    due.saturation = Arc::new(Notify::new());
-    let mut scans: Vec<_> = (0..PROCESS_LIMIT).map(|_| Box::pin(due.pressure(1))).collect();
+    due.budget.capacity = Arc::new(Semaphore::new(1));
+    due.budget.promotions = Arc::new(Semaphore::new(1));
+    due.budget.saturation = Arc::new(Notify::new());
+    let mut scans: Vec<_> = (0..NODE_LIMIT).map(|_| Box::pin(due.pressure(1))).collect();
     for scan in &mut scans { assert!(futures::poll!(scan).is_pending()); }
     drop(due.promotion_after_join(&mut None).await);
-    assert_eq!(due.promotions.available_permits(), 1);
+    assert_eq!(due.budget.promotions.available_permits(), 1);
     for scan in &mut scans { assert!(futures::poll!(scan).is_pending()); }
     tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
     tokio::time::timeout(Duration::from_secs(1), futures::future::join_all(scans)).await.unwrap();
@@ -2173,6 +2174,7 @@ async fn a_due_that_its_databases_pool_refuses_fails_and_is_told_whatever_its_ki
         *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
         let wall = Arc::new(SetWall(std::sync::atomic::AtomicI64::new(0)));
         let runner = DueRunner::new(DueRunnerParts {
+            budget: Default::default(),
             cell, pool: here.clone(), node: NodeId::new("n"), registers: registers.clone(),
             monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
             config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
@@ -2263,6 +2265,7 @@ async fn a_worker_that_takes_a_shard_over_counts_a_failed_row_due_from_the_time_
     row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
     let restarted = || DueRunner::new(DueRunnerParts {
+        budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"),
         monotonic: rtdb_effects::system::monotonic(), wall: rtdb_effects::system::wall(),
         config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
@@ -2332,4 +2335,23 @@ async fn a_row_expiry_that_a_pool_move_holds_counts_once_and_as_waiting() {
     fired_once(&registers, &runner, &left).await;
     let late = runner.row_dues().late.unwrap();
     assert!(late.oldest_waiting_age_millis >= 3_600_000 && late.oldest_age_millis == 0, "{late:?}");
+}
+
+#[tokio::test]
+async fn saturation_and_permits_are_local_to_one_node() {
+    let a = DueBudget::default();
+    let same = a.clone();
+    let b = DueBudget::default();
+    for (pool, shared, other) in [
+        (&a.capacity, &same.capacity, &b.capacity),
+        (&a.directory_reads, &same.directory_reads, &b.directory_reads),
+        (&a.promotions, &same.promotions, &b.promotions),
+    ] {
+        let _held = pool.try_acquire_many(NODE_LIMIT as u32).unwrap();
+        assert!(shared.try_acquire().is_err());
+        assert_eq!(other.available_permits(), NODE_LIMIT);
+    }
+    a.saturation.notify_one();
+    assert!(futures::FutureExt::now_or_never(b.saturation.notified()).is_none());
+    assert!(futures::FutureExt::now_or_never(same.saturation.notified()).is_some());
 }

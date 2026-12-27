@@ -1198,6 +1198,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(not(feature = "servers"))]
     let read_placement = None;
     let agent = Agent::new(AgentParts {
+        due_budget: rtdb_cell_due::due_runner::DueBudget::default(),
         network: settings.network.clone(),
         job_client: network_caps::bind(JobClient, &settings.network, &MemberContext {
             identity: settings.identity.clone(), wall: Arc::clone(effects.wall()),

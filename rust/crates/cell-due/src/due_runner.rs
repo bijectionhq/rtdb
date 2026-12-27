@@ -510,6 +510,7 @@ async fn arm_scope_job(
 
 /// What a [`DueRunner`] is built from.
 pub struct DueRunnerParts {
+    pub budget: DueBudget,
     pub cell: Cell,
     pub pool: Pool,
     /// This node, recorded as the armer of what the runner arms.
@@ -538,9 +539,7 @@ pub struct DueRunner {
     claims: Arc<DueClaims>,
     wake_permits: Arc<Semaphore>,
     director: Arc<Semaphore>,
-    capacity: Arc<Semaphore>,
-    promotions: Arc<Semaphore>,
-    saturation: Arc<Notify>,
+    budget: DueBudget,
     failures: TimerFailureCounters,
     /// The dues that could not be claimed or settled, by kind and subject, in milliseconds since `began`.
     refused: Mutex<BTreeMap<(DueKind, String), crate::attempt_step::Tries>>,
@@ -551,16 +550,28 @@ pub struct DueRunner {
 /// How long a due that was refused is remembered without a further attempt.
 const REFUSED_WITHIN: Millis = 3_600_000;
 
-// Shared by every pool and node in this process, including overlapping restarts.
-const PROCESS_LIMIT: usize = 64;
-// Directory service must never wait for the very workers it can revoke.
-static DIRECTORY_READS: Semaphore = Semaphore::const_new(PROCESS_LIMIT);
-static WORKERS: std::sync::LazyLock<Arc<Semaphore>> =
-    std::sync::LazyLock::new(|| Arc::new(Semaphore::new(PROCESS_LIMIT)));
+const NODE_LIMIT: usize = 64;
 
-static SATURATION: std::sync::LazyLock<Arc<Notify>> = std::sync::LazyLock::new(|| Arc::new(Notify::new()));
-static PROMOTIONS: std::sync::LazyLock<Arc<Semaphore>> =
-    std::sync::LazyLock::new(|| Arc::new(Semaphore::new(PROCESS_LIMIT)));
+/// One node's concurrency monitor. Clones share both permits and saturation notices.
+#[derive(Clone)]
+pub struct DueBudget {
+    directory_reads: Arc<Semaphore>,
+    capacity: Arc<Semaphore>,
+    promotions: Arc<Semaphore>,
+    saturation: Arc<Notify>,
+}
+
+impl Default for DueBudget {
+    fn default() -> Self {
+        Self {
+            // Directory reads must never wait for the workers they can revoke.
+            directory_reads: Arc::new(Semaphore::new(NODE_LIMIT)),
+            capacity: Arc::new(Semaphore::new(NODE_LIMIT)),
+            promotions: Arc::new(Semaphore::new(NODE_LIMIT)),
+            saturation: Arc::new(Notify::new()),
+        }
+    }
+}
 
 // A child keeps its charge even during asynchronous abort. The handle keeps
 // the same charge through join, including a completed or panicked child.
@@ -656,7 +667,7 @@ struct DirectorDesk<'a> {
     director: Arc<tokio::sync::OwnedSemaphorePermit>,
     review_ranges: watch::Sender<RangeRevisions>,
     range_tag: Mutex<Option<Tag>>,
-    /// Cancelled to withdraw the wait for a process slot.
+    /// Cancelled to withdraw the wait for a node slot.
     waiting: Mutex<CancellationToken>,
     /// The stop of each running worker.
     grants: Mutex<BTreeMap<DueBucket, CancellationToken>>,
@@ -723,7 +734,7 @@ impl DirectorDesk<'_> {
         let _read = tokio::select! {
             biased;
             _ = self.cancellation.cancelled() => return None,
-            permit = permit(&DIRECTORY_READS) => permit,
+            permit = permit(&self.runner.budget.directory_reads) => permit,
         };
         let timers = runner.registers.timers();
         let known = self.range_tag.lock().clone();
@@ -743,13 +754,13 @@ impl DirectorDesk<'_> {
         }
     }
 
-    /// Waits for one process slot. The wait keeps its FIFO position until `withdrawn`.
+    /// Waits for one node slot. The wait keeps its FIFO position until `withdrawn`.
     async fn admit(&self, withdrawn: CancellationToken) -> DirectorNews<DueBucket, Rotation, Slot> {
         tokio::select! {
             biased;
             _ = withdrawn.cancelled() => DirectorNews::Withdrawn,
-            slot = owned_permit(&self.runner.capacity) => {
-                self.runner.observe_delivery(&self.runner.capacity);
+            slot = owned_permit(&self.runner.budget.capacity) => {
+                self.runner.observe_delivery(&self.runner.budget.capacity);
                 DirectorNews::Admitted(slot)
             }
         }
@@ -782,7 +793,7 @@ impl DirectorDesk<'_> {
 
 impl DueRunner {
     pub fn new(parts: DueRunnerParts) -> Self {
-        let DueRunnerParts { cell, pool, node, monotonic, wall, config, registers, executor, ownership, claims } = parts;
+        let DueRunnerParts { budget, cell, pool, node, monotonic, wall, config, registers, executor, ownership, claims } = parts;
         let wake_permits = Arc::new(Semaphore::new(config.max_wake_concurrency));
         let late = late::RowDueWatch::new(Arc::clone(&monotonic));
         let began = monotonic.now();
@@ -799,9 +810,7 @@ impl DueRunner {
             claims,
             wake_permits,
             director: Arc::new(Semaphore::new(1)),
-            capacity: Arc::clone(&WORKERS),
-            promotions: Arc::clone(&PROMOTIONS),
-            saturation: Arc::clone(&SATURATION),
+            budget,
             failures: TimerFailureCounters::default(),
             refused: Mutex::default(),
             began,

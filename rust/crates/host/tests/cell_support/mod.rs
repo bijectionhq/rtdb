@@ -746,6 +746,7 @@ impl Cell {
         self.registers.control_records().bind_pool_domain(&pool, &opened).await?;
         let pool_acts = Arc::new(rtdb_cell::agent::pool_acts::PoolActs::new(network.clone(), &identity, Arc::clone(effects.wall()))?);
         let agent = Agent::new(AgentParts {
+            due_budget: rtdb_cell_due::due_runner::DueBudget::default(),
             network,
             job_client: rtdb_identity::network_caps::bind(
                 rtdb_identity::network_caps::JobClient, &job_network,

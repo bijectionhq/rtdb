@@ -24,17 +24,17 @@ impl DueRunner {
 
     pub(super) fn observe_delivery(&self, pool: &Semaphore) {
         if pool.available_permits() == 0 {
-            self.saturation.notify_waiters();
+            self.budget.saturation.notify_waiters();
         }
     }
 
     /// Register before sampling so even a short observed burst survives the
     /// initial listing budget. A later tenure starts with a fresh registration.
     pub(super) async fn pressure(&self, extra_intervals: u32) {
-        let burst = self.saturation.notified();
+        let burst = self.budget.saturation.notified();
         tokio::pin!(burst);
         burst.as_mut().enable();
-        let full = || self.capacity.available_permits() == 0 || self.promotions.available_permits() == 0;
+        let full = || self.budget.capacity.available_permits() == 0 || self.budget.promotions.available_permits() == 0;
         let initially_full = full();
         tokio::time::sleep(BUCKET_REVIEW_EVERY * ranges_step::review_intervals(extra_intervals)).await;
         // A reservation can exhaust capacity before its recipient is polled.
@@ -52,13 +52,13 @@ impl DueRunner {
     ) -> Arc<tokio::sync::OwnedSemaphorePermit> {
         if let Some(child) = standby.as_mut() {
             let _ = child.task.join_next().await;
-            // Do not transfer a joined charge past older process waiters.
+            // Do not transfer a joined charge past older node waiters.
             *standby = None;
         } else {
             self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
         }
-        let charge = owned_permit(&self.promotions).await;
-        self.observe_delivery(&self.promotions);
+        let charge = owned_permit(&self.budget.promotions).await;
+        self.observe_delivery(&self.budget.promotions);
         Arc::new(charge)
     }
 

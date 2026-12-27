@@ -1,7 +1,7 @@
 //! What one tenure of a due shard does next.
 //!
 //! A tenure keeps the shard's invitations in memory, fires those that are due, and pages the shard's queue to find what it
-//! was not told of. One of its acts uses the queue at a time. A stop ends it. Pressure for its process slot ends it too,
+//! was not told of. One of its acts uses the queue at a time. A stop ends it. Pressure for its node slot ends it too,
 //! after one finite sweep of what is due already: nothing is read, merged or split from there on.
 //!
 //! A repair page that is owed goes before new dues after any other turn, and yields to them after one page. So neither a

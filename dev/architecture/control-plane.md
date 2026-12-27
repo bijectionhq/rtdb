@@ -1570,7 +1570,7 @@ A shard tenure checks rank before every fire, stops admitting on rank loss and d
 
 The node agent joins `DueRunner::run` for its pool.
 Concurrent calls on that runner queue at one director permit, also retained by its workers.
-Across all runners in the process, `direct` uses separate FIFO semaphores for 64 directory cycles, 64 scanner slots and 64 promoted fires.
+Across all runners of one node, `direct` uses separate FIFO semaphores for 64 directory cycles, 64 scanner slots and 64 promoted fires.
 The worker budget accommodates four unsplit 16-root inventories, with larger inventories sharing turns.
 These limits leave the standard sixteen wake permits per runner unchanged.
 `Director` (`due_runner/director.rs`) decides which shards are read, waited for, served and revoked, `DirectorDesk` carries that out, and `rtdb_effects::actor::drive` is their loop.
@@ -1621,7 +1621,7 @@ No ready key ends the sweep.
 An already started fire still needs a return or promotion.
 A child parked at return retains its charge independently.
 At a pending first summary with no cached work there are zero batches.
-A single joined worker then suffices for the oldest process scanner waiter even if the other 63 reads and all 64 promoted fires never return.
+A single joined worker then suffices for the oldest scanner waiter on the node even if the other 63 reads and all 64 promoted fires never return.
 This requires yielding future polls and drops, advancing timers, continued scheduling of worker and director and FIFO semaphore service.
 A timeout alone frees nothing.
 
