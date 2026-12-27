@@ -61,18 +61,31 @@ fn private_file(path: &Path) -> io::Result<File> {
 
 pub(super) mod family;
 
+fn create_root(dir: &Path) -> io::Result<PathBuf> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(local_step::directory_mode());
+    }
+    builder.create(dir)?;
+    let root = dir.canonicalize()?;
+    logkeeper_durable::sync_directory(root.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
+    Ok(root)
+}
+
+fn replace_in(root: &Path, name: &str, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<File> {
+    let staging = root.join(format!("{name}.tmp"));
+    clear_staging(&staging)?;
+    let file = private_file(&staging)?;
+    let mut written = Written::<Disk>::opened(Disk(SyncPolicy::Full), staging, root.join(name), file);
+    write(written.file())?;
+    Ok(written.sync()?.publish()?.settle()?.into_file())
+}
+
 impl Locked {
     fn create(dir: &Path) -> io::Result<Self> {
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(local_step::directory_mode());
-        }
-        builder.create(dir)?;
-        let directory = Locked::acquire(dir, true)?;
-        logkeeper_durable::sync_directory(directory.root.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
-        Ok(directory)
+        Self::acquire(&create_root(dir)?, true)
     }
 
     fn acquire(dir: &Path, create: bool) -> io::Result<Self> {
@@ -94,12 +107,7 @@ impl Directory for Locked {
     }
 
     fn replace(&self, name: &str, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<File> {
-        let staging = self.root.join(format!("{name}.tmp"));
-        clear_staging(&staging)?;
-        let file = private_file(&staging)?;
-        let mut written = Written::<Disk>::opened(Disk(SyncPolicy::Full), staging, self.root.join(name), file);
-        write(written.file())?;
-        Ok(written.sync()?.publish()?.settle()?.into_file())
+        replace_in(&self.root, name, write)
     }
 }
 

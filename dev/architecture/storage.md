@@ -1027,8 +1027,13 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v14` domain.
-It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v15` domain.
+The Logkeeper register authenticates its physical revision through the associated data of that marker.
+A successful open reselects the validated prefix at a fresh physical revision without charging a logical turn.
+The stable `family.bin.lock` entry serializes each observation or operation across processes.
+A publisher compares the exact last acknowledged selection before touching any slot and holds its turn through retirement.
+After takeover even a writer that slept through a stationary replacement must reopen.
+The marker chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
 The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans from that key in the preceding generation and supplies literal changes.

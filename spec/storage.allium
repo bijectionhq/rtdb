@@ -64,6 +64,11 @@
 -- A missing database, conflicting parent, repeated member, wrong key, omitted obligation or substituted record cannot produce a partial opening.
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
+-- Every family observation compares the installed physical head with the last acknowledged selection.
+-- A family opening first authenticates the head revision and replays its exact prefix under the Logkeeper turn.
+-- Takeover reselects that prefix at a fresh physical revision even when the logical sequence is stationary.
+-- A writer compares the entire selected head under that same turn before any append, replacement or slot retirement.
+-- The old handle loses authority on mismatch and must reopen.
 -- Every family slot is a Logkeeper segment with a 64-byte prefix per sealed record.
 -- Physical ordinals start at one and include a stationary receipt, which preserves the logical generation.
 -- The committed marker authenticates its exact extent and final digest, independently of any later tail.

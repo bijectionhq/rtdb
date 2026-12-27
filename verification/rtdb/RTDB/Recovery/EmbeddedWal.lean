@@ -870,6 +870,22 @@ theorem recorded_address_unique {base prior other : Nat} {dated earlier : Bool}
       (prior = other ∧ dated = earlier) := by
   cases dated <;> cases earlier <;> simp [nextOrdinal] <;> omega
 
+/-- A register revision is a physical address, independent of the logical
+sequence. The compare and publication happen in one exclusive turn. -/
+def publishAgainst (observed : Nat) (current : Nat × Image) (candidate : Image) :
+    Option (Nat × Image) :=
+  if observed = current.1 then some (current.1 + 1, candidate) else none
+
+theorem takeover_fences_stationary_writer (old : Nat) (selected candidate : Image) :
+    publishAgainst old (old, selected) selected = some (old + 1, selected) ∧
+    ∀ later : Nat, publishAgainst old (old + 1 + later, selected) candidate = none := by
+  constructor
+  · simp [publishAgainst]
+  · intro later
+    have stale : old ≠ old + 1 + later := by omega
+    simp [publishAgainst, stale]
+
+#print axioms takeover_fences_stationary_writer
 #print axioms recorded_turn_address
 #print axioms stationary_receipt_changes_address
 #print axioms recorded_address_unique

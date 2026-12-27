@@ -1,5 +1,5 @@
 //! One passive writer journals the membership, every member and host
-//! metadata as a single authenticated change under one directory lock.
+//! metadata under a conditional Logkeeper register turn.
 use std::{collections::BTreeMap, io, path::Path, sync::Arc};
 #[cfg(test)]
 use std::fs;
@@ -14,7 +14,7 @@ use rtdb_crypto::symmetric::{Aes256Siv, hkdf_sha256};
 use rtdb_typed::{purge::ErasureState, submit::Submit};
 use rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
 
-use super::{Directory, Locked, invalid};
+use super::{create_root, invalid};
 use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, ForkOrder, ForkReservation, Retirement, SealError, SplitTarget, TerminalRetention}};
 use rtdb_value::lapse::WitnessedLower;
 use crate::memory::{
@@ -29,7 +29,7 @@ mod family_w29_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v14\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v15\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -476,7 +476,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
             "family is already bound to a directory");
         let image = Image::capture(families, &members, metadata, None)?;
         let sequence = family_step::next_sequence(family_step::first_sequence()).ok_or_else(|| invalid("missing initial sequence"))?;
-        let directory = Locked::create(path.as_ref())?;
+        let directory = create_root(path.as_ref())?;
         let journal = journal::Journal::create(directory, scope, cipher, sequence, image)?;
         let mut owner = Self { writers: std::marker::PhantomData, journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
         for db in &members { db.journal_baseline(Default::default()); }
@@ -490,7 +490,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     /// consecutive changes. No other file can complete a damaged generation.
     pub fn open(path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<(Self, FamilyState<A>)> {
         let cipher = cipher(scope, storage_key)?;
-        let directory = Locked::acquire(path.as_ref(), false)?;
+        let directory = path.as_ref().canonicalize()?;
         let journal = journal::Journal::open(directory, scope, cipher)?;
         let state = journal.image().restore::<A>()?;
         let live: Vec<_> = state.members.values().collect();
@@ -504,12 +504,13 @@ impl<A: FamilyWriters> FamilyJournal<A> {
 
     pub fn scope(&self) -> Id { self.journal.scope() }
     pub fn sequence(&self) -> u64 { self.journal.sequence() }
-    pub fn stopped(&self) -> bool { self.stopped }
+    /// Includes a takeover by another process, even at this same sequence.
+    pub fn stopped(&self) -> bool { self.require_certain().is_err() }
     pub fn stop(&mut self) { self.stopped = family_step::stops_at(Moment::Ended); }
 
     /// Refuses an owner that does not know which image the disk holds.
     fn require_certain(&self) -> io::Result<()> {
-        if family_step::may_go_on(self.stopped) { Ok(()) } else { Err(uncertain()) }
+        if family_step::may_go_on(self.stopped) { self.journal.require_current() } else { Err(uncertain()) }
     }
 
     /// Inquire under the same installation lock used for publication.
@@ -518,7 +519,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         &self, db: &MemoryDatabase, erase: &[u8; 16],
     ) -> Result<ErasureState, rtdb_value::error::Anomaly> {
         use rtdb_value::error::{Anomaly, Kind, UnavailableKind};
-        if !family_step::may_go_on(self.stopped) {
+        if self.stopped() {
             return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
                 "Reopen the family directory after an uncertain turn"));
         }
@@ -1045,13 +1046,39 @@ mod tests {
     }
 
     #[test]
+    fn takeover_during_a_candidate_turn_excludes_the_sleeping_writer() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (scope, key) = ([1; 16], [2; 32]);
+        let mut old = LocalFamily::create(&path, scope, &key, || Timestamp(1))?;
+        let outcome = old.transaction(|| Timestamp(2), |candidate| {
+            candidate.metadata = b"stale".to_vec();
+            let mut successor = LocalFamily::open(&path, scope, &key, || Timestamp(2))?;
+            successor.transaction(|| Timestamp(3), |fresh| {
+                fresh.metadata = b"current".to_vec();
+                Ok(())
+            })?;
+            successor.checkpoint()
+        });
+        assert!(outcome.is_err());
+        assert!(old.owner.stopped());
+        let reopened = LocalFamily::open(&path, scope, &key, || Timestamp(4))?;
+        assert_eq!(reopened.sequence(), old.sequence() + 1);
+        assert_eq!(reopened.snapshot()?.metadata, b"current");
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn only_a_published_generation_can_restore_members_and_retry_metadata() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
         let (root, child) = ([3; 16], [4; 16]);
-        let mut store = LocalFamily::create(&path, scope, &key, || Timestamp(100))?;
-        assert!(LocalFamily::open(&path, scope, &key, || Timestamp(100)).is_err());
-        let first = store.sequence();
+        let mut stale = LocalFamily::create(&path, scope, &key, || Timestamp(100))?;
+        let first = stale.sequence();
+        let mut store = LocalFamily::open(&path, scope, &key, || Timestamp(100))?;
+        assert_eq!(store.sequence(), first);
+        assert!(stale.snapshot().is_err());
+        assert!(stale.checkpoint().is_err());
+        assert!(stale.transaction(|| Timestamp(100), |_| Ok(())).is_err());
         assert!(store.transaction::<()>(|| Timestamp(100), |state| {
             state.metadata = b"never".to_vec();
             Err(io::Error::other("aborted"))
@@ -1078,7 +1105,11 @@ mod tests {
         assert!(LocalFamily::open(&path, [9; 16], &key, || Timestamp(100)).is_err());
         assert!(LocalFamily::open(&path, scope, &[9; 32], || Timestamp(100)).is_err());
         assert!(FamilyDirectory::open(&path, scope, &key, || Timestamp(100)).is_err());
+        assert_eq!(fs::read(path.join(NAME))?, committed);
         let mut store = LocalFamily::open(&path, scope, &key, || Timestamp(100))?;
+        let before = committed;
+        let committed = fs::read(path.join(NAME))?;
+        assert_ne!(before, committed);
         assert_eq!(store.sequence(), generation);
         let snapshot = store.snapshot()?;
         assert_eq!(snapshot.members[&child].cut(), applied);

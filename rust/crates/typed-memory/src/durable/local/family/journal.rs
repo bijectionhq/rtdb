@@ -7,17 +7,22 @@ mod journal_step;
 use journal_step::{Kind, Slot};
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::OpenOptions,
+    path::{Path, PathBuf},
     io::{self, Read, Write},
 };
 
 use bincode::Options;
 use rtdb_crypto::symmetric::Aes256Siv;
-use logkeeper_durable::segment::{self, Stamp};
+use logkeeper_durable::{
+    SyncPolicy, sync_directory,
+    register::{Head as Selection, Register, Turn},
+    segment::{self, Stamp},
+};
 use sha2::{Digest as _, Sha256};
 
-use super::{DOMAIN, Directory, Id, Locked, NAME, family_step, invalid, manifest::Image};
-use super::super::clear_staging;
+use super::{DOMAIN, Id, NAME, family_step, invalid, manifest::Image};
+use super::super::{clear_staging, replace_in};
 
 pub(super) const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
 const FRAME_LIMIT: usize = IMAGE_LIMIT + 1024;
@@ -51,20 +56,18 @@ struct Head {
 }
 
 impl Head {
-    fn encode(self, cipher: &mut Aes256Siv, scope: Id) -> io::Result<Vec<u8>> {
+    fn encode(self, revision: u64, cipher: &mut Aes256Siv, scope: Id) -> io::Result<Vec<u8>> {
         let bytes = bincode::serialize(&(
             journal_step::slot_bit(self.slot), self.base, self.sequence, self.dated,
             self.checkpoint_bytes, self.committed, self.tail, self.image,
         )).map_err(io::Error::other)?;
-        cipher.seal(&[DOMAIN, &scope, b"head"], &bytes).map_err(|_| invalid("cannot seal family marker"))
+        cipher.seal(&[DOMAIN, &scope, b"head", &revision.to_le_bytes()], &bytes).map_err(|_| invalid("cannot seal family marker"))
     }
 
-    fn read(directory: &Locked, cipher: &mut Aes256Siv, scope: Id) -> io::Result<Self> {
-        let mut bytes = Vec::new();
-        File::open(directory.root.join(NAME))?.take(MARK_LIMIT + 1).read_to_end(&mut bytes)?;
-        require!(family_step::record_fits(bytes.len() as u64, 0, MARK_LIMIT), "oversize family marker");
-        let body = rtdb_value::format_tag::body(DOMAIN, &bytes).ok_or_else(|| invalid("unknown family directory format"))?;
-        let data = cipher.open(&[DOMAIN, &scope, b"head"], body).map_err(|_| invalid("family marker authentication failed"))?;
+    fn read(selected: &Selection, cipher: &mut Aes256Siv, scope: Id) -> io::Result<Self> {
+        let body = rtdb_value::format_tag::body(DOMAIN, selected.body()).ok_or_else(|| invalid("unknown family directory format"))?;
+        let data = cipher.open(&[DOMAIN, &scope, b"head", &selected.revision().to_le_bytes()], body)
+            .map_err(|_| invalid("family marker authentication failed"))?;
         type Fields = (bool, u64, u64, bool, u64, u64, Digest, Digest);
         let (second, base, sequence, dated, checkpoint_bytes, committed, tail, image): Fields =
             bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
@@ -81,7 +84,9 @@ impl Head {
 /// A passive writer. Its cached image is the predecessor of the next edit.
 /// The writer swaps it only after the commit marker and directory are durable.
 pub(super) struct Journal {
-    directory: Locked,
+    directory: PathBuf,
+    register: Register,
+    selected: Selection,
     scope: Id,
     cipher: Aes256Siv,
     head: Head,
@@ -129,23 +134,19 @@ impl Frame {
 
 /// Synchronize the selected data before moving the only authoritative
 /// name. Only then can another slot be removed.
-fn commit(directory: &Locked, cipher: &mut Aes256Siv, scope: Id, head: Head) -> io::Result<()> {
-    let sealed = head.encode(cipher, scope)?;
-    directory.replace(NAME, |file| {
-        file.write_all(DOMAIN)?;
-        file.write_all(&sealed)
-    })?;
-    Ok(())
+fn commit(turn: &mut Turn<'_>, cipher: &mut Aes256Siv, scope: Id, head: Head) -> io::Result<Selection> {
+    let sealed = head.encode(turn.next_revision()?, cipher, scope)?;
+    turn.install([DOMAIN, sealed.as_slice()].concat())
 }
 
-fn retire(directory: &Locked, slot: Slot) -> io::Result<()> {
-    clear_staging(&directory.root.join(slot.name()))?;
-    directory.sync_directory()
+fn retire(directory: &Path, slot: Slot) -> io::Result<()> {
+    clear_staging(&directory.join(slot.name()))?;
+    sync_directory(directory, SyncPolicy::Full)
 }
 
 fn checkpoint(
-    directory: &Locked, cipher: &mut Aes256Siv, scope: Id, slot: Slot, sequence: u64, image: &Image,
-) -> io::Result<Head> {
+    directory: &Path, turn: &mut Turn<'_>, cipher: &mut Aes256Siv, scope: Id, slot: Slot, sequence: u64, image: &Image,
+) -> io::Result<(Head, Selection)> {
     let payload = image.checkpoint();
     require!(family_step::record_fits(payload.len() as u64, 0, IMAGE_LIMIT as u64), "oversize family checkpoint");
     let frame = Frame { kind: Kind::Checkpoint, slot, sequence, prior: [0; 32] };
@@ -156,24 +157,31 @@ fn checkpoint(
         slot, base: sequence, sequence, dated: false, checkpoint_bytes: committed, committed,
         tail: Sha256::digest(&bytes).into(), image: image.digest(),
     };
-    directory.replace(slot.name(), |file| {
+    replace_in(directory, slot.name(), |file| {
         file.write_all(&segment::prefix(1, Stamp { position: sequence, digest: head.tail }, &bytes))?;
         file.write_all(&bytes)
     })?;
-    commit(directory, cipher, scope, head)?;
+    let selected = commit(turn, cipher, scope, head)?;
     retire(directory, slot.other())?;
-    Ok(head)
+    Ok((head, selected))
 }
 
 impl Journal {
-    pub(super) fn create(directory: Locked, scope: Id, mut cipher: Aes256Siv, sequence: u64, image: Image) -> io::Result<Self> {
-        let head = checkpoint(&directory, &mut cipher, scope, Slot::A, sequence, &image)?;
-        Ok(Self { directory, scope, cipher, head, image })
+    pub(super) fn create(directory: PathBuf, scope: Id, mut cipher: Aes256Siv, sequence: u64, image: Image) -> io::Result<Self> {
+        let register = Register::create(&directory, NAME, MARK_LIMIT)?;
+        let mut turn = register.recover()?;
+        require!(turn.current().is_none(), "family marker already present");
+        let (head, selected) = checkpoint(&directory, &mut turn, &mut cipher, scope, Slot::A, sequence, &image)?;
+        drop(turn);
+        Ok(Self { directory, register, selected, scope, cipher, head, image })
     }
 
-    pub(super) fn open(directory: Locked, scope: Id, mut cipher: Aes256Siv) -> io::Result<Self> {
-        let head = Head::read(&directory, &mut cipher, scope)?;
-        let file = OpenOptions::new().read(true).write(true).open(directory.root.join(head.slot.name()))?;
+    pub(super) fn open(directory: PathBuf, scope: Id, mut cipher: Aes256Siv) -> io::Result<Self> {
+        let register = Register::open(&directory, NAME, MARK_LIMIT)?;
+        let mut turn = register.recover()?;
+        let selected = turn.current().ok_or_else(|| invalid("missing family marker"))?;
+        let head = Head::read(selected, &mut cipher, scope)?;
+        let file = OpenOptions::new().read(true).write(true).open(directory.join(head.slot.name()))?;
         let length = file.metadata()?.len();
         require!(family_step::file_covers(length, head.committed, FILE_LIMIT), "invalid family file length");
         let mut stream = (&file).take(head.committed);
@@ -195,14 +203,21 @@ impl Journal {
             "family publication disagrees with marker");
         // Resolve an uncertain rename before dropping either possible root.
         // Bytes outside the selected prefix have no committed effect.
-        directory.sync_directory()?;
+        // Re-seal the exact recovered cut at a fresh physical revision.
+        // A sleeping old writer now fails comparison before any slot I/O.
+        let selected = commit(&mut turn, &mut cipher, scope, head)?;
         if length != head.committed { file.set_len(head.committed)?; }
         file.sync_all()?;
-        for name in [NAME, Slot::A.name(), Slot::B.name()] {
-            clear_staging(&directory.root.join(format!("{name}.tmp")))?;
+        for name in [Slot::A.name(), Slot::B.name()] {
+            clear_staging(&directory.join(format!("{name}.tmp")))?;
         }
         retire(&directory, head.slot.other())?;
-        Ok(Self { directory, scope, cipher, head, image })
+        drop(turn);
+        Ok(Self { directory, register, selected, scope, cipher, head, image })
+    }
+
+    pub(super) fn require_current(&self) -> io::Result<()> {
+        self.register.resume(&self.selected).map(drop)
     }
 
     pub(super) fn scope(&self) -> Id { self.scope }
@@ -214,8 +229,9 @@ impl Journal {
 
 
     pub(super) fn compact(&mut self) -> io::Result<()> {
+        let mut turn = self.register.resume(&self.selected)?;
         if journal_step::needs_compaction(self.head.committed, self.head.checkpoint_bytes) {
-            self.head = checkpoint(&self.directory, &mut self.cipher, self.scope, self.head.slot.other(), self.head.sequence, &self.image)?;
+            (self.head, self.selected) = checkpoint(&self.directory, &mut turn, &mut self.cipher, self.scope, self.head.slot.other(), self.head.sequence, &self.image)?;
         }
         Ok(())
     }
@@ -231,6 +247,7 @@ impl Journal {
     }
 
     fn install(&mut self, sequence: u64, image: Image, replace: bool, kind: Kind) -> io::Result<()> {
+        let mut turn = self.register.resume(&self.selected)?;
         let head = self.head;
         if family_step::can_extend(replace, head.base, sequence, MAX_TURNS) {
             let delta = image.changes(&self.image);
@@ -245,7 +262,7 @@ impl Journal {
                 let bytes = frame.seal(&mut self.cipher, self.scope, &delta)?;
                 let committed = family_step::append_extent(head.committed, bytes.len() as u64, room)
                     .ok_or_else(|| invalid("oversize family suffix"))?;
-                let mut file = OpenOptions::new().append(true).open(self.directory.root.join(head.slot.name()))?;
+                let mut file = OpenOptions::new().append(true).open(self.directory.join(head.slot.name()))?;
                 let tail = Sha256::digest(&bytes).into();
                 // A stationary receipt advances only the segment ordinal.
                 let ordinal = family_step::next_ordinal(head.base, head.sequence, head.dated)
@@ -256,13 +273,13 @@ impl Journal {
                     sequence, dated: head.dated || matches!(kind, Kind::Receipt), committed,
                     tail, image: image.digest(), ..head
                 };
-                commit(&self.directory, &mut self.cipher, self.scope, next)?;
+                self.selected = commit(&mut turn, &mut self.cipher, self.scope, next)?;
                 self.head = next;
                 self.image = image;
                 return Ok(());
             }
         }
-        self.head = checkpoint(&self.directory, &mut self.cipher, self.scope, head.slot.other(), sequence, &image)?;
+        (self.head, self.selected) = checkpoint(&self.directory, &mut turn, &mut self.cipher, self.scope, head.slot.other(), sequence, &image)?;
         self.image = image;
         Ok(())
     }
