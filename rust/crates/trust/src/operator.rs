@@ -8,7 +8,7 @@
 
 use rtdb_crypto::KeyDigest;
 use logkeeper_effects::WallTime;
-use rtdb_effects::certificate_cutoff;
+use rtdb_net::certificate::certificate_cutoff;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::CellName, principal_revocation::PrincipalRevocations};
 use sha2::{Digest, Sha256};
@@ -223,7 +223,7 @@ mod tests {
         let permit = authorize(
             &cell("cell-one"), operator(1, 2_000_000), operation(OperatorEffect::Write), &empty, WallTime::from_micros(1_000_000),
         ).unwrap();
-        let cutoff = 2_000_000 - i64::try_from(rtdb_effects::HOST_WALL_BEHIND.as_micros()).unwrap();
+        let cutoff = 2_000_000 - i64::try_from(rtdb_net::certificate::HOST_WALL_BEHIND.as_micros()).unwrap();
         assert!(permit.require_live(WallTime::from_micros(cutoff - 1)).is_ok());
         assert_eq!(permit.require_live(WallTime::from_micros(cutoff)).unwrap_err().code, OPERATOR_DENIED);
     }

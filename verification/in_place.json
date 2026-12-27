@@ -35708,7 +35708,7 @@
         "rtdb_effects::cancel::cancel_step::next_cut": "rust/crates/effects/src/cancel_step.rs",
         "rtdb_effects::cancel::cancel_step::pending": "rust/crates/effects/src/cancel_step.rs",
         "rtdb_effects::cancel::cancel_step::wait_count": "rust/crates/effects/src/cancel_step.rs",
-        "rtdb_effects::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
+        "rtdb_net::certificate::certificate_end_step::earlier": "rust/crates/net/src/certificate_end_step.rs",
         "rtdb_effects::deterministic_step::clamp_fragment_bounds": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::ddmin_bisect": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::ddmin_boundary": "rust/crates/effects/src/deterministic_step.rs",
@@ -35724,7 +35724,7 @@
         "rtdb_effects::deterministic_step::window_active_at": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::effects_step::entropy_message": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
-        "rtdb_effects::effects_step::expiry": "rust/crates/effects/src/effects_step.rs",
+        "rtdb_net::certificate::certificate_end_step::expiry": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::fraction_micros": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::fraction_nanos": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::panic_text": "rust/crates/effects/src/effects_step.rs",
@@ -35772,22 +35772,22 @@
         "rtdb_effects::recent_counts::window::retain_ranked": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::victim": "rust/crates/effects/src/recent_counts/window.rs",
-        "rtdb_effects::relay::relay_step::after_handoff": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::checked_us": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::counted_us": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::fits": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::fraction_us": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::on_overflow": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::positive": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::rounded_numerator": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::total_us": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::whole_us": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_witness::RelayWitness::capped": "rust/crates/effects/src/relay_witness.rs",
-        "rtdb_effects::relay::relay_witness::RelayWitness::credential_margin_us": "rust/crates/effects/src/relay_witness.rs",
-        "rtdb_effects::relay::relay_witness::RelayWitness::judge": "rust/crates/effects/src/relay_witness.rs",
-        "rtdb_effects::relay::relay_witness::RelayWitness::left_us": "rust/crates/effects/src/relay_witness.rs",
-        "rtdb_effects::relay::relay_witness::RelayWitness::meet": "rust/crates/effects/src/relay_witness.rs",
-        "rtdb_effects::relay::relay_witness::RelayWitness::release_margin_us": "rust/crates/effects/src/relay_witness.rs"
+        "rtdb_net::relay::relay_step::after_handoff": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::checked_us": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::counted_us": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::fits": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::fraction_us": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::on_overflow": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::positive": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::rounded_numerator": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::total_us": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_step::whole_us": "rust/crates/net/src/relay_step.rs",
+        "rtdb_net::relay::relay_witness::RelayWitness::capped": "rust/crates/net/src/relay_witness.rs",
+        "rtdb_net::relay::relay_witness::RelayWitness::credential_margin_us": "rust/crates/net/src/relay_witness.rs",
+        "rtdb_net::relay::relay_witness::RelayWitness::judge": "rust/crates/net/src/relay_witness.rs",
+        "rtdb_net::relay::relay_witness::RelayWitness::left_us": "rust/crates/net/src/relay_witness.rs",
+        "rtdb_net::relay::relay_witness::RelayWitness::meet": "rust/crates/net/src/relay_witness.rs",
+        "rtdb_net::relay::relay_witness::RelayWitness::release_margin_us": "rust/crates/net/src/relay_witness.rs"
       },
       "controls": {
         "a_completion_starts_unrequested_work": {
@@ -35797,8 +35797,8 @@
           "replace": "(Self::Passing { again: false }, PassNews::Ended) => (Self::Passing { again: false }, true),"
         },
         "a_credential_lives_through_its_fence": {
-          "function": "rtdb_effects::relay::relay_witness::RelayWitness::credential_margin_us",
-          "file": "rust/crates/effects/src/relay_witness.rs",
+          "function": "rtdb_net::relay::relay_witness::RelayWitness::credential_margin_us",
+          "file": "rust/crates/net/src/relay_witness.rs",
           "find": "fence_us as i128 - hi as i128 - 1",
           "replace": "fence_us as i128 - hi as i128"
         },
@@ -35833,26 +35833,26 @@
           "replace": "first is Done ==> out is Ask,"
         },
         "a_relay_caps_from_the_ceiling": {
-          "function": "rtdb_effects::relay::relay_witness::RelayWitness::capped",
-          "file": "rust/crates/effects/src/relay_witness.rs",
+          "function": "rtdb_net::relay::relay_witness::RelayWitness::capped",
+          "file": "rust/crates/net/src/relay_witness.rs",
           "find": "arm_deadline(Some(floor_us), remaining_us)",
           "replace": "arm_deadline(Some(ceiling_us), remaining_us)"
         },
         "a_relay_judges_the_uncarried_ceiling": {
-          "function": "rtdb_effects::relay::relay_witness::RelayWitness::judge",
-          "file": "rust/crates/effects/src/relay_witness.rs",
+          "function": "rtdb_net::relay::relay_witness::RelayWitness::judge",
+          "file": "rust/crates/net/src/relay_witness.rs",
           "find": "arm_deadline(Some(self.ceiling_us), elapsed_us), self.deadline_us)",
           "replace": "Some(self.ceiling_us), self.deadline_us)"
         },
         "a_relay_returns_the_uncarried_window": {
-          "function": "rtdb_effects::relay::relay_witness::RelayWitness::left_us",
-          "file": "rust/crates/effects/src/relay_witness.rs",
+          "function": "rtdb_net::relay::relay_witness::RelayWitness::left_us",
+          "file": "rust/crates/net/src/relay_witness.rs",
           "find": "self.deadline_us as i128 - hi as i128",
           "replace": "self.deadline_us as i128 - self.ceiling_us as i128"
         },
         "a_release_takes_the_longer_margin": {
-          "function": "rtdb_effects::relay::relay_witness::RelayWitness::release_margin_us",
-          "file": "rust/crates/effects/src/relay_witness.rs",
+          "function": "rtdb_net::relay::relay_witness::RelayWitness::release_margin_us",
+          "file": "rust/crates/net/src/relay_witness.rs",
           "find": "if answer <= peer",
           "replace": "if answer >= peer"
         },
@@ -35881,8 +35881,8 @@
           "replace": "Some(_) => \"unknown failure\","
         },
         "a_stream_keeps_the_earlier_deadline": {
-          "function": "rtdb_effects::relay::relay_witness::RelayWitness::meet",
-          "file": "rust/crates/effects/src/relay_witness.rs",
+          "function": "rtdb_net::relay::relay_witness::RelayWitness::meet",
+          "file": "rust/crates/net/src/relay_witness.rs",
           "find": "deadline_us: later.deadline_us",
           "replace": "deadline_us: self.deadline_us"
         },
@@ -36049,7 +36049,7 @@
           "replace": "    if micros < 0 { (-(micros + 1)) as u64 } else { 0 }\n"
         },
         "w24_c16_effects_expiry": {
-          "function": "rtdb_effects::effects_step::expiry",
+          "function": "rtdb_net::certificate::certificate_end_step::expiry",
           "file": "rust/crates/effects/src/effects_step.rs",
           "find": "        Some(at) => at,\n",
           "replace": "        Some(_) => minimum,\n"
@@ -36091,56 +36091,56 @@
           "replace": "    if before { -seconds } else { seconds }\n"
         },
         "w25_c09_certificate_end_earlier": {
-          "function": "rtdb_effects::certificate_end_step::earlier",
-          "file": "rust/crates/effects/src/certificate_end_step.rs",
+          "function": "rtdb_net::certificate::certificate_end_step::earlier",
+          "file": "rust/crates/net/src/certificate_end_step.rs",
           "find": "Some(at as i64) } else",
           "replace": "Some(end) } else"
         },
         "w25_c12_relay_checked_us": {
-          "function": "rtdb_effects::relay::relay_step::checked_us",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::checked_us",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "if fits(us) { Some(us as u64) } else { None }",
           "replace": "if fits(us) { Some(us as u64) } else { Some(0) }"
         },
         "w25_c12_relay_counted_us": {
-          "function": "rtdb_effects::relay::relay_step::counted_us",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::counted_us",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "on_overflow(checked_us(total_us(seconds, nanos)))",
           "replace": "on_overflow(checked_us(total_us(seconds, 0)))"
         },
         "w25_c12_relay_fits": {
-          "function": "rtdb_effects::relay::relay_step::fits",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::fits",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "us <= u64::MAX as u128",
           "replace": "us < u64::MAX as u128"
         },
         "w25_c12_relay_fraction_us": {
-          "function": "rtdb_effects::relay::relay_step::fraction_us",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::fraction_us",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "rounded_numerator(nanos) / 1_000",
           "replace": "rounded_numerator(nanos) / 1_001"
         },
         "w25_c12_relay_on_overflow": {
-          "function": "rtdb_effects::relay::relay_step::on_overflow",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::on_overflow",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "    None => u64::MAX,",
           "replace": "    None => 0,"
         },
         "w25_c12_relay_rounded_numerator": {
-          "function": "rtdb_effects::relay::relay_step::rounded_numerator",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::rounded_numerator",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "nanos as u64 + 999",
           "replace": "nanos as u64 + 998"
         },
         "w25_c12_relay_total_us": {
-          "function": "rtdb_effects::relay::relay_step::total_us",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::total_us",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "whole_us(seconds) + fraction_us(nanos) as u128",
           "replace": "whole_us(seconds)"
         },
         "w25_c12_relay_whole_us": {
-          "function": "rtdb_effects::relay::relay_step::whole_us",
-          "file": "rust/crates/effects/src/relay_step.rs",
+          "function": "rtdb_net::relay::relay_step::whole_us",
+          "file": "rust/crates/net/src/relay_step.rs",
           "find": "seconds as u128 * 1_000_000",
           "replace": "seconds as u128 * 1_000"
         },

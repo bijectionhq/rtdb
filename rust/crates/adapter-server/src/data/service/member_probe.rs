@@ -11,7 +11,8 @@ use rtdb_trust::trust_roots::AdmittedCapability;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind, UnavailableKind}}, rtdb_domain::scope::ProtectedRowUnreadable};
 
 use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
-use rtdb_database::delivery::{DeliveryCutoff, RelayWitness, egress::StreamEgress};
+use rtdb_net::relay::relay_witness::RelayWitness;
+use rtdb_database::delivery::{DeliveryCutoff, egress::StreamEgress};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use tonic::{Status, metadata::MetadataMap};
 

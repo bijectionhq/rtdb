@@ -6,7 +6,7 @@ use std::{future::Future, sync::Arc, time::Duration};
 
 use super::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}, read_progress::InflightBasis, serving::SpeculativeReadRelease};
 use logkeeper_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
-pub use rtdb_effects::relay::RelayWitness;
+use rtdb_net::relay::relay_witness::RelayWitness;
 pub use rtdb_delivery::delivery::PlaintextReleaseCheck;
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};

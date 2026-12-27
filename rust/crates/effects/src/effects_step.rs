@@ -1,4 +1,4 @@
-//! Wall-clock labels, certificate expiry, turn waits and the public wording of runtime failures.
+//! Wall-clock labels, turn waits and the public wording of runtime failures.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -15,16 +15,6 @@ pub open spec fn elapsed_side(micros: i64) -> int {
 pub open spec fn wall_parts(micros: i64) -> (int, int) {
     (micros as int / 1_000_000, (micros as int % 1_000_000) * 1_000)
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match earlier { Some(at) => at, None => minimum },
-))]
-pub(super) fn expiry<T>(earlier: Option<T>, minimum: T) -> T {
-    match earlier {
-        Some(at) => at,
-        None => minimum,
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

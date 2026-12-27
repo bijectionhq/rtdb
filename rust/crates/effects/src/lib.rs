@@ -7,7 +7,6 @@
 //! [`actor`] owns the loop of an Active Object over a pure core.
 //! [`plan`] owns the loop of a decision that needs answers from I/O.
 //! [`task`] starts every task of a library.
-//! [`relay`] judges a relayed answer by the counted time of this host since it asked.
 //! This crate defines no clock, timer or randomness port of its own.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -19,8 +18,6 @@ pub mod act;
 pub mod actor;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod cancel;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod certificate_end_step;
 pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;
@@ -33,7 +30,6 @@ pub mod manual;
 pub mod panics;
 pub mod plan;
 pub mod recent_counts;
-pub mod relay;
 pub mod system;
 pub mod task;
 pub mod errors;
@@ -44,17 +40,6 @@ use logkeeper_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::instant_text::Instant as QueryInstant;
 
 pub use cpu::CpuMeter;
-
-/// How far a host's wall clock may be behind the time (premise X-19): the bound that a keeper's clock keeps (X-7), because
-/// the same service disciplines both. A host that is further behind uses a certificate past its end by the rest.
-pub const HOST_WALL_BEHIND: Duration = Duration::from_micros(rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US);
-
-/// The host wall reading from which a certificate that ends at `not_after` counts as expired, because the time can then be
-/// at its end (Lean `RTDB.Trust.CertificateEnd`).
-pub fn certificate_cutoff(not_after: WallTime) -> WallTime {
-    let cutoff = certificate_end_step::earlier(not_after.as_micros(), rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US);
-    WallTime::from_micros(effects_step::expiry(cutoff, i64::MIN))
-}
 
 /// Root-assembled bundle of the runtime port's parts.
 /// Seen only by roots (`rtdb-host`), `DeterministicEffects`, and assemblers; library constructors take only the
@@ -206,11 +191,6 @@ mod tests {
             let instant = query_instant(WallTime::from_micros(micros));
             assert_eq!(instant.seconds(), micros.div_euclid(1_000_000));
             assert_eq!(instant.nanos(), micros.rem_euclid(1_000_000) as u32 * 1_000);
-        }
-        assert_eq!(certificate_cutoff(WallTime::MIN), WallTime::MIN);
-        for (expiry, cutoff) in [(0, -500_000), (i64::MIN + 499_999, i64::MIN),
-            (i64::MIN + 500_000, i64::MIN), (i64::MIN + 500_001, i64::MIN + 1)] {
-            assert_eq!(certificate_cutoff(WallTime::from_micros(expiry)).as_micros(), cutoff);
         }
     }
 

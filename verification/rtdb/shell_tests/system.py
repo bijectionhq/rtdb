@@ -771,7 +771,7 @@ class SystemShellTests(ShellCase):
             ("certificate expiry uses the host lag and falls back to the earliest reading",
              "certificate_end_step::earlier(not_after.as_micros(), rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US)", "Some(not_after.as_micros())"),
             ("certificate expiry uses the host lag and falls back to the earliest reading",
-             "effects_step::expiry(cutoff, i64::MIN)", "effects_step::expiry(cutoff, 0)"),
+             "certificate_end_step::expiry(cutoff, i64::MIN)", "certificate_end_step::expiry(cutoff, 0)"),
             ("the advertised host lag uses the same microsecond bound",
              "Duration::from_micros(rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US)", "Duration::from_secs(0)"),
             ("a query instant uses both parts of the supplied wall reading",

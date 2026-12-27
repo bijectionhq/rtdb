@@ -15,6 +15,7 @@ test-support = []
 relay = ["dep:rtdb-identity"]
 
 [dependencies]
+rtdb-net.workspace = true
 async-trait.workspace = true
 rtdb-budget.workspace = true
 logkeeper-effects.workspace = true

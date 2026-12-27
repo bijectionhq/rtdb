@@ -10592,7 +10592,7 @@ rust/crates/delivery/src/delivery.rs	poll_shutdown	shell	the handoff's check dec
 rust/crates/delivery/src/delivery.rs	poll_write	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
 rust/crates/delivery/src/delivery.rs	poll_write_vectored	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
 rust/crates/delivery/src/delivery.rs	relay_witness	shell	caps RelayWitness from remaining() microseconds
-rust/crates/delivery/src/delivery.rs	relayed	shell	observes RelayAnchor and delegates hop allowance to verified rtdb_effects::relay::hop_allowance
+rust/crates/delivery/src/delivery.rs	relayed	shell	observes RelayAnchor and delegates hop allowance to verified rtdb_net::relay::hop_allowance
 rust/crates/delivery/src/delivery.rs	relayed_window	shell	samples monotonic clocks for one relayed GRANT_WINDOW
 rust/crates/delivery/src/delivery.rs	release_deadline	shell	DeliveryDeadline::from_sample decides; open callees: from_sample (this file)
 rust/crates/delivery/src/delivery.rs	remaining	shell	samples clocks and delegates remaining-time computation to verified window_step::time_left and delivery_step::ns_to_duration_parts
@@ -11644,12 +11644,12 @@ rust/crates/reclaim/src/plaintext_hold.rs	within	shell	samples suspend-inclusive
 rust/crates/effects/src/recent_counts.rs	default	shell	recent-counts checks the two constructors install only zero totals and empty maps in every slot
 rust/crates/effects/src/recent_counts.rs	observe	shell	recent-counts binds the complete live bucket total to contribute, folds each retained key with add and passes the count-then-key ordering to retain_ranked
 rust/crates/effects/src/recent_counts.rs	record	shell	recent-counts binds the slot, reset and total to advance, gives victim the ordered entries and hit verdict at capacity, and adds demand only to the incoming key
-rust/crates/effects/src/relay.rs	available_us	shell	captured-erasure checks that Logkeeper receives the post-handoff time and the X-5 rate
-rust/crates/effects/src/relay.rs	counted_within	shell	captured-erasure checks that converted microseconds become the public duration unchanged
-rust/crates/effects/src/relay.rs	elapsed_bound_us	shell	captured-erasure checks the rounded duration and host rate passed to Logkeeper
-rust/crates/effects/src/relay.rs	hop_allowance	shell	captured-erasure checks that the remaining witness window reaches the count conversion and positive count check
-rust/crates/effects/src/relay.rs	micros_up	shell	captured-erasure checks that both duration components reach counted_us
-rust/crates/effects/src/relay.rs	release_allowance	shell	captured-erasure checks that the joint credential and witness margin reaches the count conversion and positive count check
+rust/crates/net/src/relay.rs	available_us	shell	captured-erasure checks that Logkeeper receives the post-handoff time and the X-5 rate
+rust/crates/net/src/relay.rs	counted_within	shell	captured-erasure checks that converted microseconds become the public duration unchanged
+rust/crates/net/src/relay.rs	elapsed_bound_us	shell	captured-erasure checks the rounded duration and host rate passed to Logkeeper
+rust/crates/net/src/relay.rs	hop_allowance	shell	captured-erasure checks that the remaining witness window reaches the count conversion and positive count check
+rust/crates/net/src/relay.rs	micros_up	shell	captured-erasure checks that both duration components reach counted_us
+rust/crates/net/src/relay.rs	release_allowance	shell	captured-erasure checks that the joint credential and witness margin reaches the count conversion and positive count check
 rust/crates/effects/src/system.rs	effects	shell	wires one Host to the timeline, wall clock and entropy ports with the platform CPU meter
 rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
 rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
@@ -33653,7 +33653,7 @@ rust/crates/trust/src/receipt_namespace/f2.rs	check_birth	shell	projects Account
 rust/crates/trust/src/receipt_namespace/f2.rs	digest	shell	hashes domain-separated receipt field bytes with Sha256
 rust/crates/trust/src/receipt_namespace/f2.rs	selector	shell	converts Account to TenantSelector
 rust/crates/trust/src/release.rs	applies_to	shell	compares optional relay monotonic port identity with Arc::ptr_eq
-rust/crates/trust/src/release.rs	relayed	shell	observes RelayAnchor and bounds allowance by verified rtdb_effects::relay::release_allowance and 30s cap
+rust/crates/trust/src/release.rs	relayed	shell	observes RelayAnchor and bounds allowance by verified rtdb_net::relay::release_allowance and 30s cap
 rust/crates/trust/src/rights.rs	deserialize	shell	deserializes Vec<Right> and delegates duplicate check to verified RightSet::from_distinct
 rust/crates/trust/src/rights.rs	from_iter	shell	folds iterator of Right using verified RightSet::with
 rust/crates/trust/src/rights.rs	iter	shell	iterates Right::ALL filtered by verified RightSet::contains

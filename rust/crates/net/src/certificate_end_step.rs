@@ -44,3 +44,13 @@ mod tests {
         assert_eq!(earlier(0, u64::MAX), None);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match earlier { Some(at) => at, None => minimum },
+))]
+pub(super) fn expiry<T>(earlier: Option<T>, minimum: T) -> T {
+    match earlier {
+        Some(at) => at,
+        None => minimum,
+    }
+}

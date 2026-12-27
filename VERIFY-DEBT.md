@@ -11392,3 +11392,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(reclaim): own plaintext limits and date replica reads at the replica (unverified)**
   Owes replica suspension, hold expiry and limit tests, host-effects mutation checks, and plaintext hold proof and crate graph validation.
+
+- **refactor(net): own certificate cutoff and relay time judgments (unverified)**
+  Owes certificate saturation and relay lease tests, identity, trust, delivery and protocol checks, Verus and Lean links, mutation controls and graph validation.

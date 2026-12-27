@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals.",
   "caller_sources": [
-    "rust/crates/reclaim/src/plaintext_hold.rs",
+    "rust/crates/database/src/replica/last_seen.rs",
     "rust/crates/format/src/errors.rs",
     "rust/crates/log/src/segment_log/sealed.rs",
     "rust/crates/text/src/score/weights.rs",

@@ -1331,7 +1331,7 @@ rust/crates/effects/src/actor/tla.rs	rust/crates/effects	kernel+test	20	0	0	0	0	
 rust/crates/effects/src/actor/tla_step.rs	rust/crates/effects	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
 rust/crates/buggify/src/lib.rs	rust/crates/buggify	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/effects/src/cancel.rs	rust/crates/effects	kernel+test	8	0	0	0	0	2	1	0	4	1	0	0	-
-rust/crates/effects/src/certificate_end_step.rs	rust/crates/effects	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
+rust/crates/net/src/certificate_end_step.rs	rust/crates/effects	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/effects/src/core_dumps.rs	rust/crates/effects	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/effects/src/cpu.rs	rust/crates/effects	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/effects/src/deterministic.rs	rust/crates/effects	kernel+test	146	0	0	48	0	0	1	70	18	9	0	0	-
@@ -1351,8 +1351,8 @@ rust/crates/effects/src/plan/lent.rs	rust/crates/effects	kernel	2	2	0	0	0	0	0	0	
 rust/crates/effects/src/plan/outcome.rs	rust/crates/effects	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/effects/src/recent_counts.rs	rust/crates/effects	kernel+test	12	0	0	0	0	0	0	4	8	0	0	0	-
 rust/crates/effects/src/recent_counts/window.rs	rust/crates/effects	kernel	9	2	7	0	0	0	0	0	0	0	9	0	recent_counts
-rust/crates/effects/src/relay.rs	rust/crates/effects	kernel+test	13	0	0	0	0	0	0	6	7	0	0	0	-
-rust/crates/effects/src/relay_step.rs	rust/crates/effects	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w25_c12_steps
+rust/crates/net/src/relay.rs	rust/crates/effects	kernel+test	13	0	0	0	0	0	0	6	7	0	0	0	-
+rust/crates/net/src/relay_step.rs	rust/crates/effects	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w25_c12_steps
 rust/crates/effects/src/system.rs	rust/crates/effects	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/engine/src/node_assembly.rs	rust/crates/engine	kernel+test	9	0	0	0	0	6	1	1	1	0	0	0	-
 rust/crates/engine/src/process_runtime.rs	rust/crates/engine	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-

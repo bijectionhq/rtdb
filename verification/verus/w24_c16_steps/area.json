@@ -27,7 +27,6 @@
     "proof::founder_authority_step::signing_capacity": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
     "proof::founder_authority_step::signing_prefix": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
     "proof::founder_authority_step::signed_body": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::effects_step::expiry": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::fraction_micros": "rust/crates/effects/src/effects_step.rs",
@@ -557,23 +556,6 @@
         {
           "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
           "function": "signed_body",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_effects_expiry": {
-      "defect": "Expires every certificate at the minimum clock reading.",
-      "mutate": [
-        {
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "find": "        Some(at) => at,\n",
-          "replace": "        Some(_) => minimum,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "function": "expiry",
           "category": "postcondition not satisfied"
         }
       ]

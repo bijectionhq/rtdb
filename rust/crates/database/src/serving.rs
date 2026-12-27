@@ -1028,7 +1028,7 @@ impl HostedDatabase {
     /// round joined after this call, so it began after the request that asked for the answer arrived, read once it
     /// ended, with `cutoff`'s remaining window capped from its floor ([`crate::delivery::DeliveryCutoff::relay_witness`]).
     /// Refused when no witness can be taken: a routed answer without one is never sent.
-    pub async fn relay_witness(&self, cutoff: &crate::delivery::DeliveryCutoff) -> Result<crate::delivery::RelayWitness> {
+    pub async fn relay_witness(&self, cutoff: &crate::delivery::DeliveryCutoff) -> Result<rtdb_net::relay::relay_witness::RelayWitness> {
         let (floor, ceiling) = self.keeper_round().await?;
         cutoff.relay_witness(floor, ceiling).ok_or_else(|| {
             Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer's delivery window has no time left to route")

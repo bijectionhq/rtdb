@@ -1208,7 +1208,7 @@ class HistoryShellTests(ShellCase):
              "let (sampled, through_suspend, counted) = anchor.observe(monotonic)?;",
              ("let (sampled, through_suspend, _) = anchor.observe(monotonic)?; let counted = Duration::ZERO;",)),
             ("a relayed cutoff is the carried witness's allowance counted from the hop's anchor",
-             "let allowance = rtdb_effects::relay::hop_allowance(witness, counted)?.min(GRANT_WINDOW);",
+             "let allowance = rtdb_net::relay::hop_allowance(witness, counted)?.min(GRANT_WINDOW);",
              ("let allowance = GRANT_WINDOW;",)),
             ("an origin caps the wire deadline from the keeper floor within its own window",
              "RelayWitness::capped(floor_us, ceiling_us, u64::try_from(remaining.as_micros()).ok()?)",

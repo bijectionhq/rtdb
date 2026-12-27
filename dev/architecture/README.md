@@ -141,7 +141,7 @@ The shared crate `logkeeper_effects` owns the one runtime port every core crate 
 `rtdb-buggify` owns fault sites and deterministic thread scope without a runtime.
 Callers name it directly.
 `rtdb-guidance` supplies coverage callbacks, corpus management and fault mutation to simulation tests only.
-The `relay` module of `rtdb-effects` judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
+The `relay` module of `rtdb-net` judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
 Logkeeper's law judges one witness and bounds a rate.
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
 `rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, the custody inventory and lifecycle of derived copies, and the register that excludes two publications of one database.
@@ -191,7 +191,7 @@ A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing
 `rtdb-telemetry` owns their recorders and exporters.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
-The others take Foundation only, plus `logkeeper-contract` for the frames that `rtdb-frame-evidence` verifies, Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-history`'s `settle` modules and `rtdb-effects`' `relay` module, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
+The others take Foundation only, plus `logkeeper-contract` for the frames that `rtdb-frame-evidence` verifies, Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-history`'s `settle` modules, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
@@ -313,7 +313,8 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
 **Allowed dependencies.** Foundation plus these named edges.
 
-- `rtdb-delivery -> rtdb-blob` for held-read authority. It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
+- `rtdb-delivery -> rtdb-blob` for held-read authority and `rtdb-net` for the time witness of a relay hop.
+  It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-blob-http -> rtdb-blob` and `rtdb-blob-http -> rtdb-outbound` for the errors of the port and the response that they are read from.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.

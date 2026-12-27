@@ -3,7 +3,7 @@
 
 No keeper's time is in reach where a peer channel, an operator's permit or an ingress client's request is judged, so the host
 reads its own wall clock. That clock may be behind the time. The premise (X-19) bounds how far, `behind`, and the host counts
-the certificate as expired that long before its end (`rtdb_effects::certificate_cutoff`, `HOST_WALL_BEHIND`, 500 ms).
+the certificate as expired that long before its end (`rtdb_net::certificate::certificate_cutoff`, `HOST_WALL_BEHIND`, 500 ms).
 
 A host whose clock is further behind breaks the premise, and then uses a certificate past its end by the rest. A clock that is
 ahead only ends the use earlier.

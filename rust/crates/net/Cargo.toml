@@ -13,9 +13,10 @@ verify = true
 [features]
 # The fault decorator `faulty::Faulty`, over the one deterministic pipe (`logkeeper_net::SimWire`).
 test-support = ["dep:logkeeper-net", "logkeeper-net/sim-wire"]
-verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-law/verus", "logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
+logkeeper-law.workspace = true
 rtdb-buggify.workspace = true
 # `wire` is the byte-stream seam (`WireStream`).
 logkeeper-effects = { workspace = true, features = ["wire"] }

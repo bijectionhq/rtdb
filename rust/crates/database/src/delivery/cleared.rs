@@ -7,7 +7,8 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_domain::region_answer::RegionServed;
-use super::{DeliveryGrant, RelayWitness};
+use rtdb_net::relay::relay_witness::RelayWitness;
+use super::DeliveryGrant;
 use crate::feeds::AdapterReadDelivery;
 
 #[path = "cleared_step.rs"]

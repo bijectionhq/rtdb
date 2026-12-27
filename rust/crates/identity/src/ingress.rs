@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
 use logkeeper_effects::WallTime;
 use rtdb_crypto::{KeyDigest, PublicKey};
-use rtdb_effects::certificate_cutoff;
+use rtdb_net::certificate::certificate_cutoff;
 use rtdb_net::tls::validation::PeerChainVerifier;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::{names::{CellName, PoolName}};
@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(client.authorize(&pool("one"), now).unwrap(), client.authorize(&pool("two"), now).unwrap());
         assert!(client.authorize(&pool("three"), now).is_err());
         assert!(client.authorize(&pool("two"), client.not_after()).is_err());
-        let cutoff = client.not_after() - rtdb_effects::HOST_WALL_BEHIND;
+        let cutoff = client.not_after() - rtdb_net::certificate::HOST_WALL_BEHIND;
         assert!(client.authorize(&pool("two"), cutoff).is_err(), "the host's clock can be behind the end");
         assert!(client.authorize(&pool("two"), cutoff - Duration::from_micros(1)).is_ok());
         let other_cell = ClientPoolTrust::new(cell("cell-b"), std::slice::from_ref(ca.der())).unwrap();

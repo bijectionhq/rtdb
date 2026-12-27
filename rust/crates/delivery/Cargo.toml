@@ -13,6 +13,7 @@ verify = true
 verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-net.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 parking_lot.workspace = true

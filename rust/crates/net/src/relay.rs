@@ -15,12 +15,12 @@
 mod relay_step;
 #[path = "relay_witness.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod relay_witness;
+pub mod relay_witness;
 use relay_step as step;
 
 use std::time::Duration;
 
-pub use relay_witness::RelayWitness;
+use relay_witness::RelayWitness;
 
 fn micros_up(counted: Duration) -> u64 {
     step::counted_us(counted.as_secs(), counted.subsec_nanos())
