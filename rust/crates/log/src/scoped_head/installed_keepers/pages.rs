@@ -12,9 +12,10 @@ use tree::{Replacement, PAGE, page_key};
 pub(super) use tree::CAPACITY;
 
 impl ScopedHeadRegisters {
+    #[cfg(test)]
     pub(in super::super) async fn provision_installed_keepers(&self, db: &DbRef) -> Result<(), RegisterError> {
-        let empty = tagged_json(INSTALLED, &Directory::default())?;
-        self.provision_if_absent(&installed_keepers_key(db), empty).await
+        let (key, empty) = birth_slot(db)?;
+        self.store.put_if(&key, empty, Condition::Absent).await.map(drop)
     }
 
     async fn directory(&self, db: &DbRef) -> Result<(Directory, Tag), RegisterError> {

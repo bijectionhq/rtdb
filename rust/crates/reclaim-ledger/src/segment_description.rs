@@ -105,7 +105,7 @@ impl SegmentDescriptions<'_> {
     ) -> ReadResult<Option<SegmentRef>> {
         let header = checkpoint.genesis();
         if !header.db.same_database(&log.db) { return Err(Refusal::InvalidBasis); }
-        let described = log.segments.genesis(&header.db, header.id(), &header.members).await.map(Some);
+        let described = log.segments().genesis(&header.db, header.id(), &header.members).await.map(Some);
         self.or_stored(log, header.id(), header.base, checkpoint.through, described, source).await
     }
 

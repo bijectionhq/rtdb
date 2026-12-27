@@ -565,7 +565,7 @@ impl Writes<'_> {
                         self.withdraw_writer();
                         return Err(no_writer());
                     }
-                    let unfenced = seat.writer.unfenced(seat.log.segments.as_ref()).await == Ok(true);
+                    let unfenced = seat.writer.unfenced(seat.log.segments().as_ref()).await == Ok(true);
                     let fence_seen = step::is_fenced(unfenced, seat.stand().fence_seen());
                     step = machine.advance(StepOutcome::Unfenced { unfenced, fence_seen });
                 }

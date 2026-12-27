@@ -203,17 +203,14 @@ Root collection grants keys through the ranking of the [root retention model](..
   The first traversal attempts every candidate without reading the retirement prefix. Already retired keys and cancelled private attempts can finish even if the prefix cannot be read.
   For ordinary orphans Logkeeper checks the public Cold or Hot head and walks the retained chain. If the checkpoint key is gone and ordinary work remains, RTDB can supply the exact settled prefix on another traversal.
   Logkeeper checks the checkpoint and its regional retirement independently. An incomplete walk cannot justify retirement.
-  A separate case covers a cancelled private restore. The installation records its private turn and expected version.
-  An independent worker scans pool route references for Cold and Hot databases, up to eight databases and 32 installation names each per pass.
-  References only suggest work. The worker never releases a pool hold or selects an admitted public installation through this path.
-  An unadmitted reservation becomes a candidate on a changed head tag or after one retry interval.
-  Time only schedules work. After journaling, the worker must win withdrawal against admission, obtain Logkeeper retirement and record regional confirmation before handover.
+  The route worker scans Cold and Hot databases independently of pool holds, up to eight databases and 32 names each per pass.
+  A changed head tag or a retry interval schedules preparations and outstanding public swaps. Time grants no retirement authority.
+  After journaling, a worker can withdraw an unadmitted reservation or fence a delayed public swap by advancing the physical head revision.
+  Current Hot winners stay named until protected. Before exposing a private Park, RTDB protects the selected chain back to its Cold base.
+  A public observation beyond that turn's physical base permits exclusion of an unprotected private attempt, even after wake or a move.
+  RTDB records exclusion by comparing the exact installation. Logkeeper independently reopens it and checks public references and the live key envelope.
+  Only a withdrawal can authorize tombstoning an absent key. Handover requires regional confirmation.
   Terminal collection fences the directory and processes all pools in pages of 32 receipts. It closes outstanding reservations even if their keys never appeared in a listing.
-  It can rediscover unfinished work from the installation itself after cancellation, restart or an interrupted handover.
-  For private cancellation evidence RTDB must observe a public Cold or Hot head after reading that record.
-  No pending turn may remain, the physical revision must have passed the original base and the public version must be at most the recorded expectation.
-  Exposure would have advanced beyond that expectation. Logkeeper checks the observed head version, pool, basis and exact key envelope before admitting this evidence through Maintenance.
-  Later versions still schedule the roster for ordinary admission, including a second pass with checkpoint evidence when needed.
   The release cursor advances independently of hold cleanup. The worker reports unsettled attempts per traversal and their equivalent in full pages.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
   Logkeeper reports whether that store signed a final release, answered without settling, or stayed silent throughout the attempt.

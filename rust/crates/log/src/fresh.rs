@@ -97,7 +97,7 @@ impl Inner {
                 let mut rounds = inner.rounds();
                 rounds.sent = rounds.next.take();
             }
-            inner.log.head_reads.fresh(&inner.log.db).await
+            inner.log.head_reads().fresh(&inner.log.db).await
         }.boxed().shared();
         // A round that is not registered still answers its caller; no other read joins it.
         if let Some(read) = round.downgrade() {
@@ -270,7 +270,7 @@ mod tests {
             Arc::clone(&keepers.log), Arc::clone(&keepers.verifier), crate::CellLimits::TEST_DEFAULT, scope(),
         ).with_scoped_heads(keepers._tier.scoped_heads()).database(uuid::Uuid::from_u128(9));
         if let Some(head_reads) = head_reads {
-            log.head_reads = head_reads;
+            log.set_fixture_head_reads(head_reads);
         }
         log
     }

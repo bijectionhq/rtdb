@@ -306,7 +306,7 @@ impl DatabaseLog {
             let segment = match at {
                 Link::Opened(segment) => segment,
                 Link::Named { db, id, members } => {
-                    let read = self.segments.genesis(&db, id, &members).await.map(|segment| (segment.id.0, segment));
+                    let read = self.segments().genesis(&db, id, &members).await.map(|segment| (segment.id.0, segment));
                     match step::opened(id.0, read) {
                         step::Opening::Follow(segment) => segment,
                         step::Opening::Hold => return Ok(true),
@@ -334,7 +334,7 @@ impl DatabaseLog {
     /// [`Self::hand_over_installed`]. A segment that is in neither this answer nor the collection ledger never held
     /// a record. Only an unregistered fixture has no installation directory.
     pub async fn installed_keepers(&self) -> ReadResult<Vec<SegmentKeepers>> {
-        match &self.registers {
+        match &self.view.registers {
             super::HeadAuthority::Scoped(heads) => heads.installed_keepers(&self.db).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok(Vec::new()),
@@ -352,7 +352,7 @@ impl DatabaseLog {
         let Some(heads) = self.scoped_heads() else { return Err(crate::log_error(Refusal::InvalidBasis)); };
         let Some(expected) = heads.withdraw_preparation(entry).await.map_err(crate::log_error)? else { return Ok(()) };
         let evidence = ParkedEvidence::Abandoned { db: &entry.db, segment: entry.segment, expected };
-        self.maintenance.drop_parked_orphan_key(&entry.db, entry.segment, evidence).await.map_err(crate::refusal::write_error)?;
+        self.view.maintenance.drop_parked_orphan_key(&entry.db, entry.segment, evidence).await.map_err(crate::refusal::write_error)?;
         let retired = self.confirm_tombstoned_segment_drop(entry.segment).await?.ok_or_else(|| crate::log_error(Refusal::Busy))?;
         heads.close_preparation(entry, expected, &retired).await.map_err(crate::log_error)
     }
@@ -373,12 +373,17 @@ impl DatabaseLog {
         }
         if matches!(self.segment_key_state(&entry.db, entry.segment).await,
             super::SegmentKeyState::Live | super::SegmentKeyState::Unsettled) {
-            let evidence = match (departure.cancellation(), prefix) {
-                (Some(evidence), _) => evidence,
-                (None, Some(receipt)) => ParkedEvidence::RetiredPrefix(receipt.checkpoint()),
-                (None, None) => ParkedEvidence::Walk,
+            let evidence = if departure.needs_walk() {
+                match prefix {
+                    Some(receipt) => ParkedEvidence::RetiredPrefix(receipt.checkpoint()),
+                    None => ParkedEvidence::Walk,
+                }
+            } else {
+                let heads = self.scoped_heads().ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+                let Some(expected) = heads.exclude_attempt(receipt).await.map_err(crate::log_error)? else { return Ok(None) };
+                ParkedEvidence::Excluded { db: &entry.db, segment: entry.segment, expected }
             };
-            match self.maintenance.drop_parked_orphan_key(&entry.db, entry.segment, evidence).await {
+            match self.view.maintenance.drop_parked_orphan_key(&entry.db, entry.segment, evidence).await {
                 Ok(()) => {}
                 Err(logkeeper_contract::WriteError::Definite(Refusal::Needed { .. })) => return Ok(None),
                 Err(error) => return Err(crate::refusal::write_error(error)),
@@ -410,7 +415,7 @@ impl DatabaseLog {
         &self, after: Option<DepartureCursor>,
     ) -> ReadResult<(Vec<SegmentKeepers>, Option<DepartureCursor>)> {
         self.require_public_head()?;
-        match &self.registers {
+        match &self.view.registers {
             super::HeadAuthority::Scoped(heads) => heads.terminal_roster_page(&self.db, after).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok((Vec::new(), None)),
@@ -419,7 +424,7 @@ impl DatabaseLog {
 
     /// One listed segment, or the complete fenced inventory after End. Reading never forgets an entry.
     pub async fn installed_for_handover(&self, only: Option<SegmentId>) -> ReadResult<Vec<SegmentKeepers>> {
-        match &self.registers {
+        match &self.view.registers {
             super::HeadAuthority::Scoped(heads) => heads.installed_for_handover(&self.db, only).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok(Vec::new()),
@@ -429,7 +434,7 @@ impl DatabaseLog {
     /// Forget at most 32 exact rosters durably accepted by the keeper journal. A crash before
     /// the tagged write leaves both copies and the ledger can repeat the handover.
     pub async fn hand_over_installed(&self, receipts: &[crate::KeeperJournaled<SegmentKeepers>]) -> ReadResult<()> {
-        match &self.registers {
+        match &self.view.registers {
             super::HeadAuthority::Scoped(heads) => heads.hand_over_installed(&self.db, receipts).await,
             #[cfg(any(test, feature = "test-fixtures"))]
             super::HeadAuthority::UnregisteredFixture => Ok(()),
@@ -457,7 +462,7 @@ impl DatabaseLog {
             release_step::Ask::Mismatch => return Err(Refusal::InvalidBasis),
             release_step::Ask::OtherPool => return Err(Refusal::NotInScope),
         }
-        let answer = self.maintenance.release(&kept.db, kept.segment, owed).await?;
+        let answer = self.view.maintenance.release(&kept.db, kept.segment, owed).await?;
         released_members(answer, owed, self.db.cell.as_str(), recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
     }
 
@@ -466,7 +471,7 @@ impl DatabaseLog {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn release_fixture(&self, segment: &SegmentRef) -> ReadResult<()> {
         let members = segment.members();
-        let answer = self.maintenance.release(segment.db(), segment.id, members).await?;
+        let answer = self.view.maintenance.release(segment.db(), segment.id, members).await?;
         match released_members(answer, members, self.db.cell.as_str(), &[], segment.id, segment.genesis.issued_ms(), self.verifier.now())? {
             None => Err(Refusal::InvalidBasis),
             Some(released) if released.is_empty() => Err(Refusal::Unreachable),

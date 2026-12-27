@@ -2737,7 +2737,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let seal = seals_exactly(exact, at.0);
     assert_eq!(seal.previous_last.0 + 1, at.0);
     assert_eq!(seal.last, at);
-    let page = seat.log.segments.read(&segment, at, 1).await.unwrap();
+    let page = seat.log.segments().read(&segment, at, 1).await.unwrap();
     assert_eq!((page.from, page.records.len()), (at, 1));
     let opened = writer.db_log.open_frame(&page, at, &segment).await.unwrap().unwrap();
     assert_filtered_genesis(&writer.db_log, at, &opened, &fork, range);
@@ -3229,7 +3229,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let seat = writer.db_log.seat().unwrap();
     let segment = seat.segment();
     let at = segment.genesis.base;
-    let page = seat.log.segments.read(&segment, at, 1).await.unwrap();
+    let page = seat.log.segments().read(&segment, at, 1).await.unwrap();
     assert_eq!(page.records.len(), 1);
     let opened = writer.db_log.open_frame(&page, at, &segment).await.unwrap().unwrap();
     assert_filtered_genesis(&writer.db_log, at, &opened, &fork, filter);

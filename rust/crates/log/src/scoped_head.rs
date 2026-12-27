@@ -1,6 +1,7 @@
 mod annex_records;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod annex_step;
+mod birth_gate;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
@@ -1082,7 +1083,7 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
-        let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
+        let Some((bytes, _)) = self.load_head(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         decode_head_birth(db, &bytes, self.replication)
     }
 
@@ -1274,14 +1275,19 @@ impl ScopedHeadRegisters {
         if restore::marked(object.bytes()) { return Err(Refusal::Busy); }
         let (head, ..) = decode(object.bytes()).ok_or(Refusal::Corrupted)?;
         if head.db != *db || !matches!(head.head, Head::Cold(..)) { return Ok(()); }
-        self.write_head(&object, object.bytes().clone()).await.map_err(read_error)?;
+        self.fence_head(&object).await
+    }
+
+    /// Invalidate outstanding comparisons without changing the logical head.
+    async fn fence_head(&self, object: &HeadObject) -> ReadResult<()> {
+        self.write_head(object, object.bytes().clone()).await.map_err(read_error)?;
         Ok(())
     }
 
     /// The log's erasure fence needs both heads from one read. Keep
     /// the working head here until the log has settled its segment.
     pub(crate) async fn pending_restore(&self, db: &DbRef) -> ReadResult<Option<(Head, Head, bool)>> {
-        let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
+        let Some((bytes, _)) = self.load_head(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
         if !restore::marked(&bytes) { return Ok(None); }
         let pending = restore::decode(&bytes).ok_or(Refusal::Corrupted)?;
         let (base, working) = pending.heads(db, self.replication)?;
@@ -1370,6 +1376,7 @@ impl ScopedHeadRegisters {
         };
         let published = encode_with_birth(epoch, cut, raw, birth, last_seal)
             .map_err(read_error).map_err(crate::log_error)?;
+        self.protect_restore(db, &pending, base.version, &working).await.map_err(read_error).map_err(crate::log_error)?;
         self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;
         // Exposure closes private readback. The next public seal
         // may already have prepared over this version, so keep it.
@@ -1869,6 +1876,12 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         Box::pin(self.reserve_installation(genesis, tag, envelope))
     }
 
+    fn excluded_genesis<'a>(
+        &'a self, db: &'a DbRef, segment: SegmentId, expected: HeadVersion,
+    ) -> BoxFuture<'a, Result<bool, RegisterError>> {
+        Box::pin(self.excluded(db, segment, expected))
+    }
+
     fn abandoned_genesis<'a>(
         &'a self, db: &'a DbRef, segment: SegmentId, expected: HeadVersion,
     ) -> BoxFuture<'a, Result<bool, RegisterError>> {
@@ -1905,6 +1918,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         Box::pin(async move {
             let key = self.cursor_key(db, kind)?;
             let cursor = self.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
+            if birth_gate::staged(&cursor.0) { return Err(malformed()); }
             Ok(Some(cursor))
         })
     }
@@ -2012,7 +2026,7 @@ impl ScopedHeadRegisters {
     async fn read_head_slot(
         &self, key: &str, turn: Option<&RestoreTurn>, seal: Option<&SealEnvelope>,
     ) -> Result<Option<(Bytes, Tag)>, RegisterError> {
-        let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None); };
+        let Some((bytes, tag)) = self.load_head(key).await? else { return Ok(None); };
         if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
             if key != head_key(&receipt.child) { return Err(malformed()); }
             if turn.is_some() { return Err(RegisterError::Busy); }
@@ -2047,7 +2061,6 @@ impl ScopedHeadRegisters {
                     return Err(malformed());
                 }
                 self.check_birth_annex(&next).await?;
-                self.provision_annex(&next.db).await?;
             }
             let envelope = match write {
                 HeadWrite::Direct => None,
@@ -2316,6 +2329,7 @@ impl ScopedHeadRegisters {
                 _ => return Err(malformed()),
             };
             if let Some((current, ..)) = before.as_ref() {
+                if private.is_none() { self.protect_public(&current.head).await?; }
                 self.keep_empty_predecessor(&current.head, &next.head).await?;
             }
             let birth = if rolls.is_some() { birth } else { birth.after_seal(&next.head, epoch) };
@@ -2746,7 +2760,7 @@ mod tests {
             (Err(RegisterError::Busy), Err(RegisterError::Ambiguous)),
         ] {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
-            assert_eq!(registers.commit_head(Replaced::nothing("head"), next.clone(), &KeepersOnRecord::nothing()).await.map(HeadObject::into_tag), expected);
+            assert_eq!(registers.commit_head(Replaced::nothing(&head_key(&head.db)), next.clone(), &KeepersOnRecord::nothing()).await.map(HeadObject::into_tag), expected);
         }
     }
 
@@ -3162,7 +3176,9 @@ mod tests {
                 let store = Arc::new(MemoryRegisters::new());
                 let registers = ScopedHeadRegisters::new(store.clone());
                 Objects::put_if(store.as_ref(), &key, at(version), Condition::Absent).await.unwrap();
-                registers.provision_annex(&db).await.unwrap();
+                for (name, value) in registers.birth_slots(&db).unwrap() {
+                    Objects::put_if(store.as_ref(), &name, value, Condition::Absent).await.unwrap();
+                }
                 let control = registers.prepare_control(&db, kind, Bytes::from_static(b"0123456789abcdef")).await.unwrap();
                 let before = registers.read(&db, None).await.unwrap();
                 let answer = registers.commit_exact_control(&db, &before, ControlBasis::Unfenced, control).await;

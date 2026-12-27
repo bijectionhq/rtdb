@@ -149,7 +149,7 @@ impl DatabaseLog {
             }
             let previous = match &current.genesis.predecessor {
                 Predecessor::Segment { id, members, base, end, header, .. } => {
-                    let older = match self.segments.genesis(current.db(), *id, members).await {
+                    let older = match self.segments().genesis(current.db(), *id, members).await {
                         Ok(older) => LocalLink::Opened(release_step::predecessor(
                             id.0, base.0, older.id.0, older.genesis.base.0, older.members() == members.as_slice(), older,
                         ).ok_or(Refusal::Corrupted)?),
@@ -180,13 +180,13 @@ impl DatabaseLog {
     pub(crate) async fn admit_ended(&self) -> ReadResult<EndedLog> {
         self.require_public_head()?;
         let keys = logkeeper_contract::admit_ended_keys(
-            self.head_reads.as_ref(), self.segments.as_ref(), &self.db, self.verifier.as_ref(), &logkeeper_contract::NoRoots,
+            self.head_reads().as_ref(), self.segments().as_ref(), &self.db, self.verifier.as_ref(), &logkeeper_contract::NoRoots,
         ).await?;
         Ok(EndedLog { keys })
     }
 
     async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<LocalLink> {
-        match self.segments.genesis(&header.db, header.id(), &header.members).await {
+        match self.segments().genesis(&header.db, header.id(), &header.members).await {
             Ok(segment) => {
                 let matches = segment.genesis.header() == *header;
                 terminal_segments_step::checked(segment, matches).map(LocalLink::Opened).ok_or(Refusal::Corrupted)

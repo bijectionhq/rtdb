@@ -163,9 +163,9 @@ impl Kept {
 
 async fn kept(log: &DatabaseLog, segment: &SegmentRef) -> Result<Kept> {
     // A tombstone answers this query too, so an answer without a record does not say that the genesis is still there.
-    let refused = match log.segments.latest_seal(segment).await {
+    let refused = match log.segments().latest_seal(segment).await {
         Ok(Some(seal)) => return Ok(Kept::Held(Some(seal.last))),
-        Ok(None) => match log.segments.genesis(segment.db(), segment.id, segment.members()).await {
+        Ok(None) => match log.segments().genesis(segment.db(), segment.id, segment.members()).await {
             Ok(_) => return Ok(Kept::Held(None)),
             Err(refused) => refused,
         },
@@ -387,7 +387,7 @@ async fn walk_from(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode, newest: Option<ColdImage>,
     way: Option<&Way>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    let reads = log.segments.as_ref();
+    let reads = log.segments().as_ref();
     let verifier = log.verifier.as_ref();
     let mut tail = FencedTail::below(current.genesis.base.0);
     let mut segment = current.clone();

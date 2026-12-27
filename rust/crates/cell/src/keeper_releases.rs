@@ -565,8 +565,8 @@ mod tests {
             tokio::time::sleep(2 * quiet).await;
             private.fence_restore(&last).await.unwrap().cancel_empty().await.unwrap();
         }
-        // Annex publication passes both first comparisons without exposing
-        // either private turn. Older rows must remain discoverable for Walk.
+        // The later annex has passed both first comparisons. Only exact
+        // exclusion can distinguish the cancelled rows from an exposed turn.
         let standing = rtdb_cell_records::standing::Standing::at_birth().encode().unwrap();
         let cold = log.compare_control_annex(cold, standing).await.unwrap();
         assert!(!records.pool_holds_segments(&pool).await.unwrap());
@@ -637,6 +637,7 @@ mod tests {
         let private = old.for_restore(&claim).unwrap();
         let wake = Next::Hot { checkpoint: None, last_allowed: None };
         let Sealed::Hot { mut writer, .. } = private.seal(cold.version, wake).await.unwrap() else { panic!("private writer") };
+        let first = writer.segment().id;
         for _ in 0..8 {
             writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("{:?}", failed.error));
         }
@@ -670,6 +671,7 @@ mod tests {
         assert!(ledger.segment_retirements(database).await.is_err());
         let releases = KeeperReleases::new(Cell::new(cell.as_str()), pool.clone(), source.clone(), store.clone(), records.clone());
         releases.holds().pass().await.unwrap();
+        assert!(keys.is_deleted(first), "the oldest comparison is below the checkpoint and move");
         assert!(keys.is_deleted(abandoned.id));
         assert!(old.installed_keepers().await.unwrap().iter().all(|entry| entry.segment != abandoned.id));
         let owed = CollectionKey::KeeperRelease {

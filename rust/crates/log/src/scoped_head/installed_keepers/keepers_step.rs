@@ -33,13 +33,13 @@ pub(super) fn change(requested: Form, held: Option<(Form, bool)>) -> Change {
     }
 }
 
-/// A public Cold read here or Cold or Hot read at the destination follows the private roster read.
-/// Exposure would have published at least the private install's successor.
+/// A public read after this turn's physical base can only exclude
+/// an installation which the private publication did not protect.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> 0 < public && public <= expected,
+    out <==> !published && later_revision,
 ))]
-pub(super) fn abandoned(expected: u64, public: u64) -> bool {
-    public != 0 && public <= expected
+pub(super) fn abandoned(later_revision: bool, published: bool) -> bool {
+    later_revision && !published
 }
 
 /// A head that advanced beyond the predecessor needs no empty-segment entry.

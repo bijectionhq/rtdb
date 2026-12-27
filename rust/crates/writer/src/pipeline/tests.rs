@@ -6675,7 +6675,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let seat = db.db_log.seat().unwrap();
     let segment = seat.segment();
     let spec = db.seat.phase.writer().unwrap();
-    let (witnessed, seed) = bijection_effects::join2(spec.keeper_time.witness(), seat.log.segments.stamp(&segment)).await;
+    let (witnessed, seed) = bijection_effects::join2(spec.keeper_time.witness(), seat.log.segments().stamp(&segment)).await;
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
     let seed_upper = Timestamp(seed.latest().unwrap());
     assert!(seed_upper > witnessed.upper(), "one keeper signs the seed ahead of what the witness allows");

@@ -88,7 +88,8 @@ pub(super) enum After {
     Failed,
 }
 
-/// What follows the put of an empty record that only has to be there. Whoever wrote it first, it is there.
+/// A marker create that lost also proves presence. Its occupant still
+/// needs to be read and judged before the slot can be activated.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Written <==> put is Landed || put is Lost,

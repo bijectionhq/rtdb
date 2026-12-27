@@ -463,9 +463,9 @@
         }
       ]
     },
-    "a_later_public_version_implies_cancellation": {
-      "defect": "A later public version could already have exposed the private attempt.",
-      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"public != 0 && public <= expected","replace":"public != 0"}],
+    "a_later_revision_alone_implies_cancellation": {
+      "defect": "A later revision alone cannot exclude a protected installation.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"later_revision && !published","replace":"later_revision"}],
       "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"abandoned","category":"postcondition not satisfied"}]
     },
     "a_late_install_discards_the_genesis": {

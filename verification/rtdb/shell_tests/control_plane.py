@@ -398,8 +398,14 @@ class ControlPlaneShellTests(ShellCase):
             ("scoped-head-cas", "the ambiguous scoped head is won only on exact readback",
              "let condition = held.map_or(Condition::Absent, |object| Condition::Matches(object.tag.clone()));", "let condition = Condition::Absent;"),
             ("scoped-head-cas", "the ambiguous scoped head is won only on exact readback",
-             "let tag = put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?;",
-             "let tag = put_if(self.store.as_ref(), key, stored.clone(), condition).await?;"),
+             "condition => put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?,",
+             "condition => put_if(self.store.as_ref(), key, stored.clone(), condition).await?,"),
+            ("scoped-head-cas", "only a create-only gate can start provisioning and ambiguity requires the exact published head",
+             "if observed == initial => Ok(tag),", "=> Ok(tag),"),
+            ("scoped-head-cas", "a helper creates only generation markers and activates their tags under the same birth",
+             "let bytes = marker(generation);", "let bytes = marker(0);"),
+            ("scoped-head-cas", "a helper creates only generation markers and activates their tags under the same birth",
+             "&name, empty, Condition::Matches(tag)", "&name, empty, Condition::Absent"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(

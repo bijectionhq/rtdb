@@ -3085,8 +3085,8 @@ class HistoryShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,",
-            ("Some(_) => log.segments.read(segment, from, ARCHIVE_PAGE).await,",),
+            "Some(checkpoint) => log.segments().read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,",
+            ("Some(_) => log.segments().read(segment, from, ARCHIVE_PAGE).await,",),
         )
 
     def test_keyless_openings_carry_domain_separated_sub_salts(self):

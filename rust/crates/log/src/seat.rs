@@ -1940,9 +1940,9 @@ async fn settle_one_claim(
     let claim = entry.expectation();
     let settled = match evidence {
         RecoveryEvidence::Live(_) => claim.settle(
-            log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
+            log.head_reads().as_ref(), log.segments().as_ref(), &stand.segment, log.verifier.as_ref(),
         ).await,
-        RecoveryEvidence::Rolled(cut) => cut.settle(&claim, log.segments.as_ref()).await,
+        RecoveryEvidence::Rolled(cut) => cut.settle(&claim, log.segments().as_ref()).await,
     };
     Ok(Settled {
         acknowledged: matches!(entry, RetainedClaim::Verified(_)),
@@ -2269,10 +2269,10 @@ mod tests {
                     .database(uuid::Uuid::from_u128(db.db.0))
             };
             let stamps = Arc::new(ControlledStamps {
-                inner: log.segments.clone(), world, base: 1_800_000_000_000_000,
+                inner: log.segments().clone(), world, base: 1_800_000_000_000_000,
                 rounds: AtomicI64::new(0), release: Semaphore::new(0), fail,
             });
-            log.segments = stamps.clone();
+            log.set_fixture_segments(stamps.clone());
             let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
             (SeatedLog { log, writer, epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default() }, stamps)
         }
@@ -2480,6 +2480,12 @@ mod tests {
             &'a self, genesis: &'a logkeeper_contract::SegmentGenesis, tag: &'a logkeeper::Tag, seal: &'a logkeeper_contract::SealEnvelope,
         ) -> logkeeper_contract::BoxFuture<'a, Result<(), logkeeper::RegisterError>> {
             logkeeper::HeadRegister::reserve_genesis(self.judge.as_ref(), genesis, tag, seal)
+        }
+
+        fn excluded_genesis<'a>(
+            &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<bool, logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::excluded_genesis(self.judge.as_ref(), db, id, expected)
         }
 
         fn abandoned_genesis<'a>(

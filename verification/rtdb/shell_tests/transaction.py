@@ -4960,8 +4960,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "row-deadline-head", "an annex is sent at the version of the head that it was opened from",
-            "self.heads.set_annex(&self.db, head.version, bytes).await",
-            ("self.heads.set_annex(&self.db, self.head().await?.version, bytes).await",),
+            "self.heads().set_annex(&self.db, head.version, bytes).await",
+            ("self.heads().set_annex(&self.db, self.head().await?.version, bytes).await",),
         )
         self.check_rejected_replacements(
             "row-deadline-head",

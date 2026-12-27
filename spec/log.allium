@@ -405,8 +405,8 @@
 -- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
 -- Every annex object (control, neutral, seal preparations, installed keepers) opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
 -- A production pool takes its immutable scoped register and writer from the same bound tier. Missing storage refuses the operation.
--- The v6 installation directory carries a monotone revision, roots of the segment and pool-count trees, a free list head and pending edits.
--- Each v2 slot holds at most 32 entries. Each non-root tree node holds at least 16. One tagged change publishes both trees atomically.
+-- The v7 installation directory carries a monotone revision, roots of the segment and pool-count trees, a free list head and pending edits.
+-- Each v3 slot holds at most 32 entries. Each non-root tree node holds at least 16. One tagged change publishes both trees atomically.
 -- Before creating a key or sending genesis, Logkeeper reserves the roster under the exact head tag and comparison version.
 -- Only this reservation can become an admitted installation. A journaled withdrawal competes with admission under the same tag.
 -- Logkeeper confirms an exact withdrawal before tombstoning even an absent key to exclude a delayed create.
@@ -427,12 +427,12 @@
 -- A mismatch leaves the batch unpublished. A receipt for an already removed entry has no further effect.
 -- A departure request carries a journal receipt and targets a segment of the departing pool.
 -- Ordinary orphan admission requires a public Cold or Hot head and a decided losing key outside the protected chain.
--- After reading a private installation RTDB reads the public head without a turn. A pending restore refuses that read.
--- A destination's public Cold or Hot version at or below the private comparison proves cancellation because exposure must have passed that version.
--- A public Cold or Hot head in the original pool also admits cancellation at or below the comparison.
--- A later public version still schedules an ordinary chain walk and cannot use cancellation evidence.
--- The physical revision must exceed the turn's base revision. A delayed private write loses its tag and a retry has a new turn.
--- Only this exact installation may use the cancellation evidence. Logkeeper checks the observed head version, protected references, key identity and expected version independently.
+-- A pool or sibling round trip retains the issuing database's private view and public maintenance restrictions.
+-- A pending restore prevents exclusion. The worker must reopen a public Cold or Hot head after reading the installation.
+-- Protect a public Hot winner before displacing it. A noncurrent public attempt needs a stale tag or a successful physical revision fence.
+-- Before exposure protect exactly the private chain selected by the Park, following recorded predecessor identities and comparison versions to the marked base.
+-- An unprotected private attempt requires a physical revision beyond its turn base. An annex edit, wake or move cannot erase that evidence.
+-- RTDB compares the exact admission before recording exclusion. Logkeeper reopens exclusion and checks protected references, live key identity and expected version independently.
 -- RTDB can attest a gap-free settled prefix through the exact local checkpoint when its envelope is gone.
 -- Logkeeper checks that checkpoint against the public head and independently requires its full regional tombstone.
 -- The tag of a control record names its kind.
@@ -611,7 +611,9 @@ value SegmentGenesis {
 -- Keeper store version 7 keeps each checkpointed tombstone's genesis scope and writer key; version 6 stores do not open.
 -- The head register is the authority RTDB's scoped judge implements; a plain object store serves only as its backend.
 -- Birth and unborn retirement contend on the same head key using create-only writes.
--- The head writer provisions its tagged seal-preparation object before publishing the birth.
+-- The winning birth gate names the initial head. Scoped readers can finish the four annex slots before publishing it.
+-- Only a gate generation winner creates slot markers. A helper rereads the same birth after observing markers and activates them by tag.
+-- A duplicate create cannot reopen provisioning after publication.
 -- A call to a genesis member requires its TLS certificate to agree with the recorded zone.
 -- A fence quorum counts only signatures whose certified zone agrees with the corresponding genesis member.
 -- A historical genesis with an account-local AZ name cannot be opened through the hosted keeper boundary.

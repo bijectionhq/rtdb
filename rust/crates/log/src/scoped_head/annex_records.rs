@@ -146,25 +146,14 @@ impl ScopedHeadRegisters {
         Ok((read_tagged_json(PREPARATIONS, &bytes)?, tag))
     }
 
-    pub(super) async fn provision_annex(&self, db: &DbRef) -> Result<(), RegisterError> {
+    pub(super) fn birth_slots(&self, db: &DbRef) -> Result<Vec<(String, Bytes)>, RegisterError> {
+        let mut slots = Vec::with_capacity(4);
         for kind in [MaintenanceCursor::Retirement, MaintenanceCursor::Orphan] {
-            self.provision_if_absent(&self.cursor_key(db, kind)?, kind.encode(SegmentId(0)).into()).await?;
+            slots.push((self.cursor_key(db, kind)?, kind.encode(SegmentId(0)).into()));
         }
-        let empty = tagged_json(PREPARATIONS, &SealPreparations::default())?;
-        self.provision_if_absent(&preparations_key(db), empty).await?;
-        self.provision_installed_keepers(db).await
-    }
-
-    pub(super) async fn provision_if_absent(&self, key: &str, empty: Bytes) -> Result<(), RegisterError> {
-        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let put = self.store.put_if(key, empty.clone(), Condition::Absent).await;
-            match draft_step::provisioned(told(&put)) {
-                draft_step::After::Written => return Ok(()),
-                draft_step::After::Again => {}
-                draft_step::After::Failed => return put.map(drop),
-            }
-        }
-        Err(RegisterError::Ambiguous)
+        slots.push((preparations_key(db), tagged_json(PREPARATIONS, &SealPreparations::default())?));
+        slots.push(installed_keepers::birth_slot(db)?);
+        Ok(slots)
     }
 
     async fn update_preparations(
@@ -219,7 +208,7 @@ impl ScopedHeadRegisters {
     async fn prepare_seal_record(
         &self, db: &DbRef, predecessor: HeadVersion, digest: Digest32, body: &[u8],
     ) -> Result<(), RegisterError> {
-        let published = match self.store.get(&head_key(db)).await? {
+        let published = match self.load_head(&head_key(db)).await? {
             None => return Err(RegisterError::unprovisioned(head_key(db))),
             Some((bytes, _)) => {
                 let (base, _) = restore::select(&bytes, true).ok_or_else(malformed)?;

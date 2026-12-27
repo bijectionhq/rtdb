@@ -158,7 +158,7 @@ impl EndedNodeLogs {
         while ended_node_step::settle_more(round, SETTLE_ROUNDS) {
             if !claims.owes() { break; }
             round = ended_node_step::next_round(round);
-            if let Err(error) = claims.settle_owed(pool.segments.as_ref()).await {
+            if let Err(error) = claims.settle_owed(pool.segments().as_ref()).await {
                 if claims.broken().is_some() { return Err(error); }
                 tracing::warn!(code = %error.code.name, "The history of a database that an ended node read could not be read");
                 break;

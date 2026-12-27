@@ -195,6 +195,7 @@ Its retirement cutoff is the exposed version, preserving any preparations for a 
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
 The census lists the head prefix. Preparations, the members of installed segments and retained content-addressed annex evidence live under the separate head-annex prefix.
 The [production pool handle](../../rust/crates/log/src/database_scope.rs) constructs head writes and installation reads from the same bound Logkeeper tier.
+Pool and sibling conversions carry the restore turn with the bound ports. Returning to the claimed database restores the same private view, including its refusal of public maintenance.
 Only fixtures can omit this register. A missing provisioned directory stops recovery.
 Logkeeper reserves each exact genesis roster under the current head tag and version before creating its key or asking any keeper to store it.
 After validating the successor, RTDB admits only that reservation to a public or private head swap.
@@ -202,9 +203,19 @@ Recovery can instead withdraw it under the same directory comparison. An absent,
 Logkeeper reopens the exact withdrawal before retiring even a missing key, so a delayed create meets a tombstone.
 Only the regional retirement receipt can close the withdrawal for journal handover.
 
-The [v6 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) holds roots for two [B+ trees](../../rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs), a free list head and pending replacements.
+[Birth](../../rust/crates/log/src/scoped_head/birth_gate.rs) wins a create-only comparison on the head key before touching the four permanent annex slots.
+The gate contains the exact initial head. A scoped reader can finish interrupted provisioning.
+A helper creates unusable markers with a generation it won, rereads the gate and activates only the marker tags it observed.
+Only then does it publish the initial head under the gate tag. A duplicate birth cannot recreate a missing directory on a live database.
+
+A public admission keeps the expected version and head tag until a seal protects the current Hot winner before replacing it.
+A journaled attempt absent from the current public head can be excluded once its tag is stale.
+If the tag still matches, the worker competes with the delayed swap by advancing just the physical head revision.
+It then compares the original row and membership before recording exclusion. A winning swap or a protected predecessor prevents exclusion.
+
+The [v7 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) holds roots for two [B+ trees](../../rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs), a free list head and pending replacements.
 One tree orders rosters by segment. The other counts installations by pool.
-Each v2 slot holds at most 32 entries. Non-root nodes have at least 16, bounding depth to 16 with 64-bit slot numbers.
+Each v3 slot holds at most 32 entries. Non-root nodes have at least 16, bounding depth to 16 with 64-bit slot numbers.
 Point reads and edits follow the affected paths. A handover publishes at most 32 removals, including pool count changes.
 One tagged directory write publishes all replacement pages together.
 Readers use pending pages immediately and any writer can finish installing them before another edit.
@@ -476,20 +487,13 @@ Park needs one revision for itself and one for exposure.
 Those bounds also leave room for a single cancellation where cancellation is still legal.
 Every additional empty replacement costs exactly one logical version and one physical revision.
 A cancelled turn can therefore leave segment keys whose expected versions exceed the public version even after a pool move.
-The installation register records the exact turn and its expected working version for each private segment before the head swap.
-The register compares the turn against the pending claim under the same head tag and retains it when an empty roster gains its full genesis.
-After reading the roster, RTDB needs a public head with no pending turn.
-It accepts a Cold or Hot head in either pool.
-The physical revision must exceed the revision in the turn ticket.
-Every cancellation advances that revision even while restoring the same logical version and writer epoch.
-This rejects delayed comparisons against the private wrapper and prevents a retry with the same digest from reusing the turn.
-If its version is still at or below the private comparison, exposure was impossible because exposure would have published a higher version.
-RTDB pairs that observation with the exact roster and journal receipt.
-Logkeeper checks the current public version, protected references and the key's own identity and expected version before admitting this cancellation through `Maintenance`.
-A wake between observation and admission invalidates the observation.
-The next pass can reopen a Hot observation in either pool.
-If an annex change or wake passed the comparison, the worker still submits the name for the ordinary chain walk.
-An incomplete walk keeps the duty outstanding. No later version can use the special cancellation evidence.
+Each private admission records its turn, expected working version and exact previous private segment, if any.
+Before exposure RTDB follows the parked checkpoint back to the marked Cold base, protecting only the selected segments.
+Each step checks the turn and descending version and compares the installation row. Work is linear in selected segments with constant traversal memory.
+An interruption leaves the turn private and the protection steps repeatable.
+A journaled, unprotected attempt can be excluded only after observing a public Cold or Hot head beyond the turn's physical base revision.
+An annex edit, wake or pool move does not invalidate this exclusion. The logical version alone decides nothing.
+Logkeeper reopens the exact exclusion and checks the public references and key envelope before retirement.
 The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) constructs this route for arbitrary draft payloads whenever its counters fit.
 It assumes successful comparisons for the constructed route. Concurrent delays and failed comparisons can prevent progress.
 Each replacement must still start at the same physical position and carry the same masking base.

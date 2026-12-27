@@ -293,7 +293,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, stor
         return root_line(ColdRoot::decode(root)?);
     }
     let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
-    let newest = log.segments.query(&segment).await.map_err(log_error)?.commit;
+    let newest = log.segments().query(&segment).await.map_err(log_error)?.commit;
     if newest < segment.genesis.base {
         // A writer that woke and committed nothing. The signed birth fixes the line of the database for good.
         if let Some(birth) = observed.birth(&log.db).map_err(log_error)? { return birth.version_line(log.facts()); }
@@ -302,7 +302,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, stor
         let born = birth_object(store, log.database()).await?.ok_or_else(unreadable_stream)?;
         return root_line(born.decode()?);
     }
-    let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
+    let page = log.segments().read(&segment, newest, 1).await.map_err(log_error)?;
     let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.now().replication())?;
     let header = &proof.opening().header;
     if header.requires_extension() {

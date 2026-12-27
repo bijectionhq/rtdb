@@ -652,42 +652,52 @@ impl HeadAuthority {
     }
 }
 
+/// Logkeeper selects a private view by database, including after a pool move.
+/// Copy that selection with every role that can observe it. A sibling uses
+/// public reads for its own database and retains the turn if it returns
+/// to the original database through the same pool.
+#[derive(Clone)]
+struct LogView {
+    heads: HeadActs,
+    head_reads: Arc<dyn HeadReads>,
+    segments: Arc<dyn SegmentReads>,
+    maintenance: Arc<dyn Maintenance>,
+    native: Option<Arc<logkeeper::Log>>,
+    registers: HeadAuthority,
+    restore: Option<RestoreTurn>,
+}
+
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
 ///
 /// ```compile_fail,E0616
 /// fn bypass(log: &rtdb_log::PoolLog) {
-///     let _ = &log.maintenance;
+///     let _ = &log.view.maintenance;
 /// }
 /// ```
 ///
 /// ```compile_fail,E0616
 /// fn replace(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
-///     log.registers = other.registers.clone();
+///     log.view = other.view.clone();
 /// }
 /// ```
 ///
 /// ```compile_fail,E0616
 /// fn replace_writer(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
-///     log.heads = other.heads.clone();
+///     log.view.heads = other.view.heads.clone();
 /// }
 /// ```
 #[derive(Clone)]
 pub struct PoolLog {
-    heads: HeadActs,
-    pub head_reads: Arc<dyn HeadReads>,
-    pub segments: Arc<dyn SegmentReads>,
-    maintenance: Arc<dyn Maintenance>,
+    view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
-    native: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
     pub limits: CellLimits,
     pub scope: Scope,
-    registers: HeadAuthority,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     /// Set only on a handle of the node's own pool.
@@ -712,10 +722,16 @@ enum LossRead {
 
 impl PoolLog {
     /// Head writes always use the client bound to this installation register.
-    pub fn heads(&self) -> &HeadActs { &self.heads }
+    pub fn heads(&self) -> &HeadActs { &self.view.heads }
+
+    /// Head reads share the writer's database-specific restore view.
+    pub fn head_reads(&self) -> &Arc<dyn HeadReads> { &self.view.head_reads }
+
+    /// Segment reads select the same view as head reads.
+    pub fn segments(&self) -> &Arc<dyn SegmentReads> { &self.view.segments }
 
     /// The client's head registers. Only unregistered fixtures have none.
-    pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.registers.scoped() }
+    pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.view.registers.scoped() }
 
     pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
 
@@ -724,7 +740,7 @@ impl PoolLog {
     pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
         let mut pool = Self::over(log.monotonic().clone(), log.clone(), keys, verifier, limits, scope);
-        pool.native = Some(log);
+        pool.view.native = Some(log);
         pool
     }
 
@@ -772,7 +788,7 @@ impl PoolLog {
             log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, claims,
             HeadAuthority::Scoped(registers),
         );
-        pool.native = Some(log);
+        pool.view.native = Some(log);
         Ok(pool)
     }
 
@@ -793,19 +809,22 @@ impl PoolLog {
             HeadAuthority::UnregisteredFixture => heads,
         };
         Self {
-            heads,
-            head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
-            segments: Arc::clone(&log) as Arc<dyn SegmentReads>,
-            maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
+            view: LogView {
+                heads,
+                head_reads: log.clone(),
+                segments: log.clone(),
+                maintenance: log.clone(),
+                native: None,
+                registers,
+                restore: None,
+            },
             segment_keys,
             segment_key_reconciliation: None,
-            native: None,
             monotonic,
             clock: log as Arc<dyn Clock>,
             verifier,
             limits,
             scope,
-            registers,
             append_capacity: None,
             recovery: None,
             own_keepers: None,
@@ -852,8 +871,8 @@ impl PoolLog {
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
-        self.heads = self.heads.scoped(Arc::clone(&scoped_heads));
-        self.registers = HeadAuthority::Scoped(scoped_heads);
+        self.view.heads = self.view.heads.scoped(Arc::clone(&scoped_heads));
+        self.view.registers = HeadAuthority::Scoped(scoped_heads);
         self
     }
 
@@ -930,7 +949,7 @@ impl PoolLog {
     /// Re-offer a known database to the native keeper worker. Separately supplied
     /// roles have no native queue. Admission never certifies a retirement.
     pub fn wake_retirements(&self, database: Uuid) -> Result<()> {
-        if let Some(log) = &self.native {
+        if let Some(log) = &self.view.native {
             log.wake_retirements(&log_address::db_ref(&self.scope, database)).map_err(crate::log_error)?;
         }
         Ok(())
@@ -939,24 +958,18 @@ impl PoolLog {
     /// The log of the pool's database `db`: where a database's address is built.
     pub fn database(&self, db: Uuid) -> DatabaseLog {
         DatabaseLog {
-            heads: self.heads.clone(),
-            head_reads: Arc::clone(&self.head_reads),
-            segments: Arc::clone(&self.segments),
-            maintenance: Arc::clone(&self.maintenance),
+            view: self.view.clone(),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
-            native: self.native.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
             db: log_address::db_ref(&self.scope, db),
-            registers: self.registers.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             own_keepers: self.own_keepers.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
-            restore: None,
             clock_envelope: Arc::clone(&self.clock_envelope),
             wall_gap: self.wall_gap.clone(),
             claims: self.claims.clone(),
@@ -969,43 +982,37 @@ impl PoolLog {
 ///
 /// ```compile_fail,E0616
 /// fn bypass(log: &rtdb_log::DatabaseLog) {
-///     let _ = &log.maintenance;
+///     let _ = &log.view.maintenance;
 /// }
 /// ```
 ///
 /// ```compile_fail,E0616
 /// fn replace(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
-///     log.registers = other.registers.clone();
+///     log.view = other.view.clone();
 /// }
 /// ```
 ///
 /// ```compile_fail,E0616
 /// fn replace_writer(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
-///     log.heads = other.heads.clone();
+///     log.view.heads = other.view.heads.clone();
 /// }
 /// ```
 #[derive(Clone)]
 pub struct DatabaseLog {
-    heads: HeadActs,
-    pub head_reads: Arc<dyn HeadReads>,
-    pub segments: Arc<dyn SegmentReads>,
-    maintenance: Arc<dyn Maintenance>,
+    view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
-    native: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
     pub limits: CellLimits,
     pub db: DbRef,
-    registers: HeadAuthority,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     /// Set only on a handle of the node's own pool.
     own_keepers: Option<OwnKeepers>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
-    restore: Option<RestoreTurn>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
     clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
     /// Measures this host's wall clock at each round. Only a serving node sets it.
@@ -1146,10 +1153,16 @@ fn restore_fence_refused(error: WriteError) -> Anomaly {
 
 impl DatabaseLog {
     /// Head writes always use the client bound to this installation register.
-    pub fn heads(&self) -> &HeadActs { &self.heads }
+    pub fn heads(&self) -> &HeadActs { &self.view.heads }
+
+    /// Head reads share the writer's database-specific restore view.
+    pub fn head_reads(&self) -> &Arc<dyn HeadReads> { &self.view.head_reads }
+
+    /// Segment reads select the same view as head reads.
+    pub fn segments(&self) -> &Arc<dyn SegmentReads> { &self.view.segments }
 
     /// The client's head registers. Only unregistered fixtures have none.
-    pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.registers.scoped() }
+    pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.view.registers.scoped() }
 
     pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
 
@@ -1157,19 +1170,29 @@ impl DatabaseLog {
     pub async fn fence(&self, segment: &SegmentRef) -> WriteResult<FenceCertificate> {
         if !segment.db().same_database(&self.db) { return Err(Refusal::NotInScope.into()); }
         if !segment.consistent() { return Err(Refusal::Corrupted.into()); }
-        self.maintenance.fence(segment).await
+        self.view.maintenance.fence(segment).await
     }
 
     /// Inject failures without exposing the underlying maintenance port.
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn set_fixture_maintenance(&mut self, port: Arc<dyn Maintenance>) {
-        self.maintenance = port;
+        self.view.maintenance = port;
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn set_fixture_head_reads(&mut self, port: Arc<dyn HeadReads>) {
+        self.view.head_reads = port;
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn set_fixture_segments(&mut self, port: Arc<dyn SegmentReads>) {
+        self.view.segments = port;
     }
 
     /// Simulate an external retirement outside the RTDB journal in recovery tests.
     #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn drop_segment_fixture(&self, segment: &SegmentRef, coverage: &NamedCheckpoint) -> WriteResult<()> {
-        self.maintenance.drop_segment(segment, coverage).await
+        self.view.maintenance.drop_segment(segment, coverage).await
     }
 
     /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
@@ -1188,7 +1211,7 @@ impl DatabaseLog {
         if !segment.db().same_database(&self.db) || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {
             return Err(Refusal::Corrupted);
         }
-        match self.segments.quorum_fence(segment).await? {
+        match self.segments().quorum_fence(segment).await? {
             QuorumFenceOutcome::Certified(fence) => {
                 let (end, chain) = fence.verify(segment, self.verifier.now())?;
                 Ok(Some((fence.certificate, end, chain)))
@@ -1200,7 +1223,7 @@ impl DatabaseLog {
     /// The version line that the first frame of `genesis`'s segment states, `None` when the segment holds none that reads.
     pub async fn first_frame_line(&self, genesis: &SegmentGenesis) -> Result<Option<rtdb_history::frame_header::FrameCoordinates>> {
         let segment = SegmentRef::new(genesis.clone());
-        let page = match self.segments.read(&segment, genesis.base, 1).await {
+        let page = match self.segments().read(&segment, genesis.base, 1).await {
             Ok(page) if page.from == genesis.base && !page.records.is_empty() => page,
             Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => return Ok(None),
             Err(error) => return Err(crate::log_error(error)),
@@ -1262,19 +1285,14 @@ impl DatabaseLog {
     /// The pool this database lives in, through the same handle.
     pub fn pool(&self) -> PoolLog {
         PoolLog {
-            heads: self.heads.clone(),
-            head_reads: Arc::clone(&self.head_reads),
-            segments: Arc::clone(&self.segments),
-            maintenance: Arc::clone(&self.maintenance),
+            view: self.view.clone(),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
-            native: self.native.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
             scope: self.scope(),
-            registers: self.registers.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             own_keepers: self.own_keepers.clone(),
@@ -1359,7 +1377,7 @@ impl DatabaseLog {
     ) -> ReadResult<NamedCheckpoint> {
         self.require_public_head()?;
         NamedCheckpoint::confirm_past(
-            checkpoint.clone(), unheld, self.head_reads.as_ref(), self.segments.as_ref(), self.verifier.as_ref(), roots,
+            checkpoint.clone(), unheld, self.head_reads().as_ref(), self.segments().as_ref(), self.verifier.as_ref(), roots,
         ).await
     }
 
@@ -1375,7 +1393,7 @@ impl DatabaseLog {
         {
             return Err(Refusal::InvalidBasis.into());
         }
-        self.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;
+        self.view.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;
         Ok(self.regional_segment_drop(segment.id))
     }
 
@@ -1624,7 +1642,7 @@ impl DatabaseLog {
             return Ok(None);
         };
         let covered = match logkeeper_contract::admit_covered_keys(
-            self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, basis.named(),
+            self.head_reads().as_ref(), self.segments().as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, basis.named(),
             unheld, self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,
@@ -1802,7 +1820,7 @@ impl DatabaseLog {
     async fn barrier_purged(&self, segment: SegmentId, members: &[logkeeper_contract::Member]) -> bool {
         let key = self.segment_key_state(&self.db, segment).await.told();
         if !matches!(key, key_step::Key::Tombstoned) { return false; }
-        older_keys::purged(key, match self.segments.genesis(&self.db, segment, members).await {
+        older_keys::purged(key, match self.segments().genesis(&self.db, segment, members).await {
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => older_keys::Keepers::Without,
             Ok(_) | Err(_) => older_keys::Keepers::Other,
         })
@@ -1829,7 +1847,7 @@ impl DatabaseLog {
     /// Whether this node can use the keys that a roll or a takeover of the hot head on `segment` needs, just now
     /// (`logkeeper::Log::probe_keys`). Separately supplied roles have no such probe and prove nothing.
     pub async fn probe_keys(&self, segment: SegmentId) -> Result<()> {
-        let log = self.native.as_ref().ok_or_else(|| crate::log_error(Refusal::Unreachable))?;
+        let log = self.view.native.as_ref().ok_or_else(|| crate::log_error(Refusal::Unreachable))?;
         log.probe_keys(&self.db, segment).await.map_err(crate::write_anomaly)
     }
 
@@ -1844,9 +1862,15 @@ impl DatabaseLog {
         Scope { cell: self.db.cell.clone(), pool: self.db.pool.clone() }
     }
 
+    /// Match Logkeeper's view selection, which follows the database across
+    /// pools. Restore ownership below additionally requires the exact pool.
+    fn restore_turn(&self) -> Option<&RestoreTurn> {
+        self.view.restore.as_ref().filter(|turn| turn.db.same_database(&self.db))
+    }
+
     fn restore_owner(&self) -> ReadResult<(&ScopedHeadRegisters, &RestoreTurn)> {
         let registers = self.scoped_heads().map(Arc::as_ref).ok_or(Refusal::InvalidBasis)?;
-        let turn = self.restore.as_ref().filter(|turn| turn.db == self.db).ok_or(Refusal::InvalidBasis)?;
+        let turn = self.restore_turn().filter(|turn| turn.db == self.db).ok_or(Refusal::InvalidBasis)?;
         Ok((registers, turn))
     }
 
@@ -1975,7 +1999,7 @@ impl DatabaseLog {
             Err(WriteError::Unknown(unknown)) if matches!(unknown.cause, UnknownCause::Keepers) => {}
             Err(error) => return Err(restore_fence_refused(error)),
         }
-        let stamps = match private.segments.quorum_fence(&segment).await.map_err(crate::log_anomaly)? {
+        let stamps = match private.segments().quorum_fence(&segment).await.map_err(crate::log_anomaly)? {
             QuorumFenceOutcome::Certified(_) => return Ok(HiddenRestore::Settles),
             QuorumFenceOutcome::Unknown { stamps } => stamps,
         };
@@ -2024,23 +2048,28 @@ impl DatabaseLog {
         let input = turn.register_input();
         let native = Arc::new(registers.restore_log(&turn.db, input.clone())?);
         Ok(Self {
-            heads: HeadActs::new(Arc::new(ScopedHeads {
-                inner: native.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)),
-            })),
-            head_reads: native.clone(),
-            segments: native.clone(),
-            maintenance: native,
-            restore: Some(turn),
+            view: LogView {
+                heads: HeadActs::new(Arc::new(ScopedHeads {
+                    inner: native.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)),
+                })),
+                head_reads: native.clone(),
+                segments: native.clone(),
+                maintenance: native.clone(),
+                native: Some(native),
+                registers: HeadAuthority::Scoped(registers.clone()),
+                restore: Some(turn),
+            },
             ..self.clone()
         })
     }
 
     /// A linearizable read of the head register: `NotFound` if it was never created.
     pub async fn head(&self) -> ReadResult<Versioned<Head>> {
-        if self.restore.is_some() && let Some(registers) = self.scoped_heads() {
-            return Ok(registers.read(&self.db, self.restore.as_ref()).await?.head);
+        if let Some(turn) = self.restore_turn() {
+            let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
+            return Ok(registers.read(&self.db, Some(turn)).await?.head);
         }
-        self.head_reads.head(&self.db).await?.ok_or(Refusal::NotFound)
+        self.head_reads().head(&self.db).await?.ok_or(Refusal::NotFound)
     }
 
     pub async fn head_with_epoch(&self) -> ReadResult<(Versioned<Head>, WriterEpoch)> {
@@ -2049,7 +2078,7 @@ impl DatabaseLog {
     }
 
     pub async fn observe_head(&self) -> ReadResult<HeadObservation> {
-        if let Some(registers) = self.scoped_heads() { return registers.read(&self.db, self.restore.as_ref()).await; }
+        if let Some(registers) = self.scoped_heads() { return registers.read(&self.db, self.restore_turn()).await; }
         let head = self.head().await?;
         let version = head.version;
         Ok(HeadObservation::from_parts(head, WriterEpoch(version.0), version, RecordedCut::default()))
@@ -2115,7 +2144,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let (through, next) = (next.through(), next.into_next());
         let standing = control.map(|control| control.kind == ControlKind::Standing);
-        let decides = match end_step::parks(standing, self.restore.is_some()) {
+        let decides = match end_step::parks(standing, self.restore_turn().is_some()) {
             end_step::Park::Refused => return Err(Refusal::InvalidBasis.into()),
             end_step::Park::Exact => true,
             end_step::Park::Follows => false,
@@ -2134,7 +2163,7 @@ impl DatabaseLog {
             if let Some(registers) = self.scoped_heads() {
                 let mut annex = self.read_annex(&observed.head).await?;
                 let decided = crate::deadline::decided_row_deadline_roots(
-                    self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
+                    self.segments().as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
                 ).await?;
                 annex.row_deadlines = match row_deadlines {
                     None => decided,
@@ -2152,7 +2181,7 @@ impl DatabaseLog {
                 (Some(kept), Some(_)) => Route::ParkFromFence(Box::new(kept.checkpoint().clone())),
                 _ => Route::Park,
             };
-            let parked = self.heads.replace(route, envelope).await.map(Sealed::into_head);
+            let parked = self.heads().replace(route, envelope).await.map(Sealed::into_head);
             match parked {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) if !decides => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
@@ -2210,7 +2239,7 @@ impl DatabaseLog {
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         let envelope = self.seal_envelope(predecessor.version, next.clone()).with_annex(predecessor.annex.clone());
         let installed = HeadVersion(next_u64(predecessor.version.0, || Refusal::Exhausted)?);
-        match self.heads.replace(Route::Resume, envelope.clone()).await {
+        match self.heads().replace(Route::Resume, envelope.clone()).await {
             Ok(Sealed::Hot { head, writer }) => Ok(ResumeSeat::Installed { head, writer }),
             Ok(Sealed::Settled(_)) => Err(Refusal::Corrupted.into()),
             // Settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC §9.4). The selection is RTDB's: the
@@ -2288,7 +2317,7 @@ impl DatabaseLog {
         let control = registers.move_seal_control(&self.db, observed, id).await?;
         let next = Next::Move { to: self.db.pool.clone() };
         let envelope = self.seal_envelope(observed.head.version, next).with_move_control(control);
-        let sealed = self.heads.replace(Route::Move, envelope).await;
+        let sealed = self.heads().replace(Route::Move, envelope).await;
         if matches!(&sealed, Err(WriteError::Definite(Refusal::InvalidBasis))) {
             // Logkeeper evaluates destination scope before version when the Move has already won.
             let current = registers.read(&self.db, None).await?;
@@ -2310,12 +2339,12 @@ impl DatabaseLog {
 
     /// Seats a successor at the handed-off Hot revision. An annex edit invalidates the selection.
     pub async fn seal_hot_at(&self, expected: HeadVersion) -> WriteResult<Sealed> {
-        self.heads.replace(Route::HandOff, self.hot_envelope_at(expected).await?).await
+        self.heads().replace(Route::HandOff, self.hot_envelope_at(expected).await?).await
     }
 
     /// Never reprepare a quarantine decision over an intervening annex write.
     pub async fn recover_hot_at(&self, expected: HeadVersion, held: BatchSeal) -> WriteResult<Sealed> {
-        self.heads.replace(Route::Recover(held), self.hot_envelope_at(expected).await?).await
+        self.heads().replace(Route::Recover(held), self.hot_envelope_at(expected).await?).await
     }
 
     async fn hot_envelope_at(&self, expected: HeadVersion) -> WriteResult<SealEnvelope> {
@@ -2351,7 +2380,7 @@ impl DatabaseLog {
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {
             let envelope = self.prepare_seal_over_annex(&observed, version, &next, decided).await?;
-            match self.heads.replace(route.clone(), envelope).await {
+            match self.heads().replace(route.clone(), envelope).await {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
@@ -2366,27 +2395,27 @@ impl DatabaseLog {
         let envelope = self.prepare_terminal_at(version, next, evidence).await?;
         // An End without a root is written only after the register asked the keepers of the segment it gives up.
         let _asker = self.scoped_heads().map(|registers| registers.bind_loss_asker(self.clone()));
-        self.heads.replace(Route::End, envelope).await
+        self.heads().replace(Route::End, envelope).await
     }
 
     /// The incident and the keeper fence must select one batch in the same End CAS.
     pub async fn seal_held_terminal_at(&self, version: HeadVersion, held: BatchSeal, evidence: Bytes) -> WriteResult<Sealed> {
         let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;
-        self.heads.replace(Route::EndHeld(held), envelope).await
+        self.heads().replace(Route::EndHeld(held), envelope).await
     }
 
     async fn prepare_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<SealEnvelope> {
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
         // A restore's own turn ends nothing, so an ordinary End waits for it.
-        let ending_turn = self.restore.as_ref().filter(|turn| turn.ends());
+        let ending_turn = self.restore_turn().filter(|turn| turn.ends());
         let observed = registers.read(&self.db, ending_turn).await?;
         check_seal_predecessor(&observed.head, version)?;
         self.require_open_seal(&observed.head).await?;
         let mut annex = self.read_annex(&observed.head).await?;
         if let Ending::Terminal { expected_end, .. } | Ending::Split { expected_end, .. } = ending {
             let roots = crate::deadline::decided_row_deadline_roots(
-                self.segments.as_ref(), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.now().replication(),
+                self.segments().as_ref(), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.now().replication(),
             ).await?;
             annex.retained_deadline_slots = roots.slots;
             annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
@@ -2419,7 +2448,7 @@ impl DatabaseLog {
 
     fn seal_envelope(&self, expected: HeadVersion, next: Next) -> SealEnvelope {
         let envelope = SealEnvelope::new(&self.db, expected, next);
-        match &self.restore {
+        match self.restore_turn() {
             Some(turn) => envelope.with_register_input(turn.register_input()),
             None => envelope,
         }
@@ -2533,7 +2562,7 @@ impl DatabaseLog {
             Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error)?,
             None => annex.encode()?,
         };
-        self.heads.set_annex(&self.db, head.version, bytes).await
+        self.heads().set_annex(&self.db, head.version, bytes).await
     }
 
     /// One send of an annex change that its sender prepares again over each head it finds. `None`: another write moved
@@ -2670,7 +2699,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let feed_key = self.birth_feed_key().await?;
         let annex = self.prepare_birth_annex(annex.into()).await?;
-        self.heads.birth(&self.db, Birth { image: ColdImage::empty(root), feed_key, annex }).await
+        self.heads().birth(&self.db, Birth { image: ColdImage::empty(root), feed_key, annex }).await
     }
 
     /// The birth carries the exact bounded annex, including the immutable
@@ -2708,7 +2737,7 @@ impl DatabaseLog {
         let annex = self.prepare_birth_annex(annex.into()).await?;
         let cut = fork_child(parent, *cap);
         let birth = Birth { image: ColdImage { root, cut, basis }, feed_key, annex };
-        self.heads.birth(&self.db, birth).await
+        self.heads().birth(&self.db, birth).await
     }
 
     /// A suspended park may carry a writer seal instead of the fence.
@@ -2811,7 +2840,7 @@ impl DatabaseLog {
         if !above.consistent() || !above.db().same_database(&self.db) {
             return Err(Refusal::InvalidBasis);
         }
-        let description = self.segments.predecessor(above).await;
+        let description = self.segments().predecessor(above).await;
         self.retirement_after_description(above.db(), *id, description).await.map(Some)
     }
 
@@ -2849,7 +2878,7 @@ impl DatabaseLog {
         if let Some(segment) = self.restore_segment(genesis, checkpoint.through).await? {
             return self.retirement_after_description(&genesis.db, id, Ok(Some(segment))).await.map(Some);
         }
-        let description = self.segments.genesis(&genesis.db, id, &genesis.members).await.map(Some);
+        let description = self.segments().genesis(&genesis.db, id, &genesis.members).await.map(Some);
         let probe = self.retirement_after_description(&genesis.db, id, description).await?;
         let SegmentRetirementProbe::Undropped { segment, key } = probe else {
             return Ok(Some(probe));
@@ -2866,7 +2895,7 @@ impl DatabaseLog {
             }
             Err(error) => return Err(error),
         };
-        let missing = match self.segments.read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
+        let missing = match self.segments().read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
             Ok(_) | Err(Refusal::Lapsed) => None,
             Err(Refusal::Trimmed { base }) => {
                 trimmed_release(segment.genesis.base, base)?;
@@ -2893,7 +2922,7 @@ impl DatabaseLog {
             HistoryHolding::Released(release) => return Ok(HistoryRead::Released(release)),
             HistoryHolding::Lost(loss) => return Ok(HistoryRead::Lost(loss)),
         };
-        match self.segments.seal_holding(&segment, at).await {
+        match self.segments().seal_holding(&segment, at).await {
             Ok(seal) => Ok(HistoryRead::Held((segment.genesis, seal))),
             Err(refusal) => self.classify_segment_read_refusal(&segment, at, end, refusal).await,
         }
@@ -2907,7 +2936,7 @@ impl DatabaseLog {
             HistoryHolding::Released(release) => return Ok(HistoryRead::Released(release)),
             HistoryHolding::Lost(loss) => return Ok(HistoryRead::Lost(loss)),
         };
-        match observed.read_seal(self.segments.as_ref(), self.scoped_heads().map(Arc::as_ref), &segment, at).await {
+        match observed.read_seal(self.segments().as_ref(), self.scoped_heads().map(Arc::as_ref), &segment, at).await {
             Ok(seal) => Ok(HistoryRead::Held((segment.genesis, seal))),
             Err(refusal) => self.classify_segment_read_refusal(&segment, at, end, refusal).await,
         }
@@ -2918,7 +2947,7 @@ impl DatabaseLog {
     pub async fn seal_holding_on(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
     ) -> ReadResult<HistoryRead<BatchSeal>> {
-        match self.segments.seal_holding(segment, at).await {
+        match self.segments().seal_holding(segment, at).await {
             Ok(seal) => Ok(HistoryRead::Held(seal)),
             Err(refusal) => self.classify_segment_read_refusal(segment, at, segment_end, refusal).await,
         }
@@ -2934,7 +2963,7 @@ impl DatabaseLog {
         if !header.db.same_database(&self.db) {
             return Err(Refusal::InvalidBasis);
         }
-        match self.segments.genesis(&header.db, header.id(), &header.members).await {
+        match self.segments().genesis(&header.db, header.id(), &header.members).await {
             Ok(segment) => Ok(HistoryRead::Held(segment)),
             Err(refusal) => gone_segment(refusal, (header.id(), header.base, checkpoint.through), at, true, || Ok(None))
                 .map(TombstonedExtent::into_history_read),
@@ -2953,7 +2982,7 @@ impl DatabaseLog {
                 through: current.genesis.predecessor_end(),
             }));
         };
-        match self.segments.predecessor(current).await {
+        match self.segments().predecessor(current).await {
             Ok(Some(older)) => Ok(HistoryHolding::Segment { segment: older, end: Some(*end) }),
             Ok(None) => Err(Refusal::Unreachable),
             Err(refusal) => {
@@ -2970,13 +2999,13 @@ impl DatabaseLog {
     pub async fn classify_segment_read_refusal<T>(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: Refusal,
     ) -> ReadResult<HistoryRead<T>> {
-        classify_read_refusal(self.segments.as_ref(), segment, at, segment_end, refusal).await
+        classify_read_refusal(self.segments().as_ref(), segment, at, segment_end, refusal).await
     }
 
     /// Reads the latest batch seal in the Hot segment selected by `observed`.
     pub async fn latest_seal_from(&self, observed: &HeadObservation) -> ReadResult<Option<BatchSeal>> {
         let Some(segment) = observed.head.value.segment() else { return Ok(None) };
-        observed.with_seal_read(self.scoped_heads().map(Arc::as_ref), self.segments.latest_seal(&segment)).await
+        observed.with_seal_read(self.scoped_heads().map(Arc::as_ref), self.segments().latest_seal(&segment)).await
     }
 
     /// Classifies what the current head's predecessor chain holds for `at`, including below the replay tail.
@@ -2991,7 +3020,7 @@ impl DatabaseLog {
             parked => {
                 let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
                 let header = checkpoint.genesis();
-                match self.segments.genesis(&header.db, header.id(), &header.members).await {
+                match self.segments().genesis(&header.db, header.id(), &header.members).await {
                     Ok(segment) => Ok(Some(segment)),
                     Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
                     Err(refusal) => Err(refusal),
@@ -3002,7 +3031,7 @@ impl DatabaseLog {
 
     async fn read_checkpoint_genesis(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
         let header = checkpoint.genesis();
-        match self.segments.genesis(&header.db, header.id(), &header.members).await {
+        match self.segments().genesis(&header.db, header.id(), &header.members).await {
             Ok(older) => Ok(Some(older)),
             Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
             Err(refusal) => Err(refusal),
@@ -3011,7 +3040,7 @@ impl DatabaseLog {
 
     async fn step_held_predecessor(&self, segment: &SegmentRef) -> ReadResult<Option<SegmentRef>> {
         match &segment.genesis.predecessor {
-            logkeeper_contract::Predecessor::Segment { .. } => match self.segments.predecessor(segment).await {
+            logkeeper_contract::Predecessor::Segment { .. } => match self.segments().predecessor(segment).await {
                 Ok(older) => Ok(older),
                 Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
                 Err(refusal) => Err(refusal),
@@ -3045,7 +3074,7 @@ impl DatabaseLog {
     }
 
     async fn step_segment_at_base(&self, segment: &SegmentRef, base: Lsn) -> ReadResult<Option<SegmentRef>> {
-        match self.segments.predecessor(segment).await {
+        match self.segments().predecessor(segment).await {
             Ok(older) => Ok(older),
             Err(Refusal::Trimmed { base: trim_base }) => { trimmed_release(base, trim_base)?; Ok(None) }
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => Ok(None),
@@ -3071,7 +3100,7 @@ impl DatabaseLog {
 
     /// Classifies what `head`'s predecessor chain holds for `at` using authentic keeper and key-home evidence.
     pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<HistoryHolding> {
-        resolve_history_holding(self.segments.as_ref(), &self.db, head, at).await
+        resolve_history_holding(self.segments().as_ref(), &self.db, head, at).await
     }
 
     /// Checks a head of this database as read ([`Head::check_basis`]), including
@@ -3396,10 +3425,10 @@ mod history_holding_tests {
             Arc::clone(&faults_q), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope_q,
         ).database(db);
 
-        let cold = log_p.heads.birth(
+        let cold = log_p.heads().birth(
             &log_p.db, Birth::empty(log_p.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: first, writer: w1 } = log_p.heads.seal(
+        let Sealed::Hot { head: first, writer: w1 } = log_p.heads().seal(
             SealEnvelope::new(&log_p.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
@@ -3407,7 +3436,7 @@ mod history_holding_tests {
             .unwrap().await.unwrap();
         // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let Sealed::Hot { head: second, writer: _w2 } = log_q.heads.seal(
+        let Sealed::Hot { head: second, writer: _w2 } = log_q.heads().seal(
             SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
         ).await.unwrap() else { unreachable!() };
 
@@ -3433,7 +3462,7 @@ mod history_holding_tests {
         assert_eq!(log_q.segment_holding_from(&second.value, Lsn(1)).await, Err(Refusal::Unreachable));
 
         let empty = second.value.segment().unwrap();
-        let Sealed::Hot { head: third, .. } = log_q.heads.seal(
+        let Sealed::Hot { head: third, .. } = log_q.heads().seal(
             SealEnvelope::new(&log_q.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         assert_eq!(empty.genesis.base, Lsn(2));
@@ -3474,14 +3503,14 @@ mod history_holding_tests {
 
         // Create a real Hot head chain (cold=0 -> first=1 -> hot=2) so `LiveSegmentReachability`
         // and `retire_pre_barrier_keys` run against real installed Hot heads.
-        let cold = db_log.heads.birth(
+        let cold = db_log.heads().birth(
             &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: first, writer: _w1 } = db_log.heads.seal(
+        let Sealed::Hot { head: first, writer: _w1 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let walked_seg = first.value.segment().unwrap();
-        let Sealed::Hot { head: hot, writer: w2 } = db_log.heads.seal(
+        let Sealed::Hot { head: hot, writer: w2 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let head_seg = hot.value.segment().unwrap();
@@ -3519,7 +3548,7 @@ mod history_holding_tests {
         let mut current = hot.clone();
         let mut writer = w2;
         while current.version.0 < 30 {
-            let Sealed::Hot { head: next, writer: installed } = db_log.heads.seal(
+            let Sealed::Hot { head: next, writer: installed } = db_log.heads().seal(
                 SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
             ).await.unwrap() else { unreachable!() };
             (current, writer) = (next, installed);
@@ -3582,7 +3611,7 @@ mod history_holding_tests {
             let (log, named) = (bounded_log.clone(), named.clone());
             async move {
                 logkeeper_contract::admit_covered_keys(
-                    log.head_reads.as_ref(), log.segments.as_ref(), keys.as_ref(), &log.db, through, &named,
+                    log.head_reads().as_ref(), log.segments().as_ref(), keys.as_ref(), &log.db, through, &named,
                     &[], log.verifier.as_ref(),
                 ).await
             }
@@ -3700,7 +3729,7 @@ mod history_holding_tests {
         // Interleaving head change AFTER authorization aborts immediately with `NO_WRITER` and zero deletes.
         let extra_pre = SegmentId(1088);
         custom_keys.create(&db_p, extra_pre, HeadVersion(1), &key_mat).await.unwrap();
-        let Sealed::Hot { .. } = db_log.heads.seal(
+        let Sealed::Hot { .. } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let fenced_err = bounded_log
@@ -3748,15 +3777,15 @@ mod history_holding_tests {
             handle, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).with_segment_key_reconciliation(Arc::new(ListingReconciler(Arc::clone(&keys)))).database(db);
 
-        let cold = log_no_port.heads.birth(
+        let cold = log_no_port.heads().birth(
             &log_no_port.db, Birth::empty(log_no_port.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: hot, writer: _ } = log_no_port.heads.seal(
+        let Sealed::Hot { head: hot, writer: _ } = log_no_port.heads().seal(
             SealEnvelope::new(&log_no_port.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let _ended = log_no_port.heads.seal(
+        let _ended = log_no_port.heads().seal(
             SealEnvelope::new(
                 &log_no_port.db,
                 hot.version,
@@ -3821,20 +3850,20 @@ mod history_holding_tests {
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
-        let cold = db_log.heads.birth(
+        let cold = db_log.heads().birth(
             &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
         w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])])
             .unwrap().await.unwrap();
-        let Sealed::Hot { head: second, writer: w2 } = db_log.heads.seal(
+        let Sealed::Hot { head: second, writer: w2 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
-        let Sealed::Hot { head: third, writer: _w3 } = db_log.heads.seal(
+        let Sealed::Hot { head: third, writer: _w3 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         drop(w2);

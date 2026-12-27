@@ -266,7 +266,7 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
     let mut database = writer_database(&cell).await;
     database.seat_lifecycle().open_writer(won).await.unwrap();
     let receipt = database.apply_transaction(&put(1, 1, "awake")).await.unwrap();
-    let query = handle.segments.query(&own).await.unwrap();
+    let query = handle.segments().query(&own).await.unwrap();
     assert!(query.commit.0 >= receipt.basis.position(), "the write is in the writer's own segment");
 
     // Both headers were installed and both start at the same physical
@@ -291,7 +291,7 @@ async fn segment(handle: &DatabaseLog) -> SegmentRef {
 /// A history-window record encoded at the next position of `segment`, accepted by one keeper only.
 async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micros: u64) {
     let segment = segment(handle).await;
-    let at = Lsn(handle.segments.query(&segment).await.unwrap().target.0 + 1);
+    let at = Lsn(handle.segments().query(&segment).await.unwrap().target.0 + 1);
     use rtdb_tx::log_entry::RecordLog;
     let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap();
     let mut entry = rtdb_log::segment_log::Entry {
@@ -462,7 +462,7 @@ async fn park_after_a_roll(after: bool) {
     let parked = second.seat_lifecycle().park_cold().await.unwrap();
     let sealed = second.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(!log.holds_key(s1.id), "the park dropped S1's K_S before sealing Cold");
-    assert!(dropped(handle.segments.read(&s1, Lsn(1), 1).await));
+    assert!(dropped(handle.segments().read(&s1, Lsn(1), 1).await));
     let kept = read_kept_cut(&cell, Lsn(first_cut)).await.unwrap();
     assert_eq!(kept, Some(evidence));
 
@@ -686,7 +686,7 @@ async fn an_exact_cut_below_the_replay_tail_uses_the_retained_predecessor() {
     let predecessor = segment(&handle).await;
     let (successor, _) = resealed(&cell, &log, &handle, first).await;
     successor.db_log.seat().unwrap().writer.forget(&[predecessor.id]);
-    assert!(handle.segments.read(&predecessor, Lsn(at), 1).await.is_ok());
+    assert!(handle.segments().read(&predecessor, Lsn(at), 1).await.is_ok());
 
     assert_eq!(successor.write_view().adapter_cut_evidence(at).await.unwrap(), Some(original));
 }
@@ -712,7 +712,7 @@ async fn a_stale_active_stand_falls_back_to_the_archive_after_failover_drops_the
     assert_eq!(opened.tail, vec![predecessor.clone()]);
     successor.flush_writer().flush().await.unwrap();
     assert!(!log.holds_key(predecessor.id));
-    assert!(dropped(handle.segments.read(&predecessor, at, 1).await));
+    assert!(dropped(handle.segments().read(&predecessor, at, 1).await));
     assert!(read_kept_cut(&cell, at).await.unwrap().is_some());
 
     let stand = first.db_log.seat().unwrap().stand();
@@ -892,7 +892,7 @@ async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence()
     else {
         panic!("parked segment with live key must report Undropped {{ key: Live }}");
     };
-    let seal = handle.segments.plain_batch(&segment, checkpoint.through).await.unwrap().seal();
+    let seal = handle.segments().plain_batch(&segment, checkpoint.through).await.unwrap().seal();
     let committed = Checkpoint::committed(&segment, checkpoint.through, checkpoint.chain, checkpoint.root, checkpoint.last_masking, seal);
     assert_eq!(
         handle.probe_parked_retirement(&committed, cell.storage.parent_roots().as_ref()).await.unwrap(),
@@ -1015,7 +1015,7 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     let sealed = parked_with_two_rows(&cell, &handle, cold).await;
     let checkpoint = sealed.value.checkpoint().unwrap();
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    handle.segments = faults.clone();
+    handle.set_fixture_segments(faults.clone());
     for refusal in [Refusal::Fenced, Refusal::Unreachable] {
         faults.inject(LogCall::Read, WriteError::Definite(refusal.clone()));
         assert_eq!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await.unwrap_err(), refusal);
@@ -1083,7 +1083,7 @@ async fn a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_registe
     let mut flaky = handle.clone();
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
-    flaky.segments = faults;
+    flaky.set_fixture_segments(faults);
     let mut woken = wake(&cell, &flaky, sealed.clone()).await;
     assert!(log.holds_key(parked_id));
     let docs = super::visible_docs(&woken).await;
@@ -1143,7 +1143,7 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
     let mut flaky = handle.clone();
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
     faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
-    flaky.segments = faults.clone();
+    flaky.set_fixture_segments(faults.clone());
 
     let mut woken = wake(&cell, &flaky, sealed).await;
     assert!(log.holds_key(parked_id));
@@ -1618,7 +1618,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!((marker.genesis.base, batch.last), (at, at));
     assert!(batch.verifies_batch(&marker.genesis.header()));
     let segment = SegmentRef::new(marker.genesis);
-    let page = handle.segments.read(&segment, at, 1).await.unwrap();
+    let page = handle.segments().read(&segment, at, 1).await.unwrap();
     let [(position, frame)] = page.records.as_slice() else { panic!("one restore frame") };
     assert_eq!(*position, at);
     assert!(frame.masking);
@@ -1673,7 +1673,7 @@ async fn a_root_cut_right_after_a_restore_names_the_restores_own_packet() {
     let at = Lsn(writer.head().meta.restores().last().unwrap().at);
     let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     assert!(checkpoint.through >= at, "the restore's own root covers its record");
-    let held = handle.segments.seal_holding(&segment(&handle).await, checkpoint.through).await.unwrap();
+    let held = handle.segments().seal_holding(&segment(&handle).await, checkpoint.through).await.unwrap();
     assert_eq!((held.last, held.chain), (checkpoint.through, checkpoint.chain));
 
     let kept = writer.apply_transaction(&put(3, 3, "kept by the parked restore")).await.unwrap();
@@ -1909,7 +1909,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
     assert_eq!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::Withdrawn(0));
     assert_eq!(world.roles().0.deletes(), 0);
     assert!(world.holds_key(segment.id));
-    assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
+    assert_eq!(log.segments().read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
 }
 
 /// A keeper that will not release the sealed segments: the writer goes on ending segments by their own bytes, stops there,
@@ -2041,7 +2041,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     reopened.drop_segment_fixture(&segment, &named).await.unwrap();
     reopened.release_fixture(&segment).await.unwrap();
     assert!(!world.holds_key(segment.id));
-    assert!(matches!(reopened.segments.genesis(segment.db(), segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
+    assert!(matches!(reopened.segments().genesis(segment.db(), segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&reopened).await.unwrap();
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
@@ -2247,7 +2247,7 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     let named = reading.name_checkpoint(cold.value.checkpoint().unwrap(), cell.storage.parent_roots().as_ref()).await.unwrap();
     reading.drop_segment_fixture(&last, &named).await.unwrap();
     reading.release_fixture(&last).await.unwrap();
-    assert!(matches!(reading.segments.genesis(last.db(), last.id, &last.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
+    assert!(matches!(reading.segments().genesis(last.db(), last.id, &last.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     reading.heads().seal(SealEnvelope::new(&reading.db, cold.version, rtdb_log::terminal::drop_seal(end))).await.unwrap();
 
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -2330,7 +2330,7 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
     assert_eq!(withdrawn[0].1.state, SegmentRetirementState::Withdrawn(0));
     records.settle_segment_drops(&log, |dropped| assert!(dropped.is_empty())).await.unwrap();
     assert!(world.holds_key(segment.id));
-    assert!(log.segments.genesis(segment.db(), segment.id, &segment.genesis.members).await.is_ok());
+    assert!(log.segments().genesis(segment.db(), segment.id, &segment.genesis.members).await.is_ok());
 
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
     assert!(!world.holds_key(segment.id));
@@ -2374,7 +2374,7 @@ async fn a_resumed_drop_retires_the_key_and_leaves_physical_release_to_the_ledge
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
     assert!(!world.holds_key(segment.id));
     assert!(records.owes_keeper_releases(DATABASE).await.unwrap());
-    assert!(log.segments.genesis(segment.db(), segment.id, segment.members()).await.is_ok());
+    assert!(log.segments().genesis(segment.db(), segment.id, segment.members()).await.is_ok());
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
 }
@@ -2429,7 +2429,7 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     ).await, Ok(DropDisposition::StillNeeded)));
     assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Shared));
     assert!(world.holds_key(segment.id));
-    assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
+    assert_eq!(log.segments().read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
 
     // Same row and refusal, but the original delete reached the primary.
     let keys = world.roles().0;
@@ -2466,7 +2466,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let through = parked.root.through.0;
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let available = child.segments.read(&segment, at, 1).await.unwrap();
+    let available = child.segments().read(&segment, at, 1).await.unwrap();
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     let coverage = cold.value.checkpoint().unwrap();
     let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone()), &[]).await.unwrap();
@@ -2558,7 +2558,7 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_an
     let birth = SealedBirth::from_batch(batch).unwrap();
     assert_eq!(birth.created(), Some((DATABASE.into(), WriterEpoch(2))));
     assert_eq!(birth.witness.genesis.predecessor, logkeeper_contract::Predecessor::Empty);
-    let page = handle.segments.read(&segment, Lsn(1), 1).await.unwrap();
+    let page = handle.segments().read(&segment, Lsn(1), 1).await.unwrap();
     let opened = writer.db_log.open_frame(&page, Lsn(1), &segment).await.unwrap().unwrap();
     let body = rtdb_log::segment_log::unframe(&opened).unwrap();
     assert!(body.record.is_empty());
@@ -2734,7 +2734,7 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
 
 /// The segment `segment`'s genesis continues.
 async fn won_segment_before(log: &DatabaseLog, segment: &SegmentRef) -> SegmentRef {
-    log.segments.predecessor(segment).await.unwrap().expect("the segment continues another")
+    log.segments().predecessor(segment).await.unwrap().expect("the segment continues another")
 }
 
 #[tokio::test]
@@ -2750,7 +2750,7 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
     // The writer hands its database to another node: it fences its segment, and the next writer seals at once.
     let next = log.log(&cell, [2; 32], DATABASE);
     let version = handle.head().await.unwrap().version;
-    let committed = handle.segments.query(&segment(&handle).await).await.unwrap().commit;
+    let committed = handle.segments().query(&segment(&handle).await).await.unwrap().commit;
     assert_eq!(first.seat_lifecycle().fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap().end(), committed);
     assert!(first.apply_transaction(&put(3, 3, "after the move")).await.is_err(), "the old writer has withdrawn");
     let (moved, writer) = seal_hot(&next, version).await;
@@ -2829,7 +2829,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     second.flush_writer().flush().await.unwrap();
 
     assert!(!log.holds_key(s1.id), "the genesis segment prefix was disposed");
-    assert!(dropped(successor_log.segments.read(&s1, s1.genesis.base, 1).await));
+    assert!(dropped(successor_log.segments().read(&s1, s1.genesis.base, 1).await));
     let units = cell.units();
     let archive = Archive::new(units.as_ref(), "test", successor, logkeeper_contract::Replication::Standard);
     assert!(archive.birth().await.unwrap().is_some(), "the loss birth was archived before prefix disposal");
@@ -2883,7 +2883,7 @@ async fn a_parked_segment_stays_while_the_archive_lacks_its_records() {
     let refused = writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(world.holds_key(segment.id));
-    assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
+    assert_eq!(log.segments().read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
 
     // The next writer opens all the same, and the segment stays.
     let _next = wake(&cell, &log, cold).await;
@@ -3066,7 +3066,7 @@ async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_th
     second.apply_transaction(&put(2, 2, "after the reseal")).await.unwrap();
     second.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert!(!log.holds_key(degraded.id), "the flush root's checkpoint, its root read from the store, let K_S go");
-    assert!(dropped(handle.segments.read(&degraded, Lsn(1), 1).await));
+    assert!(dropped(handle.segments().read(&degraded, Lsn(1), 1).await));
     assert!(second.db_log.seat().unwrap().stand().tail.is_empty(), "a dropped segment leaves the writer's tail");
     assert_eq!(super::visible_docs(&second).await, 2);
 }
@@ -4065,7 +4065,7 @@ async fn a_root_written_whose_publish_never_commits_does_not_advance_the_trim() 
     let orphan = rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
     assert!(orphan > root_published, "the root object was written ahead of its RootPublish");
 
-    let page = handle.segments.read(&segment(&handle).await, newest.at, 1).await
+    let page = handle.segments().read(&segment(&handle).await, newest.at, 1).await
         .expect("the newest committed RootPublish is still in the log: no trim went past it");
     assert_eq!(page.records.first().map(|(at, _)| *at), Some(newest.at));
 }
@@ -4115,7 +4115,7 @@ impl Forged {
     /// `log` with its reads coming back through `forge`.
     fn over(log: &DatabaseLog, forge: fn(Head) -> Head) -> DatabaseLog {
         let mut forged = log.clone();
-        forged.head_reads = Arc::new(Forged { inner: Arc::clone(&log.head_reads), forge, heads: Arc::default() });
+        forged.set_fixture_head_reads(Arc::new(Forged { inner: Arc::clone(log.head_reads()), forge, heads: Arc::default() }));
         forged
     }
 }
@@ -4149,7 +4149,7 @@ impl HeadReads for Forged {
 pub(super) fn count_scope_heads(writer: &mut WriterCore) -> Arc<std::sync::atomic::AtomicUsize> {
     let mut seat = writer.db_log.seat().unwrap().clone();
     let heads = Arc::default();
-    seat.log.head_reads = Arc::new(Forged { inner: Arc::clone(&seat.log.head_reads), forge: std::convert::identity, heads: Arc::clone(&heads) });
+    seat.log.set_fixture_head_reads(Arc::new(Forged { inner: Arc::clone(seat.log.head_reads()), forge: std::convert::identity, heads: Arc::clone(&heads) }));
     writer.db_log = writer.db_log.seated(seat);
     heads
 }
@@ -4586,7 +4586,7 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     third.apply_transaction(&put(3, 3, "on S3")).await.unwrap();
     third.flush_writer().flush().await.unwrap();
     assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
-    assert!(dropped(handle.segments.read(&s1, Lsn(1), 1).await));
+    assert!(dropped(handle.segments().read(&s1, Lsn(1), 1).await));
 }
 
 /// A drop destroys the keys of a segment's records oldest first, and stopped after the first one. The log then begins
@@ -4635,7 +4635,7 @@ async fn drop_stopped_between_two_records(covered: bool) {
     };
 
     let s1 = segment(&handle).await;
-    let page = handle.segments.read(&s1, s1.genesis.base, 1).await.unwrap();
+    let page = handle.segments().read(&s1, s1.genesis.base, 1).await.unwrap();
     first.db_log.puncture_fixture(&page, s1.genesis.base, &s1).await.unwrap();
     drop(first);
 
@@ -4659,7 +4659,7 @@ async fn a_drop_that_stopped_under_a_damaged_root_is_refused_until_its_object_is
     first.apply_transaction(&put(2, 2, "under the root")).await.unwrap();
     first.flush_writer().flush().await.unwrap().expect("a root over both rows");
     let s1 = segment(&handle).await;
-    let page = handle.segments.read(&s1, s1.genesis.base, 1).await.unwrap();
+    let page = handle.segments().read(&s1, s1.genesis.base, 1).await.unwrap();
     first.db_log.puncture_fixture(&page, s1.genesis.base, &s1).await.unwrap();
     drop(first);
     let mut whole = Vec::new();
@@ -8117,7 +8117,7 @@ async fn a_replacement_publishes_the_birth_its_creator_only_appended() {
     creator.seat_lifecycle().open_writer(woken(&log, capability, won.version, &cold.value)).await.unwrap_err();
     assert_eq!(faults.pending(LogCall::Read), 0);
     let created_on = segment(&log).await;
-    assert_eq!(log.segments.read(&created_on, Lsn(1), 1).await.unwrap().records.len(), 1, "the birth record is durable");
+    assert_eq!(log.segments().read(&created_on, Lsn(1), 1).await.unwrap().records.len(), 1, "the birth record is durable");
     assert!(registers.birth(&log.db).await.unwrap().is_none(), "the creator stopped before the head named its birth");
     drop(creator);
 
@@ -8716,7 +8716,7 @@ async fn a_statement_never_drops_a_parked_segment_that_one_keeper_still_holds() 
     drop(writer);
     let checkpoint = base.value.checkpoint().unwrap();
     let header = checkpoint.genesis();
-    let segment = log.segments.genesis(&header.db, header.id(), &header.members).await.unwrap();
+    let segment = log.segments().genesis(&header.db, header.id(), &header.members).await.unwrap();
     let now = cell.logs.keepers().interval().1;
     let gone = || log.probe_stored_nowhere(segment.id, checkpoint.through, segment.genesis.clone(), &EveryStoreDestroyed);
     for member in &header.members[1..] {

@@ -31,7 +31,7 @@ impl Seats {
         if let Some(position) = quarantine_step::certified_bound(held.last.0, continues) {
             return Ok(position);
         }
-        let verified = self.own.segments.recovery_bound(&segment, &held).await.map_err(log_error)?;
+        let verified = self.own.segments().recovery_bound(&segment, &held).await.map_err(log_error)?;
         quarantine_step::recovered_bound(verified.last.0, verified == held).ok_or_else(corrupt)
     }
 

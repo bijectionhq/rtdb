@@ -754,7 +754,7 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
 /// this read first (a record appended twice raises once, `Logkeeper.Served.revoked_stays`).
 async fn incident_feed(node: &Node, db: Db) -> Vec<storage_law::RaisedIncident> {
     let revocations = node.log().claims().own().expect("a pool node keeps its own served log");
-    revocations.settle_owed(node.log().segments.as_ref()).await.unwrap();
+    revocations.settle_owed(node.log().segments().as_ref()).await.unwrap();
     revocations
         .raised()
         .into_iter()
@@ -2206,7 +2206,7 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
     first.put(db, &[(1, "row")]).await.unwrap();
     let segment = head(&first, db).await.segment().expect("a serving database");
     first.kill().await;
-    let held = second.log().segments.latest_seal(&segment).await.unwrap().expect("a committed batch");
+    let held = second.log().segments().latest_seal(&segment).await.unwrap().expect("a committed batch");
     let mut acknowledged = docs(&[(1, "row"), (2, "row")]);
     tokio::time::timeout(Duration::from_secs(60), async {
         while second.put(db, &[(2, "row")]).await.is_err() { tokio::time::sleep(Duration::from_millis(200)).await; }

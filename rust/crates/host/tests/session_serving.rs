@@ -4430,11 +4430,11 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
     let segment = log.head().await.unwrap().value.segment().unwrap();
     let cold = seat.maintenance().park_cold().await.unwrap();
-    assert!(log.segments.read(&segment, segment.genesis.base, 1).await.is_ok());
+    assert!(log.segments().read(&segment, segment.genesis.base, 1).await.is_ok());
     let named = log.name_checkpoint(cold.value.checkpoint().unwrap(), cell.storage().parent_roots().as_ref()).await.unwrap();
     log.drop_segment_fixture(&segment, &named).await.unwrap();
     log.release_fixture(&segment).await.unwrap();
-    assert!(log.segments.read(&segment, segment.genesis.base, 1).await.is_err());
+    assert!(log.segments().read(&segment, segment.genesis.base, 1).await.is_err());
 
     let mut writer = cell.writer(id, 2).await;
     let next_epoch = writer.adapter_writer().await.unwrap().epoch;

@@ -72,7 +72,7 @@ impl DatabaseLog {
     pub async fn restored_end(
         &self, segment: &SegmentRef, previous: Lsn, at: Lsn, chain: Digest32,
     ) -> ReadResult<Option<(ComparedEnd, BatchSeal)>> {
-        let seal = self.segments.seal_holding(segment, at).await?;
+        let seal = self.segments().seal_holding(segment, at).await?;
         let packet = Packet { previous_last: seal.previous_last.0, last: seal.last.0, fenced_chain: seal.chain == chain };
         if !closing::is_the_packet(packet, Place { previous: previous.0, at: at.0 }) { return Ok(None); }
         Ok(Some((ComparedEnd { through: at, chain }, seal)))

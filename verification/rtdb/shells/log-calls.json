@@ -77,11 +77,18 @@
       }
     },
     {
+      "paths": ["rust/crates/log/src/scoped_head/birth_gate.rs"],
+      "forbid": {
+        "birth only activates an observed marker or publishes its initial head": "\\b(?:commit_head|write_head)\\(|\\bput_if_exact\\((?!self\\.store\\.as_ref\\(\\), (?:&name, empty, Condition::Matches\\(tag\\)|key, initial\\.clone\\(\\), Condition::Matches\\(gate_tag\\)))"
+      }
+    },
+    {
       "paths": [
         "rust/crates/log/src/scoped_head/*.rs"
       ],
       "exclude": [
-        "rust/crates/log/src/scoped_head/replaced.rs"
+        "rust/crates/log/src/scoped_head/replaced.rs",
+        "rust/crates/log/src/scoped_head/birth_gate.rs"
       ],
       "forbid": {
         "the other parts of the register write only objects of their own": "\\b(?:commit_head|write_head)\\(|\\blet key = (?:\\w+::)*head_key\\(|\\bput_if_exact\\((?!self\\.store\\.as_ref\\(\\), &key, )"

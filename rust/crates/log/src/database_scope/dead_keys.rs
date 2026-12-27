@@ -31,7 +31,7 @@ impl PreBarrierAuthorization {
 impl DatabaseLog {
     /// Refuses a log whose head reads go through a restore's private view.
     pub(super) fn require_public_head(&self) -> ReadResult<()> {
-        if dead_key_step::head_is_public(self.restore.is_some()) { Ok(()) } else { Err(Refusal::InvalidBasis) }
+        if dead_key_step::head_is_public(self.restore_turn().is_some()) { Ok(()) } else { Err(Refusal::InvalidBasis) }
     }
 
     /// The only place this crate deletes a segment key.

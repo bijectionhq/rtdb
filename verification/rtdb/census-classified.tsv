@@ -22450,7 +22450,7 @@ rust/crates/log/src/scoped_head.rs	fork_birth	shell	thin log engine shell
 rust/crates/log/src/scoped_head.rs	from_register_input	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	from_seal	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	get	shell	head_step::cursor_put_valid decides; thin structural adapter
-rust/crates/log/src/scoped_head.rs	get_cursor	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	get_cursor	shell	refuses a private birth marker before returning the tagged cursor bytes
 rust/crates/log/src/scoped_head.rs	get_directory	shell	head_step::cursor_put_valid decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	get_for_seal	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	get_with_register_input	shell	thin structural dispatch over log state and verified helpers
@@ -22526,6 +22526,7 @@ rust/crates/log/src/scoped_head.rs	with_seal_read	shell	thin async I/O shell del
 rust/crates/log/src/scoped_head.rs	withdraw_unmarked_restores	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	written_policy	shell	head_step::combine_policy_fits, head_step::readable decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	written_under	shell	head_step::readable decides; thin structural adapter
+rust/crates/log/src/scoped_head/annex_records.rs	birth_slots	shell	names the two cursor slots, seal preparations and installation directory with their initial encodings
 rust/crates/log/src/scoped_head/annex_records.rs	check_park_birth	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	checked_control_body	shell	tagged codec or digest of one record
 rust/crates/log/src/scoped_head/annex_records.rs	control_record_key	shell	tagged codec or digest of one record
@@ -22545,8 +22546,6 @@ rust/crates/log/src/scoped_head/annex_records.rs	prepare_control	shell	one recor
 rust/crates/log/src/scoped_head/annex_records.rs	prepare_park_cut	shell	forwards one store call and its error
 rust/crates/log/src/scoped_head/annex_records.rs	prepare_resume_seal	shell	open_control decides; then prepare_seal_record writes the record; open callees: open_control (this file), prepare_seal_record (this file)
 rust/crates/log/src/scoped_head/annex_records.rs	prepared_resume	shell	one store round whose verdict is draft_step's
-rust/crates/log/src/scoped_head/annex_records.rs	provision_annex	shell	forwards one store call and its error
-rust/crates/log/src/scoped_head/annex_records.rs	provision_if_absent	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	put_immutable	shell	forwards one store call and its error
 rust/crates/log/src/scoped_head/annex_records.rs	read_control_record	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	read_preparations	shell	forwards one store call and its error
@@ -22558,10 +22557,14 @@ rust/crates/log/src/scoped_head/annex_records.rs	retire_seal_preparations	shell	
 rust/crates/log/src/scoped_head/annex_records.rs	tagged_json	shell	tagged codec or digest of one record
 rust/crates/log/src/scoped_head/annex_records.rs	told	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	update_preparations	shell	one store round whose verdict is draft_step's
-rust/crates/log/src/scoped_head/installed_keepers.rs	cancelled_private	shell	borrows the exact private comparison and public observation for this roster
+rust/crates/log/src/scoped_head/birth_gate.rs	gate	shell	encodes the generation and exact stamped initial head behind the gate tag
+rust/crates/log/src/scoped_head/birth_gate.rs	initial_slots	shell	validates the database key and reuses annex_step::birth before deriving slot names
+rust/crates/log/src/scoped_head/birth_gate.rs	marker	shell	encodes one generation behind the private slot tag
+rust/crates/log/src/scoped_head/birth_gate.rs	open_gate	shell	decodes the generation and initial head slice behind the gate tag
+rust/crates/log/src/scoped_head/birth_gate.rs	staged	shell	recognizes the private slot marker before exposing cursor bytes
+rust/crates/log/src/scoped_head/installed_keepers.rs	birth_slot	shell	names and encodes the empty installation directory for the birth gate
 rust/crates/log/src/scoped_head/installed_keepers.rs	decode_installed	shell	Decodes the tagged inventory with read_tagged_json and returns it alongside the original comparison tag.
-rust/crates/log/src/scoped_head/installed_keepers.rs	departure_batch	shell	bounds the scan by the initial number of names and discards the register before checking the head
-rust/crates/log/src/scoped_head/installed_keepers.rs	departure_page	shell	pairs private attempts with a subsequent public Hot or Cold observation in a different pool
+rust/crates/log/src/scoped_head/installed_keepers.rs	departure_page	shell	schedules journal work from a roster page and a fresh public observation without authorizing retirement
 rust/crates/log/src/scoped_head/installed_keepers.rs	empty_genesis	shell	looks up the requested segment and passes only the complete genesis bytes to open
 rust/crates/log/src/scoped_head/installed_keepers.rs	forget	shell	compares each receipt with the current roster via names_the_same and rejects the whole draft on mismatch
 rust/crates/log/src/scoped_head/installed_keepers.rs	hand_over_installed	shell	removes a nonempty receipt batch through one tagged update with a fresh comparison on retry
@@ -22569,21 +22572,20 @@ rust/crates/log/src/scoped_head/installed_keepers.rs	installed_for_handover	shel
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_keepers	shell	reads the tagged inventory and decodes each segment with keepers
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_keepers_key	shell	names the annex key of the record
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_object	shell	Fetches the inventory at installed_keepers_key and maps absence to an unprovisioned register at that key.
-rust/crates/log/src/scoped_head/installed_keepers.rs	is_cancelled_private	shell	projects the presence of exact private cancellation evidence
 rust/crates/log/src/scoped_head/installed_keepers.rs	keep_empty_predecessor	shell	projects the two positions and identifiers into preserve and requests the full genesis only on its affirmative answer
 rust/crates/log/src/scoped_head/installed_keepers.rs	keepers	shell	Projects a roster directly or opens a saved genesis through InstalledSegment::open before projecting it. The roster rebuilds checked names and requires keepers_step::names_keepers.
+rust/crates/log/src/scoped_head/installed_keepers.rs	needs_walk	shell	projects whether the roster needs the ordinary chain walk
 rust/crates/log/src/scoped_head/installed_keepers.rs	nothing	shell	constructs a receipt without a segment
 rust/crates/log/src/scoped_head/installed_keepers.rs	of	shell	copies pool, issue time and member identities from genesis
 rust/crates/log/src/scoped_head/installed_keepers.rs	open	shell	decodes the saved bytes and maps open_genesis on the requested database and segment to the typed corruption refusal
-rust/crates/log/src/scoped_head/installed_keepers.rs	provision_installed_keepers	shell	one create of the empty record, if it is absent; open callees: provision_if_absent (log/src/scoped_head/annex_records.rs)
 rust/crates/log/src/scoped_head/installed_keepers.rs	read_installed_keepers	shell	Reads the object and maps store errors through read_error and a failed tagged decode to Corrupted.
 rust/crates/log/src/scoped_head/installed_keepers.rs	record	shell	compares the stored roster or full genesis and applies only the update selected by keepers_step::change
 rust/crates/log/src/scoped_head/installed_keepers.rs	record_installed_keepers	shell	records the members and exact origin of a hot head under a fresh comparison of its head tag and validated private turn
 rust/crates/log/src/scoped_head/installed_keepers.rs	roster	shell	borrows the immutable roster carried by this departure entry
 rust/crates/log/src/scoped_head/installed_keepers.rs	segment	shell	projects the stored head comparison and segment into draft_step::recorded_segment
 rust/crates/log/src/scoped_head/installed_keepers.rs	update_installed_keepers	shell	reads, updates and conditionally puts the record a bounded number of times, as draft_step::swapped says
-rust/crates/log/src/scoped_head/replaced.rs	commit_head	shell	Checks segments and tenure, stamps the next revision and issues the exact conditional write
-rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	one tagged read of the key
+rust/crates/log/src/scoped_head/replaced.rs	commit_head	shell	checks segments and tenure, stamps the next revision and dispatches a birth or exact replacement
+rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	binds the tagged result of load_head to the requested key
 rust/crates/log/src/scoped_head/replaced.rs	key	shell	projects the create key or the key of the exact head object that supplies the comparison tag
 rust/crates/log/src/scoped_head/replaced.rs	leaves_tenure	shell	projects the public database, head, epoch, seal and restore state of both objects into ownership::unsealed
 rust/crates/log/src/scoped_head/replaced.rs	public	shell	selects the public restore view and returns the decoded head, writer epoch, last seal and restore presence

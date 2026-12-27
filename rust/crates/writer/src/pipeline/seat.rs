@@ -1232,7 +1232,7 @@ impl SeatLifecycle<'_> {
         let rolled = if seat.stand().unknown_seen() {
             seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
         } else {
-            match seat.writer.unfenced(seat.log.segments.as_ref()).await {
+            match seat.writer.unfenced(seat.log.segments().as_ref()).await {
                 Ok(true) => {}
                 Err(refusal @ (Refusal::Unreachable | Refusal::Busy)) => return Err(rtdb_log::log_error(refusal)),
                 Ok(false) | Err(_) => return Ok(Roll::Fenced),

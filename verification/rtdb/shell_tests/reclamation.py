@@ -465,7 +465,7 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "no other module builds a request that changes a keeper",
-            "        self.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;",
+            "        self.view.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;",
             ("        self.port.call_member(member, SegRequest::Drop { segment: segment.id }, progress).await?;",
              "        self.port.call_member(member, SegRequest::Fence { segment: segment.id }, progress).await?;"),
         )

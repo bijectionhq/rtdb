@@ -86,7 +86,7 @@ impl WriterCore {
         }
         // A pending object at E can supply replay state without visiting P.
         // Its presence neither publishes it nor supplies P's signed genesis.
-        let predecessor = log.segments.predecessor(&stand.segment).await.map_err(rtdb_log::log_anomaly)?
+        let predecessor = log.segments().predecessor(&stand.segment).await.map_err(rtdb_log::log_anomaly)?
             .ok_or_else(|| ambiguous("The boundary has no readable predecessor"))?;
         hot.continuation_of(&predecessor.genesis, None, Some(log.verifier.as_ref()))
             .map_err(|_| ambiguous("The predecessor does not certify the reader's boundary"))?;
@@ -282,7 +282,7 @@ impl WriterCore {
         let (mut last, mut next) = (Lsn(last), Lsn(next));
         while next <= end {
             let want = step::page_records(next.0, end.0, logkeeper_contract::MAX_APPEND_RECORDS);
-            let page = log.segments.read(sealed, next, want).await
+            let page = log.segments().read(sealed, next, want).await
                 .map_err(|refusal| pending(format!("The sealed segment's records are not readable now: {refusal:?}")))?;
             if page.records.is_empty() {
                 return Err(pending("The sealed segment's keepers hold no record at the next position"));

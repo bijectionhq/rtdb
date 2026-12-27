@@ -103,8 +103,8 @@ enum InstallationPass {
 }
 
 impl InstallationPass {
-    /// A local pass considers only reservations and private attempts. An older
-    /// comparison still needs an ordinary walk or a confirmed tombstone.
+    /// A local pass considers only unresolved attempts. A successful public
+    /// installation remains under the ordinary chain and retention rules.
     async fn page(
         &mut self, log: &DatabaseLog, ledger: &CollectionRecords<'_>, after: Option<DepartureCursor>, local: Option<u64>,
     ) -> Result<(Option<DepartureCursor>, bool)> {
@@ -123,7 +123,7 @@ impl InstallationPass {
                 Ok(Some(receipt)) => match log.retire_departing_orphan(&entry, &receipt, prefix).await {
                     Ok(Some(_)) => Ok(Some(receipt)),
                     Ok(None) => {
-                        if !entry.is_cancelled_private() && let InstallationPass::Independent { needs_prefix } = self {
+                        if entry.needs_walk() && let InstallationPass::Independent { needs_prefix } = self {
                             *needs_prefix = true;
                         }
                         Ok(None)

@@ -1425,7 +1425,7 @@ impl PoolFeedVerifier {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.as_ref().clone());
         loop {
-            let page = match log.segments.seals_after(&segment, end.last, segment.genesis.last_allowed, 64).await {
+            let page = match log.segments().seals_after(&segment, end.last, segment.genesis.last_allowed, 64).await {
                 Ok(page) if page_step::gives_seals(page.len()) => page,
                 Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Lapsed) => return Ok(SealStep::Wait),
                 Err(error) => return Err(error),
@@ -1450,7 +1450,7 @@ impl PoolFeedVerifier {
     /// The last batch a keeper quorum holds committed in `genesis`'s segment, `None` when it holds none or was dropped.
     pub async fn segment_end(&self, genesis: &SegmentGenesis) -> Result<Option<BatchSeal>> {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
-        match log.segments.latest_seal(&SegmentRef::new(genesis.clone())).await {
+        match log.segments().latest_seal(&SegmentRef::new(genesis.clone())).await {
             Ok(seal) => Ok(seal),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
             Err(error) => Err(rtdb_log::log_error(error)),
@@ -1464,7 +1464,7 @@ impl PoolFeedVerifier {
         count: usize,
         through: Lsn,
     ) -> Result<Option<AcceptedPage>> {
-        let page = match log.segments.read(segment, from, count).await {
+        let page = match log.segments().read(segment, from, count).await {
             Ok(page) => page,
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_anomaly(error)),
@@ -1472,7 +1472,7 @@ impl PoolFeedVerifier {
         if feed_step::time_at_page_exact(page.from.0, from.0, page.records.len(), count) {
             return Ok(Some(page));
         }
-        match log.segments.read(segment, through, 1).await {
+        match log.segments().read(segment, through, 1).await {
             Ok(page) if position_step::holds_record(page.from.0, through.0, page.records.len()) => Ok(Some(page)),
             Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
             Err(error) => Err(rtdb_log::log_anomaly(error)),

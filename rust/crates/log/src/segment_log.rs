@@ -984,7 +984,7 @@ impl SegmentLog {
         loop {
             left -= 1;
             let before = seat.stand();
-            let answered = match seat.log.head_reads.fresh(&seat.log.db).await {
+            let answered = match seat.log.head_reads().fresh(&seat.log.db).await {
                 Ok(Fresh::Hot { segment, query, .. }) => Some((segment.id, query)),
                 Ok(Fresh::Settled(_)) | Err(Refusal::Fenced) => None,
                 Err(Refusal::Unreachable) => return self.unanswered_head(seat).await,
@@ -1023,7 +1023,7 @@ impl SegmentLog {
     /// though it answers no head; records above the commit are the tail moving.
     async fn unanswered_head(&self, seat: &SeatedLog) -> SegmentLogResult<FreshHead> {
         let own = seat.writer.stand();
-        let query = seat.log.segments.query(&own.segment).await.map_err(|_| SegmentLogError::Unavailable)?;
+        let query = seat.log.segments().query(&own.segment).await.map_err(|_| SegmentLogError::Unavailable)?;
         // A roll of this seat fences the segment itself before it publishes the next one.
         let stands = !query.fenced || seat.settled_stand().await?.segment.id == own.segment.id;
         match round_step::silent(query.fenced, stands, query.committed()) {
@@ -1057,7 +1057,7 @@ impl SegmentLog {
         let floor = stand.floor();
         let (segment, sealed_end) = stand.segment_holding(from).ok_or(SegmentLogError::Trimmed { base: floor })?;
         let active = sealed_end.is_none();
-        let page = match (seat.log.segments.read(segment, from, limit).await, sealed_end) {
+        let page = match (seat.log.segments().read(segment, from, limit).await, sealed_end) {
             (Ok(page), _) => page,
             // Only a fenced predecessor has a successor. Its sealed end is the successor's base
             // minus one, so advancing past it is exact even when the read began earlier in the segment.
@@ -3617,10 +3617,10 @@ mod tests {
         let seat = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now).with_segment_registration());
         let registrar = Arc::new(GatedRegistrar::default());
         seat.register_segment(Arc::clone(&registrar) as Arc<dyn crate::seat::SegmentRegistrar>).await.unwrap();
-        log.head_reads = Arc::new(RollingReads {
-            inner: Arc::clone(&log.head_reads), seat: Arc::clone(&seat), during: std::sync::Mutex::new(Some(during)),
+        log.set_fixture_head_reads(Arc::new(RollingReads {
+            inner: Arc::clone(log.head_reads()), seat: Arc::clone(&seat), during: std::sync::Mutex::new(Some(during)),
             registrar: Arc::clone(&registrar),
-        });
+        }));
         let log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log, writer: seat, epoch: WriterEpoch(1), witnessed: Arc::new(crate::WitnessedTime::new()),
         });

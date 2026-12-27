@@ -2822,7 +2822,7 @@ rule RetirePoolAtTheSettledRouteTip {
     -- While full, a separate cursor retains one later hold for two passes, preserving its original tag on promotion.
     -- If a hold exhausted that allowance, the next lookahead traversal doubles it. Ordinary admission resets it.
     -- Expiry yields the slot without advancing ordinary admission. An incomplete visit cannot lift the hold.
-    -- Independent bounded route-reference scans discover unadmitted reservations and cancelled private attempts on Cold or Hot databases even before the first move.
+    -- Independent bounded route-reference scans discover unadmitted reservations, unmatched public swaps and abandoned private attempts on Cold or Hot databases even before the first move.
     -- A route reference grants no release authority. These scans never lift a pool hold.
     -- Failure to discover new holds does not cancel already admitted departures.
     -- RTDB records the release in the journal and pending index before removing the installation entry.

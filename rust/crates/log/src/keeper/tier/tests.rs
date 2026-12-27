@@ -508,7 +508,22 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     assert!(matches!(private.heads().seal(misbound).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
     assert_eq!(private.head().await.unwrap(), cold);
 
-    let Sealed::Hot { head, writer } = private.seal(cold.version, wake.clone()).await.unwrap()
+    // A restore follows its database through a pool or a sibling. The
+    // sibling itself still reads its public head and may use public acts.
+    let other = log.sibling(uuid::Uuid::from_u128(77));
+    let root = other.create(Bytes::from_static(b"sibling")).await.unwrap();
+    let sibling = private.sibling(other.database());
+    assert_eq!(sibling.head().await.unwrap(), root);
+    assert_eq!(sibling.observe_head().await.unwrap().head, root);
+    assert!(sibling.fence_departure().await.unwrap());
+    let rebound = sibling.pool().database(log.database());
+    for bound in [private.pool().database(log.database()), private.sibling(log.database()), rebound.clone()] {
+        assert_eq!(bound.head().await.unwrap(), cold);
+        assert_eq!(bound.observe_head().await.unwrap().head, cold);
+        assert_eq!(bound.fence_departure().await, Err(Refusal::InvalidBasis));
+        assert!(matches!(bound.terminal_segments(&given_up).await, Err(Refusal::InvalidBasis)));
+    }
+    let Sealed::Hot { head, writer } = rebound.seal(cold.version, wake.clone()).await.unwrap()
         else { panic!("expected a private writer"); };
     let observed = private.observe_head().await.unwrap();
     let from = writer.segment().id;
@@ -520,6 +535,8 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     let segment = writer.segment().clone();
     assert_ne!(segment.id, from);
     let rolled = private.observe_head().await.unwrap();
+    assert_eq!(rebound.head().await.unwrap(), rolled.head);
+    assert_eq!(rebound.head_reads().head(&log.db).await.unwrap().unwrap().version, rolled.head.version);
     assert_eq!(rolled.head.value.segment().unwrap().id, segment.id);
     assert_eq!(rolled.head.version.0, head.version.0 + 1);
     assert_eq!(rolled.writer_epoch, observed.writer_epoch);
@@ -531,8 +548,8 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
         Err(WriteError::Definite(Refusal::Busy)));
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
     assert_eq!(log.head().await, Err(Refusal::Busy));
-    assert_eq!(log.segments.plain_batch(&segment, Lsn(1)).await.unwrap_err(), Refusal::Busy);
-    assert_eq!(private.segments.seal_holding(&segment, Lsn(1)).await.unwrap().last, Lsn(1));
+    assert_eq!(log.segments().plain_batch(&segment, Lsn(1)).await.unwrap_err(), Refusal::Busy);
+    assert_eq!(private.segments().seal_holding(&segment, Lsn(1)).await.unwrap().last, Lsn(1));
 }
 
 /// A pending restore whose own segment lost its keepers holds the head for good, because only a fence ends it. Evidence of
@@ -671,25 +688,18 @@ async fn retire_abandoned_private_rolls(wake_destination: bool) {
     let (second, more) = old.departure_page(more, 3).await.unwrap();
     assert_eq!((second.len(), more.is_some()), (3, false));
     page.extend(second);
-    assert!(page.iter().any(|entry| matches!(entry.cancellation(),
-        Some(logkeeper_contract::ParkedEvidence::CancelledPrivate { expected, public })
-            if expected.0 > public.0 && public == parked.version && entry.roster().segment != last.id
-    )), "a preserved empty predecessor has its original private comparison");
+    assert!(page.iter().all(|entry| !entry.needs_walk()), "every private roll retains its exact attempt");
     assert!(!old.fence_departure().await.unwrap());
     let receipts: Vec<_> = page.iter().map(|entry| rtdb_log_release::keeper_journaled(entry.roster().clone())).collect();
     assert!(old.retire_departing_orphan(&page[0], &receipts[1], None).await.is_err());
     if wake_destination {
         let Sealed::Hot { head, writer } = new.seal_hot_decided(&parked).await.unwrap() else { panic!("expected Hot") };
-        let index = page.iter().position(|entry| entry.roster().segment == last.id).unwrap();
-        assert!(old.retire_departing_orphan(&page[index], &receipts[index], None).await.unwrap().is_none());
-        let (fresh, next) = old.departure_page(None, 8).await.unwrap();
-        assert!(next.is_none());
-        let attempt = fresh.iter().find(|entry| entry.roster().segment == last.id).unwrap();
-        assert!(matches!(attempt.cancellation(),
-            Some(logkeeper_contract::ParkedEvidence::CancelledPrivate { expected, public })
-                if public == head.version && expected.0 >= public.0));
-        assert!(old.retire_departing_orphan(attempt, &receipts[index], None).await.unwrap().is_some());
-        old.hand_over_installed(&receipts[index..=index]).await.unwrap();
+        // A page scheduled while parked is only a hint. Admission reopens
+        // the exact private row after the wake, including the oldest attempt.
+        for (entry, receipt) in page.iter().zip(&receipts) {
+            assert!(old.retire_departing_orphan(entry, receipt, None).await.unwrap().is_some());
+        }
+        old.hand_over_installed(&receipts).await.unwrap();
         let still_held = new.installed_keepers().await.unwrap();
         assert!(!still_held.iter().any(|entry| entry.segment == last.id));
         assert!(still_held.iter().any(|entry| entry.segment == writer.segment().id));
@@ -749,8 +759,11 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(reopened.head().await.unwrap(), cold);
     let Sealed::Hot { head, writer } = reopened.seal(cold.version, wake).await.unwrap()
         else { panic!("expected the replacement private segment"); };
-    let second = writer.segment().clone();
     assert_eq!(head.version, earlier.version);
+    let selected = writer.segment().id;
+    let writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("private roll: {:?}", failed.error));
+    let head = reopened.head().await.unwrap();
+    let second = writer.segment().clone();
     assert_eq!(first.genesis.base, second.genesis.base);
     assert_ne!(first.id, second.id);
     let at = second.genesis.base;
@@ -763,7 +776,7 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(recorded.cancel_empty().await, Err(Refusal::Corrupted));
     assert_eq!(reopened.head().await.unwrap(), head);
     assert_eq!(log.head().await, Err(Refusal::Busy));
-    assert_eq!(reopened.segments.seal_holding(&second, at).await.unwrap().last, at);
+    assert_eq!(reopened.segments().seal_holding(&second, at).await.unwrap().last, at);
 
     let park = crate::ParkedRoot::assumed(
         Bytes::from_static(b"private checkpoint"), at, recorded.recovered().1, logkeeper_contract::Lsn(0),
@@ -787,6 +800,19 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
         Err(logkeeper::RegisterError::Busy)));
     assert_eq!(reopened.head().await.unwrap(), parked);
     assert_eq!(log.head().await, Err(Refusal::Busy));
+
+    reopened.expose_restore(retry, &parked, cut, None).await.unwrap();
+    assert_eq!(log.head().await.unwrap(), parked);
+    let (page, more) = log.departure_page(None, 8).await.unwrap();
+    assert!(more.is_none());
+    assert_eq!(page.len(), 3);
+    for entry in &page {
+        let id = entry.roster().segment;
+        assert!(id == first.id || id == selected || id == second.id);
+        assert_eq!(entry.needs_walk(), id != first.id);
+        let receipt = rtdb_log_release::keeper_journaled(entry.roster().clone());
+        assert_eq!(registers.exclude_attempt(&receipt).await.unwrap().is_some(), id == first.id);
+    }
 }
 
 /// The first caller of a restore is gone. Another node ends its restore by the fence alone, whatever retry it had.
@@ -2131,7 +2157,7 @@ async fn the_votes_of_a_quorum_are_stored_before_the_segment_is_fenced() {
         if withdrawn { drop(seat.withdraw().await.unwrap()); } else { log.keep_open_votes(&hot.value).await; }
         let kept = log.kept_votes(&segment).await.unwrap().expect("the votes were stored");
         assert_eq!(kept.last, Lsn(end.0));
-        let seal = log.segments.latest_seal(&segment).await.unwrap().unwrap();
+        let seal = log.segments().latest_seal(&segment).await.unwrap().unwrap();
         assert!(kept.votes.check(&segment, &seal, &[], log.verifier.as_ref()).is_some());
         stored.push((segment, seal));
         head = log.head().await.unwrap();
@@ -2309,10 +2335,10 @@ async fn a_seal_lookup_on_a_stale_observation_leaves_other_tasks_head_register_r
     assert!(current.version > stale.head.version);
 
     let reads = Arc::new(ConcurrentHeadRead {
-        inner: Arc::clone(&log.segments), registers: registers.clone(), key: logkeeper::head_key(&log.db),
+        inner: Arc::clone(log.segments()), registers: registers.clone(), key: logkeeper::head_key(&log.db),
         seen_by_lookup: parking_lot::Mutex::new(None), seen_by_other_task: parking_lot::Mutex::new(None),
     });
-    log.segments = reads.clone();
+    log.set_fixture_segments(reads.clone());
     let crate::HistoryRead::Held((_, seal)) = log.seal_holding_from(&stale, Lsn(1)).await.unwrap() else {
         panic!("expected held seal");
     };
@@ -2414,8 +2440,8 @@ async fn a_quorum_fence_is_certified_at_the_fenced_end_only_once_a_quorum_fenced
 async fn a_quorum_fence_acts_only_on_a_certificate_that_verifies_again_here() {
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(CellId::new("cell").unwrap()).unwrap();
     let (mut log, segment, _writer) = serving_database(&keepers, 62).await;
-    let scripted = Arc::new(ScriptedFenceRound { inner: Arc::clone(&log.segments), round: parking_lot::Mutex::new(None) });
-    log.segments = scripted.clone();
+    let scripted = Arc::new(ScriptedFenceRound { inner: Arc::clone(log.segments()), round: parking_lot::Mutex::new(None) });
+    log.set_fixture_segments(scripted.clone());
 
     let forged = logkeeper_contract::QuorumFence {
         segment: segment.id,
@@ -2864,17 +2890,27 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     assert!(!recorded.is_empty(), "the record came first");
     *store.armed.lock().unwrap() = None;
 
-    // A public advance closes the failed swap even without installing a Hot successor.
+    // No wake, annex update, move or terminal cleanup is required.
     let (page, _) = log.departure_page(None, 1).await.unwrap();
-    assert!(!page[0].is_cancelled_private());
+    assert!(page[0].local_candidate(u64::MAX));
     let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
-    assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_none());
-    let cold = log.heads().set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
+    let heads = tier.scoped_heads();
+    let id = recorded[0].segment;
+    assert!(!logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.db, id, cold.version).await.unwrap());
+    assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());
+    assert_eq!(log.head().await.unwrap(), cold);
+    assert!(logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.db, id, cold.version).await.unwrap());
+    assert!(!logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.db, id, HeadVersion(cold.version.0 + 1)).await.unwrap());
     assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());
     assert_eq!(log.installed_keepers().await.unwrap(), recorded, "retiring a key cannot forget a roster");
 
     let Sealed::Hot { head, .. } = log.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
     let installed = head.value.segment().unwrap().id.0;
+    let (page, _) = log.departure_page(None, 32).await.unwrap();
+    let winner = page.iter().find(|row| row.roster().segment.0 == installed).unwrap();
+    assert!(!winner.local_candidate(u64::MAX));
+    let winner = rtdb_log_release::keeper_journaled(winner.roster().clone());
+    assert_eq!(heads.exclude_attempt(&winner).await.unwrap(), None);
     let rows = handed_over(&log).await;
     assert!(rows.contains(&installed) && recorded.iter().all(|kept| rows.contains(&kept.segment.0)), "{rows:?}");
 }

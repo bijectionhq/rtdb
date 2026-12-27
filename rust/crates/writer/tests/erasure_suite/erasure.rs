@@ -4217,7 +4217,7 @@ async fn dropped_with_an_owed_erase_above_a_root(quarantined: bool, forked: bool
     let hot = log.head().await.unwrap();
     let ending = |end| Next::End(Ending::Terminal { expected_end: end, memo: bytes::Bytes::new() });
     let dropped = if quarantined {
-        let held = log.segments.latest_seal(&hot.value.segment().unwrap()).await.unwrap().expect("the batch of the erase");
+        let held = log.segments().latest_seal(&hot.value.segment().unwrap()).await.unwrap().expect("the batch of the erase");
         let drop = SealEnvelope::new(&log.db, hot.version, ending(held.last)).recovering(held);
         let dropped = log.heads().seal(drop).await.unwrap().into_head();
         assert!(dropped.value.matches_held_terminal(&log.db, &held));

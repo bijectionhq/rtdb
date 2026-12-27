@@ -1344,7 +1344,7 @@ impl Node {
 
     /// Reads `segment` from `from` through this node's log, as a reader of its records does.
     pub async fn read_segment(&self, segment: &SegmentRef, from: Lsn) -> ReadResult<()> {
-        self.log().segments.read(segment, from, 1).await.map(|_| ())
+        self.log().segments().read(segment, from, 1).await.map(|_| ())
     }
 
     /// Forces a root of `db` whose checkpoint covers the head, and returns that checkpoint's `through`. The served

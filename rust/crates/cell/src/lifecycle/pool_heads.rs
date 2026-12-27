@@ -467,7 +467,7 @@ type HeldBatch = (Vec<u8>, BatchSeal);
 /// The batch `held` encodes, if a keeper quorum corroborates it as a bound of `genesis`'s segment.
 async fn corroborated_batch(log: &DatabaseLog, genesis: &SegmentGenesis, held: &[u8]) -> Option<BatchSeal> {
     let batch = BatchSeal::decode(held)?;
-    let verified = log.segments.recovery_bound(&SegmentRef::new(genesis.clone()), &batch).await.ok()?;
+    let verified = log.segments().recovery_bound(&SegmentRef::new(genesis.clone()), &batch).await.ok()?;
     (verified == batch).then_some(batch)
 }
 
@@ -479,7 +479,7 @@ async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<
     })?;
     let (end, chain) = rtdb_log::fenced_end(log.verifier.as_ref(), segment, certificate)?;
     if end == segment.genesis.predecessor_end() { return Ok((end, None)); }
-    let batch = log.segments.latest_seal(segment).await.map_err(log_error)?
+    let batch = log.segments().latest_seal(segment).await.map_err(log_error)?
         .filter(|batch| batch.last == end && batch.chain == chain)
         .ok_or_else(|| log_error(Refusal::Busy))?;
     Ok((end, Some(batch)))
@@ -522,7 +522,7 @@ async fn disputed_tails(
         Err(WriteError::Definite(refusal)) => return Err(super::seats::seat_refused(db, refusal)),
     };
     if empty { return Ok(place_run::Told::Bare); }
-    let latest = log.segments.latest_seal(&segment).await.ok().flatten();
+    let latest = log.segments().latest_seal(&segment).await.ok().flatten();
     Ok(place_run::Told::Guesses(collect_disputed_guesses(&segment, incident, latest)))
 }
 

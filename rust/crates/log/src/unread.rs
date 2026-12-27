@@ -409,7 +409,7 @@ impl DatabaseLog {
 
     /// Opens a segment on record. It has a successor, so a fence recorded its end, and its last seal is there.
     async fn open_recorded(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
-        let segment = match self.segments.genesis(&kept.db, kept.segment, &kept.members).await {
+        let segment = match self.segments().genesis(&kept.db, kept.segment, &kept.members).await {
             Ok(segment) if unread_step::same_segment(segment.id.0, kept.segment.0) => segment,
             Ok(_) => return Err(log_error(Refusal::Corrupted).into()),
             Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
@@ -420,7 +420,7 @@ impl DatabaseLog {
 
     /// Opens the described `segment` of a record, up to its last seal.
     async fn open_sealed(&self, segment: SegmentRef, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
-        Ok(match self.segments.latest_seal(&segment).await {
+        Ok(match self.segments().latest_seal(&segment).await {
             Ok(seal) => {
                 let end = unread_step::recorded_end(seal.map(|seal| seal.last.0), segment.genesis.predecessor_end().0);
                 Opened::Opens { base: segment.genesis.base.0, end, segment }

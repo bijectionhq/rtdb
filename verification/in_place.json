@@ -75450,8 +75450,8 @@
         "w22_c02_keepers_abandoned": {
           "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::abandoned",
           "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-          "find": "public != 0 && public <= expected",
-          "replace": "public != 0"
+          "find": "later_revision && !published",
+          "replace": "later_revision"
         },
         "w22_c02_keepers_conflicting_retry": {
           "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::change",

@@ -393,7 +393,7 @@ impl CellLogs {
     /// The committed record at `at`, from the change feed of `db_id`; `None` past the committed end.
     pub async fn record(&self, db_id: Uuid, at: Lsn) -> Result<Option<Record>> {
         let log = self.observer(db_id);
-        match log.head_reads.feed(&log.db, at, 1).await.map_err(log_anomaly)? {
+        match log.head_reads().feed(&log.db, at, 1).await.map_err(log_anomaly)? {
             Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
             Feed::History { .. } => {
                 Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.cell-logs/below-root", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound)), "The position lies under a root"))

@@ -229,7 +229,7 @@ mod attempt {
     pub(in crate::pipeline) async fn committed_record(
         log: &DatabaseLog, segment: &SegmentRef, at: Lsn,
     ) -> Result<logkeeper_contract::AcceptedPage> {
-        let page = log.segments.read(segment, at, 1).await.map_err(log_anomaly)?;
+        let page = log.segments().read(segment, at, 1).await.map_err(log_anomaly)?;
         if !plan_step::committed_page_valid(page.segment == segment.id, page.from == at, page.records.len()) { return Err(invalid_restore()); }
         Ok(page)
     }
@@ -713,7 +713,7 @@ impl super::WriterCore {
         let opening = match opening {
             Some(opening) => opening,
             None => {
-                let page = log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
+                let page = log.segments().read(&segment, at, 1).await.map_err(log_anomaly)?;
                 self.db_log.open_restore_opening(&page, at, &segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?
             }

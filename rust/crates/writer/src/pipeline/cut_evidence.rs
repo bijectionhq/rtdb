@@ -477,7 +477,7 @@ impl WriteView<'_> {
         if !segment.db().same_database(&log.db) { return Err(invalid_evidence()); }
         let distance = usize::try_from(through.0.saturating_sub(after.0)).unwrap_or(usize::MAX);
         let limit = max.min(distance);
-        let refused = match log.segments.seals_after(segment, after, through, limit).await {
+        let refused = match log.segments().seals_after(segment, after, through, limit).await {
             Ok(seals) if !seals.is_empty() => return Ok(seals),
             Ok(_) => None,
             Err(refusal) => {
@@ -516,7 +516,7 @@ impl WriteView<'_> {
     /// from the archive once that segment is gone.
     async fn seals_past(&self, after: Lsn, max: usize) -> Result<Vec<WriterSeal>> {
         let refused = match self.cut_segment(next(after)?).await? {
-            Some((log, segment, _)) => match log.segments.seals_after(&segment, after, segment.genesis.last_allowed, max).await {
+            Some((log, segment, _)) => match log.segments().seals_after(&segment, after, segment.genesis.last_allowed, max).await {
                 Ok(seals) if !seals.is_empty() => return Ok(seals.into_iter()
                     .map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect()),
                 Ok(_) => None,
@@ -650,7 +650,7 @@ impl WriteView<'_> {
         let at = segment.genesis.base;
         let seals = pack_seals(log, segment, First(at.0), Through(at.0), Through(at.0)).await?;
         let last = seals.last().ok_or_else(invalid_evidence)?.last;
-        let page = log.segments.read(segment, at, 1).await.map_err(log_error)?;
+        let page = log.segments().read(segment, at, 1).await.map_err(log_error)?;
         if !evidence_step::archive_birth_page_valid(page.segment == segment.id, page.from == at, last == at, page.records.len() == 1) {
             return Err(invalid_evidence());
         }
@@ -904,8 +904,8 @@ impl PuncturePort<'_> {
             Ask::Page { from } => {
                 let from = Lsn(from);
                 let read = match &self.sealed {
-                    Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,
-                    None => log.segments.read(segment, from, ARCHIVE_PAGE).await,
+                    Some(checkpoint) => log.segments().read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,
+                    None => log.segments().read(segment, from, ARCHIVE_PAGE).await,
                 };
                 let page = match read {
                     Ok(page) => page,
@@ -1402,7 +1402,7 @@ async fn pack_openings(
     let mut openings = Vec::new();
     while let Some(at) = walk.asks().map(Lsn) {
         let max = evidence_step::sealed_pack_read_window(at.0, last.0, ARCHIVE_PAGE as u64) as usize;
-        let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
+        let page = log.segments().read(segment, at, max).await.map_err(log_error)?;
         if !step::page_answers(page.records.len(), page.segment == segment.id, page.from == at) { return Err(invalid_evidence()); }
         for (found, record) in &page.records {
             if walk.asks().is_none() { break; }
@@ -1436,9 +1436,9 @@ async fn pack_seals(
     let mut walk = SealWalk::begin(first, target, through).ok_or_else(invalid_evidence)?;
     let mut seals = Vec::new();
     while let Some(ask) = walk.asks() {
-        let mut page = log.segments.seals_after(segment, Lsn(ask.after.0), segment.genesis.last_allowed, ask.most as usize).await.map_err(log_error)?;
+        let mut page = log.segments().seals_after(segment, Lsn(ask.after.0), segment.genesis.last_allowed, ask.most as usize).await.map_err(log_error)?;
         if page.is_empty() {
-            page.push(log.segments.seal_holding(segment, Lsn(ask.at.0)).await.map_err(log_error)?);
+            page.push(log.segments().seal_holding(segment, Lsn(ask.at.0)).await.map_err(log_error)?);
         }
         for seal in page {
             let done = walk.take(Through(seal.previous_last.0), Through(seal.last.0)).map_err(|_| invalid_evidence())?;

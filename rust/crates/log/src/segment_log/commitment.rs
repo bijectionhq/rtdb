@@ -285,7 +285,7 @@ impl crate::DatabaseLog {
         }
         let segment = SegmentRef::new(birth.witness.genesis.clone());
         let at = segment.genesis.base;
-        let page = match self.segments.read(&segment, at, 1).await {
+        let page = match self.segments().read(&segment, at, 1).await {
             Ok(page) => page,
             Err(refusal) => {
                 // The birth segment may be the active hot segment or a fenced older segment.
@@ -511,7 +511,7 @@ impl crate::DatabaseLog {
     async fn committed_page(&self, segment: &SegmentRef, at: Lsn, limit: usize)
         -> std::result::Result<AcceptedPage, FrameBatchError>
     {
-        let page = self.segments.read(segment, at, limit).await.map_err(FrameBatchError::Keeper)?;
+        let page = self.segments().read(segment, at, limit).await.map_err(FrameBatchError::Keeper)?;
         let same = commitment_step::page_segment(page.segment.0, segment.id.0);
         match frame_step::page(same, page.from.0, page.committed.0, at.0) {
             frame_step::Page::Holds => Ok(page),

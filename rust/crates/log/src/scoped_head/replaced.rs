@@ -78,9 +78,9 @@ fn leaves_tenure(before: &[u8], next: &[u8]) -> Result<bool, RegisterError> {
 }
 
 impl ScopedHeadRegisters {
-    /// The head object at `key`, from one read.
+    /// The tagged head object at `key`, completing any interrupted birth first.
     pub(super) async fn head_object(&self, key: &str) -> Result<Option<HeadObject>, RegisterError> {
-        let read = replaced_step::bind(key, self.store.get(key).await?);
+        let read = replaced_step::bind(key, self.load_head(key).await?);
         Ok(read.map(|(key, stored, tag)| HeadObject { key: key.to_owned(), stored, tag }))
     }
 
@@ -109,7 +109,10 @@ impl ScopedHeadRegisters {
         })?;
         let condition = held.map_or(Condition::Absent, |object| Condition::Matches(object.tag.clone()));
         let stored = next.freeze();
-        let tag = put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?;
+        let tag = match condition {
+            Condition::Absent => self.publish_birth_head(key, stored.clone()).await?,
+            condition => put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?,
+        };
         Ok(HeadObject { key: key.to_owned(), stored, tag })
     }
 

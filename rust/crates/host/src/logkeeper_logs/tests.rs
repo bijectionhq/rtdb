@@ -425,7 +425,7 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
     let reader = reader.of(&Pool::new("pool")).await.unwrap();
     let foreign = reader.database(writer.database());
     let segment = hot.value.segment().unwrap();
-    let page = foreign.segments.read(&segment, Lsn(1), 1).await.unwrap();
+    let page = foreign.segments().read(&segment, Lsn(1), 1).await.unwrap();
     assert_eq!(page.records[0].1.bytes, Bytes::from_static(b"row"));
     let unused = reader.database(uuid::Uuid::from_u128(2));
     assert_eq!(unused.create(Bytes::from_static(b"empty")).await, Err(WriteError::Definite(Refusal::NotInScope)));
@@ -509,7 +509,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     assert!(matches!(from.create(Bytes::new()).await, Err(logkeeper_contract::WriteError::Definite(Refusal::Exists))));
     let mut foreign_db = to.db.clone();
     foreign_db.pool.domain = logkeeper_contract::DomainId::new("other-domain").unwrap();
-    assert_eq!(to.head_reads.head(&foreign_db).await, Err(Refusal::NotInScope));
+    assert_eq!(to.head_reads().head(&foreign_db).await, Err(Refusal::NotInScope));
 
     let raw = logkeeper::Objects::get(
         logs.head_objects.as_ref(), &logkeeper::locator::head_key(&to.db),

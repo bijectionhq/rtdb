@@ -376,7 +376,7 @@ impl DatabaseLog {
             Head::Hot { .. } => None,
         };
         decided_row_deadline_roots(
-            self.segments.as_ref(), &self.db, head, through, annex, self.verifier.now().replication(),
+            self.segments().as_ref(), &self.db, head, through, annex, self.verifier.now().replication(),
         ).await
     }
 }

@@ -1644,7 +1644,7 @@ impl<'a> CollectionRecords<'a> {
             Gate::Admit => {}
         }
         let admission = logkeeper_contract::admit_drop(
-            log.head_reads.as_ref(), log.segments.as_ref(), segment, basis.named(), unheld, log.verifier.as_ref(), roots,
+            log.head_reads().as_ref(), log.segments().as_ref(), segment, basis.named(), unheld, log.verifier.as_ref(), roots,
         ).await;
         match admission {
             Ok(()) => {}

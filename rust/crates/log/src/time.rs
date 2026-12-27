@@ -579,7 +579,7 @@ impl crate::DatabaseLog {
     /// The clock brackets exactly one request. Logkeeper verifies the challenge, quorum and signed readings.
     /// The idle caller must also compare the positions with its committed chain before `take_round`.
     pub(crate) async fn fresh_stamps(&self, segment: &SegmentRef) -> Result<FreshStamps> {
-        let (stamps, elapsed) = RoundTimer::around(self.monotonic.as_ref(), |_| self.segments.stamp(segment)).await.map_err(unwitnessed)?;
+        let (stamps, elapsed) = RoundTimer::around(self.monotonic.as_ref(), |_| self.segments().stamp(segment)).await.map_err(unwitnessed)?;
         let round = stamps.verify_stamp_reply(segment, self.verifier.now(), elapsed, self.policy_floor()).map_err(unwitnessed)?;
         Ok(FreshStamps { stamps, round })
     }
