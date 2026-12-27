@@ -1,3 +1,4 @@
+import RTDB.System.Multi.CellLifecycle
 import RTDB.System.Multi.ColdRestart
 import RTDB.System.Multi.CutSelection
 import RTDB.System.Multi.PublicationLookup

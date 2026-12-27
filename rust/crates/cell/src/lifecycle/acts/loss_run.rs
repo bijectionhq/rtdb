@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
@@ -87,7 +87,7 @@ pub struct LossRun<F> {
 
 pub type Turn<C, S, O, F> = Next<Act<C, S>, LossRun<F>, Result<O, Unfinished<F>>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 // The facts about the lost database. They have no definition, so whatever is proved holds for every history.
@@ -119,6 +119,11 @@ pub ghost struct Plea {
     pub successor: u128,
 }
 
+// lean-link: cell_lifecycle = RTDB.System.Multi.CellLifecycle.mayCheck
+pub open spec fn may_check(planned: u64, version: u64) -> bool {
+    version == planned
+}
+
 pub open spec fn next<C, S, O, F>(act: Act<C, S>, planned: u64, successor: u128, stage: Stage<F>) -> Turn<C, S, O, F> {
     Next::Ask(act, LossRun { planned, successor, stage })
 }
@@ -133,7 +138,7 @@ pub open spec fn reread<C, S, O, F>(planned: u64, successor: u128, found: Found<
     match found {
         Found::Lost { version, end, named } => next(Act::Finish { version, end, named }, planned, successor, Stage::Finishing { named, unsealed }),
         Found::Ended(over) => refused(planned, successor, Unfinished::Over(over), unsealed),
-        Found::Open { version } => if version == planned {
+        Found::Open { version } => if may_check(planned, version) {
             refused(planned, successor, Unfinished::Failed(why), unsealed)
         } else {
             refused(planned, successor, Unfinished::Superseded { found: version }, unsealed)
@@ -200,14 +205,14 @@ impl<C, S, O, F> Law<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for 
 }
 
 /// Declares the loss of the head that `found` describes, to the `successor` and over the version `planned` of the retry key.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         leads::<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>, LossRun<F>>(out, Plea { planned, successor }),
         match found {
             Found::Lost { version, end, named } =>
                 out == next::<C, S, O, F>(Act::Finish { version, end, named }, planned, successor, Stage::Finishing { named, unsealed: false }),
             Found::Ended(over) => out == refused::<C, S, O, F>(planned, successor, Unfinished::Over(over), false),
-            Found::Open { version } => if version == planned {
+            Found::Open { version } => if may_check(planned, version) {
                 out == next::<C, S, O, F>(Act::Check { over: planned }, planned, successor, Stage::Checking)
             } else {
                 out == refused::<C, S, O, F>(planned, successor, Unfinished::Superseded { found: version }, false)
@@ -232,7 +237,7 @@ pub fn begin<C, S, O, F>(planned: u64, successor: u128, found: Found<F>) -> Turn
 }
 
 /// Ends the run with `why`, after the successor is ended where nothing of this call can stand.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == refused::<C, S, O, F>(planned, successor, why, unsealed),
 ))]
 fn refuse<C, S, O, F>(planned: u64, successor: u128, why: Unfinished<F>, unsealed: bool) -> Turn<C, S, O, F> {
@@ -243,10 +248,10 @@ fn refuse<C, S, O, F>(planned: u64, successor: u128, why: Unfinished<F>, unseale
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F> LossRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: Act<C, S>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
                 ==> leads::<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>, LossRun<F>>(
@@ -318,7 +323,7 @@ impl<F> LossRun<F> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C, S, O, F> Plan<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for LossRun<F> {
     fn step(self, answer: Told<C, S, O, F>) -> Turn<C, S, O, F> {
         self.on(answer)

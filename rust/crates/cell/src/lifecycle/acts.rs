@@ -641,6 +641,7 @@ mod create_run;
 mod discard_run;
 mod drop_run;
 mod expire_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_run;
 mod movement;
 mod parking;
@@ -648,6 +649,7 @@ mod parking;
 mod pending_resume;
 mod replay_run;
 mod restoration;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod resume_run;
 mod on_writer;
 mod suspend_run;

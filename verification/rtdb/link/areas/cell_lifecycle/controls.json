@@ -1,0 +1,23 @@
+[
+  {
+    "name": "completion_ignores_the_writer_epoch",
+    "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+    "find": "    version == at && writer_epoch == epoch\n}",
+    "replace": "    version == at\n}",
+    "theorem": "link_completion_matches"
+  },
+  {
+    "name": "loss_checks_a_successor_head",
+    "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+    "find": "    version == planned\n}",
+    "replace": "    version >= planned\n}",
+    "theorem": "link_may_check"
+  },
+  {
+    "name": "hold_during_resume",
+    "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+    "find": "!quarantined && !retired && !resuming && room",
+    "replace": "!quarantined && !retired && room",
+    "theorem": "link_may_hold"
+  }
+]

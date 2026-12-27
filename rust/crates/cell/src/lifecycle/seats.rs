@@ -58,6 +58,7 @@ mod grant_step;
 mod hot_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leave_run;
 mod lose_run;
 mod loss;

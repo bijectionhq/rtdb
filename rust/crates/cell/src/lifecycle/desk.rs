@@ -1087,6 +1087,7 @@ impl LifecycleDesk {
 mod admission;
 mod attach_run;
 mod loss;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod move_order;
 mod operations;
 mod reads;

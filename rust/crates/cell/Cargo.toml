@@ -23,6 +23,7 @@ verus = [
     "rtdb-collection/verus",
     "rtdb-domain/verus",
     "rtdb-dr-recovery/verus",
+    "rtdb-effects/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",

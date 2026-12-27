@@ -11,11 +11,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// When a move that failed is put to its source, which can refuse it for good.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: move_order
 pub enum Judge {
@@ -28,6 +29,7 @@ pub enum Judge {
 
 /// What the caller recorded of a move.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: move_order
 pub enum Settled {
@@ -37,7 +39,7 @@ pub enum Settled {
     Other,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// Which act of the first half waits for its answer.
@@ -175,6 +177,7 @@ pub uninterp spec fn over() -> bool;
 
 /// One act of the first half.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CarryAct {
     /// Park the source's head and select the move on it.
     Fence,
@@ -228,7 +231,7 @@ pub struct CarryRun<F> {
 pub type CarryEnd<R, F> = Result<Carried<R>, Unfinished<F>>;
 pub type CarryTurn<R, F> = Next<CarryAct, CarryRun<F>, CarryEnd<R, F>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub open spec fn carried<R, F>(act: CarryAct, told: CarryTold<R, F>) -> bool {
@@ -318,7 +321,7 @@ impl<R, F> Law<CarryAct, CarryTold<R, F>, CarryEnd<R, F>> for CarryRun<F> {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         leads::<CarryAct, CarryTold<R, F>, CarryEnd<R, F>, CarryRun<F>>(out, judge),
         out == Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(
@@ -328,10 +331,10 @@ pub fn carry<R, F>(judge: Judge) -> CarryTurn<R, F> {
     Next::Ask(CarryAct::Fence, CarryRun { judge, stage: CarryStage::Fencing })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F> CarryRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: CarryAct| #[trigger] self.asks(act) && #[trigger] carried(act, told)
                 ==> leads::<CarryAct, CarryTold<R, F>, CarryEnd<R, F>, CarryRun<F>>(out, self.judge),
@@ -378,7 +381,7 @@ impl<F> CarryRun<F> {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(
             CarryAct::Refuse, CarryRun { judge, stage: CarryStage::Refusing(why) }),
     ))]
@@ -387,13 +390,15 @@ impl<F> CarryRun<F> {
     }
 
     /// What follows a failure that does not say that the source excludes the move.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        ensures out == if judge is Always {
-            Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(
-                CarryAct::Refuse, CarryRun { judge, stage: CarryStage::Refusing(why) })
-        } else {
-            Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Done(Err(why))
-        },
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (out is Ask) <==> carry_next(Carry::Fencing, Heard::Failed, judge) == CarryNext::Refuse,
+            out == if judge is Always {
+                Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Ask(
+                    CarryAct::Refuse, CarryRun { judge, stage: CarryStage::Refusing(why) })
+            } else {
+                Next::<CarryAct, CarryRun<F>, CarryEnd<R, F>>::Done(Err(why))
+            },
     ))]
     fn judged<R>(judge: Judge, why: Unfinished<F>) -> CarryTurn<R, F> {
         match judge {
@@ -403,7 +408,7 @@ impl<F> CarryRun<F> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R, F> Plan<CarryAct, CarryTold<R, F>, CarryEnd<R, F>> for CarryRun<F> {
     fn step(self, answer: CarryTold<R, F>) -> CarryTurn<R, F> {
         self.on(answer)
@@ -459,7 +464,7 @@ pub struct RouteRun<F> {
 
 pub type RouteTurn<S, F> = Next<RouteAct<S>, RouteRun<F>, Result<(), RouteUnfinished<F>>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// What the caller has to know before it settles the route.
@@ -559,7 +564,7 @@ impl<S, F> Law<RouteAct<S>, RouteTold<S, F>, Result<(), RouteUnfinished<F>>> for
 }
 
 /// Begins the second half of a move that `settled` says the end of. An order that is neither made nor refused has none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(turn) ==> settled_so(settled)
             ==> leads::<RouteAct<S>, RouteTold<S, F>, Result<(), RouteUnfinished<F>>, RouteRun<F>>(turn, ()),
@@ -575,10 +580,10 @@ pub fn settle<S, F>(settled: Settled) -> Option<RouteTurn<S, F>> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F> RouteRun<F> {
     /// The next act after `told`, or the end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: RouteAct<S>| #[trigger] self.asks(act) && #[trigger] routed(act, told)
                 ==> leads::<RouteAct<S>, RouteTold<S, F>, Result<(), RouteUnfinished<F>>, RouteRun<F>>(out, ()),
@@ -609,7 +614,7 @@ impl<F> RouteRun<F> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S, F> Plan<RouteAct<S>, RouteTold<S, F>, Result<(), RouteUnfinished<F>>> for RouteRun<F> {
     fn step(self, answer: RouteTold<S, F>) -> RouteTurn<S, F> {
         self.on(answer)
