@@ -3946,8 +3946,10 @@ class TransactionShellTests(ShellCase):
             ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
              "let bounded = match bounds::spend(judged, &ordered, reclaims) {",
              ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
+            ("a typed mutation checks its table owner and action before admission",
+             "Reach::Table(table, act) => typed_may(table, act),", ("Reach::Table(_, _) => true,",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
-             "bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),", ("bound: false,",)),
+             "bound: own.as_ref().is_some_and(crate::bound::is_bound_table),", ("bound: false,",)),
             ("a group's key keeps its table, index and the verified bytes of its typed scope (P11)",
              'value.0.to_bits())', ('value.0.to_bits() & !1)',)),
             ("a group's key keeps its table, index and the verified bytes of its typed scope (P11)",
@@ -4014,8 +4016,10 @@ class TransactionShellTests(ShellCase):
 
     def test_retired_shard_movement_leaves_reserved_wire_numbers_and_bound_authority(self):
         for shell, law, original, mutants in (
+            ("system-xact", "a typed mutation checks its table owner and action before admission",
+             "Reach::Table(table, act) => typed_may(table, act),", ("Reach::Table(_, _) => true,",)),
             ("system-xact", "only the commit judge can write a bound table",
-             "bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),", ("bound: false,",)),
+             "bound: own.as_ref().is_some_and(crate::bound::is_bound_table),", ("bound: false,",)),
             ("system-xact", "the retired system movement keeps its number and name reserved",
              'reserved 11;\n  reserved "move_bounds";', ("reserved 11;", 'reserved "move_bounds";')),
             ("system-xact", "a decoded mutation without an admitted kind is refused",

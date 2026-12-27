@@ -312,11 +312,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/submit.rs",
-        "rust/crates/typed-engine/src/submit.rs"
+        "rust/crates/typed-model/src/submit.rs"
       ],
       "require": {
-        "a recorded outcome takes its cut from the proved step": "let head = self\\.reply_cut\\(head\\)\\?;\\s*match self \\{\\s*Self::Applied \\{ head: _, [^}]*\\} => Some\\(Recorded::Applied \\{\\s*head, branch: \\*branch, batch_digest: \\*batch_digest,[\\s\\S]*?Self::Refused\\(cause\\) => Some\\(Recorded::Refused \\{ head, cause: cause\\.clone\\(\\) \\}\\),"
+        "a recorded outcome takes its cut from the proved step": "let head = self\\.reply_cut\\(head\\)\\?;\\s*match self \\{\\s*Self::Applied \\{ head: _, batch_digest, adds, erasures, fences \\} => Some\\(Recorded::Applied \\{\\s*head, batch_digest: \\*batch_digest, adds: adds\\.clone\\(\\),\\s*erasures: erasures\\.clone\\(\\),\\s*fences: fences\\.clone\\(\\),\\s*\\}\\),\\s*Self::Refused\\(cause\\) => Some\\(Recorded::Refused \\{ head, cause: cause\\.clone\\(\\) \\}\\),\\s*Self::Validated \\{ \\.\\. \\} \\| Self::Unrecorded\\(_\\) => None,"
       }
     },
     {

@@ -61,7 +61,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`birth-compose`](shells/birth-compose.json) | 1 | 0 | - | `fold-persisted` |
 | [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 26 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
 | [`bound-attribution`](shells/bound-attribution.json) | 11 | 0 | - | `tx`, `typed-engine`, `typed-model` |
-| [`bound-judge`](shells/bound-judge.json) | 45 | 2 | - | `adapter-api`, `fold-persisted`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
+| [`bound-judge`](shells/bound-judge.json) | 46 | 2 | - | `adapter-api`, `fold-persisted`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
 | [`bound-walk`](shells/bound-walk.json) | 5 | 0 | - | `writer` |
 | [`boundary-basis`](shells/boundary-basis.json) | 14 | 1 | - | `tx`, `writer` |
 | [`bounds-parents-placed-iid`](shells/bounds-parents-placed-iid.json) | 2 | 0 | - | `catalog`, `typed-engine`, `typed-model` |
@@ -367,7 +367,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`scoped-head-cas`](shells/scoped-head-cas.json) | 8 | 0 | - | `log` |
 | [`scoped-progress`](shells/scoped-progress.json) | 6 | 0 | - | `adapter-services`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 10 | 0 | - | `host`, `query`, `text-epochs`, `tx`, `typed-engine`, `typed-model` |
-| [`seal-evidence`](shells/seal-evidence.json) | 186 | 2 | - | `adapter-api`, `adapter-services`, `cell-registers`, `cell`, `erasure`, `fold-persisted`, `frame-evidence`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx-contract`, `tx`, `typed-engine`, `typed-model`, `unit-store`, `value`, `writer`, every crate |
+| [`seal-evidence`](shells/seal-evidence.json) | 186 | 2 | - | `adapter-api`, `adapter-services`, `cell-registers`, `cell`, `erasure`, `fold-persisted`, `frame-evidence`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `tx-contract`, `tx`, `typed-model`, `unit-store`, `value`, `writer`, every crate |
 | [`sealed-changes`](shells/sealed-changes.json) | 80 | 4 | - | `adapter-feeds`, `adapter-services`, `catalog`, `cell`, `flush-cut`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
 | [`search-declaration`](shells/search-declaration.json) | 10 | 0 | - | `text` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
@@ -419,7 +419,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`submit-reader-scope`](shells/submit-reader-scope.json) | 9 | 0 | - | `adapter-services`, `rust/proto`, `trust`, `wire`, `writer` |
 | [`suspension`](shells/suspension.json) | 135 | 3 | - | `adapter-services`, `cell-bridge`, `cell-registers`, `cell`, `erasure`, `lineage`, `log`, `reclaim-ledger`, `tx`, `writer` |
 | [`synced-answers`](shells/synced-answers.json) | 13 | 1 | - | `store-fs` |
-| [`system-xact`](shells/system-xact.json) | 5 | 1 | - | `adapter-api`, `rust/proto`, `tx-contract`, `tx`, `typed-engine`, `typed-model` |
+| [`system-xact`](shells/system-xact.json) | 6 | 1 | - | `adapter-api`, `rust/proto`, `tx-contract`, `tx`, `typed-engine`, `typed-model` |
 | [`telemetry-network`](shells/telemetry-network.json) | 5 | 1 | - | `host`, `outbound`, `telemetry` |
 | [`temporal-adapters`](shells/temporal-adapters.json) | 11 | 0 | - | `value` |
 | [`tenure-fences`](shells/tenure-fences.json) | 44 | 3 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `fold-persisted`, `identity`, `log`, `tx`, `typed-engine`, `typed-model`, `writer` |

@@ -45,10 +45,18 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/client_write.rs", "rust/crates/typed-engine/src/client_write.rs"
+        "rust/crates/typed-model/src/client_write.rs"
       ],
       "require": {
-        "only the commit judge can write a bound table": "bound: sys\\.as_ref\\(\\)\\.is_some_and\\(crate::bound::is_bound_table\\),[\\s\\S]*?let table = match reach\\(op\\) \\{\\s*Reach::Table\\(table, act\\) => typed_may\\(table, act\\),"
+        "only the commit judge can write a bound table": "let own = \\(schema == OWN\\)\\.then\\(\\|\\| TableName \\{ schema: schema\\.to_owned\\(\\), name: name\\.to_owned\\(\\) \\}\\);\\s*owner_of\\(Named \\{[^}]*bound: own\\.as_ref\\(\\)\\.is_some_and\\(crate::bound::is_bound_table\\),\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-engine/src/client_write.rs"
+      ],
+      "require": {
+        "a typed mutation checks its table owner and action before admission": "fn typed_may\\(table: &TableName, act: Act\\) -> bool \\{ step::typed_permission\\(owner\\(&table\\.schema, &table\\.name\\), act\\) \\}\\s*fn admits\\(op: &Mutation\\) -> bool \\{\\s*let table = match reach\\(op\\) \\{\\s*Reach::Table\\(table, act\\) => typed_may\\(table, act\\),"
       }
     }
   ]
