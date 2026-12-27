@@ -501,11 +501,17 @@ impl EmbeddedDatabase {
 
     pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.owner.running()?.local.erase_status(id) }
 
+    /// Random bytes of the host.
+    pub(crate) fn draw<const N: usize>(&self) -> io::Result<[u8; N]> {
+        let mut drawn = [0; N];
+        self.owner.recipe.effects.entropy.fill_bytes(&mut drawn).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        Ok(drawn)
+    }
+
     /// Removes one page of rows whose time is over. Call again while the next expiry is due.
     pub fn sweep(&mut self) -> io::Result<Lifetime<Result<Swept, SweepFailure>>> {
         self.compact()?;
-        let mut nonce = [0; 24];
-        self.owner.recipe.effects.entropy.fill_bytes(&mut nonce).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        let nonce = self.draw()?;
         self.at_end_of_life(|local, now| local.sweep_expired(now, nonce))
     }
 

@@ -14,6 +14,7 @@ mod decision;
 mod feed;
 mod interests;
 mod read;
+pub mod schema;
 
 use async_trait::async_trait;
 use rtdb_typed::submit::{EraseUnits, Mutation, Refusal, Submit};
@@ -28,6 +29,7 @@ pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use interests::{CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use read::{Answered, Ask, Continuation, ReadAt, ReadPage, ReadRequest};
+pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
 /// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
 pub use rtdb_history::history_pin::{FloorClamp, PinClass, RaisedFloor};
 
@@ -74,6 +76,17 @@ pub trait Database: Send + Sync {
     /// Judge the end of a lease or of a grant by it, as the later of this and what an earlier call told. It is a lower bound,
     /// so it can show that something ended and never that something still stands. No clock of the caller has a part in it.
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly>;
+
+    /// Takes every table of `schema` to its definition there, and returns once all of them stand. A table that stands is left as
+    /// it is, so an application calls this at each start.
+    ///
+    /// A table with rows gets a new index only when the index is whole. This call prepares it, keeps its lease and waits, for
+    /// as long as the database builds. The handle needs authority over the whole database. A caller that goes away, or an
+    /// error, undoes nothing: the same call goes on from what stands, in this process or in another.
+    async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError>;
+
+    /// How far each table of `schema` is. It changes nothing, and waits for nothing.
+    async fn schema_status(&self, schema: &Schema) -> Result<SchemaStatus, Anomaly> { schema::status(self, schema).await }
 
     /// Finds out what became of a request whose answer was lost, and closes its key if nothing did.
     ///

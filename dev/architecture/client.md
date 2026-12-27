@@ -22,8 +22,40 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `raise_floor` | Gives up the history below a version, as far as nothing keeps it, and names what kept it. |
 | `retire_scope` | Closes the erasure units that a set of rows was written under. No later read returns such a row, and no later write uses such a unit. |
 | `witnessed_time` | A time that has passed for certain, by the keepers of the log and by no clock of the caller. |
+| `apply_schema` | Takes every table of a schema to its definition, builds the indexes that this needs, and returns once all of them stand. |
+| `schema_status` | How far each table of a schema is. It changes nothing. |
 
-`settle` and `retire_scope` are written once, over `submit`, so they cannot differ between the two.
+`settle`, `retire_scope` and the schema calls are written once, over the other calls, so they cannot differ between the two.
+
+### Applying a schema
+
+`apply_schema` replaces a loop that each application had to write around `Define`, `PrepareIndex` and `Describe`.
+It is written once, in `rtdb_client_api::schema`, over the other calls. A host adds only its randomness and its way to wait.
+
+It looks at each table in turn, and asks for the definition.
+Where the database answers that an index is still missing, it prepares the index under a lease of ten minutes, takes the lease again when less than five are left, and asks again once the index is whole.
+All tables are taken forward in the same round, so their builds go on side by side.
+The database alone judges each step, by its own time.
+
+The owner of a lease is the digest of the definition that it prepares.
+A process that starts again, and a second one with the same schema, therefore go on with the same build.
+A preparation of another definition under the same index name is waited for until its lease ends.
+
+A schema is declared and not merged: an index that a definition leaves out goes away, so applying an older schema takes back a newer one.
+A table that the schema does not name is left alone.
+A table that stands is not defined again, because each definition ends the preparations of others on that table.
+The one exception is a definition with a label column, which `Describe` does not show. It is sent at each call, after the preparations of others have ended.
+
+| Error | What it says |
+| --- | --- |
+| `Refused` | The database refused a step for good, for example because the change would discard stored values. |
+| `Blocked` | A stored row can be in no build of the index. Change the row and apply the schema again. |
+| `Unbuilt` | The host builds nothing beside its calls, and the table waits for a build. Only a new bound over a table with rows does so in an embedded database. |
+| `Database` | The database gave no answer for eight calls in a row. |
+| `Unsettled` | A step can still be applied, for up to an hour. Apply the same schema before another one. |
+
+The handle needs authority over the whole database, as `Describe` does.
+The hosted client looks again after 100 ms and at most every 5 s. It does not use the stream `WatchIndexCoverage` of the cell.
 
 ### What became of a submission
 

@@ -1,9 +1,11 @@
 //! The HTTP/2 connections to one cell.
 use std::{net::SocketAddr, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
+use async_trait::async_trait;
 use bijection_effects::{Entropy, Monotonic};
 use rtdb_adapter_api::{AdminClient, DataClient};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
+use rtdb_client_api::schema::{Awaited, SchemaHost};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, UnavailableKind};
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
 use crate::hedge::Hedges;
@@ -31,6 +33,22 @@ const MAX_ANSWER_BYTES: usize = 64 << 20;
 pub struct Effects {
     pub clock: Arc<dyn Monotonic>,
     pub entropy: Arc<dyn Entropy>,
+}
+
+#[async_trait]
+impl SchemaHost for Effects {
+    fn draw(&self) -> Result<[u8; 16], Anomaly> {
+        let mut drawn = [0; 16];
+        self.entropy.fill_bytes(&mut drawn).map_err(|_| {
+            Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The host has no randomness")
+        })?;
+        Ok(drawn)
+    }
+
+    async fn pause(&self, _: Awaited, pause: Duration) -> bool {
+        self.clock.sleep(pause).await;
+        true
+    }
 }
 
 /// Where a cell is reached. Every origin is authenticated or on this machine.

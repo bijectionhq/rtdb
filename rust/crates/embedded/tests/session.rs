@@ -1,13 +1,14 @@
 //! The embedded database behind the interface that a hosted one has.
 use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
-use rtdb_client_api::{ChangeEvent, Database, Decision, Feed, Follow, Pin, ReadAt, ReadRequest, Settlement, SubmitError};
+use rtdb_client_api::{ChangeEvent, Database, Decision, Feed, Follow, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState};
 use rtdb_embedded::{EmbeddedDatabase, Session};
 use rtdb_history::history_pin::PinClass;
 use rtdb_typed::{
     changes::ChangeAction,
     filter::{Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
+    model::{IndexDef, IndexKind},
     query::{Answer, Projection, Query, Shape},
     submit::{EraseUnits, Mutation, Refusal},
 };
@@ -84,6 +85,22 @@ fn a_session_is_shared_between_threads_as_any_database() {
     let (_parent, session) = open();
     let session: Arc<dyn Database> = Arc::new(session);
     assert_eq!(std::thread::spawn(move || session.id()).join().unwrap(), DatabaseId(ID));
+}
+
+#[test]
+fn a_schema_is_applied_over_rows_and_then_changes_nothing() {
+    let (_parent, session) = open();
+    commit(&session, 1, vec![define()]);
+    commit(&session, 2, vec![put(1, "a")]);
+    let Mutation::Define(mut def) = define() else { panic!("a definition") };
+    def.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
+    let schema = Schema::new(vec![TableSchema { def, visibility: None }]).unwrap();
+    assert_eq!(wait(session.schema_status(&schema)).unwrap().tables, [(table(), TableState::Differs)]);
+    assert!(wait(session.apply_schema(&schema)).unwrap().stands());
+    let version = || wait(session.read(&notes(ReadAt::Head))).unwrap().cut.basis.version();
+    let applied = version();
+    assert!(wait(session.apply_schema(&schema)).unwrap().stands());
+    assert_eq!((version(), count(&session, ReadAt::Head)), (applied, 1));
 }
 
 #[test]

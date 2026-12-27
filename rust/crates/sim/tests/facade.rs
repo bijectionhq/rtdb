@@ -2,7 +2,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_client_api::{
-    Database, Decision, Feed, Follow, ReadAt, ReadPage, ReadRequest, Settlement, SubmitError,
+    Database, Decision, Feed, Follow, ReadAt, ReadPage, ReadRequest, Schema, SchemaError, Settlement, SubmitError, TableSchema,
     archive::{Advance, ArchiveError, ArchiveHandle, ArchiveScope},
 };
 use rtdb_sim::{Call, CallEnd, DiskFaults, EffectKind, EffectTrace, FaultProfile, LinkFaults, PerMille, SimConfig, SimDatabase, SimError, SimHandle};
@@ -201,4 +201,20 @@ async fn an_archive_is_followed_through_a_crash_and_an_erasure() {
     let erase = Mutation::Erase(EraseUnits { units: [vec![1]].into(), permit: [1; 32], hold: None, requested_at: None });
     submit(&database, 3, vec![erase]).await.unwrap();
     assert!(matches!(archive.advance(&cursor, None, |told| told).await.unwrap(), Advance::Erased(units) if units.len() == 1));
+}
+
+#[tokio::test]
+async fn a_schema_is_applied_over_a_link_that_loses_calls() {
+    let simulation = SimDatabase::open(SimConfig::new(12)).unwrap();
+    let (database, faults) = (simulation.handle(), simulation.faults());
+    let Mutation::Define(def) = define() else { panic!("a definition") };
+    let schema = Schema::new(vec![TableSchema { def, visibility: None }]).unwrap();
+    faults.cut_link();
+    assert!(matches!(database.apply_schema(&schema).await, Err(SchemaError::Database(_))));
+    faults.heal_link();
+    let half = PerMille::new(500).unwrap();
+    faults.set_profile(with_link(LinkFaults { lost_answer: half, ..LinkFaults::default() }));
+    while !database.apply_schema(&schema).await.is_ok_and(|status| status.stands()) {}
+    faults.calm();
+    assert!(database.schema_status(&schema).await.unwrap().stands());
 }

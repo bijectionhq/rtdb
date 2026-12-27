@@ -1,10 +1,11 @@
 //! The caller's end of the link.
-use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
+use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_client_api::{
-    Database, Decision, Feed, Follow, Pin, RaisedFloor, ReadPage, ReadRequest, SubmitError,
+    Database, Decision, Feed, Follow, Pin, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
     archive::{ArchiveError, ArchiveRequest, ArchiveSource, Delivery},
+    schema::{self, Awaited, SchemaHost},
 };
 use rtdb_embedded::Session;
 use rtdb_typed::submit::Submit;
@@ -92,6 +93,22 @@ impl Database for SimHandle {
 
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
         self.ask(Call::WitnessedTime, |session| now(session.witnessed_time()))
+    }
+
+    /// Each look and each step is a call of its own over the link.
+    async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { schema::apply(self, self, schema).await }
+}
+
+#[async_trait]
+impl SchemaHost for SimHandle {
+    fn draw(&self) -> Result<[u8; 16], Anomaly> { self.machine.draw() }
+
+    /// The link can answer the next time. Nothing here builds beside the calls.
+    async fn pause(&self, awaited: Awaited, pause: Duration) -> bool {
+        match awaited {
+            Awaited::Answer => { self.machine.pass(pause); true }
+            Awaited::Build => false,
+        }
     }
 }
 

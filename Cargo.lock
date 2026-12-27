@@ -4038,6 +4038,7 @@ dependencies = [
  "rtdb-derivation",
  "rtdb-effects",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-typed",
  "rtdb-value",
  "serde",

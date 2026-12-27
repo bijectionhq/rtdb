@@ -5,7 +5,7 @@ use rtdb_value::{coord::LogCut, error::{NotFoundKind, OutcomeEffect, Unavailable
 
 use super::*;
 
-const ID: DatabaseId = DatabaseId([7; 16]);
+pub(crate) const ID: DatabaseId = DatabaseId([7; 16]);
 
 /// Gives the answers it was made with, in order, and keeps what was asked.
 struct Scripted {
@@ -37,9 +37,10 @@ impl Database for Scripted {
     async fn unpin(&self, _: u64) -> Result<(), Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }
+    async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { unimplemented!() }
 }
 
-fn wait<F: Future>(future: F) -> F::Output {
+pub(crate) fn wait<F: Future>(future: F) -> F::Output {
     match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(output) => output,
         Poll::Pending => panic!("nothing here waits"),
@@ -57,7 +58,7 @@ fn request() -> Submit {
     }
 }
 
-fn applied() -> Evidence {
+pub(crate) fn applied() -> Evidence {
     Evidence::Applied {
         head: Head { cut: LogCut { log: LogId::of(ID), through: Version(4) }, time: Some(Timestamp(9)) }, branch: Branch::Primary,
         batch_digest: [2; 32], adds: vec![], condition_adds: vec![], row_deadlines: vec![], cancelled: vec![], erasures: vec![],
@@ -68,7 +69,7 @@ fn applied() -> Evidence {
 fn late() -> Refusal { Refusal::OutsideWindow(WindowSide::Late) }
 fn refused(refusal: Refusal, recorded: bool) -> Result<Decision, SubmitError> { Ok(Decision::Refused { refusal, recorded }) }
 fn expired() -> Anomaly { Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "expired") }
-fn lost() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "lost") }
+pub(crate) fn lost() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "lost") }
 
 #[test]
 fn a_recorded_late_window_excludes_the_request_with_one_call() {

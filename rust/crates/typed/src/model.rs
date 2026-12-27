@@ -886,6 +886,15 @@ impl TableDef {
         Ok(evolved)
     }
 
+    /// Names this definition. Definitions that differ in anything, the order of their columns too, have different names.
+    pub fn digest(&self) -> Result<[u8; 32], rtdb_value::error::Anomaly> {
+        use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
+        use sha2::{Digest as _, Sha256};
+        let encoded = serde_json::to_vec(self)
+            .map_err(|error| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), error.to_string()))?;
+        Ok(Sha256::new_with_prefix(b"rtdb/table-definition/v1\0").chain_update(encoded).finalize().into())
+    }
+
     pub fn column(&self, name: &str) -> Option<&ColumnDef> { self.columns.iter().find(|column| column.name == name) }
 
     pub fn index(&self, name: &str) -> Option<&IndexDef> { self.indexes.iter().find(|index| index.name == name) }

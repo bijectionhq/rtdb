@@ -6,7 +6,7 @@ use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, LocalMemory, NodePorts, OpenError, Session, Simulation, WhenAbsent};
-use rtdb_value::{coord::{DatabaseId, Version}, scope::ScopeFilter, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, scope::ScopeFilter, timestamp::Timestamp};
 use tokio::sync::watch;
 
 use crate::{
@@ -19,6 +19,7 @@ const NODE: u64 = 1;
 const LINK: u64 = 2;
 const DISK: u64 = 3;
 const BIRTH: u64 = 4;
+const CALLER: u64 = 5;
 
 /// The principal of [`SimDatabase::handle`].
 const OWNER: [u8; 32] = [1; 32];
@@ -105,6 +106,7 @@ pub(crate) struct Machine {
     wall: Arc<SimWall>,
     simulation: Simulation,
     link: SeededEntropy,
+    caller: SeededEntropy,
     state: Mutex<State>,
     /// Told after everything that a follower of changes can wait for: a call, a crash, a restart and a cut of the link.
     pub(crate) turned: watch::Sender<()>,
@@ -191,6 +193,20 @@ impl Machine {
         }
     }
 
+    /// A name for a request of the caller.
+    pub(crate) fn draw(&self) -> Result<[u8; 16], Anomaly> {
+        let mut drawn = [0; 16];
+        self.caller.fill_bytes(&mut drawn)
+            .map_err(|_| Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The seed has no more randomness"))?;
+        Ok(drawn)
+    }
+
+    /// The caller waits.
+    pub(crate) fn pass(&self, time: Duration) {
+        let _state = self.state.lock();
+        self.clock.advance(time);
+    }
+
     /// Looks for something to follow. A look that finds nothing is no effect, as nobody says how often a follower looks.
     pub(crate) fn follow<T>(&self, look: impl FnOnce(&Session) -> Option<T>) -> Result<Option<T>, Lost> {
         let mut state = self.state.lock();
@@ -238,7 +254,7 @@ impl SimDatabase {
         );
         let machine = Machine {
             id: DatabaseId(id), config: embedded, call_time: config.call_time, clock, wall, simulation,
-            link: SeededEntropy::new(seed.component(LINK)),
+            link: SeededEntropy::new(seed.component(LINK)), caller: SeededEntropy::new(seed.component(CALLER)),
             state: Mutex::new(State { running: None, faults: config.faults, cut: false, trace: EffectTrace::default() }),
             turned: watch::Sender::new(()),
         };

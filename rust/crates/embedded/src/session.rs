@@ -1,11 +1,11 @@
 //! One database of this process behind the interface of a hosted one.
-use std::{io, iter, sync::Arc};
+use std::{io, iter, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_client_api::{
     Answered, Ask, ChangeEvent, ChangePage, Continuation, Database, Decision, Feed, Follow, Pin, ReadAt, ReadPage, ReadRequest, Rebuild,
-    SubmitError, require_log,
+    Schema, SchemaError, SchemaStatus, SubmitError, require_log, schema::{self, Awaited, SchemaHost},
 };
 use rtdb_history::history_pin::{FeedPinRequest, PinTerms, RaisedFloor};
 use rtdb_typed::{
@@ -291,4 +291,15 @@ impl Database for Session {
         database.resume().map_err(storage)?;
         Ok(database.clock().map_err(storage)?.now)
     }
+
+    /// An index is whole when its preparation is decided, so this never waits. A bound over a table that has rows is counted
+    /// only by a cell, and ends in [`SchemaError::Unbuilt`] here.
+    async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { schema::apply(self, self, schema).await }
+}
+
+#[async_trait]
+impl SchemaHost for Session {
+    fn draw(&self) -> Result<[u8; 16], Anomaly> { self.held(EmbeddedDatabase::draw).map_err(storage) }
+
+    async fn pause(&self, _: Awaited, _: Duration) -> bool { false }
 }

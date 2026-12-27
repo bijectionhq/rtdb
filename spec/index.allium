@@ -790,6 +790,18 @@ rule RefuseDefineWhileBuilding {
         state.staged unchanged
 }
 
+rule ApplySchema {
+    -- `Database::apply_schema` of both clients drives a table to one wanted definition through Define, PrepareIndex and Describe alone.
+    -- It has no authority of its own: every definition and every stage is judged by the rules above.
+    -- The lease owner is the digest of the wanted definition, so runs of the same definition share and renew one preparation.
+    -- It asks for the definition again only after every stage of that owner is covered, and it renews a lease that has less than half its term left.
+    -- A definition that already stands is not submitted again, unless it names a visibility column, and then only while no other owner has a live stage.
+    -- A step whose outcome is unknown is settled before another step of the table is submitted.
+    when: SchemaApplied(table, wanted)
+    ensures:
+        table.definition = wanted
+}
+
 rule DescribeStages {
     -- Describe returns the committed definition and added column positions at the selected cut.
     -- Each live stage includes its name, projection identity, owner, lease end and section coverage at that cut.

@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use bijection_effects::{Entropy, EntropyFailed};
 use futures::{FutureExt, StreamExt, channel::mpsc, join, poll};
 use rtdb_client_api::{
-    ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, Pin, ReadPage, ReadRequest, Rebuild, SubmitError,
+    ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, Pin, ReadPage, ReadRequest, Rebuild, Schema, SchemaError,
+    SchemaStatus, SubmitError,
 };
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, model::TableName, submit::Submit};
@@ -40,6 +41,8 @@ impl Database for Listed {
     async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { panic!("not asked") }
     async fn unpin(&self, _: u64) -> Result<(), Anomaly> { panic!("not asked") }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { panic!("not asked") }
+    async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { panic!("not asked") }
+    async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { panic!("not asked") }
 }
 
 #[derive(Clone, Debug, PartialEq)]

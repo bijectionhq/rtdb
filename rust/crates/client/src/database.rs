@@ -7,7 +7,10 @@ use bytes::Bytes;
 use futures::{FutureExt, stream};
 use parking_lot::Mutex;
 use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, status, typed};
-use rtdb_client_api::{Database, Decision, Feed, Follow, InterestSource, InterestStream, Pin, ReadAt, ReadPage, ReadRequest, SubmitError, require_log};
+use rtdb_client_api::{
+    Database, Decision, Feed, Follow, InterestSource, InterestStream, Pin, ReadAt, ReadPage, ReadRequest, Schema,
+    SchemaError, SchemaStatus, SubmitError, require_log, schema,
+};
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use rtdb_value::{
@@ -348,6 +351,12 @@ impl Database for HostedDatabase {
     }
 
     /// Opens the head without a query. The server joins a keeper round for that, or gives the one that routed the call.
+    /// Every look and every step is bounded and repeated as a call of its own is. The wait for the builds has no bound but the
+    /// caller, and stops when the caller does.
+    async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> {
+        schema::apply(self, &self.connections.effects, schema).await
+    }
+
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
         let message = proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
