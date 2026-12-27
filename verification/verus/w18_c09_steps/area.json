@@ -402,12 +402,12 @@
       ]
     },
     "w18_c09_frame_order_of": {
-      "defect": "Takes a denial that comes with a write.",
+      "defect": "An effectless batch can claim an interest order without declaring an interest.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    if denial && (ops != 0 || writes != 0) {",
-          "replace": "    if denial && ops != 0 {"
+          "find": "else if declares { Ordered::Interest } else { Ordered::Unfounded }",
+          "replace": "else if declares { Ordered::Interest } else { Ordered::Interest }"
         }
       ],
       "expect": [

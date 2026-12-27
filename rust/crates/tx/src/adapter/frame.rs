@@ -100,22 +100,18 @@ impl SubmitFrame {
     }
 
     pub(crate) fn bind_empty_order(&mut self, submit: &rtdb_typed::submit::Submit) -> Result<()> {
-        let ops = match &self.outcome {
-            BatchOutcome::Writes { .. } => submit.ops.as_slice(),
-            BatchOutcome::Refused(_) => &[],
-        };
-        self.empty_order = self.expected_empty_order(ops)?;
+        self.empty_order = self.expected_empty_order(submit)?;
         Ok(())
     }
 
     pub(crate) fn check_empty_order(&self, submission: &crate::family::request::RecordedSubmission) -> Result<()> {
-        if self.empty_order != self.expected_empty_order(submission.kept_ops())? { return Err(invalid_frame()); }
+        if self.empty_order != self.expected_empty_order(&submission.submit)? { return Err(invalid_frame()); }
         Ok(())
     }
 
-    fn expected_empty_order(&self, ops: &[rtdb_typed::submit::Mutation]) -> Result<EmptyOrder> {
+    fn expected_empty_order(&self, submit: &rtdb_typed::submit::Submit) -> Result<EmptyOrder> {
         let BatchOutcome::Writes { .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
-        match frame_step::order_of(self.needs_empty_order(), edits_interests(ops)) {
+        match frame_step::order_of(self.needs_empty_order(), submit.edits_interests()) {
             Ordered::ByEffect => Ok(EmptyOrder::Unspecified),
             Ordered::Interest => Ok(EmptyOrder::Interest),
             Ordered::Unfounded => Err(invalid_frame()),
@@ -425,10 +421,6 @@ impl SubmitFrame {
             recorded,
         })
     }
-}
-
-fn edits_interests(ops: &[rtdb_typed::submit::Mutation]) -> bool {
-    ops.iter().any(|op| matches!(op, rtdb_typed::submit::Mutation::Interest(_)))
 }
 
 /// A field the frame needs, refusing its absence.

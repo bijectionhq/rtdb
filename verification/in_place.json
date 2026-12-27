@@ -109086,7 +109086,6 @@
         "rtdb_tx::transact::adapter_resolve::replay::change_step::deadline_grounded": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::delete_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::ends_row": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
-        "rtdb_tx::transact::adapter_resolve::replay::change_step::is_immutable": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::is_ledger": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::may_owe_rows": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::seed_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
@@ -109335,7 +109334,7 @@
         "rtdb_tx::transact::entry::entry_step::family_erase_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::held_copies_steps_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::instant_series_delta_non_empty": "rust/crates/tx/src/transact/entry/entry_step.rs",
-        "rtdb_tx::transact::entry::entry_step::is_trust_authority_tag": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::trust_carrier": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::marker_put_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::metadata_has_non_staging": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::metadata_has_stored_edits": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -110570,11 +110569,11 @@
           "find": "pub fn instant_series_delta_non_empty(registrations_empty: bool, edits_empty: bool) -> bool {\n    !registrations_empty || !edits_empty\n}",
           "replace": "pub fn instant_series_delta_non_empty(registrations_empty: bool, edits_empty: bool) -> bool {\n    !registrations_empty\n}"
         },
-        "w10_entry_step_is_trust_authority_tag_wrong_tag_byte": {
-          "function": "rtdb_tx::transact::entry::entry_step::is_trust_authority_tag",
+        "w10_entry_step_trust_carrier_accepts_application": {
+          "function": "rtdb_tx::transact::entry::entry_step::trust_carrier",
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "        Some(b) => b == 0x62u8,\n",
-          "replace": "        Some(b) => b == 0x60u8,\n"
+          "find": "    authority && !fingerprint",
+          "replace": "    authority"
         },
         "w10_entry_step_marker_put_admitted_allows_without_adapter": {
           "function": "rtdb_tx::transact::entry::entry_step::marker_put_admitted",
@@ -111590,7 +111589,7 @@
           "replace": "same_table && same_key"
         },
         "w18_c08_change_is_ledger": {
-          "function": "rtdb_tx::transact::adapter_resolve::replay::change_step::is_immutable",
+          "function": "rtdb_tx::transact::adapter_resolve::replay::change_step::is_ledger",
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
           "find": "    bound && !seeds\n",
           "replace": "    bound\n"
@@ -111658,14 +111657,14 @@
         "w18_c09_frame_order_of": {
           "function": "rtdb_tx::adapter::frame::frame_step::order_of",
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    if denial && (ops != 0 || writes != 0) {",
-          "replace": "    if denial && ops != 0 {"
+          "find": "else if declares { Ordered::Interest } else { Ordered::Unfounded }",
+          "replace": "else if declares { Ordered::Interest } else { Ordered::Interest }"
         },
         "w18_c09_frame_order_stands": {
           "function": "rtdb_tx::adapter::frame::frame_step::order_stands",
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    needs == stated && (!denies || alternative)\n",
-          "replace": "    needs == stated\n"
+          "find": "    needs == stated\n",
+          "replace": "    needs || stated\n"
         },
         "w18_c09_frame_rises": {
           "function": "rtdb_tx::adapter::frame::frame_step::rises",
@@ -112396,8 +112395,8 @@
         "w22_c13_fingerprint_part_fields": {
           "function": "rtdb_tx::adapter::fingerprint::fingerprint_step::part_fields",
           "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-          "find": "    (optional_digest(premises), arms.0, arms.1)\n",
-          "replace": "    (arms.1, arms.0, optional_digest(premises))\n"
+          "find": "    (optional_digest(premises), digest_field(primary))\n",
+          "replace": "    (digest_field(primary), optional_digest(premises))\n"
         },
         "w22_c13_fingerprint_required_field": {
           "function": "rtdb_tx::adapter::fingerprint::fingerprint_step::required_field",
