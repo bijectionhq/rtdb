@@ -10,12 +10,12 @@
 //!   returned to the acting side as [`EquivocationReport`] so the cell releases the seat and records what
 //!   the recorder could not.
 
+use rtdb_log::ScopeRef;
 use rtdb_domain::placement::DbRef;
 use rtdb_store::{register::Db};
 use rtdb_value::coord::SuspensionFence;
 use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_tx::request::RequestKind;
-use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod scope_step;
@@ -25,15 +25,6 @@ mod seat_grant;
 mod grant_w35_step;
 use scope_step::{ScopeVerdict, scope_verdict};
 pub use seat_grant::{Narrowing, SeatGrant, WriterAdmission};
-
-/// One database served under one writer epoch: the head version the writer's seal installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-#[serde(deny_unknown_fields)]
-pub struct ScopeRef {
-    pub database_id: Db,
-    pub writer_epoch: u64,
-}
 
 /// The refusal of a call that names an epoch which a resume retired. The database lives, so a caller adds the scope in force
 /// with [`in_scope`]. Without it, the refusal reads as the end of the database.

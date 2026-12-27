@@ -3674,6 +3674,8 @@ dependencies = [
  "rtdb-history",
  "rtdb-value",
  "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -3912,6 +3914,7 @@ dependencies = [
  "bytes",
  "futures",
  "parking_lot",
+ "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell-membership",
@@ -4090,6 +4093,7 @@ name = "rtdb-collection"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "rtdb-attachment",
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-domain",
@@ -5823,6 +5827,7 @@ dependencies = [
  "bijection-effects",
  "bytes",
  "futures",
+ "rtdb-attachment",
  "rtdb-budget",
  "rtdb-cow-tree",
  "rtdb-effects",
@@ -6422,6 +6427,7 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "lz4_flex",
+ "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",

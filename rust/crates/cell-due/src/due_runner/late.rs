@@ -176,7 +176,7 @@ impl RowDueWatch {
     }
 
     fn log_late(marker: &DueMarker, held: &Retimed, waits: bool, age: Millis, code: &str) {
-        let table = held.payload.as_deref().and_then(|payload| serde_json::from_str::<rtdb_row_deadlines::EventTimer>(payload).ok())
+        let table = held.payload.as_deref().and_then(|payload| serde_json::from_str::<rtdb_attachment::timer::EventTimer>(payload).ok())
             .map(|timer| timer.table.to_string()).unwrap_or_default();
         let database = marker.db().map(|db| db.to_string()).unwrap_or_default();
         tracing::warn!(database, table, kind = marker.kind.as_str(), minutes = watch_step::minutes(age), waits, code, "A row due is past its time and did not fire");

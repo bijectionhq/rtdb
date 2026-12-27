@@ -12,9 +12,8 @@ use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}};
 use rtdb_row_deadlines::{ErasedPlaces, ErasedRows};
 use rtdb_typed::model::IndexStageExpiry;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::due::{
-    AfterErase, DuePurpose, DueReporter, DueSet, HeadRead, HeldDeadlines, NamedDeadlines, ReportPosition, RowDeadlineDue, ScopeJobDue,
-};
+use rtdb_writer::due::{DueReporter, HeadRead, HeldDeadlines, NamedDeadlines, RowDeadlineDue};
+use rtdb_attachment::due::{AfterErase, DuePurpose, DueSet, ReportPosition, ScopeJobDue};
 use tokio::sync::Notify;
 use uuid::Uuid;
 

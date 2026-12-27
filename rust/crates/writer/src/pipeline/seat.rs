@@ -1791,7 +1791,7 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
 
     impl crate::due::DueReporter for CountingDueReporter {
         fn report<'a>(
-            &'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet,
+            &'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet,
         ) -> futures::future::BoxFuture<'a, Result<()>> {
             self.0.fetch_add(1, Ordering::Relaxed);
             Box::pin(async { Ok(()) })

@@ -189,7 +189,8 @@ The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb
 **Crates.** `rtdb-attachment`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-tx-contract`, `rtdb-wire`.
 
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
-`rtdb-attachment` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), and its refusal once the node lost it.
+`rtdb-attachment` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), the keyed name of a row deadline (`TimerId`, `EventTimer`), and its refusal once the node lost it.
+It derives none of them: `rtdb-writer` derives what a database owes, and `rtdb-row-deadlines` the name of a timer.
 `rtdb-client-api` owns the interface `Database` that the embedded and the hosted database both answer, and the loop that applies a schema over it ([client.md](client.md)). It holds no runtime, clock or transport. It takes the lease and the coverage of a staged index from `rtdb-index`.
 Its module `archive` is the facade over `rtdb-derivation` and the archive forms of `rtdb-history`: what a custodian of copies in another repository asks, with no type of those crates in its signatures outside `archive::provider` and `archive::register`.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
@@ -276,7 +277,7 @@ It also owns what becomes of a stored row that no reader decodes (`row_fate`) an
 `rtdb-local-log` owns where one database of a process keeps itself: its directory and lock, its decision log over `logkeeper-local`, its sealed images and its opaque journals.
 It knows no table and no authority. `rtdb-embedded` composes it with the typed writer, and the tests of `rtdb-typed-memory` run over it, so no crate below `rtdb-embedded` depends on `rtdb-embedded`.
 No server links it.
-`rtdb-log` owns ordered database log operations, fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
+`rtdb-log` owns ordered database log operations, the scope that a call to a served database names (`ScopeRef`), fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
 It also owns sealed log wire records and verifies their evidence, using lineage values from `rtdb-history`.
 `rtdb-log-release` carries the ledger's evidence for log reclamation in `TrimCut`, `AccountedHistory`, `HistoryGivenUp`, `RetiredParkedPrefix` and `KeeperJournaled`.
 What makes one is a free function, and `rtdb-log` re-exports the types alone, so only a crate with an edge to `rtdb-log-release` can make one.
@@ -342,7 +343,7 @@ It applies fold decisions to captured heads and exposes read metadata directly t
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 
 **Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
-`rtdb-row-deadlines` may use Foundation, Storage and log, and `rtdb-fold-core`.
+`rtdb-row-deadlines` may use Foundation, `rtdb-attachment`, Storage and log, and `rtdb-fold-core`.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
 `rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-row-deadlines`.

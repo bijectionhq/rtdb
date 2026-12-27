@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{history::RestoreCoverage, read::WholeHeads};
 use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
-use rtdb_row_deadlines::{EventTimer, NamedSlot, RowDeadlineIndex, RowDeadlineTimer, TimerId};
+use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {

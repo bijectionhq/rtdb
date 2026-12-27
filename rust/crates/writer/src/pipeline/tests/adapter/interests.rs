@@ -17,7 +17,7 @@ const HANDLER_PLACE: &[u8] = b"handler";
 struct Timers(std::sync::Mutex<Vec<RowDeadlineDue>>);
 
 impl crate::due::DueReporter for Timers {
-    fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+    fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
     fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {

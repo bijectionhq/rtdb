@@ -13,6 +13,7 @@ verify = true
 [features]
 test-support = ["rtdb-writer/test-support"]
 verus = [
+    "rtdb-attachment/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
     "rtdb-domain/verus",
@@ -32,6 +33,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-attachment.workspace = true
 async-trait.workspace = true
 rtdb-budget.workspace = true
 rtdb-catalog.workspace = true

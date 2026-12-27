@@ -289,12 +289,12 @@ struct FollowUpDues {
 #[async_trait::async_trait]
 impl rtdb_erasure::EraseFollowUpDues for FollowUpDues {
     async fn arm_rewrite(&self, work: rtdb_erasure::RewriteCondemned) -> Result<()> {
-        let due = rtdb_writer::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
+        let due = rtdb_attachment::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
         self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
 
     async fn arm_frames(&self, work: rtdb_erasure::DestroyFrames) -> Result<()> {
-        let due = rtdb_writer::due::AfterErase::destroy_frames(work.issuer, work.position, work.member, work.due);
+        let due = rtdb_attachment::due::AfterErase::destroy_frames(work.issuer, work.position, work.member, work.due);
         self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
 }

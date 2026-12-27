@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use rtdb_store::{removable_family, register::{RemovableKey, RemovableTag}};
 use rtdb_store::register::{CasOutcome, Db, Expected, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tag, Tagged};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
-use rtdb_row_deadlines::{EventTimer, TimerId};
+use rtdb_attachment::timer::{EventTimer, TimerId};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_step;
@@ -2720,7 +2720,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let timer = |role: &str, at_millis: i64, id: u128| EventTimer {
-            target: rtdb_row_deadlines::DueTarget::Unsharded, id: TimerId::of_test(id),
+            target: rtdb_attachment::timer::DueTarget::Unsharded, id: TimerId::of_test(id),
             table: TableRef::new("app", "ranges"), role: role.into(), at_micros: at_millis * 1_000,
         };
         let arm = |db: Db, row: EventTimer| {
@@ -2794,7 +2794,7 @@ mod tests {
         let (own, other) = (db(1), db(2));
         for (owner, at_millis, id) in [(other, 1_000, 21), (other, 1_000, 22), (other, 1_000, 23), (own, 2_000, 11), (other, 2_500, 24)] {
             let row = EventTimer {
-                target: rtdb_row_deadlines::DueTarget::Unsharded, id: TimerId::of_test(id),
+                target: rtdb_attachment::timer::DueTarget::Unsharded, id: TimerId::of_test(id),
                 table: TableRef::new("app", "ranges"), role: "owner".into(), at_micros: at_millis * 1_000,
             };
             let marker = DueMarker::of_row_deadline(pool.clone(), owner, &row);

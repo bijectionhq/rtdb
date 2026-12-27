@@ -17,7 +17,8 @@ use uuid::Uuid;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_history::row_deadline::{RowAddress, RowRange};
 use rtdb_log::PoolLog;
-use rtdb_row_deadlines::{DeadlineStore, EventTimer, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_attachment::timer::EventTimer;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::Result;
 
@@ -94,7 +95,7 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(registers.deadlines(), &memory, "cell", db);
         let timer = RowDeadlineTimer {
-            target: rtdb_row_deadlines::DueTarget::Unsharded,
+            target: rtdb_attachment::timer::DueTarget::Unsharded,
             table: TableRef::new("app", "jobs"), row_key: b"one".to_vec(),
             role: "ready".into(), event_id: Uuid::from_u128(2), at_micros: 0,
         };
@@ -163,7 +164,7 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
     };
     let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
     let timer = |role: &str, id| RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
+        target: rtdb_attachment::timer::DueTarget::Unsharded,
         table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros: 0, event_id: Uuid::from_u128(id),
     };
     let ready = timer("ready", 8);
@@ -468,7 +469,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     drop(writer);
 
     let timer = |role: &str, at_micros, id| RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
+        target: rtdb_attachment::timer::DueTarget::Unsharded,
         table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
     };
     let ready = timer("ready", 0, 18);
@@ -632,7 +633,7 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
     let created = log.create(Bytes::from_static(b"root")).await.unwrap();
     let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
     let ready = RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
+        target: rtdb_attachment::timer::DueTarget::Unsharded,
         table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(18),
     };
     let memory = MemoryBudget::new(1 << 20);
@@ -675,7 +676,7 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     let log = logs.database(db.0);
     let created = log.create(Bytes::from_static(b"root")).await.unwrap();
     let timer = |key: &[u8], event: u128| RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded, table: TableRef::new("public", "seats"), row_key: key.to_vec(),
+        target: rtdb_attachment::timer::DueTarget::Unsharded, table: TableRef::new("public", "seats"), row_key: key.to_vec(),
         role: "ready".into(), at_micros: 5_000_000, event_id: Uuid::from_u128(event),
     };
     let (erased, live) = (timer(b"erased", 1), timer(b"live", 2));
@@ -905,7 +906,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     drop(writer);
 
     let timer = |role: &str, at_micros, id| RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
+        target: rtdb_attachment::timer::DueTarget::Unsharded,
         table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
     };
     let earlier_fired = timer("earlier", 0, 28);
@@ -1153,7 +1154,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
 
     // Fire both fire_above and armed_above while parked at 50 ms (> cap 10 ms).
     let timer = |role: &str, at_micros, event_id| RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
+        target: rtdb_attachment::timer::DueTarget::Unsharded,
         table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id,
     };
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &named(db, &timer("fire_above", 20_000, fire_above_id)).await)).await.unwrap());
@@ -1308,7 +1309,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
 
     let table = TableRef::new("app", "ranges");
     let timer = |row_key: &[u8], role: &str, id| RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
+        target: rtdb_attachment::timer::DueTarget::Unsharded,
         table: table.clone(), row_key: row_key.to_vec(), role: role.into(), at_micros: 0, event_id: Uuid::from_u128(id),
     };
     let fired = [

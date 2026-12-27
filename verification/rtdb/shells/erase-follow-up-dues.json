@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/due.rs"
+        "rust/crates/attachment/src/due.rs"
       ],
       "require": {
         "router retirement is one due per issuer and erase": "Self::AfterErase\\(after\\)\\s+=>\\s+DueKey::AfterErase\\(match\\s+after\\.purpose\\s+\\{[\\s\\S]*?AfterErasePurpose::RouterRetirement\\s+\\|[\\s\\S]*?=>\\s+after\\.clone\\(\\),"

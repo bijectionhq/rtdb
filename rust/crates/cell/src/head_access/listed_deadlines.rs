@@ -12,7 +12,8 @@ use rtdb_cell_records::standing::Standing;
 use rtdb_database::{delivery::cleared::Judged, read_progress::InflightBasis};
 use rtdb_history::row_deadline::{RowAddress, Slot};
 use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
-use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex, TimerId};
+use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex};
+use rtdb_attachment::timer::TimerId;
 use rtdb_cell_due::{fired_dues::after_error, listing_step::{AfterRefusal, SILENT_DATABASES}};
 
 use super::{*, judge_step::{opens_left, reads_rows}};

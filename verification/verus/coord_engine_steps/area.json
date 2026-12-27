@@ -7,6 +7,7 @@
     "rust/crates/writer/src/pipeline/erasure.rs",
     "rust/crates/writer/src/pipeline/erasure/held_copies.rs",
     "rust/crates/writer/src/pipeline/lineage_masks.rs",
+    "rust/crates/attachment/src/timer.rs",
     "rust/crates/row-deadlines/src/lib.rs"
   ],
   "flags": [
@@ -93,7 +94,7 @@
     "proof::erasure_step::report_authority_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::report_still_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::ledger_growth_incident": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-    "proof::deadline_step::target_is_unsharded": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::target_step::target_is_unsharded": "rust/crates/attachment/src/timer/target_step.rs",
     "proof::deadline_step::removals_empty": "rust/crates/row-deadlines/src/deadline_step.rs",
     "proof::deadline_step::row_is_removed": "rust/crates/row-deadlines/src/deadline_step.rs",
     "proof::deadline_step::should_rearm_timer": "rust/crates/row-deadlines/src/deadline_step.rs",
@@ -1414,14 +1415,14 @@
       "defect": "Sharded due target is misclassified as unsharded.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "file": "rust/crates/attachment/src/timer/target_step.rs",
           "find": "    matches!(target, TargetKind::Unsharded)\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "file": "rust/crates/attachment/src/timer/target_step.rs",
           "function": "target_is_unsharded",
           "category": "postcondition not satisfied"
         }

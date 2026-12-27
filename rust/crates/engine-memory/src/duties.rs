@@ -16,7 +16,8 @@ use rtdb_typed::{model::IndexStageExpiry, submit::{Evidence, Refusal, WindowSide
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
-use rtdb_writer::{due::{AfterErase, AfterErasePurpose, DueReporter as _}, writer::ReceiptWitness};
+use rtdb_writer::{due::DueReporter as _, writer::ReceiptWitness};
+use rtdb_attachment::due::{AfterErase, AfterErasePurpose};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

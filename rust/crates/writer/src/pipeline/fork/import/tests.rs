@@ -440,7 +440,8 @@ async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_ke
 
 #[tokio::test]
 async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
-    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::due::{DueReporter, RowDeadlineDue};
+    use rtdb_attachment::due::{DueSet, ReportPosition};
     use crate::pipeline::writer::{Planned, TransactionOrder};
     use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
     use rtdb_typed::model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName};

@@ -124,7 +124,7 @@ async fn a_descendants_root_is_told_to_its_ancestors_erase_and_the_job_is_armed_
 
     let root = (child.state().head.0, [7; 32]);
     child.erasure_work().cover_unrooted(root).await.expect("a job that ran here could not read the parent's ledger");
-    assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the parent's erase job is due");
+    assert!(due.has(DATABASE, &rtdb_attachment::due::DueKey::Erase), "the parent's erase job is due");
     assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the job");
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
@@ -159,11 +159,11 @@ async fn an_unknown_answer_to_arming_withholds_the_root_until_the_job_is_armed_o
 
         if parks {
             child.erasure_work().cover_while_nobody_waits(root).await.unwrap();
-            assert!(!due.has(DATABASE, &crate::due::DueKey::Erase), "the job ran here");
+            assert!(!due.has(DATABASE, &rtdb_attachment::due::DueKey::Erase), "the job ran here");
         } else {
             due.failing.store(false, Ordering::SeqCst);
             child.erasure_work().cover_unrooted(root).await.unwrap();
-            assert!(due.has(DATABASE, &crate::due::DueKey::Erase));
+            assert!(due.has(DATABASE, &rtdb_attachment::due::DueKey::Erase));
         }
         assert!(child.flush_cut.unrooted.is_none());
     }
@@ -221,7 +221,7 @@ async fn the_jobs_of_a_sketch_drop_are_armed_and_run_here_only_when_they_cannot_
         }
         let root = (child.state().head.0, [7; 32]);
         assert_eq!(child.erasure_work().cover_unrooted(root).await.is_ok(), armable, "an armed job does not run here");
-        assert_eq!(due.has(DATABASE, &crate::due::DueKey::Erase), armable);
+        assert_eq!(due.has(DATABASE, &rtdb_attachment::due::DueKey::Erase), armable);
         assert!(!child.flush_cut.sketches_dropped);
         assert_eq!(child.flush_cut.unrooted.is_none(), armable);
     }
@@ -246,7 +246,7 @@ async fn a_filtered_birth_arms_the_erase_job_of_each_issuer_of_its_chain_that_er
     let due = Arc::new(DueItems::default());
     let storage = cell.storage.reattached(|ports| ports.due_reporter = Some(due.clone()));
     storage.arm_birth_erasures(CHILD, DATABASE, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.unwrap();
-    assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the ancestor's job may have run before the birth was listed");
+    assert!(due.has(DATABASE, &rtdb_attachment::due::DueKey::Erase), "the ancestor's job may have run before the birth was listed");
     assert!(due.set(CHILD).is_none(), "the child has erased nothing");
     due.failing.store(true, Ordering::SeqCst);
     assert!(storage.arm_birth_erasures(CHILD, DATABASE, rtdb_lineage::lineage::Descent::folded(vec![DATABASE], None)).await.is_err(), "a birth whose jobs cannot be armed is not adopted");
@@ -449,7 +449,7 @@ async fn a_ledger_that_lost_its_mark_and_every_entry_is_an_incident_until_its_en
     writer.options.due_reporter = Some(due.clone());
     let epoch = writer.seat.phase.epoch().expect("it holds the seat");
     for _ in 0..2 { assert!(!writer.erasure().put_silent_mark_back(epoch).await); }
-    assert!(due.has(DATABASE, &crate::due::DueKey::Collect));
+    assert!(due.has(DATABASE, &rtdb_attachment::due::DueKey::Collect));
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_SILENT_TOTAL), 2, "each writer tells it once");
     drop(writer);
 
@@ -561,7 +561,8 @@ async fn a_loss_successor_that_was_born_empty_enters_its_erases_and_opens_again(
 /// The second erase closes the first in the head, whose physical erasure never ran. The first stays the earliest due.
 #[tokio::test]
 async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
-    use crate::due::{Disposition, DueKey, DuePurpose};
+    use crate::due::Disposition;
+    use rtdb_attachment::due::{DueKey, DuePurpose};
     use rtdb_fold_core::erasure::EraseInflight;
 
     let cell = Cell::new();

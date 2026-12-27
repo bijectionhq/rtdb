@@ -1,5 +1,6 @@
 use rtdb_store::register::Db;
-use crate::{Narrowing, ScopeRef, SeatGrant, WriterAdmission};
+use crate::{Narrowing, SeatGrant, WriterAdmission};
+use rtdb_log::ScopeRef;
 use rtdb_value::coord::{Lsn, SuspensionFence, Version};
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 

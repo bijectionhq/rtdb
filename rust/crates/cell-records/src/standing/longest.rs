@@ -1,6 +1,6 @@
 //! The longest value of each service state, for the tests that hold an annex body to [`rtdb_log::head_annex::CONTROL_ROOM`].
 
-use rtdb_writer::due::{DuePurpose, DueSet};
+use rtdb_attachment::due::{DuePurpose, DueSet};
 
 use super::*;
 

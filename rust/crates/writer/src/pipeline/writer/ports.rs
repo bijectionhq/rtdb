@@ -17,7 +17,8 @@ use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
-use crate::due::{Disposition, DueSet, ReportPosition};
+use crate::due::Disposition;
+use rtdb_attachment::due::{DueSet, ReportPosition};
 use {
     rtdb_history::fork_scope::ForkScopeFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},

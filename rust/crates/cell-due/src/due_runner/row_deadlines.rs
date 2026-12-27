@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_log::physical::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, EventTimer, RowDeadlineIndex, RowDeadlineTimer, TimerId};
+use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, timers}};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, HeadRoots, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -275,7 +276,7 @@ async fn stage_copies(
     let mut pending = Vec::new();
     index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |fired| {
         pending.push(RowDeadlineTimer {
-            target: rtdb_row_deadlines::DueTarget::Unsharded,
+            target: rtdb_attachment::timer::DueTarget::Unsharded,
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         });

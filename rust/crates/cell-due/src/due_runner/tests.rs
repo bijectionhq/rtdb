@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use super::*;
 use crate::due_kind::FAILING_AFTER;
 use crate::due_queue::RefusedDatabases;
-use rtdb_row_deadlines::EventTimer;
+use rtdb_attachment::timer::EventTimer;
 use rtdb_value::{coord::Lsn, id::TableRef};
 
 struct MockExecutor {
@@ -13,7 +13,7 @@ struct MockExecutor {
     unplaced: Mutex<bool>,
     /// The pool that holds the head, where that is not the runner's.
     elsewhere: Mutex<Option<Pool>>,
-    row_fires: Mutex<Vec<rtdb_row_deadlines::TimerId>>,
+    row_fires: Mutex<Vec<rtdb_attachment::timer::TimerId>>,
     purposes: Mutex<Vec<Db>>,
     fired: Mutex<Vec<DuePurpose>>,
     disposals: Mutex<Vec<DueMarker>>,
@@ -112,7 +112,7 @@ impl DueExecutor for MockExecutor {
 
 fn hold_timer(at_micros: i64, id: u128) -> EventTimer {
     EventTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded, id: rtdb_row_deadlines::TimerId::of_test(id),
+        target: rtdb_attachment::timer::DueTarget::Unsharded, id: rtdb_attachment::timer::TimerId::of_test(id),
         table: TableRef::new("public", "seats"), role: "hold".into(), at_micros,
     }
 }
@@ -323,7 +323,7 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
 async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repair() {
     use crate::due_queue::Invitation;
     use rtdb_cell_records::records::ControlFamily;
-    use rtdb_row_deadlines::DueTarget;
+    use rtdb_attachment::timer::DueTarget;
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());

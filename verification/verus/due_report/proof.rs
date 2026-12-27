@@ -2,9 +2,9 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/writer/src/due/first_step.rs"]
+#[path = "../../../rust/crates/attachment/src/due/first_step.rs"]
 mod first_step;
-#[path = "../../../rust/crates/writer/src/due/report_step.rs"]
+#[path = "../../../rust/crates/attachment/src/due/report_step.rs"]
 mod report_step;
 
 mod laws;

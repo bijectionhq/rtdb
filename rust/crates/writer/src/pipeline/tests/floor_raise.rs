@@ -555,7 +555,8 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
 
 #[tokio::test]
 async fn parking_preserves_the_due_for_an_unpruned_raise() {
-    use crate::due::{Disposition, DueKey};
+    use crate::due::Disposition;
+    use rtdb_attachment::due::DueKey;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -999,7 +1000,7 @@ async fn no_floor_passes_the_fence_of_a_standing_suspension() {
 
     let epoch = writer.authority().unwrap().epoch.0;
     writer.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
+        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
         fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence.basis.position()), version: rtdb_value::coord::Version(fence.basis.position()), time_micros: Some(fence.system_time.0) }),
         retired_through: 0,
     };

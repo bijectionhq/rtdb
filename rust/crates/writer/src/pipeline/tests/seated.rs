@@ -325,7 +325,7 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
     assert_eq!((cut.through, image.last_masking), (parked.root.through, parked.root.last_masking));
     assert_eq!(*cut, image.cut(), "the head names the root that the park stored");
     assert_eq!(parked.end.chain(), cut.chain, "the park seals on the chain the fence recovered");
-    assert!(parked.due.by_key().contains_key(&crate::due::DueKey::Collect), "the root moved past the empty one it opened from");
+    assert!(parked.due.by_key().contains_key(&rtdb_attachment::due::DueKey::Collect), "the root moved past the empty one it opened from");
     assert_eq!(rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.root.through));
 
     let mut woken = wake(&cell, &handle, sealed).await;
@@ -362,7 +362,7 @@ async fn cold_park_archives_exact_evidence_before_the_head_is_sealed() {
 /// The grant of a database suspended at `fence`.
 fn suspended_at(fence: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
-        scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: 1 },
+        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: 1 },
         fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence), version: rtdb_value::coord::Version(fence), time_micros: None }),
         retired_through: 0,
     })
@@ -1148,7 +1148,7 @@ async fn a_successor_opens_over_a_deferred_parked_segment_whose_seal_the_registe
     woken.apply_transaction(&put(5, 5, "by the woken writer")).await.unwrap();
     let epoch = woken.authority().unwrap();
     woken.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
+        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch.epoch.0 },
         fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(0), version: rtdb_value::coord::Version(0), time_micros: None }),
         retired_through: 0,
     };
@@ -7419,7 +7419,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     // Hold drops behind a suspension `drop_limit` fence while publishing root R3 covering S1..=S3.
     let w3_epoch = w3.authority().unwrap();
     w3.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: crate::ScopeRef {
+        scope: rtdb_log::ScopeRef {
             database_id: rtdb_store::register::Db(DATABASE),
             writer_epoch: w3_epoch.epoch.0,
         },
@@ -7630,7 +7630,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     // Hold live drops via suspension while publishing covering root R3.
     let w3_epoch = w3.authority().unwrap();
     w3.seat.admission.suspension = crate::WriterAdmission::Suspended {
-        scope: crate::ScopeRef {
+        scope: rtdb_log::ScopeRef {
             database_id: rtdb_store::register::Db(DATABASE),
             writer_epoch: w3_epoch.epoch.0,
         },

@@ -11,7 +11,8 @@ use rtdb_history::{
 use rtdb_dr_recovery::family_head::recovery::RecoveryImage as _;
 use rtdb_recovery_proof::replaced::{ReplacedRegion, ReplacedRegions};
 use rtdb_keys::keyrings::{Key32, LineageKey};
-use rtdb_row_deadlines::{EventTimer, RowDeadlineTimer, TimerId};
+use rtdb_row_deadlines::RowDeadlineTimer;
+use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};
 use rtdb_typed::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
@@ -120,7 +121,7 @@ impl Timed {
         assert_eq!(self.slot(db, "kept").await, Some(Slot::Armed(Armed { at_micros, event_id })));
         let row = row();
         let timer = RowDeadlineTimer {
-            target: rtdb_row_deadlines::DueTarget::Unsharded,
+            target: rtdb_attachment::timer::DueTarget::Unsharded,
             table: row.table, row_key: row.row_key, role: "kept".into(), at_micros, event_id,
         };
         let timer = self.registers.deadlines().timer_names("cell", Db(db)).await.unwrap().timer(&timer);

@@ -1531,7 +1531,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
 async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant() {
     use rtdb_cell_due::{database_dues::DatabaseDue, due_queue::DueMarker};
     use rtdb_attachment::tenant_access::TenantAccess;
-    use rtdb_row_deadlines::{DueTarget, EventTimer, TimerId};
+    use rtdb_attachment::timer::{DueTarget, EventTimer, TimerId};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -3483,7 +3483,8 @@ async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_r
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell_due::fired_dues::FiredDue;
     use rtdb_cell_records::grant_roots::GrantRoots;
-use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_attachment::timer::DueTarget;
     use rtdb_history::row_deadline::RowAddress;
     use rtdb_trust::capability::RootVersions;
     use rtdb_history::row_deadline::{Edit, Slots};

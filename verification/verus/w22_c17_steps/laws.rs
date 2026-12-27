@@ -1,6 +1,6 @@
 //! Composition of the decisions used by the six production callers.
 
-use crate::{column_step, coverage_step, generation_floor_step, keeper_releases_step, purge_step, store_step};
+use crate::{column_step, coverage_step, generation_floor_step, keeper_releases_step, purge_step, name_step};
 use vstd::prelude::*;
 
 verus! {
@@ -109,14 +109,14 @@ proof fn float_arrays_keep_the_child_type_even_when_all_null(oid: u32, len: usiz
 }
 
 proof fn either_invalid_digit_rejects_a_timer_byte(high: u8, low: u8)
-    ensures (store_step::pair(high, low) is Some) <==>
-        (store_step::digit(high) is Some && store_step::digit(low) is Some),
+    ensures (name_step::pair(high, low) is Some) <==>
+        (name_step::digit(high) is Some && name_step::digit(low) is Some),
 {
 }
 
 proof fn a_capital_letter_is_never_canonical(c: u8, other: u8)
     requires 65 <= c <= 70,
-    ensures store_step::pair(c, other) is None, store_step::pair(other, c) is None,
+    ensures name_step::pair(c, other) is None, name_step::pair(other, c) is None,
 {
 }
 

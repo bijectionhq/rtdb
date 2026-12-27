@@ -222,7 +222,8 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply, watch_session_reply, watch_session_request};
     use rtdb_cell_due::due_queue::DueMarker;
     use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
-    use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
+    use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
+    use rtdb_attachment::timer::DueTarget;
     use rtdb_trust::capability::Coverage;
     use rtdb_domain::scope::ScopeGrant;
 

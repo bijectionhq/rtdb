@@ -18,14 +18,15 @@ mod page_sweep;
 mod sweep_run;
 pub use page_sweep::PageSweep;
 mod store;
-pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
+pub use store::{DeadlineStore, NamedSlot, TimerNames};
 pub use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadline_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_fence;
 pub use head_fence::fences_publication;
-use deadline_step::{CreatePageOutcome, ExpiryEditAction, FiredTransition, FiredVisitAction, MovedExpiryAction, SlotChangeAction, TargetKind};
+use deadline_step::{CreatePageOutcome, ExpiryEditAction, FiredTransition, FiredVisitAction, MovedExpiryAction, SlotChangeAction};
+use rtdb_attachment::timer::{DueTarget, TimerId};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
@@ -84,31 +85,9 @@ fn automatic_prefix(key: Vec<u8>) -> Vec<u8> {
     KeyNamespace::AutomaticByRow.retag(key)
 }
 
-/// Where the pool routes a row deadline when it fires (SHARD-v2 R4, R11, R12): the database armed it under is always
-/// the one the head names, home, and the target says which part of it owns the slot.
-///
-/// A database of one shard arms `Unsharded`, the absent encoding. A database of shards arms `Shard(giver)`.
-/// Both are hints about the arming owner. A fire resolves the row's place at home's current placement, so a
-/// split, merge or seat transfer can change where the due lands without changing the due.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum DueTarget {
-    /// Home armed the slot while it owned every place.
-    #[default]
-    Unsharded,
-    /// The slot was armed by this shard of a database of shards; the owner of the row's place at fire time decides.
-    Shard(u32),
-}
-
-impl DueTarget {
-    pub fn is_unsharded(&self) -> bool {
-        let kind = match *self { Self::Unsharded => TargetKind::Unsharded, Self::Shard(s) => TargetKind::Shard(s) };
-        deadline_step::target_is_unsharded(kind)
-    }
-}
-
 /// One row-deadline slot as the index holds it: the row's table and key, the deadline role, its Store-microsecond time,
 /// and the event id it fires under. It holds the row's key, so it stays in memory and in the sealed index. What the pool
-/// stores is its [`EventTimer`].
+/// stores is its [`rtdb_attachment::timer::EventTimer`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowDeadlineTimer {
     pub table: TableRef,

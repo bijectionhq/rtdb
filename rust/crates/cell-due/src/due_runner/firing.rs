@@ -543,9 +543,9 @@ fn act_outcome(answer: Result<FireOutcome>, stopped_short: bool) -> FireOutcome 
     }
 }
 
-fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, rtdb_row_deadlines::EventTimer)> {
+fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, rtdb_attachment::timer::EventTimer)> {
     let (db, id) = marker.row_deadline_subject().ok_or_else(|| malformed(marker, "row deadline"))?;
-    let timer: rtdb_row_deadlines::EventTimer =
+    let timer: rtdb_attachment::timer::EventTimer =
         serde_json::from_str(payload).map_err(|_| malformed(marker, "row deadline payload"))?;
     row_deadlines::require_home_target(timer.target)?;
     if timer.id != id {

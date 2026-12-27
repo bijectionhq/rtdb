@@ -896,6 +896,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(attachment,log,writer,row-deadlines,cell-records,cell-due)!: what a database owes is a contract, and the scope of a call belongs to the log (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-attachment`, `rtdb-log`, `rtdb-writer`, `rtdb-database`, `rtdb-row-deadlines`, `rtdb-cell-records`, `rtdb-cell-due`, `rtdb-cell`, `rtdb-collection`, `rtdb-adapter-server`, `rtdb-engine-memory` and `rtdb-host`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
+  Owes the Verus areas `coord_engine_steps`, `due_report`, `w13_c08_steps` and `w22_c17_steps`, the link area `due_report`, and the in-place proofs of `rtdb-attachment`, `rtdb-log`, `rtdb-writer` and `rtdb-row-deadlines`, whose source paths moved.
+  Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`, because the rules of `deadline-copies`, `due-report`, `erase-follow-up-dues`, `erase-retirement`, `hold-close-due`, `s3e-typed-refusals` and `shard-due-route` name new paths, and the regenerated census, inventory, trace and `persisted-names.json`.
 - refactor(iam,deploy,s3,cli,host)!: the policies of a cell are a crate of values, and the `rtdb` binary reaches a cell through one operator facade (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-iam`, `rtdb-deploy`, `rtdb-s3`, `rtdb-host --lib` and `rtdb-cli`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
   Owes the Verus areas `credential_life`, `register_rights`, `write_discipline`, `control_family`, `w15_c03`, `w21_c18`, `w26_c15`, `w27_c15` and `w27_c17`, whose source paths moved, the in-place proofs of `rtdb-iam`, `rtdb-s3` and `rtdb-deploy`, and the regenerated census, inventory and trace.

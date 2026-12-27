@@ -25,7 +25,7 @@ use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;
 use crate::decide::Place;
 use rtdb_cell_due::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
-use rtdb_row_deadlines::EventTimer;
+use rtdb_attachment::timer::EventTimer;
 use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;

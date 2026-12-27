@@ -2040,7 +2040,8 @@ async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
 /// no write.
 #[tokio::test]
 async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() {
-    use crate::due::{DueKey, DuePurpose, DueReporter, DueSet, ReportPosition};
+    use crate::due::DueReporter;
+    use rtdb_attachment::due::{DueKey, DuePurpose, DueSet, ReportPosition};
 
     #[derive(Default)]
     struct Expiries { armed: std::sync::Mutex<Vec<i64>>, silent: bool }
@@ -3832,7 +3833,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
 
 fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
     crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
-        scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch },
+        scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch },
         fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(position), version: rtdb_value::coord::Version(position), time_micros: None }),
         retired_through: 0,
     })
@@ -4523,7 +4524,7 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
 
     struct Armed;
     impl crate::due::DueReporter for Armed {
-        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -6034,7 +6035,8 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::due::{DueReporter, RowDeadlineDue};
+    use rtdb_attachment::due::{DueSet, ReportPosition};
     use rtdb_store::register::Db;
     use std::sync::Mutex;
 
@@ -6135,7 +6137,8 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     use rtdb_store::register::Db;
     use rtdb_typed::submit::DeadlineMinimumArm;
 
-    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::due::{DueReporter, RowDeadlineDue};
+    use rtdb_attachment::due::{DueSet, ReportPosition};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -6203,7 +6206,8 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
 
 #[tokio::test]
 async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
-    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::due::{DueReporter, RowDeadlineDue};
+    use rtdb_attachment::due::{DueSet, ReportPosition};
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
@@ -6290,7 +6294,8 @@ async fn an_erase_of_a_row_s_visible_version_and_a_table_drop_cancel_its_deadlin
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::due::{DueReporter, RowDeadlineDue};
+    use rtdb_attachment::due::{DueSet, ReportPosition};
     use rtdb_store::register::Db;
     use std::sync::Mutex;
 
@@ -6376,7 +6381,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
-        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -6454,7 +6459,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     #[derive(Default)]
     struct Timer(std::sync::Mutex<Vec<crate::due::RowDeadlineDue>>);
     impl crate::due::DueReporter for Timer {
-        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -6531,7 +6536,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
-        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -6610,7 +6615,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
-        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -6703,7 +6708,8 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 /// before its head is public has armed it, so whoever shows that head later owes no timer.
 #[tokio::test]
 async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() {
-    use crate::due::{DueKey, DuePurpose, DueReporter, DueSet, ReportPosition};
+    use crate::due::DueReporter;
+    use rtdb_attachment::due::{DueKey, DuePurpose, DueSet, ReportPosition};
     use rtdb_history::lineage::restore::RestoreScopeChange;
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
@@ -6782,7 +6788,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
 /// Takes every timer and keeps none.
 struct SilentTimers;
 impl crate::due::DueReporter for SilentTimers {
-    fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+    fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
@@ -7182,7 +7188,8 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::{RowAddress, restored_deadline_event_id};
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::{Armed, Edit, Slot}};
-    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::due::{DueReporter, RowDeadlineDue};
+    use rtdb_attachment::due::{DueSet, ReportPosition};
     use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;
 
@@ -8699,7 +8706,8 @@ async fn an_erase_by_unit_of_a_row_with_a_long_history_reads_only_the_names_of_i
 /// tells the operator, and the due that repeats it stands until one succeeds. A parked database is not woken for it.
 #[tokio::test(start_paused = true)]
 async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_until_it_can() {
-    use crate::due::{Disposition, DueKey};
+    use crate::due::Disposition;
+    use rtdb_attachment::due::DueKey;
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
     let cell = Cell::new();
@@ -10601,7 +10609,7 @@ async fn the_next_writer_removes_the_copies_of_an_erase_that_never_closed_and_go
     assert_eq!(writer.head().meta.held_copies_settled(), before, "a feed waits below the first copy");
     assert_eq!(writer.head().meta.open_held_copies().unwrap().state, Phase::Writing { copies: 6 });
     let (_, due) = writer.erasure().due_report(false, crate::due::Disposition::Parked).await.unwrap();
-    assert!(due.by_key().contains_key(&crate::due::DueKey::HeldCopies), "a parked database is woken for them");
+    assert!(due.by_key().contains_key(&rtdb_attachment::due::DueKey::HeldCopies), "a parked database is woken for them");
 
     // The smallest budget names one copy and leaves the others.
     let remove = HeldCopies { member: *DATABASE.as_bytes(), unit, part: 0, work: HeldCopiesWork::Remove { budget: 1 } };
@@ -10615,7 +10623,7 @@ async fn the_next_writer_removes_the_copies_of_an_erase_that_never_closed_and_go
     writer.erasure_work().hold_family_closure().await.unwrap();
     assert_eq!(writer.head().meta.open_held_copies(), None);
     let (_, due) = writer.erasure().due_report(false, crate::due::Disposition::Serving).await.unwrap();
-    assert!(!due.by_key().contains_key(&crate::due::DueKey::HeldCopies));
+    assert!(!due.by_key().contains_key(&rtdb_attachment::due::DueKey::HeldCopies));
     assert_eq!(stored_copies(&writer).await, 0);
     assert_eq!(stored_rows(&writer).await.len(), usize::from(HELD_ROWS), "nothing of the person was erased");
     let settled = writer.head().cut();
@@ -10706,7 +10714,7 @@ async fn no_client_names_the_mark_of_a_preparation() {
 /// Unrun. A writer that dies while its hold stands leaves a timer that wakes the issuer. Without the timer no hold is taken.
 #[tokio::test]
 async fn a_retention_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_stored() {
-    use crate::due::{DueKey, HoldFenceClose, ScopeJobDue};
+    use rtdb_attachment::due::{DueKey, HoldFenceClose, ScopeJobDue};
     use rtdb_lineage::lineage::fork_fence::SlotRecord;
 
     let cell = Cell::new();

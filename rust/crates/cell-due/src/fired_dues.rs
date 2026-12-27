@@ -44,7 +44,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_history::row_deadline::RowAddress;
-use rtdb_row_deadlines::{EventTimer, TimerId};
+use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_store::{removable_family, register::{RemovableFamily, RemovableKey}};
 use rtdb_store::register::{CasOutcome, Db, Expected, Pool, RegisterStore, Tag, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
@@ -523,7 +523,7 @@ mod tests {
         FiredDue {
             db: Db(Uuid::from_u128(db)),
             timer: EventTimer {
-                target: rtdb_row_deadlines::DueTarget::Unsharded, id: TimerId::of_test(id),
+                target: rtdb_attachment::timer::DueTarget::Unsharded, id: TimerId::of_test(id),
                 table: TableRef::new("app", table), role: purpose.into(), at_micros: 5_000,
             },
         }
@@ -598,7 +598,7 @@ mod tests {
         let db = Db(Uuid::from_u128(1));
         let event = Uuid::from_u128(0xfeed_beef_feed_beef);
         let deadline = rtdb_row_deadlines::RowDeadlineTimer {
-            target: rtdb_row_deadlines::DueTarget::Unsharded, table: TableRef::new("app", "ranges"),
+            target: rtdb_attachment::timer::DueTarget::Unsharded, table: TableRef::new("app", "ranges"),
             row_key: b"customer-77".to_vec(), role: "owner".into(), at_micros: 5_000, event_id: event,
         };
         // The first write of an index makes the secret that names its timers.

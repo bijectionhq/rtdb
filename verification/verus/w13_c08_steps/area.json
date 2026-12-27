@@ -6,6 +6,7 @@
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
+    "rust/crates/attachment/src/due.rs",
     "rust/crates/writer/src/due.rs"
   ],
   "flags": [
@@ -68,16 +69,16 @@
     "proof::append_step::offload": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
     "proof::append_step::safe_lower": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
     "proof::append_step::same_epoch": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
-    "proof::due_step::issuer": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::follow_up_pair": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::evidence_fields": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::hold_close_scope": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::firing_time": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::merge_entry": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::registry_needed": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::pool_level": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::cover": "rust/crates/writer/src/due/due_step.rs",
-    "proof::due_step::seal_position": "rust/crates/writer/src/due/due_step.rs",
+    "proof::due_step::issuer": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::follow_up_pair": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::evidence_fields": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::hold_close_scope": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::firing_time": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::merge_entry": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::registry_step::registry_needed": "rust/crates/writer/src/due/registry_step.rs",
+    "proof::due_step::pool_level": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::cover": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::seal_position": "rust/crates/attachment/src/due/due_step.rs",
     "proof::laws::a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::consumed_stock_stays_blocked": "verification/verus/w13_c08_steps/laws.rs",
     "proof::laws::larger_groups_keep_offload": "verification/verus/w13_c08_steps/laws.rs",
@@ -960,14 +961,14 @@
       "defect": "Charges the reader for a condemned rewrite.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    match rewrite {\n        Some(owner) => owner,\n        None => database,\n    }\n}",
           "replace": "    match rewrite {\n        Some(_) => database,\n        None => database,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "issuer",
           "category": "postcondition not satisfied"
         }
@@ -977,14 +978,14 @@
       "defect": "Places a rewrite on the issuer instead of the reader.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    if rewrite { (member, issuer) } else { (issuer, member) }\n}",
           "replace": "    (issuer, member)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "follow_up_pair",
           "category": "postcondition not satisfied"
         }
@@ -994,14 +995,14 @@
       "defect": "Drops the member evidence for frame destruction.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, Some(f)),\n    }\n}",
           "replace": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, None),\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "evidence_fields",
           "category": "postcondition not satisfied"
         }
@@ -1011,14 +1012,14 @@
       "defect": "Allows an erase position on a hold close.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home && erase == 0\n}",
           "replace": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "hold_close_scope",
           "category": "postcondition not satisfied"
         }
@@ -1028,14 +1029,14 @@
       "defect": "Ranks immediate work as a scheduled timer.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    match deadline {\n        Deadline::Immediate => None,\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}",
           "replace": "    match deadline {\n        Deadline::Immediate => Some(0),\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "firing_time",
           "category": "postcondition not satisfied"
         }
@@ -1045,14 +1046,14 @@
       "defect": "Overwrites the first duty without joining duplicate keys.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    match current {\n        None => incoming,\n        Some(first) => join(first, incoming),\n    }\n}",
           "replace": "    match current {\n        None => incoming,\n        Some(_) => incoming,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "merge_entry",
           "category": "postcondition not satisfied"
         }
@@ -1062,14 +1063,14 @@
       "defect": "Skips the staged registry when it only exists in the live head.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/writer/src/due/registry_step.rs",
           "find": "    catalog || live\n}",
           "replace": "    catalog && live\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/writer/src/due/registry_step.rs",
           "function": "registry_needed",
           "category": "postcondition not satisfied"
         }
@@ -1079,14 +1080,14 @@
       "defect": "Requires a writer wake for an archive review.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    pool_job || archive_review\n}",
           "replace": "    pool_job\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "pool_level",
           "category": "postcondition not satisfied"
         }
@@ -1096,14 +1097,14 @@
       "defect": "Classifies a sealed report as a cover.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    seal.is_none()\n}",
           "replace": "    seal.is_some()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "cover",
           "category": "postcondition not satisfied"
         }
@@ -1113,14 +1114,14 @@
       "defect": "Loses the physical log position of a seal.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "find": "    if sealed { Some(lsn) } else { None }\n}",
           "replace": "    if sealed { Some(0) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
           "function": "seal_position",
           "category": "postcondition not satisfied"
         }

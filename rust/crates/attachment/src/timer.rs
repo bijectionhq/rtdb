@@ -1,0 +1,97 @@
+//! What a pool stores of one row deadline of a database: its keyed name, where it fires and when.
+
+#[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod name_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod target_step;
+
+use std::fmt;
+
+use rtdb_value::id::TableRef;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use target_step::TargetKind;
+
+/// Where the pool routes a row deadline when it fires (SHARD-v2 R4, R11, R12): the database armed it under is always
+/// the one the head names, home, and the target says which part of it owns the slot.
+///
+/// A database of one shard arms `Unsharded`, the absent encoding. A database of shards arms `Shard(giver)`.
+/// Both are hints about the arming owner. A fire resolves the row's place at home's current placement, so a
+/// split, merge or seat transfer can change where the due lands without changing the due.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum DueTarget {
+    /// Home armed the slot while it owned every place.
+    #[default]
+    Unsharded,
+    /// The slot was armed by this shard of a database of shards; the owner of the row's place at fire time decides.
+    Shard(u32),
+}
+
+impl DueTarget {
+    pub fn is_unsharded(&self) -> bool {
+        let kind = match *self { Self::Unsharded => TargetKind::Unsharded, Self::Shard(s) => TargetKind::Shard(s) };
+        target_step::target_is_unsharded(kind)
+    }
+}
+
+/// The name of one deadline slot outside the index: a digest of its row, its role and its event, keyed by the database.
+/// It tells nothing about the row to a reader without the key, and the index at the head resolves it
+/// (`rtdb_row_deadlines::RowDeadlineIndex::named_slot`). The event id alone would not do: it is an unkeyed digest of what armed it.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TimerId(Uuid);
+
+impl TimerId {
+    /// The name that `keyed` is: the digest of a slot under the key of its database, which `rtdb_row_deadlines::TimerNames` takes.
+    pub fn of_keyed_name(keyed: [u8; 16]) -> Self { Self(uuid::Builder::from_custom_bytes(keyed).into_uuid()) }
+
+    pub fn as_bytes(&self) -> &[u8; 16] { self.0.as_bytes() }
+
+    /// Reads the form that [`fmt::Display`] writes and no other, so that one name has one spelling.
+    pub fn parse(name: &str) -> Option<Self> {
+        name_step::parse_name(name.as_bytes()).map(|bytes| Self(Uuid::from_bytes(bytes)))
+    }
+
+    /// The place before every name, for a walk in order. No deadline has it.
+    pub fn first() -> Self { Self(Uuid::nil()) }
+
+    /// A name that no database derived, for tests of what holds one.
+    #[doc(hidden)]
+    pub fn of_test(id: u128) -> Self { Self(Uuid::from_u128(id)) }
+}
+
+impl fmt::Display for TimerId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.simple().fmt(f) }
+}
+
+/// What the pool stores about one deadline outside the index of its database. It names no row.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventTimer {
+    pub id: TimerId,
+    pub table: TableRef,
+    pub role: String,
+    pub at_micros: i64,
+    /// Absent for a database of one shard.
+    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
+    pub target: DueTarget,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TimerId;
+
+    #[test]
+    fn timer_names_accept_only_the_simple_lowercase_spelling() {
+        let id = TimerId::of_test(0x0123456789abcdef_fedcba9876543210);
+        let name = "0123456789abcdeffedcba9876543210";
+        assert_eq!(id.to_string(), name);
+        assert_eq!(TimerId::parse(name), Some(id));
+        assert_eq!(TimerId::parse(&name.to_uppercase()), None);
+        assert_eq!(TimerId::parse("01234567-89ab-cdef-fedc-ba9876543210"), None);
+        assert_eq!(TimerId::parse("0123456789abcdeffedcba987654321g"), None);
+        assert_eq!(TimerId::parse(&TimerId::first().to_string()), Some(TimerId::first()));
+    }
+}

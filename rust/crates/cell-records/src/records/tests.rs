@@ -3,7 +3,7 @@ use rtdb_store::register::{GrantClass, ScopeKind, WriteDiscipline};
 use rtdb_value::coord::Version;
 use super::*;
 use std::sync::Arc;
-use rtdb_writer::due::{DueSet, ReportPosition};
+use rtdb_attachment::due::{DueSet, ReportPosition};
 
 #[test]
 fn caller_chosen_birth_uses_the_public_reservation_horizon() {
@@ -685,7 +685,7 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     let pool = Pool::new("p1");
     let db = Db(Uuid::from_u128(42));
 
-    let expiry = rtdb_writer::due::DuePurpose::RowExpiry { at_micros: 10 };
+    let expiry = rtdb_attachment::due::DuePurpose::RowExpiry { at_micros: 10 };
     let expiry_key = expiry.key();
     let cover = DueSet::from_iter([expiry]);
     let applied = records.apply_due_report(&Cell::new("c"), &pool, db, ReportPosition::cover(2), cover).await.unwrap();

@@ -254,7 +254,7 @@
         "rust/crates/row-deadlines/src/store.rs"
       ],
       "require": {
-        "a timer names its row only by a digest under a key of the database": "TimerId\\(uuid::Builder::from_custom_bytes\\(self\\.0\\.keyed_name\\(&slot\\)\\)\\.into_uuid\\(\\)\\)"
+        "a timer names its row only by a digest under a key of the database": "TimerId::of_keyed_name\\(self\\.0\\.keyed_name\\(&slot\\)\\)"
       }
     },
     {

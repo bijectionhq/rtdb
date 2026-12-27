@@ -1086,7 +1086,7 @@ impl ErasureView<'_> {
 
     /// Arms router retirement for a recorded erase before publishing its masking mark.
     pub async fn arm_after_erase(&self, position: u64) -> Result<()> {
-        use crate::due::AfterErase;
+        use rtdb_attachment::due::AfterErase;
         let Some(reporter) = &self.database.options.due_reporter else { return Ok(()) };
         let issuer = self.database.options.database;
         let entry = rtdb_erase_ledger::erase_ledger::entry(
@@ -1349,13 +1349,13 @@ impl ErasureView<'_> {
         Ok(erasure_step::floor_collection_pending(root_moved, true, true, true, has_history, time_behind, collected_below))
     }
 
-    /// Derives this database's whole [`crate::due::DueSet`] at its folded head via Pass D's pure
+    /// Derives this database's whole [`rtdb_attachment::due::DueSet`] at its folded head via Pass D's pure
     /// [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`).
     pub async fn due_report(
         &self,
         root_moved: bool,
         disposition: crate::due::Disposition,
-    ) -> Result<(crate::due::ReportPosition, crate::due::DueSet)> {
+    ) -> Result<(rtdb_attachment::due::ReportPosition, rtdb_attachment::due::DueSet)> {
         let state = self.database.require_prefix()?;
         let through = Lsn(state.head.0);
         let writer_epoch = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
@@ -1382,10 +1382,10 @@ impl ErasureView<'_> {
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);
-        Ok((crate::due::ReportPosition::sealed(writer_epoch, through), set))
+        Ok((rtdb_attachment::due::ReportPosition::sealed(writer_epoch, through), set))
     }
 
-    /// Reports this database's current [`crate::due::DueSet`] to Pass C's [`crate::due::DueReporter`].
+    /// Reports this database's current [`rtdb_attachment::due::DueSet`] to Pass C's [`crate::due::DueReporter`].
     /// Requires active writer authority both before and after awaits so a withdrawn or superseded writer never emits a
     /// stale or epoch-zero report. A failure is logged as an incident rather than the caller's error: the commit is
     /// durable and the next reclaim pass or control-plane tend reports again.

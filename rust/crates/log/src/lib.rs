@@ -26,6 +26,7 @@ pub mod errors;
 mod fresh;
 pub mod held_votes;
 pub mod database_scope;
+mod scope_ref;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scope_step;
 mod given_up;
@@ -79,6 +80,7 @@ pub use database_scope::{
     fenced_end,
 };
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
+pub use scope_ref::ScopeRef;
 pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead, roll_bytes};
 pub use fresh::{FreshCut, FreshProbe, Join as RoundJoin, WeakFreshProbe, join as join_round};
 pub use refusal::{moving, basis_refused, read_elsewhere, same_policy, checked_head, log_anomaly, no_head, no_writer, write_anomaly, fence_refused, log_error, register_denial, storage_denied, unverified, write_error};

@@ -2590,7 +2590,7 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
 struct DueItems {
     /// Takes the due before an erase and refuses every other report.
     arms_alone: std::sync::atomic::AtomicBool,
-    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, (crate::due::ReportPosition, crate::due::DueSet)>>,
+    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, (rtdb_attachment::due::ReportPosition, rtdb_attachment::due::DueSet)>>,
     failing: std::sync::atomic::AtomicBool,
     /// Each error is a refusal for good.
     refusing: std::sync::atomic::AtomicBool,
@@ -2601,10 +2601,10 @@ impl crate::due::DueReporter for DueItems {
     fn report<'a>(
         &'a self,
         database: Uuid,
-        position: crate::due::ReportPosition,
-        set: &'a crate::due::DueSet,
+        position: rtdb_attachment::due::ReportPosition,
+        set: &'a rtdb_attachment::due::DueSet,
     ) -> futures::future::BoxFuture<'a, Result<()>> {
-        let before_an_erase = set.by_key().keys().eq([&crate::due::DueKey::HeldCopies]);
+        let before_an_erase = set.by_key().keys().eq([&rtdb_attachment::due::DueKey::HeldCopies]);
         let reported = if self.failing.load(Ordering::SeqCst) || self.arms_alone.load(Ordering::SeqCst) && !before_an_erase {
             Err(Anomaly::from_code(rtdb_value::error::Code::new("test/due-items", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The due items are unavailable"))
         } else {
@@ -2625,22 +2625,23 @@ impl crate::due::DueReporter for DueItems {
 }
 
 impl DueItems {
-    fn report_of(&self, database: Uuid) -> Option<(crate::due::ReportPosition, crate::due::DueSet)> {
+    fn report_of(&self, database: Uuid) -> Option<(rtdb_attachment::due::ReportPosition, rtdb_attachment::due::DueSet)> {
         self.armed.lock().unwrap().get(&database).cloned()
     }
 
-    fn set(&self, database: Uuid) -> Option<crate::due::DueSet> {
+    fn set(&self, database: Uuid) -> Option<rtdb_attachment::due::DueSet> {
         self.report_of(database).map(|(_, set)| set)
     }
 
-    fn has(&self, database: Uuid, key: &crate::due::DueKey) -> bool {
+    fn has(&self, database: Uuid, key: &rtdb_attachment::due::DueKey) -> bool {
         self.set(database).is_some_and(|set| set.by_key().contains_key(key))
     }
 }
 
 #[tokio::test]
 async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_job() {
-    use crate::due::{Disposition, DueKey};
+    use crate::due::Disposition;
+    use rtdb_attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2686,7 +2687,7 @@ async fn publication_shares_the_applied_erase_obligation_and_preserves_control_c
 
 #[tokio::test]
 async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_failures() {
-    use crate::due::DueKey;
+    use rtdb_attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2821,7 +2822,8 @@ async fn an_erase_whose_due_cannot_be_armed_is_not_recorded() {
 
 #[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
-    use crate::due::{Disposition, DueKey};
+    use crate::due::Disposition;
+    use rtdb_attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2913,7 +2915,7 @@ async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_
 
 #[tokio::test]
 async fn a_park_right_after_an_erase_hands_over_its_erase_job() {
-    use crate::due::DueKey;
+    use rtdb_attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;

@@ -1,8 +1,8 @@
 import RTDB.Link.Generated
 import RTDB.Due.Report
 
-/-! `writer/src/due/report_step.rs` `applied`, the contract of `report_step` in Verus area `due_report`, is Lean
-`RTDB.Due.Report.step`, and `Report.applyReport_step` gives `applyReport` from it. `writer/src/due/first_step.rs` `first`,
+/-! `attachment/src/due/report_step.rs` `applied`, the contract of `report_step` in Verus area `due_report`, is Lean
+`RTDB.Due.Report.step`, and `Report.applyReport_step` gives `applyReport` from it. `attachment/src/due/first_step.rs` `first`,
 which `fires_no_later` selects, is `Report.minOpt`. -/
 
 namespace RTDB.Link.due_report

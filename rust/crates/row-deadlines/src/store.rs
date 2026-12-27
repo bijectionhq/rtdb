@@ -1,21 +1,15 @@
-//! Where the deadline indexes are stored, and the names that their timers carry outside them.
+//! Where the deadline indexes are stored, and how their timers get the names that they carry outside them.
 
-#[path = "store_step.rs"]
-#[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod store_step;
-use store_step as step;
+use std::sync::Arc;
 
-use std::{fmt, sync::Arc};
-
+use rtdb_attachment::timer::{DueTarget, EventTimer, TimerId};
 use rtdb_history::row_deadline::{RowAddress, Slot, row_prefix};
 use rtdb_keys::database_secret::{DatabaseSecrets, DatabaseSubkeys};
 use rtdb_store::register::{Db, RegisterStore};
-use rtdb_value::{error::Result, id::TableRef};
-use serde::{Deserialize, Serialize};
+use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use super::{DeadlinePages, DueTarget, RowDeadlineTimer};
+use super::{DeadlinePages, RowDeadlineTimer};
 
 /// The registers that hold every index of a cell, with the secrets that seal them. A process without the secrets reads and
 /// writes no index: each use is an error, and it never takes an index for an absent one.
@@ -44,46 +38,6 @@ impl DeadlineStore {
     }
 }
 
-/// The name of one deadline slot outside the index: a digest of its row, its role and its event, keyed by the database.
-/// It tells nothing about the row to a reader without the key, and the index at the head resolves it
-/// ([`super::RowDeadlineIndex::named_slot`]). The event id alone would not do: it is an unkeyed digest of what armed it.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct TimerId(Uuid);
-
-impl TimerId {
-    pub fn as_bytes(&self) -> &[u8; 16] { self.0.as_bytes() }
-
-    /// Reads the form that [`fmt::Display`] writes and no other, so that one name has one spelling.
-    pub fn parse(name: &str) -> Option<Self> {
-        step::parse_name(name.as_bytes()).map(|bytes| Self(Uuid::from_bytes(bytes)))
-    }
-
-    /// The place before every name, for a walk in order. No deadline has it.
-    pub fn first() -> Self { Self(Uuid::nil()) }
-
-    /// A name that no database derived, for tests of what holds one.
-    #[doc(hidden)]
-    pub fn of_test(id: u128) -> Self { Self(Uuid::from_u128(id)) }
-}
-
-impl fmt::Display for TimerId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.simple().fmt(f) }
-}
-
-/// What the pool stores about one deadline outside the index of its database. It names no row.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EventTimer {
-    pub id: TimerId,
-    pub table: TableRef,
-    pub role: String,
-    pub at_micros: i64,
-    /// Absent for a database of one shard.
-    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
-    pub target: DueTarget,
-}
-
 /// Derives the names of one database's timers.
 #[derive(Clone)]
 pub struct TimerNames(pub(super) Arc<DatabaseSubkeys>);
@@ -94,7 +48,7 @@ impl TimerNames {
         let mut slot = row_prefix(row);
         slot.extend_from_slice(event.as_bytes());
         slot.extend_from_slice(role.as_bytes());
-        TimerId(uuid::Builder::from_custom_bytes(self.0.keyed_name(&slot)).into_uuid())
+        TimerId::of_keyed_name(self.0.keyed_name(&slot))
     }
 
     pub fn timer(&self, timer: &RowDeadlineTimer) -> EventTimer {
@@ -124,22 +78,5 @@ impl NamedSlot {
             target, table: self.row.table.clone(), row_key: self.row.row_key.clone(), role: self.role.clone(),
             at_micros: armed.at_micros, event_id: armed.event_id,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::TimerId;
-
-    #[test]
-    fn timer_names_accept_only_the_simple_lowercase_spelling() {
-        let id = TimerId::of_test(0x0123456789abcdef_fedcba9876543210);
-        let name = "0123456789abcdeffedcba9876543210";
-        assert_eq!(id.to_string(), name);
-        assert_eq!(TimerId::parse(name), Some(id));
-        assert_eq!(TimerId::parse(&name.to_uppercase()), None);
-        assert_eq!(TimerId::parse("01234567-89ab-cdef-fedc-ba9876543210"), None);
-        assert_eq!(TimerId::parse("0123456789abcdeffedcba987654321g"), None);
-        assert_eq!(TimerId::parse(&TimerId::first().to_string()), Some(TimerId::first()));
     }
 }

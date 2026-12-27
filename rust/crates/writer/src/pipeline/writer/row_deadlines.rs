@@ -20,7 +20,8 @@ use {
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
 };
 use rtdb_store::register::Db;
-use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
+use crate::due::{DueReporter, RowDeadlineDue};
+use rtdb_attachment::timer::DueTarget;
 use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::EntryBatch},

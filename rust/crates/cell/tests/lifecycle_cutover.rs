@@ -2166,8 +2166,8 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     assert_eq!(executor.head_state(missing_db).await.unwrap(), HeadFireState::OtherEnd);
 
     // Amendment 7: row deadlines defer while Suspended and supersede on EndMoved / EndDropped.
-    let row = rtdb_row_deadlines::EventTimer {
-        id: rtdb_row_deadlines::TimerId::of_test(9), target: rtdb_row_deadlines::DueTarget::Unsharded,
+    let row = rtdb_attachment::timer::EventTimer {
+        id: rtdb_attachment::timer::TimerId::of_test(9), target: rtdb_attachment::timer::DueTarget::Unsharded,
         table: TableRef::new("public", "t"), role: "due".into(), at_micros: 100,
     };
     assert_eq!(runner.fire_purpose(susp_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);

@@ -1,6 +1,6 @@
 //! Ordered due reports and their execution state records.
 
-use rtdb_writer::due::{DueKey, DueSet, ReportApplied, ReportPosition};
+use rtdb_attachment::due::{DueKey, DueSet, ReportApplied, ReportPosition};
 
 use super::*;
 

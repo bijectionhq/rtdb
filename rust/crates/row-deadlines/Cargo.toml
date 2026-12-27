@@ -12,6 +12,7 @@ verify = true
 
 [features]
 verus = [
+    "rtdb-attachment/verus",
     "logkeeper-effects/verus",
     "rtdb-budget/verus",
     "rtdb-cow-tree/verus",
@@ -26,6 +27,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

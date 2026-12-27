@@ -3298,7 +3298,7 @@ mod tests {
                 },
                 pool: Pool::new("pool"), fence: cut, cut: SuspensionCut { head_version: version, ..cut },
                 verified_through: 0, successor_epoch: version + 2, fence_sealed: None, sealed: None,
-                due: rtdb_writer::due::DueSet::empty(),
+                due: rtdb_attachment::due::DueSet::empty(),
             }),
         }).unwrap();
         log.begin_resume(&parked, resuming.encode().unwrap()).await.unwrap();

@@ -27,7 +27,7 @@ fn unit(id: &[u8]) -> Vec<u8> { [b"unit/".as_slice(), id].concat() }
 
 fn deadline(id: &[u8]) -> RowDeadlineTimer {
     RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded, table: table().table_ref(),
+        target: rtdb_attachment::timer::DueTarget::Unsharded, table: table().table_ref(),
         row_key: row_key(b"home", id), role: "owner".into(), at_micros: 10, event_id: Uuid::from_u128(u128::from(id[0])),
     }
 }

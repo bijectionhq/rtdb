@@ -51,7 +51,8 @@ use {
     rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef, rtdb_catalog::publish::RootPublish,
 };
 
-use crate::due::{Disposition, DueSet};
+use crate::due::Disposition;
+use rtdb_attachment::due::DueSet;
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, RootPublished, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::{CertifiedRoot, Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts, put_root}};

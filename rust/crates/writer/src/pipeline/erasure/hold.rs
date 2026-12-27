@@ -158,7 +158,7 @@ impl WriterCore {
                     });
                     if !ended
                         && let Some(dues) = &self.options.due_reporter
-                        && let Err(error) = dues.arm_hold_fence_close(crate::due::HoldFenceClose(standing), issuer).await
+                        && let Err(error) = dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(standing), issuer).await
                     {
                         tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
                     }
@@ -299,7 +299,7 @@ impl WriterCore {
             // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
             if let Some(dues) = &self.options.due_reporter {
                 let issuer = self.options.database;
-                dues.arm_hold_fence_close(crate::due::HoldFenceClose(issuer), issuer).await?;
+                dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(issuer), issuer).await?;
             }
             // H.8: the instance is written before any member's lease is read, and the walk below is the one
             // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6), but one

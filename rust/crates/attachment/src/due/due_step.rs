@@ -110,14 +110,6 @@ pub(crate) fn merge_entry<T, F: FnOnce(T, T) -> T>(current: Option<T>, incoming:
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (catalog || live),
-))]
-pub(crate) fn registry_needed(catalog: bool, live: bool) -> bool {
-    catalog || live
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
         out <==> (pool_job || archive_review),
 ))]
 pub(crate) const fn pool_level(pool_job: bool, archive_review: bool) -> bool {

@@ -308,7 +308,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         objects.create(&key, vec![1_u8]).await.unwrap();
     }
     for location in [&former, &pool] {
-        let report = (rtdb_writer::due::ReportPosition::cover(1), rtdb_writer::due::DueSet::empty());
+        let report = (rtdb_attachment::due::ReportPosition::cover(1), rtdb_attachment::due::DueSet::empty());
         registers.control_records().apply_due_report(&cell, location, db, report.0, report.1).await.unwrap();
         registers.control_records().index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
@@ -418,7 +418,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
                 for location in [&former, &pool] {
                     let late = registers.control_records().apply_due_report(
-                        &cell, location, db, rtdb_writer::due::ReportPosition::cover(9), rtdb_writer::due::DueSet::empty(),
+                        &cell, location, db, rtdb_attachment::due::ReportPosition::cover(9), rtdb_attachment::due::DueSet::empty(),
                     ).await.unwrap();
                     assert!(matches!(late, rtdb_cell_records::records::ApplyReportOutcome::Ignored));
                 }

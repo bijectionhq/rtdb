@@ -37,7 +37,8 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::counter::follows;
 use rtdb_value::coord::{Lsn, SuspensionFence, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HeldScope, Result};
-use rtdb_writer::{ScopeRef, WriterAdmission};
+use rtdb_writer::WriterAdmission;
+use rtdb_log::ScopeRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -332,7 +333,7 @@ pub struct ResumeSelection {
     pub fence_sealed: Option<EvidenceDigest>,
     #[serde(with = "crate::byte_text")]
     pub sealed: Option<EvidenceDigest>,
-    pub due: rtdb_writer::due::DueSet,
+    pub due: rtdb_attachment::due::DueSet,
 }
 
 impl ResumeSelection {
@@ -1336,7 +1337,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: cut(10, 5), cut: cut(11, 8), verified_through: 11,
-            successor_epoch: 10, fence_sealed: Some(kept(5)), sealed: Some(kept(11)), due: rtdb_writer::due::DueSet::empty(),
+            successor_epoch: 10, fence_sealed: Some(kept(5)), sealed: Some(kept(11)), due: rtdb_attachment::due::DueSet::empty(),
         });
         assert_eq!(
             erased.step(StandingEvent::BeginResume {
@@ -1384,7 +1385,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: parked_cut, cut: cut(10, 7), verified_through: 10,
-            successor_epoch: 9, fence_sealed: Some(kept(5)), sealed: Some(kept(5)), due: rtdb_writer::due::DueSet::empty(),
+            successor_epoch: 9, fence_sealed: Some(kept(5)), sealed: Some(kept(5)), due: rtdb_attachment::due::DueSet::empty(),
         };
         let resuming = suspended.step(StandingEvent::BeginResume {
             expected_head: ExpectedHead { position: 10, version: 7 },

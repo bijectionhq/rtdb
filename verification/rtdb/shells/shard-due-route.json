@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/lib.rs"
+        "rust/crates/attachment/src/timer.rs"
       ],
       "require": {
         "a retained due target keeps the Home default and the retired owner payload": "pub enum DueTarget\\s*\\{(?:\\s*///[^\\n]*)*\\s*#\\[default\\]\\s*Unsharded,(?:\\s*///[^\\n]*)*\\s*Shard\\(u32\\),\\s*\\}"
@@ -83,7 +83,7 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/store.rs"
+        "rust/crates/attachment/src/timer.rs"
       ],
       "require": {
         "a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)": "pub struct EventTimer \\{\\s*pub id: TimerId,\\s*pub table: TableRef,\\s*pub role: String,\\s*pub at_micros: i64,\\s*(?:///[^\\n]*\\s*)*#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\"DueTarget::is_unsharded\"\\)\\]\\s*pub target:\\s*DueTarget,"

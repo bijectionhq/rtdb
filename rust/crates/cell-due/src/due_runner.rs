@@ -360,7 +360,7 @@ pub trait DueExecutor: Send + Sync {
     /// A time that the keepers of the pool witness to have passed.
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
-    async fn fire_row_deadline(&self, db: Db, timer: &rtdb_row_deadlines::EventTimer) -> Result<()>;
+    async fn fire_row_deadline(&self, db: Db, timer: &rtdb_attachment::timer::EventTimer) -> Result<()>;
 
     /// Finishes or takes back the restore that hides the head of `db`. Without one, it only makes sure that the restore which
     /// armed this due can hide the head no more. `due_since` is the time the due was armed for, which no later wait moves.

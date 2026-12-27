@@ -419,7 +419,7 @@ class ControlPlaneShellTests(ShellCase):
         """\u00a72.10-H-f (H.2.5 pool firing, H.15.8 first split, H.19 U6 wake): each law rejects its mutant."""
         for shell, law, original, mutants in (
             ('hold-close-due', "H.19 G10 a Busy restore re-arms the standing hold issuer's due",
-             'dues.arm_hold_fence_close(crate::due::HoldFenceClose(standing), issuer).await',
+             'dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(standing), issuer).await',
              ('Ok::<(), rtdb_value::error::Anomaly>(())',)),
             ('hold-close-due', "a hold is timed over the slot it read before it stored its timer",
              '.timed_over(seen);', (';',)),
@@ -430,7 +430,7 @@ class ControlPlaneShellTests(ShellCase):
             ('hold-close-due', "a firing always writes the slot",
              '|_| Ok(SlotEdit::Write(())))', ('|_| Ok(SlotEdit::Keep(())))',)),
             ('hold-close-due', "a hold stores the timer that ends it before it opens its fence",
-             'dues.arm_hold_fence_close(crate::due::HoldFenceClose(issuer), issuer).await?;', ('',)),
+             'dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(issuer), issuer).await?;', ('',)),
             ('hold-close-due', "an ended issuer's hold is out of the way of the next hold, once its mark is closed",
              'let Some(closed) = marks.closed(issuer).await? else { return Ok(false) };', ('',)),
             ('hold-close-due', "an ended issuer's hold is out of the way of the next hold, once its mark is closed",
@@ -2441,7 +2441,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a root of the deadline index is stored sealed",
              "let sealed = self.written_subkeys().await?.seal(&self.root_place(), &root.encode())?;", "let sealed = root.encode();"),
             ("a timer names its row only by a digest under a key of the database",
-             "TimerId(uuid::Builder::from_custom_bytes(self.0.keyed_name(&slot)).into_uuid())", "TimerId(event)"),
+             "TimerId::of_keyed_name(self.0.keyed_name(&slot))", "TimerId::of_keyed_name(*event.as_bytes())"),
             ("the secret of a database is created once and read back",
              "record.create(wrapped.into()).await?;", ""),
         ):

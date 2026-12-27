@@ -8503,7 +8503,139 @@
         "rtdb_attachment::read_selector::ReadSelector::with_floor": "rust/crates/attachment/src/read_selector.rs",
         "rtdb_attachment::tenant_access::TenantAccess::audience": "rust/crates/attachment/src/tenant_access.rs",
         "rtdb_attachment::tenant_access::TenantAccess::restricted": "rust/crates/attachment/src/tenant_access.rs",
-        "rtdb_attachment::tenant_access::TenantAccess::stored": "rust/crates/attachment/src/tenant_access.rs"
+        "rtdb_attachment::tenant_access::TenantAccess::stored": "rust/crates/attachment/src/tenant_access.rs",
+        "rtdb_attachment::timer::target_step::target_is_unsharded": "rust/crates/attachment/src/timer/target_step.rs",
+        "rtdb_attachment::timer::name_step::decimal": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::timer::name_step::hex_byte": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::timer::name_step::join_digits": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::timer::name_step::lower_hex": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::timer::name_step::nibble": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::timer::name_step::parse_name": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::timer::name_step::simple_width": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::timer::name_step::timer_byte": "rust/crates/attachment/src/timer/name_step.rs",
+        "rtdb_attachment::due::due_step::cover": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::evidence_fields": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::firing_time": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::follow_up_pair": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::hold_close_scope": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::issuer": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::merge_entry": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::pool_level": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::due_step::seal_position": "rust/crates/attachment/src/due/due_step.rs",
+        "rtdb_attachment::due::first_step::fires_no_later": "rust/crates/attachment/src/due/first_step.rs",
+        "rtdb_attachment::due::first_step::toward_firing_is_lawful": "rust/crates/attachment/src/due/first_step.rs",
+        "rtdb_attachment::due::report_step::is_below": "rust/crates/attachment/src/due/report_step.rs",
+        "rtdb_attachment::due::report_step::report_step": "rust/crates/attachment/src/due/report_step.rs"
+      },
+      "controls": {
+        "w22_c17_store_decimal": {
+          "function": "rtdb_attachment::timer::name_step::decimal",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "    48 <= c && c <= 57",
+          "replace": "    48 <= c && c < 57"
+        },
+        "w22_c17_store_hex_byte": {
+          "function": "rtdb_attachment::timer::name_step::hex_byte",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "Some(join_digits(h, l))",
+          "replace": "Some(join_digits(l, h))"
+        },
+        "w22_c17_store_join_digits": {
+          "function": "rtdb_attachment::timer::name_step::join_digits",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "    high * 16 + low",
+          "replace": "    low * 16 + high"
+        },
+        "w22_c17_store_lower_hex": {
+          "function": "rtdb_attachment::timer::name_step::lower_hex",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "    97 <= c && c <= 102",
+          "replace": "    97 <= c && c <= 103"
+        },
+        "w22_c17_store_nibble": {
+          "function": "rtdb_attachment::timer::name_step::nibble",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "{ Some(c - 87) }",
+          "replace": "{ Some(c - 88) }"
+        },
+        "w22_c17_store_parse_name": {
+          "function": "rtdb_attachment::timer::name_step::parse_name",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "if !simple_width(name.len()) { return None; }",
+          "replace": "if !simple_width(name.len()) { return Some([0u8; 16]); }"
+        },
+        "w22_c17_store_simple_width": {
+          "function": "rtdb_attachment::timer::name_step::simple_width",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "    len == 32",
+          "replace": "    len == 36"
+        },
+        "w22_c17_store_timer_byte": {
+          "function": "rtdb_attachment::timer::name_step::timer_byte",
+          "file": "rust/crates/attachment/src/timer/name_step.rs",
+          "find": "    hex_byte(name[2 * i], name[2 * i + 1])",
+          "replace": "    hex_byte(name[2 * i], name[2 * i])"
+        },
+        "due_first_step_fires_no_later_strict": {
+          "function": "rtdb_attachment::due::first_step::fires_no_later",
+          "file": "rust/crates/attachment/src/due/first_step.rs",
+          "find": "(Some(at), Some(other)) => at <= other,",
+          "replace": "(Some(at), Some(other)) => at < other,"
+        },
+        "w13_c08_due_step_cover": {
+          "function": "rtdb_attachment::due::due_step::cover",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    seal.is_none()\n}",
+          "replace": "    seal.is_some()\n}"
+        },
+        "w13_c08_due_step_evidence_fields": {
+          "function": "rtdb_attachment::due::due_step::evidence_fields",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, Some(f)),\n    }\n}",
+          "replace": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, None),\n    }\n}"
+        },
+        "w13_c08_due_step_firing_time": {
+          "function": "rtdb_attachment::due::due_step::firing_time",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    match deadline {\n        Deadline::Immediate => None,\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}",
+          "replace": "    match deadline {\n        Deadline::Immediate => Some(0),\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}"
+        },
+        "w13_c08_due_step_follow_up_pair": {
+          "function": "rtdb_attachment::due::due_step::follow_up_pair",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    if rewrite { (member, issuer) } else { (issuer, member) }\n}",
+          "replace": "    (issuer, member)\n}"
+        },
+        "w13_c08_due_step_hold_close_scope": {
+          "function": "rtdb_attachment::due::due_step::hold_close_scope",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home && erase == 0\n}",
+          "replace": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home\n}"
+        },
+        "w13_c08_due_step_issuer": {
+          "function": "rtdb_attachment::due::due_step::issuer",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    match rewrite {\n        Some(owner) => owner,\n        None => database,\n    }\n}",
+          "replace": "    match rewrite {\n        Some(_) => database,\n        None => database,\n    }\n}"
+        },
+        "w13_c08_due_step_merge_entry": {
+          "function": "rtdb_attachment::due::due_step::merge_entry",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    match current {\n        None => incoming,\n        Some(first) => join(first, incoming),\n    }\n}",
+          "replace": "    match current {\n        None => incoming,\n        Some(_) => incoming,\n    }\n}"
+        },
+        "w13_c08_due_step_pool_level": {
+          "function": "rtdb_attachment::due::due_step::pool_level",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    pool_job || archive_review\n}",
+          "replace": "    pool_job\n}"
+        },
+        "w13_c08_due_step_seal_position": {
+          "function": "rtdb_attachment::due::due_step::seal_position",
+          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "find": "    if sealed { Some(lsn) } else { None }\n}",
+          "replace": "    if sealed { Some(0) } else { None }\n}"
+        }
       }
     },
     "rust/crates/auth": {
@@ -97141,7 +97273,6 @@
         "rtdb_row_deadlines::deadline_step::row_is_removed": "rust/crates/row-deadlines/src/deadline_step.rs",
         "rtdb_row_deadlines::deadline_step::should_rearm_timer": "rust/crates/row-deadlines/src/deadline_step.rs",
         "rtdb_row_deadlines::deadline_step::slot_change_action": "rust/crates/row-deadlines/src/deadline_step.rs",
-        "rtdb_row_deadlines::deadline_step::target_is_unsharded": "rust/crates/row-deadlines/src/deadline_step.rs",
         "rtdb_row_deadlines::ended_copies::ended_copies_step::include_expiry": "rust/crates/row-deadlines/src/ended_copies_step.rs",
         "rtdb_row_deadlines::ended_copies::ended_copies_step::list_more": "rust/crates/row-deadlines/src/ended_copies_step.rs",
         "rtdb_row_deadlines::ended_copies::ended_copies_step::listing_bytes": "rust/crates/row-deadlines/src/ended_copies_step.rs",
@@ -97174,14 +97305,6 @@
         "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::after_listing": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
         "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::delete_from": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
         "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::is_full": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
-        "rtdb_row_deadlines::store::store_step::decimal": "rust/crates/row-deadlines/src/store_step.rs",
-        "rtdb_row_deadlines::store::store_step::hex_byte": "rust/crates/row-deadlines/src/store_step.rs",
-        "rtdb_row_deadlines::store::store_step::join_digits": "rust/crates/row-deadlines/src/store_step.rs",
-        "rtdb_row_deadlines::store::store_step::lower_hex": "rust/crates/row-deadlines/src/store_step.rs",
-        "rtdb_row_deadlines::store::store_step::nibble": "rust/crates/row-deadlines/src/store_step.rs",
-        "rtdb_row_deadlines::store::store_step::parse_name": "rust/crates/row-deadlines/src/store_step.rs",
-        "rtdb_row_deadlines::store::store_step::simple_width": "rust/crates/row-deadlines/src/store_step.rs",
-        "rtdb_row_deadlines::store::store_step::timer_byte": "rust/crates/row-deadlines/src/store_step.rs",
         "rtdb_row_deadlines::stored::stored_step::candidate": "rust/crates/row-deadlines/src/stored_step.rs",
         "rtdb_row_deadlines::stored::stored_step::canonical": "rust/crates/row-deadlines/src/stored_step.rs",
         "rtdb_row_deadlines::stored::stored_step::digest_shape": "rust/crates/row-deadlines/src/stored_step.rs",
@@ -97356,54 +97479,6 @@
           "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
           "find": "    add_bytes(add_bytes(listing, checkpoints), 4_096)\n",
           "replace": "    add_bytes(listing, checkpoints)\n"
-        },
-        "w22_c17_store_decimal": {
-          "function": "rtdb_row_deadlines::store::store_step::decimal",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "    48 <= c && c <= 57",
-          "replace": "    48 <= c && c < 57"
-        },
-        "w22_c17_store_hex_byte": {
-          "function": "rtdb_row_deadlines::store::store_step::hex_byte",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "Some(join_digits(h, l))",
-          "replace": "Some(join_digits(l, h))"
-        },
-        "w22_c17_store_join_digits": {
-          "function": "rtdb_row_deadlines::store::store_step::join_digits",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "    high * 16 + low",
-          "replace": "    low * 16 + high"
-        },
-        "w22_c17_store_lower_hex": {
-          "function": "rtdb_row_deadlines::store::store_step::lower_hex",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "    97 <= c && c <= 102",
-          "replace": "    97 <= c && c <= 103"
-        },
-        "w22_c17_store_nibble": {
-          "function": "rtdb_row_deadlines::store::store_step::nibble",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "{ Some(c - 87) }",
-          "replace": "{ Some(c - 88) }"
-        },
-        "w22_c17_store_parse_name": {
-          "function": "rtdb_row_deadlines::store::store_step::parse_name",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "if !simple_width(name.len()) { return None; }",
-          "replace": "if !simple_width(name.len()) { return Some([0u8; 16]); }"
-        },
-        "w22_c17_store_simple_width": {
-          "function": "rtdb_row_deadlines::store::store_step::simple_width",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "    len == 32",
-          "replace": "    len == 36"
-        },
-        "w22_c17_store_timer_byte": {
-          "function": "rtdb_row_deadlines::store::store_step::timer_byte",
-          "file": "rust/crates/row-deadlines/src/store_step.rs",
-          "find": "    hex_byte(name[2 * i], name[2 * i + 1])",
-          "replace": "    hex_byte(name[2 * i], name[2 * i])"
         },
         "w23_c20_stored_candidate": {
           "function": "rtdb_row_deadlines::stored::stored_step::candidate",
@@ -136042,23 +136117,10 @@
         "rtdb_writer::acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::stored": "rust/crates/writer/src/acknowledged.rs",
         "rtdb_writer::acknowledged::takes_group": "rust/crates/writer/src/acknowledged.rs",
-        "rtdb_writer::due::due_step::cover": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::evidence_fields": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::firing_time": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::follow_up_pair": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::hold_close_scope": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::issuer": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::merge_entry": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::pool_level": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::registry_needed": "rust/crates/writer/src/due/due_step.rs",
-        "rtdb_writer::due::due_step::seal_position": "rust/crates/writer/src/due/due_step.rs",
+        "rtdb_writer::due::registry_step::registry_needed": "rust/crates/writer/src/due/registry_step.rs",
         "rtdb_writer::due::due_w33_step::owed": "rust/crates/writer/src/due/due_w33_step.rs",
         "rtdb_writer::due::due_w33_step::sooner": "rust/crates/writer/src/due/due_w33_step.rs",
         "rtdb_writer::due::due_w35_step::disposal_time": "rust/crates/writer/src/due/due_w35_step.rs",
-        "rtdb_writer::due::first_step::fires_no_later": "rust/crates/writer/src/due/first_step.rs",
-        "rtdb_writer::due::first_step::toward_firing_is_lawful": "rust/crates/writer/src/due/first_step.rs",
-        "rtdb_writer::due::report_step::is_below": "rust/crates/writer/src/due/report_step.rs",
-        "rtdb_writer::due::report_step::report_step": "rust/crates/writer/src/due/report_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::check_basis": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::check_database": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::check_position": "rust/crates/writer/src/exact_mirror_step.rs",
@@ -137534,12 +137596,6 @@
           "find": "let rolled = before <= segment_base;",
           "replace": "let rolled = false;"
         },
-        "due_first_step_fires_no_later_strict": {
-          "function": "rtdb_writer::due::first_step::fires_no_later",
-          "file": "rust/crates/writer/src/due/first_step.rs",
-          "find": "(Some(at), Some(other)) => at <= other,",
-          "replace": "(Some(at), Some(other)) => at < other,"
-        },
         "expiry_fired_deadline_forgotten": {
           "function": "rtdb_writer::pipeline::expiry::invitation_step::after_fire",
           "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
@@ -138606,65 +138662,11 @@
           "find": "    at == last\n}",
           "replace": "    at <= last\n}"
         },
-        "w13_c08_due_step_cover": {
-          "function": "rtdb_writer::due::due_step::cover",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    seal.is_none()\n}",
-          "replace": "    seal.is_some()\n}"
-        },
-        "w13_c08_due_step_evidence_fields": {
-          "function": "rtdb_writer::due::due_step::evidence_fields",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, Some(f)),\n    }\n}",
-          "replace": "    match evidence {\n        Evidence::Review(turn) => (Owed::Review(turn), None, None),\n        Evidence::Retire => (Owed::Retire, None, None),\n        Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),\n        Evidence::Destroy(f) => (Owed::Destroy, None, None),\n    }\n}"
-        },
-        "w13_c08_due_step_firing_time": {
-          "function": "rtdb_writer::due::due_step::firing_time",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    match deadline {\n        Deadline::Immediate => None,\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}",
-          "replace": "    match deadline {\n        Deadline::Immediate => Some(0),\n        Deadline::Scheduled(time) => Some(time),\n        Deadline::Reclaim(due) => due,\n    }\n}"
-        },
-        "w13_c08_due_step_follow_up_pair": {
-          "function": "rtdb_writer::due::due_step::follow_up_pair",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    if rewrite { (member, issuer) } else { (issuer, member) }\n}",
-          "replace": "    (issuer, member)\n}"
-        },
-        "w13_c08_due_step_hold_close_scope": {
-          "function": "rtdb_writer::due::due_step::hold_close_scope",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home && erase == 0\n}",
-          "replace": "pub(crate) fn hold_close_scope(owner: u32, home: u32, erase: u64) -> bool {\n    owner == home\n}"
-        },
-        "w13_c08_due_step_issuer": {
-          "function": "rtdb_writer::due::due_step::issuer",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    match rewrite {\n        Some(owner) => owner,\n        None => database,\n    }\n}",
-          "replace": "    match rewrite {\n        Some(_) => database,\n        None => database,\n    }\n}"
-        },
-        "w13_c08_due_step_merge_entry": {
-          "function": "rtdb_writer::due::due_step::merge_entry",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    match current {\n        None => incoming,\n        Some(first) => join(first, incoming),\n    }\n}",
-          "replace": "    match current {\n        None => incoming,\n        Some(_) => incoming,\n    }\n}"
-        },
-        "w13_c08_due_step_pool_level": {
-          "function": "rtdb_writer::due::due_step::pool_level",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    pool_job || archive_review\n}",
-          "replace": "    pool_job\n}"
-        },
         "w13_c08_due_step_registry_needed": {
-          "function": "rtdb_writer::due::due_step::registry_needed",
-          "file": "rust/crates/writer/src/due/due_step.rs",
+          "function": "rtdb_writer::due::registry_step::registry_needed",
+          "file": "rust/crates/writer/src/due/registry_step.rs",
           "find": "    catalog || live\n}",
           "replace": "    catalog && live\n}"
-        },
-        "w13_c08_due_step_seal_position": {
-          "function": "rtdb_writer::due::due_step::seal_position",
-          "file": "rust/crates/writer/src/due/due_step.rs",
-          "find": "    if sealed { Some(lsn) } else { None }\n}",
-          "replace": "    if sealed { Some(0) } else { None }\n}"
         },
         "w14_c02_record_step_expected_cap": {
           "function": "rtdb_writer::pipeline::restore::record_step::expected_cap",
