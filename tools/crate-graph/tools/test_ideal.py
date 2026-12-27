@@ -16,6 +16,21 @@ def package(dependencies=()):
                                   target='cfg(unix)') for dst, kind in dependencies]}
 
 
+def resolved_graph(dependencies):
+    source = 'git+https://github.com/bijectionhq/logkeeper.git?rev=123#123'
+    packages, nodes = {}, []
+    for name, deps in dependencies.items():
+        declared = [dict(name=dep, kind=None) if isinstance(dep, str) else dep for dep in deps]
+        origin = 'registry+https://github.com/rust-lang/crates.io-index' if name == 'tokio' else source
+        packages[name] = dict(id=name, name=name, dependencies=declared, features={},
+                              source=origin if name not in ideal.MAP else None)
+        nodes.append(dict(id=name, deps=[dict(pkg=dep['name'], dep_kinds=[dict(kind=dep['kind'])])
+                                         for dep in declared]))
+    workspace = {name: pkg for name, pkg in packages.items() if name in ideal.MAP}
+    meta = dict(workspace_members=list(workspace), packages=list(packages.values()), resolve=dict(nodes=nodes))
+    return workspace, meta
+
+
 QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.LOGKEEPER_QUARANTINE)) + '.'
 
 
@@ -453,6 +468,7 @@ class Architecture(unittest.TestCase):
             ('rtdb-ffi', 'rustls'),
             ('rtdb-ffi', 'parquet'),
             ('rtdb-ffi', 'logkeeper-net'),
+            ('rtdb-ffi', 'keyhome'),
             ('rtdb-ffi', 'logkeeper-keeper'),
             ('rtdb-ffi-sql', 'rtdb-engine-memory'),
             ('rtdb-ffi-sql', 'rtdb-session'),
@@ -641,6 +657,54 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.forbidden_edges(packages), edge)
         packages['rtdb-net']['dependencies'][0]['kind'] = 'dev'
         self.assertEqual(ideal.forbidden_edges(packages), set())
+
+    def test_only_the_local_journal_brings_the_directory_keeper_and_key_home(self):
+        for src in ('rtdb-ffi', 'rtdb-ffi-sql'):
+            deps = {
+                src: ['rtdb-local-log'],
+                'rtdb-local-log': ['logkeeper-local'],
+                'logkeeper-local': ['logkeeper-keeper', 'keyhome', 'logkeeper-segment-keys'],
+                'logkeeper-segment-keys': ['keyhome'],
+                'logkeeper-keeper': [], 'keyhome': [],
+            }
+            self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), set())
+            deps[src].append('logkeeper-local')
+            self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), {
+                ('normal', src, 'logkeeper-keeper'), ('normal', src, 'keyhome'),
+            })
+            deps[src].pop()
+            deps['rtdb-local-log'].append('logkeeper-segment-keys')
+            self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), {('normal', src, 'keyhome')})
+            deps['rtdb-local-log'].pop()
+            deps['logkeeper-local'][0] = dict(name='logkeeper-keeper', kind='build')
+            self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), {('normal', src, 'logkeeper-keeper')})
+
+    def test_frame_evidence_may_synchronize_but_cannot_start_a_runtime(self):
+        src = 'rtdb-typed-memory'
+        sync = dict(name='tokio', kind=None, features=['sync'])
+        other = dict(name='tokio', kind=None, optional=True)
+        deps = {
+            src: ['rtdb-frame-evidence', 'bijection-effects'],
+            'rtdb-frame-evidence': ['logkeeper-proto'],
+            'logkeeper-proto': ['bijection-object-store'],
+            'bijection-object-store': [sync],
+            'bijection-effects': [other],
+            'tokio': [],
+        }
+        edge = {('normal', src, 'tokio')}
+        workspace, meta = resolved_graph(deps)
+        self.assertEqual(ideal.forbidden_edges(workspace, meta), set())
+        store = next(pkg for pkg in meta['packages'] if pkg['name'] == 'bijection-object-store')
+        store['source'] = None
+        self.assertEqual(ideal.forbidden_edges(workspace, meta), edge)
+        sync['features'] = ['sync', 'rt']
+        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), edge)
+        sync['features'] = ['sync']
+        other['optional'] = False
+        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), edge)
+        other['optional'] = True
+        deps[src].append('logkeeper-proto')
+        self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), edge)
 
     def test_a_runtime_feature_of_another_consumer_does_not_link_the_plugin(self):
         src = 'rtdb-sql-indexes'

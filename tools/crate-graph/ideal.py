@@ -293,14 +293,15 @@ FORBIDDEN = {
     ('rtdb-ffi', 'rustls'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-ffi', 'parquet'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-ffi', 'logkeeper-net'): 'The directory ABI needs only the embedded engine and its local journal.',
-    ('rtdb-ffi', 'logkeeper-keeper'): 'The directory ABI needs only the embedded engine and its local journal.',
+    ('rtdb-ffi', 'keyhome'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
+    ('rtdb-ffi', 'logkeeper-keeper'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
     ('rtdb-ffi-sql', 'rtdb-engine-memory'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-ffi-sql', 'rtdb-session'): 'The directory ABI needs only the embedded engine and its local journal.',
-    ('rtdb-ffi-sql', 'keyhome'): 'The directory ABI needs only the embedded engine and its local journal.',
-    ('rtdb-ffi-sql', 'logkeeper-keeper'): 'The directory ABI needs only the embedded engine and its local journal.',
+    ('rtdb-ffi-sql', 'keyhome'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
+    ('rtdb-ffi-sql', 'logkeeper-keeper'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
     ('rtdb-ffi-sql', 'parquet'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-restore-plan', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
-    ('rtdb-typed-memory', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
+    ('rtdb-typed-memory', 'tokio'): 'Frame evidence uses Tokio synchronization alone and memory reads use the caller’s executor.',
     ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
@@ -447,7 +448,7 @@ def external_features(packages, by_id, nodes, workspace_ids):
     for pid, package in by_id.items():
         if pid not in workspace_ids:
             versions.setdefault(package['name'], []).append(pid)
-    optional = set()
+    optional = {}
     for name, ids in versions.items():
         if name in packages:
             continue
@@ -468,13 +469,26 @@ def external_features(packages, by_id, nodes, workspace_ids):
                     dep = matches[0]
                     deps.append(dep)
                     if dep.get('optional'):
-                        optional.add((pid, child))
+                        optional[pid, child] = (name, dep.get('rename') or target)
                 else:
                     # Multiple versions, target-specific declarations or incomplete metadata. Keep
                     # the resolved edge and conservatively request every feature on its destination.
                     deps.append(dict(name=target, kind=None, features=tuple(by_id[child].get('features', ()))))
         graph[name] = dict(features=by_id[ids[0]].get('features', {}), dependencies=deps)
     return graph, optional
+
+
+def owned_external_paths(src, requests):
+    """External implementation paths, starting at the workspace crate that owns the port."""
+    if src in {'rtdb-ffi', 'rtdb-ffi-sql'}:
+        journal = ('rtdb-local-log', 'logkeeper-local')
+        return {journal + ('logkeeper-keeper',), journal + ('keyhome',),
+                journal + ('logkeeper-segment-keys', 'keyhome')}
+    if src == 'rtdb-typed-memory':
+        features = {feature for name, feature in requests if name == 'tokio'}
+        if 'sync' in features and features <= {'default', 'sync'}:
+            return {('rtdb-frame-evidence', 'logkeeper-proto', 'bijection-object-store', 'tokio')}
+    return set()
 
 
 def forbidden_edges(packages, meta=None):
@@ -484,7 +498,7 @@ def forbidden_edges(packages, meta=None):
     # All external bans follow production links through the workspace. Only embedded artifacts
     # also prohibit transitive workspace crates. Direct bans above still cover every dependency kind.
     roots = set(EMBEDDED_ARTIFACTS) | {src for src, dst in FORBIDDEN if dst not in MAP}
-    linked = {src: production_features.closure(packages, src)[1] for src in roots & packages.keys()}
+    linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
     found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached
               if (src, dst) in FORBIDDEN and (src in EMBEDDED_ARTIFACTS or dst not in MAP)}
     if not meta or not meta.get('resolve'):
@@ -500,39 +514,50 @@ def forbidden_edges(packages, meta=None):
         dep_kinds = {}
         for dep in package['dependencies']:
             dep_kinds.setdefault(dep['name'], set()).add(dep['kind'] or 'normal')
-        edges = [(edge['pkg'], {dk.get('kind') or 'normal' for dk in edge.get('dep_kinds', ())})
+        edges = [(src, edge['pkg'], {dk.get('kind') or 'normal' for dk in edge.get('dep_kinds', ())})
                  for edge in nodes.get(package.get('id'), {}).get('deps', ())]
         # Follow external dependencies of reachable workspace crates even when the banned library is several hops away.
         for name in linked.get(src, set()) & packages.keys() - {src}:
-            edges += [(edge['pkg'], {'normal'}) for edge in nodes.get(packages[name].get('id'), {}).get('deps', ())
+            edges += [(name, edge['pkg'], {'normal'}) for edge in nodes.get(packages[name].get('id'), {}).get('deps', ())
                       if by_id.get(edge['pkg'], {}).get('name') in linked[src]
                       and any(dk.get('kind') is None for dk in edge.get('dep_kinds', [{}]))]
         starts = {}
-        for dep_id, kinds in edges:
+        for owner, dep_id, kinds in edges:
             if dep_id in workspace_ids or dep_id not in by_id:
                 continue
             kinds = kinds or dep_kinds.get(by_id[dep_id]['name']) or {'normal'}
             for kind in kinds:
-                starts.setdefault(kind, set()).add(dep_id)
+                starts.setdefault(kind, set()).add((owner, dep_id))
         for kind, roots_for_kind in starts.items():
             # Dev and build dependencies can request features of their own. They do not
             # enable every optional dependency that some other workspace member uses.
             extra = [dep for dep in package['dependencies'] if dep['kind'] == kind]
-            enabled = production_features.closure(graph, src, extra_dependencies=extra)[1]
-            seen = set(roots_for_kind)
-            queue = list(roots_for_kind)
+            links = production_features.closure(graph, src, extra_dependencies=extra)
+            paths = owned_external_paths(src, links.requests) if kind == 'normal' else set()
+            prefixes = {path[:i] for path in paths for i in range(1, len(path))}
+            # A package reached through its owner and through a second consumer must be checked twice.
+            queue = [(pid, (owner,)) for owner, pid in roots_for_kind]
+            seen = set()
             while queue:
-                cur = queue.pop()
+                cur, prefix = queue.pop()
                 cur_name = by_id[cur]['name']
-                if cur_name in forbidden_external:
+                path = prefix + (cur_name,) if prefix in prefixes else ()
+                if path and cur_name != 'tokio' and not (by_id[cur].get('source') or '').startswith(
+                        'git+https://github.com/bijectionhq/logkeeper.git?rev='):
+                    path = ()
+                if (cur, path) in seen:
+                    continue
+                seen.add((cur, path))
+                if cur_name in forbidden_external and path not in paths:
                     found.add((kind, src, cur_name))
                 for child in nodes.get(cur, {}).get('deps', ()):
                     cid = child['pkg']
-                    if (cur, cid) in optional and cur_name in enabled and by_id[cid]['name'] not in enabled:
+                    edge = optional.get((cur, cid))
+                    if edge and cur_name in links.reached and edge not in links.active:
                         continue
-                    if cid not in seen and cid not in workspace_ids and cid in by_id:
-                        seen.add(cid)
-                        queue.append(cid)
+                    if cid not in workspace_ids and cid in by_id:
+                        normal = {dk.get('kind') for dk in child.get('dep_kinds', ())} == {None}
+                        queue.append((cid, path if normal else ()))
     return found
 
 

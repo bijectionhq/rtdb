@@ -50,11 +50,12 @@ class ProductionFeatures(unittest.TestCase):
         }
         for features in (["net?/sim"], ["net?/sim", "dep:net"], ["dep:net", "net?/sim"]):
             packages["reader"]["features"] = {"default": features}
-            requested, _ = production_features.closure(packages, "root")
-            self.assertEqual(("transport", "sim") in requested, "dep:net" in features)
+            links = production_features.closure(packages, "root")
+            self.assertEqual(("transport", "sim") in links.requests, "dep:net" in features)
+            self.assertEqual(("reader", "net") in links.active, "dep:net" in features)
         packages["root"]["dependencies"] = [dep("reader")]
         packages["reader"]["features"] = {"default": ["net?/sim"]}
-        self.assertNotIn("transport", production_features.closure(packages, "root")[1])
+        self.assertNotIn("transport", production_features.closure(packages, "root").reached)
 
     def test_the_binary_enabling_memory_media_is_refused(self):
         packages = clean()

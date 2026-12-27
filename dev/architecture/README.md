@@ -758,6 +758,10 @@ The host registers those measurements with the telemetry provider.
 Each edge below is forbidden under every dependency kind (normal, build and dev), whether its target is a workspace or an external crate.
 A ban on an external library follows production dependencies through workspace crates and, with resolved metadata, through external packages.
 An optional external dependency counts when the checked crate enables it, including through defaults or forwarded features.
+Two boundaries distinguish what a port implements internally from what its caller may use.
+The directory ABIs reach the keeper and key home only through `rtdb-local-log` and `logkeeper-local`, which uses the key home directly and through `logkeeper-segment-keys`.
+For `rtdb-typed-memory`, only `rtdb-frame-evidence` through `logkeeper-proto` and `bijection-object-store` may reach Tokio, with `sync` and the empty default feature alone.
+These paths follow normal dependencies in the pinned Logkeeper repository and leave every other path to the same package subject to the ban.
 The layer permissions alone would admit some of them, so each is its own rule in `tools/crate-graph/ideal.py`, and no entry under [Known violations](#known-violations) can exempt one.
 
 | Source | Target | Reason |
@@ -870,14 +874,15 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-ffi` | `rustls` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-ffi` | `parquet` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-ffi` | `logkeeper-net` | The directory ABI needs only the embedded engine and its local journal. |
-| `rtdb-ffi` | `logkeeper-keeper` | The directory ABI needs only the embedded engine and its local journal. |
+| `rtdb-ffi` | `keyhome` | Only Logkeeper’s local journal supplies the directory keeper and its key home. |
+| `rtdb-ffi` | `logkeeper-keeper` | Only Logkeeper’s local journal supplies the directory keeper and its key home. |
 | `rtdb-ffi-sql` | `rtdb-engine-memory` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-ffi-sql` | `rtdb-session` | The directory ABI needs only the embedded engine and its local journal. |
-| `rtdb-ffi-sql` | `keyhome` | The directory ABI needs only the embedded engine and its local journal. |
-| `rtdb-ffi-sql` | `logkeeper-keeper` | The directory ABI needs only the embedded engine and its local journal. |
+| `rtdb-ffi-sql` | `keyhome` | Only Logkeeper’s local journal supplies the directory keeper and its key home. |
+| `rtdb-ffi-sql` | `logkeeper-keeper` | Only Logkeeper’s local journal supplies the directory keeper and its key home. |
 | `rtdb-ffi-sql` | `parquet` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-restore-plan` | `tokio` | Passive decisions and memory reads use the caller’s executor. |
-| `rtdb-typed-memory` | `tokio` | Passive decisions and memory reads use the caller’s executor. |
+| `rtdb-typed-memory` | `tokio` | Frame evidence uses Tokio synchronization alone and memory reads use the caller’s executor. |
 | `rtdb-cell-records` | `rustls` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-sql-indexes` | `rtdb-store` | Section objects are reached only through the captured section ports. |
 | `rtdb-sql-indexes` | `tokio` | Runtime and file access go through ports the host implements. |

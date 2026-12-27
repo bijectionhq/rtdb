@@ -25,6 +25,7 @@ import json
 from pathlib import Path
 import sys
 import tomllib
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from meta_from_manifests import metadata
@@ -52,6 +53,12 @@ EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-engine-memory", "rtdb-local-
 def workspace_packages(meta):
     members = set(meta["workspace_members"])
     return {package["name"]: package for package in meta["packages"] if package["id"] in members}
+
+
+class Closure(NamedTuple):
+    requests: set[tuple[str, str]]
+    reached: set[str]
+    active: set[tuple[str, str]]
 
 
 def closure(packages, root, *, extra_dependencies=()):
@@ -111,7 +118,7 @@ def closure(packages, root, *, extra_dependencies=()):
                 pending.append((name, item))
             elif item in normal:
                 link(name, normal[item])
-    return requests, reached
+    return Closure(requests, reached, active)
 
 
 def problems(meta):
@@ -121,16 +128,16 @@ def problems(meta):
         if root not in packages:
             found.append(f"production root {root} is not a workspace package")
             continue
-        requests, reached = closure(packages, root)
-        for package, feature in sorted(requests):
+        links = closure(packages, root)
+        for package, feature in sorted(links.requests):
             if feature in SIM_FEATURES:
                 found.append(f"{root} reaches simulation or test feature {package}/{feature}")
             elif root in EMBEDDING_FREE and (package, feature) in EMBEDDING_ONLY:
                 found.append(f"{root} reaches memory media feature {package}/{feature}")
-        for package in sorted(reached & TEST_PACKAGES):
+        for package in sorted(links.reached & TEST_PACKAGES):
             found.append(f"{root} links test package {package}")
         if root in EMBEDDING_FREE:
-            for package in sorted(reached & EMBEDDED_ENGINE):
+            for package in sorted(links.reached & EMBEDDED_ENGINE):
                 found.append(f"{root} links the embedded engine package {package}")
     return found
 
