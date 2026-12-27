@@ -1592,10 +1592,6 @@ class ControlPlaneShellTests(ShellCase):
              "rtdb/fork-discard/v2", ("rtdb/fork-reservation/v2",)),
             ("the reservation binds the original fork retry key",
              ".chain_update(self.retry_key)", (".chain_update([0; 32])",)),
-            ("the receipt names the requested child in the reservation pool",
-             "receipt.pool == order.pool", ("true",)),
-            ("the receipt and unborn fence match the ordered digests",
-             "receipt.reservation.as_ref() == expected.reservation", ("true",)),
             ("an unborn retirement names the ordered home child feed and decision",
              "fence.child.db.into_bytes() != child", ("false",)),
         ):
@@ -5862,20 +5858,18 @@ class ControlPlaneShellTests(ShellCase):
             ('MR refuses a member moved across pools',
              'if !log.holds_pool(&head) {',
              ('if false {',)),
-            ('MR verifies the pool scope in the signed statement',
-             'statement.pool == pool',
-             ('true',)),
-            ('MR verifies the canonical request digest',
-             'delegation.request_digest.as_ref() == request_digest.as_slice()',
-             ('true',)),
-            ('MR verifies the canonical request digest',
-             'delegation.member.as_ref() == member.as_slice()',
-             ('true',)),
-            ('MR allows the skew ceiling at expiry',
-             'super::pool_step::live(now, self.not_after, skew_ceil_micros)',
-             ('super::pool_step::live(now, self.not_after, 0)',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_retired_evidence_modules_are_not_installed(self):
+        self.check_forbidden_replacements(
+            "fork-discard-fence", "The adapter exposes no discarded fork reservation evidence",
+            "pub mod certificate;", ("pub mod certificate;\npub mod fork_discard;",),
+        )
+        self.check_forbidden_replacements(
+            "family-member-probe", "The adapter no longer installs member read delegation evidence",
+            "pub mod read_selection;", ("pub mod read_selection;\npub mod member_read;",),
+        )
 
     def test_ordered_page_cursor_and_ties(self):
         for law, original, mutant in (

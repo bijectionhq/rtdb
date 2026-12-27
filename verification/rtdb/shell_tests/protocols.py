@@ -155,32 +155,19 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
-    def test_fork_reservation_route_preserves_its_request(self):
-        query = "The reservation route carries the exact parent cut and child and feed under the parent database"
-        reply = "Fork reservation routing checks database and query identity, fallback generation, and pool name before delivery"
+    def test_fork_birth_identity_and_writer(self):
+        child = "A fork birth opens the given frame and names the requested child"
+        form = "A birth uses the seal and opening of its own variant"
+        proof = "A birth requires an exact whole seal, its certified writer and matching birth form"
         for law, original, mutant in (
-            (query, "child_database_id: order.child_database_id.clone()", "child_database_id: order.feed_key.clone()"),
-            (query, "parent_cut: order.parent_cut.clone()", "parent_cut: None"),
-            (query, "feed_key: order.feed_key.clone()", "feed_key: order.child_database_id.clone()"),
-            (query, "child_database_id: child.clone(),\n                parent_cut: Some(parent.clone())",
-             "child_database_id: feed.clone(),\n                parent_cut: Some(parent.clone())"),
-            (query, "parent_cut: Some(parent.clone())", "parent_cut: None"),
-            (reply, "exact: route.query == asked.fork_reservation", "exact: true"),
-            (reply, "generation: route.route_generation", "generation: 1"),
-            (reply, "route::destination(reply.database_id == asked.database_id, outcome)", "route::destination(true, outcome)"),
-            (reply, "route::named(pool.len(), pool)", "route::named(1, pool)"),
-        ):
-            self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
-
-    def test_fork_replay_child_identity_and_successor(self):
-        law = "Only a replay of the exact child can admit a spent or lost result with its original prefix"
-        for original, mutant in (
-            ("route::replay_child(\n            matches!(self.mode(), ForkMode::ReplayOnly | ForkMode::ResolveForkExpiry)",
-             "route::replay_child(\n            true"),
-            ("GoneCause::Lost => route::Cause::Lost", "GoneCause::Lost => route::Cause::Ended"),
-            ("cut.database_id.as_ref() == echoed, cut.position", "true, cut.position"),
-            ("successor == echoed, target.certificate.is_some(), prefix", "false, false, None"),
-            ("surviving_prefix: target.surviving_prefix", "surviving_prefix: None"),
+            (child, "birth.child().0 != child", "false"),
+            (child, "frame.forked_birth(facts)?", "frame.birth(facts)?"),
+            (form, "(&forked.sealed, &forked.frame, false)", "(&forked.sealed, &forked.frame, true)"),
+            (form, "(&created.sealed, &created.frame, true)", "(&created.sealed, &created.frame, false)"),
+            (proof, "step::seal_is_whole(sealed.kind() == proto::SealKind::Exact, genesis.len(), seal.len())", "true"),
+            (proof, "self.admit_writer(&frame)?;\n        let birth = frame.birth(&AlignedFacts)?;",
+             "let birth = frame.birth(&AlignedFacts)?;"),
+            (proof, "step::birth_form_matches(birth.created().is_some(), created)", "true"),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 

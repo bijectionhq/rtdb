@@ -10,28 +10,27 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/fork_discard.rs"
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "Only a replay of the exact child can admit a spent or lost result with its original prefix": "(?s)fn end_cause\\(.*?match cause \\{\\s*GoneCause::Dropped => route::Cause::Dropped,\\s*GoneCause::Ended => route::Cause::Ended,\\s*GoneCause::Lost => route::Cause::Lost,\\s*GoneCause::Rebound => route::Cause::Rebound,\\s*GoneCause::Unspecified => route::Cause::Unspecified,\\s*\\}.*?pub fn admit_ended_child\\(.*?if !route::replay_child\\(\\s*matches!\\(self\\.mode\\(\\), ForkMode::ReplayOnly \\| ForkMode::ResolveForkExpiry\\),\\s*self\\.child_database_id\\.as_ref\\(\\) == echoed,\\s*echoed\\.len\\(\\), echoed == \\[0; 16\\], end\\.current_scope\\.is_some\\(\\),\\s*\\) \\{\\s*return Err\\(Invalid::Identity\\.anomaly\\(\\)\\);\\s*\\}\\s*let cause = end_cause\\(GoneCause::try_from\\(end\\.cause\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?\\);\\s*let Some\\(target\\) = route::ending\\(cause, end\\.rescope\\)\\.map_err\\(\\|\\(\\)\\| malformed\\(\\)\\)\\? else \\{\\s*return Ok\\(ForkEnd::Spent\\);\\s*\\};\\s*let successor: \\[u8; 16\\] = target\\.database_id\\.as_deref\\(\\)\\.ok_or_else\\(malformed\\)\\?\\s*\\.try_into\\(\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s*let prefix = target\\.surviving_prefix\\.as_ref\\(\\)\\.map\\(\\|cut\\| \\(\\s*cut\\.database_id\\.as_ref\\(\\) == echoed, cut\\.position, cut\\.time_micros\\.is_some\\(\\),\\s*\\)\\);\\s*if !route::successor\\(successor == \\[0; 16\\], successor == echoed, target\\.certificate\\.is_some\\(\\), prefix\\) \\{\\s*return Err\\(Invalid::Identity\\.anomaly\\(\\)\\);\\s*\\}\\s*Ok\\(ForkEnd::Lost \\{ successor, surviving_prefix: target\\.surviving_prefix \\}\\)"
+        "A fork birth opens the given frame and names the requested child": "let sealed = required\\(&evidence\\.sealed\\)\\?;\\s+let opened = required\\(&evidence\\.frame\\)\\?;\\s+let frame = decode_birth_frame\\(sealed, opened\\)\\?;\\s+let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;\\s+let birth = frame\\.forked_birth\\(facts\\)\\?;\\s+if birth\\.child\\(\\)\\.0 != child \\{ return Err\\(Invalid::Identity\\.anomaly\\(\\)\\); \\}\\s+Ok\\(birth\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/fork_discard.rs"
+        "rust/crates/adapter-api/src/evidence/reply.rs"
       ],
       "require": {
-        "The reservation route carries the exact parent cut and child and feed under the parent database": "(?s)impl From<&ForkRequest> for ForkReservationQuery \\{\\s*fn from\\(order: &ForkRequest\\) -> Self \\{\\s*Self \\{\\s*child_database_id: order\\.child_database_id\\.clone\\(\\),\\s*parent_cut: order\\.parent_cut\\.clone\\(\\),\\s*feed_key: order\\.feed_key\\.clone\\(\\),\\s*\\}\\s*\\}\\s*\\}\\s*impl ForkReservationQuery \\{.*?let \\(parent, child, feed\\) = route::query\\(self\\.parent_cut\\.as_ref\\(\\), &self\\.child_database_id, &self\\.feed_key\\)\\s*\\.ok_or_else\\(\\|\\| Invalid::Malformed\\.anomaly\\(\\)\\)\\?;\\s*Ok\\(RouteRequest \\{\\s*database_id: parent\\.database_id\\.clone\\(\\),\\s*fork_reservation: Some\\(ForkReservationQuery \\{\\s*child_database_id: child\\.clone\\(\\),\\s*parent_cut: Some\\(parent\\.clone\\(\\)\\),\\s*feed_key: feed\\.clone\\(\\),",
-        "Fork reservation routing checks database and query identity, fallback generation, and pool name before delivery": "let asked = self\\.reservation_route\\(\\)\\?;\\s*let outcome = match reply\\.outcome \\{\\s*Some\\(Outcome::ForkReservation\\(route\\)\\) => route::Reply::Reservation \\{\\s*exact: route\\.query == asked\\.fork_reservation, pool: route\\.pool,\\s*\\},\\s*Some\\(Outcome::Route\\(route\\)\\) => route::Reply::Parent \\{ generation: route\\.route_generation, pool: route\\.pool \\},\\s*Some\\(Outcome::Refusal\\(refusal\\)\\) => route::Reply::Refused\\(refusal\\),\\s*None => route::Reply::Missing,\\s*\\};\\s*match route::destination\\(reply\\.database_id == asked\\.database_id, outcome\\) \\{\\s*None => Err\\(Invalid::Identity\\.anomaly\\(\\)\\),\\s*Some\\(Err\\(refusal\\)\\) => Ok\\(Err\\(refusal\\)\\),\\s*Some\\(Ok\\(pool\\)\\) => route::named\\(pool\\.len\\(\\), pool\\)\\.map\\(Ok\\)\\.ok_or_else\\(\\|\\| Invalid::Malformed\\.anomaly\\(\\)\\),"
+        "A birth uses the seal and opening of its own variant": "let \\(sealed, frame, created\\) = match required\\(&evidence\\.birth\\)\\? \\{\\s+Wire::Created\\(created\\) => \\(&created\\.sealed, &created\\.frame, true\\),\\s+Wire::Forked\\(forked\\) => \\(&forked\\.sealed, &forked\\.frame, false\\),\\s+\\};\\s+let \\(sealed, frame\\) = \\(required\\(sealed\\)\\?, required\\(frame\\)\\?\\);",
+        "A birth requires an exact whole seal, its certified writer and matching birth form": "if !step::seal_is_whole\\(sealed\\.kind\\(\\) == proto::SealKind::Exact, genesis\\.len\\(\\), seal\\.len\\(\\)\\) \\{\\s+return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s+\\}\\s+let frame = SealedFrame::decode_birth\\(\\s+id, genesis, seal, &frame\\.header, &frame\\.record_leaf, frame\\.batch_index, &frame\\.siblings,\\s+\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s+self\\.admit_writer\\(&frame\\)\\?;\\s+let birth = frame\\.birth\\(&AlignedFacts\\)\\?;\\s+if !step::birth_form_matches\\(birth\\.created\\(\\)\\.is_some\\(\\), created\\) \\{ return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\); \\}\\s+Ok\\(\\(frame, birth\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/fork_discard.rs"
+        "rust/crates/adapter-api/src/evidence/mod.rs"
       ],
-      "require": {
-        "the receipt names the requested child in the reservation pool": "if !route::receipt_matches\\(\\s*\\(order\\.cell\\.is_empty\\(\\), order\\.pool\\.is_empty\\(\\)\\),\\s*\\(receipt\\.cell == order\\.cell, receipt\\.pool == order\\.pool\\),\\s*\\(receipt\\.database_id\\.as_ref\\(\\) == order\\.child, receipt\\.feed_key\\.as_ref\\(\\) == order\\.feed_key\\),",
-        "the receipt and unborn fence match the ordered digests": "let expected = order\\.digests\\(\\);[\\s\\S]*?\\(receipt\\.reservation\\.as_ref\\(\\) == expected\\.reservation, receipt\\.decision\\.as_ref\\(\\) == expected\\.decision\\),\\s*\\) \\{\\s*return Err\\(Invalid::Identity\\.anomaly\\(\\)\\);[\\s\\S]*?verify_unborn\\(bytes, order\\.cell, order\\.pool, order\\.child, key, expected\\.reservation, expected\\.decision\\)"
+      "forbid": {
+        "The adapter exposes no discarded fork reservation evidence": "\\bmod\\s+fork_discard\\b|\\b(?:ForkDiscardReceipt|ForkReservation)\\b"
       }
     },
     {

@@ -37,12 +37,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/member_read.rs"
+        "rust/crates/adapter-api/src/evidence/mod.rs"
       ],
-      "require": {
-        "MR verifies the pool scope in the signed statement": "if !super::pool_step::in_scope\\(statement\\.cell == cell, statement\\.pool == pool, statement\\.activation, slot\\.version\\(\\)\\)",
-        "MR verifies the canonical request digest": "\\|\\| !super::pool_step::delegated\\(\\s*statement\\.digest == digest\\(delegation\\),\\s*delegation\\.member\\.as_ref\\(\\) == member\\.as_slice\\(\\),\\s*delegation\\.request_digest\\.as_ref\\(\\) == request_digest\\.as_slice\\(\\),\\s*\\)\\s*\\{\\s*return Err\\(invalid\\(\\)\\);",
-        "MR allows the skew ceiling at expiry": "if !super::pool_step::live\\(now, self\\.not_after, skew_ceil_micros\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
+      "forbid": {
+        "The adapter no longer installs member read delegation evidence": "\\bmod\\s+member_read\\b|\\bMemberReadDelegation\\b"
       }
     },
     {
