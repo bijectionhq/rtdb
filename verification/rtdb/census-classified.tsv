@@ -21184,6 +21184,7 @@ rust/crates/ipc/src/decimal.rs	apply	shell	passes each little-endian parameter t
 rust/crates/ipc/src/decimal.rs	bit_width	shell	passes Arrow width and byte order to read_width and translates the typed refusal
 rust/crates/ipc/src/decimal.rs	decode	shell	feeds validated decimal fields to native, applies replacements, rebases with write_root and restores parameters in traversal order
 rust/crates/ipc/src/decimal.rs	descend	shell	Walks Arrow children at the depth allowed by child_depth and propagates visitor failures.
+rust/crates/ipc/src/decimal.rs	has_reserved_key	shell	iterates Arrow key-value entries and delegates each present key to reserved_key through reserved
 rust/crates/ipc/src/decimal.rs	invalid	shell	formats the decimal metadata anomaly
 rust/crates/ipc/src/decimal.rs	invalid_schema	shell	converts an Arrow schema error into the invalid Arrow anomaly
 rust/crates/ipc/src/decimal.rs	new	shell	collects decimal_field_parameters in Arrow traversal order before removing both reserved annotations from the wire fields
@@ -21309,8 +21310,11 @@ rust/crates/ipc/src/lib.rs	invalid	shell	Attaches the Arrow error code to suppli
 rust/crates/ipc/src/lib.rs	read_error	shell	Passes the I/O error and the Arrow diagnostic constructor to errors::unread.
 rust/crates/ipc/src/lib.rs	within	shell	Borrows the requested slice with get and maps an absent range to the Arrow error.
 rust/crates/ipc/src/lib.rs	zeros	shell	Supplies the static zero buffer and requested alignment gap to padding.
-rust/crates/ipc/src/nulls.rs	field	shell	Traverses Arrow children using next_depth and in_inventory, delegates buffer counts to ColumnShape and records patch_offset for unknown counts.
-rust/crates/ipc/src/nulls.rs	normalize	shell	Walks the fields selected by the Arrow header, folds observe and writes each patch through patch_end only after exhausted.
+rust/crates/ipc/src/nulls.rs	advance_buffers	shell	reads the variadic count for views under in_inventory and advances by ColumnShape::buffers through checked_allocation_add
+rust/crates/ipc/src/nulls.rs	children	shell	visits the physical Arrow children in wire order at the depth supplied by next_depth
+rust/crates/ipc/src/nulls.rs	collect_patches	shell	walks the dictionary value or record fields and releases the collected patches only after exhausted validates all three inventories
+rust/crates/ipc/src/nulls.rs	field	shell	reads a node under next_depth and in_inventory, uses needs_patch and nulls_without_bitmap to select count reads and records patch_offset before advancing
+rust/crates/ipc/src/nulls.rs	normalize	shell	opens the Arrow batch, folds observe over all counts and applies the collected patches through patch_end
 rust/crates/ipc/src/nulls.rs	validity_count	shell	Borrows or decompresses decoded_buffer_span under probe_limit and decoded_exact, then delegates bitmap counting to null_rows.
 rust/crates/ipc/src/read.rs	adapt_stream_batch	shell	read_step decides
 rust/crates/ipc/src/read.rs	align_ipc_block	shell	read_step decides

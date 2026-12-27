@@ -63,12 +63,16 @@ fn bit_width(schema: rtdb_arrow_ipc::Schema<'_>, decimal: rtdb_arrow_ipc::Decima
         }))
 }
 
+fn has_reserved_key<'a>(mut entries: impl Iterator<Item = rtdb_arrow_ipc::KeyValue<'a>>) -> bool {
+    entries.any(|entry| entry.key().is_some_and(reserved))
+}
+
 pub fn validate(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<()> {
-    if schema.custom_metadata().is_some_and(|entries| entries.iter().any(|entry| entry.key().is_some_and(reserved))) {
+    if schema.custom_metadata().is_some_and(|entries| has_reserved_key(entries.iter())) {
         return Err(invalid("External schema contains reserved decimal metadata"));
     }
     visit(schema, |field| {
-        if field.custom_metadata().is_some_and(|entries| entries.iter().any(|entry| entry.key().is_some_and(reserved))) {
+        if field.custom_metadata().is_some_and(|entries| has_reserved_key(entries.iter())) {
             return Err(invalid("External field contains reserved decimal metadata"));
         }
         if field.type_type() == rtdb_arrow_ipc::Type::Decimal {

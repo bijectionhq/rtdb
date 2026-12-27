@@ -51,6 +51,7 @@
     "proof::validity::exhausted": "rust/crates/ipc/src/validity.rs",
     "proof::validity::in_inventory": "rust/crates/ipc/src/validity.rs",
     "proof::validity::patch_end": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::needs_patch": "rust/crates/ipc/src/validity.rs",
     "proof::validity::null_rows": "rust/crates/ipc/src/validity.rs",
     "proof::validity::observe": "rust/crates/ipc/src/validity.rs",
     "proof::validity::omitted": "rust/crates/ipc/src/validity.rs",
@@ -65,6 +66,11 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "known_zero_null_count_patched": {
+      "defect": "A known zero null count is overwritten from the bitmap.",
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "{ count == -1 }", "replace": "{ count <= 0 }"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "needs_patch", "category": "postcondition not satisfied"}]
+    },
     "invalid_count_hidden_by_unknown": {
       "defect": "The first unknown count makes a later malformed node acceptable.",
       "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "if count < -1 { None }", "replace": "if !unknown && count < -1 { None }"}],

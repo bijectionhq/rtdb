@@ -61724,6 +61724,7 @@
         "rtdb_ipc::validity::decoded_exact": "rust/crates/ipc/src/validity.rs",
         "rtdb_ipc::validity::exhausted": "rust/crates/ipc/src/validity.rs",
         "rtdb_ipc::validity::in_inventory": "rust/crates/ipc/src/validity.rs",
+        "rtdb_ipc::validity::needs_patch": "rust/crates/ipc/src/validity.rs",
         "rtdb_ipc::validity::null_rows": "rust/crates/ipc/src/validity.rs",
         "rtdb_ipc::validity::observe": "rust/crates/ipc/src/validity.rs",
         "rtdb_ipc::validity::omitted": "rust/crates/ipc/src/validity.rs",
@@ -62031,11 +62032,18 @@
           "replace": "expected.checked_add(0)",
           "defect": "Bounds the reader before the first excess byte."
         },
+        "validity_patch_malformed_count": {
+          "function": "rtdb_ipc::validity::needs_patch",
+          "file": "rust/crates/ipc/src/validity.rs",
+          "find": "{ count == -1 }",
+          "replace": "{ count < 0 }",
+          "defect": "Malformed negative counts are mistaken for the unknown count sentinel."
+        },
         "validity_unknown_lost": {
           "function": "rtdb_ipc::validity::observe",
           "file": "rust/crates/ipc/src/validity.rs",
-          "find": "Some(unknown || count == -1)",
-          "replace": "Some(count == -1)",
+          "find": "Some(unknown || needs_patch(count))",
+          "replace": "Some(needs_patch(count))",
           "defect": "A later known null count hides an earlier unknown."
         },
         "validity_unused_buffers": {

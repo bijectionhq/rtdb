@@ -91,6 +91,9 @@ proof fn one_byte_more(bitmap: Seq<u8>, byte: int, count: int)
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count == -1))]
+pub(crate) fn needs_patch(count: i64) -> bool { count == -1 }
+
 /// A malformed count takes priority over an earlier request to fill an unknown count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> count < -1,
@@ -98,7 +101,7 @@ proof fn one_byte_more(bitmap: Seq<u8>, byte: int, count: int)
     out == Some(false) <==> count >= 0 && !unknown,
 ))]
 pub fn observe(unknown: bool, count: i64) -> Option<bool> {
-    if count < -1 { None } else { Some(unknown || count == -1) }
+    if count < -1 { None } else { Some(unknown || needs_patch(count)) }
 }
 
 /// The null count is the second eight-byte field of an Arrow field node.
@@ -202,6 +205,14 @@ pub fn null_rows(bitmap: &[u8], rows: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_unknown_sentinel_requests_a_patch() {
+        assert!(needs_patch(-1));
+        for count in [i64::MIN, -2, 0, 1, i64::MAX] {
+            assert!(!needs_patch(count));
+        }
+    }
 
     #[test]
     fn a_late_invalid_count_overrides_an_unknown_count() {
