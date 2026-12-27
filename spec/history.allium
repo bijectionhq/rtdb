@@ -1974,3 +1974,6 @@ invariant AlignedBirth {
 
 -- Hosted writer segments refuse the reserved embedded cell before deriving any receipt, version floor or historical cut.
 -- A hosted frame opening also refuses an embedded decision header even at a matching log position.
+-- A selected change projects both ends under one scope.
+-- A newly visible row is an insert, a lost row is a removal and a hidden pair has no effect.
+-- A recovered scoped history cannot exceed its stated retention count or wrap its release sequence.

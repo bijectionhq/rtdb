@@ -2,9 +2,12 @@
 //! which committed effects may enter the scope. Hidden turns have no coordinate.
 //! A reset destroys the entire old suffix, including payloads before an erase.
 
+use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Cursor<S, C> {
     pub scope: S,
     pub sequence: u64,
@@ -12,6 +15,8 @@ pub struct Cursor<S, C> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Loss {
     Collected,
     Retired,
@@ -55,6 +60,8 @@ impl<S: Eq, C: Eq> Cursor<S, C> {
 /// source transaction. A retraction of a previously visible unit goes through
 /// `reset`, so a lagging reader can never receive pre-retirement payloads.
 #[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Step<C, T> {
     pub cut: C,
     pub effect: Arc<T>,
@@ -66,7 +73,7 @@ pub enum Resume<'a, C, T> {
     Delta(Vec<&'a Step<C, T>>),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
 pub struct History<S, C, T> {
     baseline: Cursor<S, C>,
     loss: Loss,
@@ -74,10 +81,52 @@ pub struct History<S, C, T> {
     tail: VecDeque<Step<C, T>>,
 }
 
+/// Deserialize only identity-preserving history images. Authentication and the
+/// application-specific cut ordering are checked by the owner on recovery.
+impl<'de, S: Deserialize<'de>, C: Deserialize<'de>, T: Deserialize<'de>> Deserialize<'de> for History<S, C, T> {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Image<S, C, T> {
+            baseline: Cursor<S, C>,
+            loss: Loss,
+            limit: NonZeroUsize,
+            tail: VecDeque<Step<C, T>>,
+        }
+        let Image { baseline, loss, limit, tail } = Image::<S, C, T>::deserialize(input)?;
+        if tail.len() > limit.get() || baseline.sequence.checked_add(tail.len() as u64).is_none() {
+            return Err(serde::de::Error::custom("invalid retained release span"));
+        }
+        Ok(Self { baseline, loss, limit, tail })
+    }
+}
+
+/// A selected transition never contains an invisible predecessor or successor.
+/// The owner supplies a visibility decision against the same source scope.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Edit<'a, T> {
+    Put { before: Option<&'a T>, after: &'a T },
+    Remove { before: &'a T },
+}
+
+pub fn project<'a, T>(
+    before: Option<&'a T>, after: Option<&'a T>, mut visible: impl FnMut(&T) -> bool,
+) -> Option<Edit<'a, T>> {
+    let prior = before.filter(|row| visible(row));
+    match after.filter(|row| visible(row)) {
+        Some(after) => Some(Edit::Put { before: prior, after }),
+        None => prior.map(|before| Edit::Remove { before }),
+    }
+}
+
 impl<S: Eq + Clone, C: Eq + Clone, T> History<S, C, T> {
     pub fn new(baseline: Cursor<S, C>, limit: NonZeroUsize) -> Self {
         Self { baseline, loss: Loss::Checkpoint, limit, tail: VecDeque::new() }
     }
+
+    pub fn retained(&self) -> impl ExactSizeIterator<Item = &Step<C, T>> { self.tail.iter() }
+
+    pub fn baseline(&self) -> &Cursor<S, C> { &self.baseline }
 
     pub fn head(&self) -> Cursor<S, C> {
         Cursor {
@@ -128,6 +177,36 @@ impl<S: Eq + Clone, C: Eq + Clone, T> History<S, C, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_matches_fresh_selection_for_every_visibility_transition() {
+        for before in [None, Some(&0), Some(&1), Some(&2)] {
+            for after in [None, Some(&0), Some(&1), Some(&2)] {
+                let visible = |v: &i32| *v != 0;
+                let prior = before.filter(|v| visible(v));
+                let applied = match project(before, after, visible) {
+                    None => { assert_eq!(prior, None); prior }
+                    Some(Edit::Remove { before }) => { assert_eq!(Some(before), prior); None }
+                    Some(Edit::Put { before, after }) => { assert_eq!(before, prior); Some(after) }
+                };
+                assert_eq!(applied, after.filter(|v| visible(v)));
+            }
+        }
+    }
+
+    #[test]
+    fn reopening_preserves_the_suffix_and_refuses_an_impossible_span() {
+        type Stream = History<String, u64, u64>;
+        let origin = Cursor { scope: "a".to_owned(), sequence: 0, cut: 1 };
+        let mut history = Stream::new(origin.clone(), NonZeroUsize::MIN);
+        history.append(2, Arc::new(4)).unwrap();
+        let mut image = serde_json::to_value(&history).unwrap();
+        let reopened: Stream = serde_json::from_value(image.clone()).unwrap();
+        assert_eq!(reopened.head(), history.head());
+        assert!(matches!(reopened.resume(&origin), Ok(Resume::Delta(steps)) if steps.len() == 1));
+        image["baseline"]["sequence"] = serde_json::json!(u64::MAX);
+        assert!(serde_json::from_value::<Stream>(image).is_err());
+    }
 
     #[test]
     fn population_may_jump_only_from_its_declared_head() {
