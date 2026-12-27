@@ -26,6 +26,7 @@
     "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_row": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::singleton": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",

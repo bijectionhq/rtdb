@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::output_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::null_extend": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",

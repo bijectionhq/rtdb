@@ -18,9 +18,15 @@
     "--verify-module",
     "key_word",
     "--verify-module",
-    "gather"
+    "gather",
+    "--verify-module",
+    "equality_step",
+    "--verify-module",
+    "word_step"
   ],
   "required_functions": {
+    "proof::word_step::hash_input_step": "rust/crates/query-operators/src/keys/equality/word_step.rs",
+    "proof::equality_step::truth_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::list_node::ListNode::span_len": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::list_node::ListNode::child_at": "rust/crates/query-operators/src/keys/batch/list_node.rs",
@@ -44,6 +50,19 @@
     "proof::gather::a_sum_forgets_the_order": "rust/crates/value/src/gather.rs"
   },
   "controls": {
+    "interval_hash_swaps_months_and_days": {
+      "defect": "The hash reads the signed day count before the month count.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/keys/equality/word_step.rs",
+        "find": "HashInput::Three(first as i64, second as i64, third)",
+        "replace": "HashInput::Three(second as i64, first as i64, third)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/keys/equality/word_step.rs",
+        "function": "hash_input_step",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "decoded_child_defect": {
       "defect": "Read the first child again for each position of a decoded key.",
       "mutate": [

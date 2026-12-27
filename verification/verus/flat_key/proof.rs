@@ -94,7 +94,12 @@ pub mod key_word;
 #[path = "../../../rust/crates/value/src/gather.rs"]
 pub mod gather;
 pub mod instant_text { pub use crate::instant::Instant; }
-pub mod order { pub use crate::key::OrderKey; }
+pub mod order { pub use crate::{key::OrderKey, key_word::Word, local_time::TimePlace}; }
+
+#[path = "../../../rust/crates/query-operators/src/keys/equality/equality_step.rs"]
+mod equality_step;
+#[path = "../../../rust/crates/query-operators/src/keys/equality/word_step.rs"]
+mod word_step;
 
 #[path = "../../../rust/crates/query-operators/src/scalar_key/flat_key.rs"]
 mod flat_key;
