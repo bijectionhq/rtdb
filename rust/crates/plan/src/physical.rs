@@ -29,7 +29,9 @@ impl EmissionMode {
 }
 
 /// Planned physical key layout for window input-order reuse.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WindowKeyLayout {
     Null,
     I8,
@@ -45,20 +47,12 @@ pub enum WindowKeyLayout {
 
 impl WindowKeyLayout {
     pub fn bind(logical: &LogicalType) -> Option<Self> {
-        Some(match logical {
-            LogicalType::Maybe(value) => return Self::bind(value),
-            LogicalType::Null => Self::Null,
-            LogicalType::Scalar(ScalarType::I8) => Self::I8,
-            LogicalType::Scalar(ScalarType::I16) => Self::I16,
-            LogicalType::Scalar(ScalarType::I32) => Self::I32,
-            LogicalType::Scalar(ScalarType::I64) => Self::I64,
-            LogicalType::Scalar(ScalarType::F32) => Self::F32,
-            LogicalType::Scalar(ScalarType::F64) => Self::F64,
-            LogicalType::Scalar(ScalarType::Bool) => Self::Bool,
-            LogicalType::Scalar(ScalarType::Utf8) => Self::Utf8,
-            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => Self::Timestamp(*unit, timezone.is_some()),
-            _ => return None,
-        })
+        match logical {
+            LogicalType::Maybe(value) => Self::bind(value),
+            LogicalType::Null => Some(Self::Null),
+            LogicalType::Scalar(scalar) => projection_step::layout_step(scalar),
+            _ => None,
+        }
     }
 }
 
@@ -84,45 +78,57 @@ impl WindowInputOrder {
 
         let mut source = input;
         loop {
-            let operator = match source.operator() {
-                PhysicalOperator::Project { expressions } | PhysicalOperator::Rename { expressions, .. } => OrderSource::Project(expressions),
-                PhysicalOperator::Extend { expressions } => OrderSource::Extend(expressions),
-                PhysicalOperator::Sort { order_by } => OrderSource::Sort { keys: order_by, offset: false, fetch: false },
-                PhysicalOperator::SortLimit { order_by, offset, fetch } => OrderSource::Sort {
-                    keys: order_by, offset: offset.is_some(), fetch: fetch.is_some(),
-                },
-                _ => OrderSource::Other,
-            };
-            let (projections, extends) = match physical_step::order_step(operator)? {
+            let (projections, extends) = match physical_step::order_step(order_source(source.operator()))? {
                 OrderStep::Trace { projections, extends } => (projections, extends),
                 OrderStep::Check(provided) => {
-                    let sorted: Vec<Key> = provided.iter()
-                        .map(|key| Key { column: key.expr.direct_column_id().map(|id| id.0), descending: key.descending, nulls_first: key.nulls_first })
-                        .collect();
-                    let mut asked = Vec::with_capacity(width);
-                    for (at, id) in columns.iter().enumerate() {
-                        let (descending, nulls_first) = match physical_step::order_slot(at, partition_by.len()) {
-                            None => (false, false),
-                            Some(slot) => {
-                                let key = order_by.get(slot)?;
-                                (key.descending, key.nulls_first)
-                            }
-                        };
-                        asked.push(Key { column: Some(id.0), descending, nulls_first });
-                    }
-                    return sorted_by(&sorted, &asked, partition_by.len()).then_some(Self { keys });
+                    return window_order_matches(provided, &columns, partition_by.len(), order_by)?.then_some(Self { keys });
                 }
             };
             let child = source.children().first()?;
-            for id in &mut columns {
-                let carried = extends && child.schema().get(*id).is_some();
-                if physical_step::resolve_projection(extends, carried) {
-                    *id = projection_source(projections, *id)?;
-                }
-            }
+            trace_keys(&mut columns, projections, extends, child.schema())?;
             source = child;
         }
     }
+}
+
+fn order_source(operator: PhysicalOperator<'_>) -> OrderSource<&Vec<NamedExpr>, &Vec<SortExpr>> {
+    match operator {
+        PhysicalOperator::Project { expressions } | PhysicalOperator::Rename { expressions, .. } => OrderSource::Project(expressions),
+        PhysicalOperator::Extend { expressions } => OrderSource::Extend(expressions),
+        PhysicalOperator::Sort { order_by } => OrderSource::Sort { keys: order_by, offset: false, fetch: false },
+        PhysicalOperator::SortLimit { order_by, offset, fetch } => OrderSource::Sort {
+            keys: order_by, offset: offset.is_some(), fetch: fetch.is_some(),
+        },
+        _ => OrderSource::Other,
+    }
+}
+
+fn window_order_matches(provided: &[SortExpr], columns: &[ColumnId], partition: usize, order_by: &[SortExpr]) -> Option<bool> {
+    let sorted: Vec<Key> = provided.iter()
+        .map(|key| Key { column: key.expr.direct_column_id().map(|id| id.0), descending: key.descending, nulls_first: key.nulls_first })
+        .collect();
+    let mut asked = Vec::with_capacity(columns.len());
+    for (at, id) in columns.iter().enumerate() {
+        let (descending, nulls_first) = match physical_step::order_slot(at, partition) {
+            None => (false, false),
+            Some(slot) => {
+                let key = order_by.get(slot)?;
+                (key.descending, key.nulls_first)
+            }
+        };
+        asked.push(Key { column: Some(id.0), descending, nulls_first });
+    }
+    Some(sorted_by(&sorted, &asked, partition))
+}
+
+fn trace_keys(columns: &mut [ColumnId], projections: &[NamedExpr], extends: bool, input: &Schema) -> Option<()> {
+    for id in columns {
+        let carried = extends && input.get(*id).is_some();
+        if physical_step::resolve_projection(extends, carried) {
+            *id = projection_source(projections, *id)?;
+        }
+    }
+    Some(())
 }
 
 impl WindowNumericOrderColumn {
@@ -174,34 +180,45 @@ fn projection_source(projections: &[NamedExpr], id: ColumnId) -> Option<ColumnId
 /// nothing here computes a value: columns are copied, a stored scan has no predicate and literal bounds, and rows are literals.
 fn replayable(mut input: &PhysicalNode) -> bool {
     loop {
-        let source = match input.operator() {
-            PhysicalOperator::Rename { expressions, .. }
-            | PhysicalOperator::Project { expressions }
-            | PhysicalOperator::Extend { expressions } => ReplaySource::Projection {
-                positional: expressions.iter().all(NamedExpr::is_positional),
-                child: input.children().first().map(Arc::as_ref),
-            },
-            PhysicalOperator::Scan { scan, source, .. }
-                if physical_step::scan_candidate(source.is_stored(), scan.access.is_plain(), scan.predicates.len()) => {
-                let literal = |time: &crate::TemporalFilter| time.expressions().into_iter()
-                    .all(|expr| matches!(expr, Expr::Literal(_)));
-                ReplaySource::CandidateScan {
-                    valid_literal: literal(&scan.valid_time), system_literal: literal(&scan.system_time),
-                }
-            }
-            PhysicalOperator::Values { rows } => ReplaySource::Rows {
-                literal: rows.iter().flatten().all(|expr| matches!(expr, Expr::Literal(_))),
-            },
-            PhysicalOperator::LiteralPages { pages } => ReplaySource::Rows {
-                literal: pages.iter().flatten().flatten().all(|expr| matches!(expr, Expr::Literal(_))),
-            },
-            PhysicalOperator::ArrowLiteralPages { .. } => ReplaySource::ArrowPages,
-            _ => ReplaySource::Other,
-        };
-        match physical_step::reread(source) {
+        match physical_step::reread(replay_source(input)) {
             Replay::Inspect(child) => input = child,
             Replay::Answer(answer) => return answer,
         }
+    }
+}
+
+fn replay_source(input: &PhysicalNode) -> ReplaySource<&PhysicalNode> {
+    match input.operator() {
+        PhysicalOperator::Rename { expressions, .. }
+        | PhysicalOperator::Project { expressions }
+        | PhysicalOperator::Extend { expressions } => ReplaySource::Projection {
+            positional: expressions.iter().all(NamedExpr::is_positional),
+            child: input.children().first().map(Arc::as_ref),
+        },
+        PhysicalOperator::Scan { scan, source, .. } => scan_replay_source(scan, source),
+        PhysicalOperator::Values { rows } => ReplaySource::Rows {
+            literal: literal_rows(rows.iter()),
+        },
+        PhysicalOperator::LiteralPages { pages } => ReplaySource::Rows {
+            literal: literal_rows(pages.iter().flatten()),
+        },
+        PhysicalOperator::ArrowLiteralPages { .. } => ReplaySource::ArrowPages,
+        _ => ReplaySource::Other,
+    }
+}
+
+fn literal_rows<'a>(rows: impl Iterator<Item = &'a Vec<Expr>>) -> bool {
+    rows.flatten().all(|expr| matches!(expr, Expr::Literal(_)))
+}
+
+fn scan_replay_source(scan: &Scan, source: TableSource) -> ReplaySource<&PhysicalNode> {
+    if !physical_step::scan_candidate(source.is_stored(), scan.access.is_plain(), scan.predicates.len()) {
+        return ReplaySource::Other;
+    }
+    let literal = |time: &crate::TemporalFilter| time.expressions().into_iter()
+        .all(|expr| matches!(expr, Expr::Literal(_)));
+    ReplaySource::CandidateScan {
+        valid_literal: literal(&scan.valid_time), system_literal: literal(&scan.system_time),
     }
 }
 
@@ -265,6 +282,183 @@ pub type PhysicalOperator<'a> = physical_step::Operator<
     ColumnId, crate::PatchEndpoint, &'a rtdb_lang::EffectDispatch, &'a Vec<Expr>,
 >;
 
+/// The operator borrows its logical arguments and takes strategy data only from the matching physical shape.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod projection_step {
+    use super::{ScalarType, WindowKeyLayout as Layout};
+    use crate::physical_step::Operator;
+    use crate::relation::relation_node::{MaterializedBinding, RelationNode as Node};
+    use std::sync::Arc;
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match *scalar {
+            ScalarType::I8 => Some(Layout::I8),
+            ScalarType::I16 => Some(Layout::I16),
+            ScalarType::I32 => Some(Layout::I32),
+            ScalarType::I64 => Some(Layout::I64),
+            ScalarType::F32 => Some(Layout::F32),
+            ScalarType::F64 => Some(Layout::F64),
+            ScalarType::Bool => Some(Layout::Bool),
+            ScalarType::Utf8 => Some(Layout::Utf8),
+            ScalarType::Timestamp { unit, timezone } => Some(Layout::Timestamp(unit, timezone is Some)),
+            _ => None,
+        },
+    ))]
+    pub(super) fn layout_step(scalar: &ScalarType) -> Option<Layout> {
+        Some(match scalar {
+            ScalarType::I8 => Layout::I8,
+            ScalarType::I16 => Layout::I16,
+            ScalarType::I32 => Layout::I32,
+            ScalarType::I64 => Layout::I64,
+            ScalarType::F32 => Layout::F32,
+            ScalarType::F64 => Layout::F64,
+            ScalarType::Bool => Layout::Bool,
+            ScalarType::Utf8 => Layout::Utf8,
+            ScalarType::Timestamp { unit, timezone } => Layout::Timestamp(*unit, timezone.is_some()),
+            _ => return None,
+        })
+    }
+
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+    pub(super) enum Planned<T, H, F, W, J> {
+        Plain,
+        Scan(T, H),
+        Filter(F),
+        Window(W),
+        Join(J),
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match (node, planned) {
+            (Node::Scan(scan), Planned::Scan(source, path)) =>
+                out == Some(Operator::Scan { scan, source, path }),
+            (Node::Values { rows }, Planned::Plain) =>
+                out == Some(Operator::Values { rows }),
+            (Node::LiteralPages { pages }, Planned::Plain) =>
+                out == Some(Operator::LiteralPages { pages }),
+            (Node::ArrowLiteralPages { pages }, Planned::Plain) =>
+                out == Some(Operator::ArrowLiteralPages { pages }),
+            (Node::List { expr, element, page_rows }, Planned::Plain) =>
+                out == Some(Operator::List { expr, element, page_rows: *page_rows }),
+            (Node::ColumnTable { expr, element }, Planned::Plain) =>
+                out == Some(Operator::ColumnTable { expr, element }),
+            (Node::Ordinality { field, scope, .. }, Planned::Plain) =>
+                out == Some(Operator::Ordinality { field, scope: *scope }),
+            (Node::Project { expressions, .. }, Planned::Plain) =>
+                out == Some(Operator::Project { expressions }),
+            (Node::Extend { expressions, .. }, Planned::Plain) =>
+                out == Some(Operator::Extend { expressions }),
+            (Node::Rename { prefix, expressions, .. }, Planned::Plain) =>
+                out matches Some(Operator::Rename { prefix: text, expressions: fields })
+                    && text@ == prefix@ && fields == expressions,
+            (Node::Let { binding, .. }, Planned::Plain) =>
+                out == Some(Operator::Let { binding }),
+            (Node::Reference { binding }, Planned::Plain) =>
+                out == Some(Operator::Reference { binding }),
+            (Node::Filter { predicate, .. }, Planned::Filter(row_number_limit)) =>
+                out == Some(Operator::Filter { predicate, row_number_limit }),
+            (Node::Join { kind, condition, .. }, Planned::Join(evidence)) =>
+                out == Some(Operator::Join { kind: *kind, condition, evidence }),
+            (Node::Apply { arguments, kind, output, .. }, Planned::Plain) =>
+                out == Some(Operator::Apply { arguments, kind: *kind, output }),
+            (Node::Mark { arguments, condition, comparison, output, .. }, Planned::Plain) =>
+                out == Some(Operator::Mark { arguments, condition, comparison, output }),
+            (Node::Aggregate { groups, aggregates, .. }, Planned::Plain) =>
+                out == Some(Operator::Aggregate { groups, aggregates }),
+            (Node::Window { partition_by, order_by, expressions, .. }, Planned::Window(input_order)) =>
+                out == Some(Operator::Window { partition_by, order_by, expressions, input_order }),
+            (Node::Sort { order_by, .. }, Planned::Plain) =>
+                out == Some(Operator::Sort { order_by }),
+            (Node::SortLimit { order_by, offset, fetch, .. }, Planned::Plain) =>
+                out == Some(Operator::SortLimit { order_by, offset, fetch }),
+            (Node::Limit { offset, fetch, .. }, Planned::Plain) =>
+                out == Some(Operator::Limit { offset, fetch }),
+            (Node::Distinct { .. }, Planned::Plain) =>
+                out == Some(Operator::Distinct),
+            (Node::Set { operator, all, .. }, Planned::Plain) =>
+                out == Some(Operator::Set { operator: *operator, all: *all }),
+            (Node::Unnest { expr, element, ordinality, outer, .. }, Planned::Plain) =>
+                out == Some(Operator::Unnest { expr, element, ordinality, outer: *outer }),
+            (Node::PatchGaps { iid, valid_from, valid_to, document, from, to, .. }, Planned::Plain) =>
+                out == Some(Operator::PatchGaps { iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to, }),
+            (Node::Effect { dispatch, args, output, .. }, Planned::Plain) =>
+                out == Some(Operator::Effect { dispatch, args, output }),
+            _ => out is None,
+        },
+    ))]
+    pub(super) fn operator_step<
+        'a, R, E, F, P: Copy, O: Copy, S, N, J: Copy, A: Copy, G, I: Copy, K, W, U: Copy, B: Copy, D, L,
+        Source, Path, Limit, Order, Evidence,
+    >(
+        node: &'a Node<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>,
+        planned: Planned<Source, Path, Limit, Order, Evidence>,
+    ) -> Option<Operator<
+        &'a Vec<Vec<E>>, &'a Vec<Vec<Vec<E>>>, &'a L, &'a E, &'a F, Option<P>, O, &'a S, Source, Path,
+        &'a Vec<N>, &'a str, &'a Arc<MaterializedBinding<R>>, Limit, J, &'a Option<E>, Evidence,
+        &'a Vec<(usize, E)>, A, &'a Option<F>, &'a Vec<G>, &'a Vec<I>, &'a Vec<K>, &'a Vec<W>, Order,
+        U, I, B, &'a D, &'a Vec<E>,
+    >> {
+        use Operator as Op;
+        match (node, planned) {
+            (Node::Scan(scan), Planned::Scan(source, path)) =>
+                Some(Op::Scan { scan, source, path }),
+            (Node::Values { rows }, Planned::Plain) =>
+                Some(Op::Values { rows }),
+            (Node::LiteralPages { pages }, Planned::Plain) =>
+                Some(Op::LiteralPages { pages }),
+            (Node::ArrowLiteralPages { pages }, Planned::Plain) =>
+                Some(Op::ArrowLiteralPages { pages }),
+            (Node::List { expr, element, page_rows }, Planned::Plain) =>
+                Some(Op::List { expr, element, page_rows: *page_rows }),
+            (Node::ColumnTable { expr, element }, Planned::Plain) =>
+                Some(Op::ColumnTable { expr, element }),
+            (Node::Ordinality { field, scope, .. }, Planned::Plain) =>
+                Some(Op::Ordinality { field, scope: *scope }),
+            (Node::Project { expressions, .. }, Planned::Plain) =>
+                Some(Op::Project { expressions }),
+            (Node::Extend { expressions, .. }, Planned::Plain) =>
+                Some(Op::Extend { expressions }),
+            (Node::Rename { prefix, expressions, .. }, Planned::Plain) =>
+                Some(Op::Rename { prefix: prefix.as_str(), expressions }),
+            (Node::Let { binding, .. }, Planned::Plain) =>
+                Some(Op::Let { binding }),
+            (Node::Reference { binding }, Planned::Plain) =>
+                Some(Op::Reference { binding }),
+            (Node::Filter { predicate, .. }, Planned::Filter(row_number_limit)) =>
+                Some(Op::Filter { predicate, row_number_limit }),
+            (Node::Join { kind, condition, .. }, Planned::Join(evidence)) =>
+                Some(Op::Join { kind: *kind, condition, evidence }),
+            (Node::Apply { arguments, kind, output, .. }, Planned::Plain) =>
+                Some(Op::Apply { arguments, kind: *kind, output }),
+            (Node::Mark { arguments, condition, comparison, output, .. }, Planned::Plain) =>
+                Some(Op::Mark { arguments, condition, comparison, output }),
+            (Node::Aggregate { groups, aggregates, .. }, Planned::Plain) =>
+                Some(Op::Aggregate { groups, aggregates }),
+            (Node::Window { partition_by, order_by, expressions, .. }, Planned::Window(input_order)) =>
+                Some(Op::Window { partition_by, order_by, expressions, input_order }),
+            (Node::Sort { order_by, .. }, Planned::Plain) =>
+                Some(Op::Sort { order_by }),
+            (Node::SortLimit { order_by, offset, fetch, .. }, Planned::Plain) =>
+                Some(Op::SortLimit { order_by, offset, fetch }),
+            (Node::Limit { offset, fetch, .. }, Planned::Plain) =>
+                Some(Op::Limit { offset, fetch }),
+            (Node::Distinct { .. }, Planned::Plain) =>
+                Some(Op::Distinct),
+            (Node::Set { operator, all, .. }, Planned::Plain) =>
+                Some(Op::Set { operator: *operator, all: *all }),
+            (Node::Unnest { expr, element, ordinality, outer, .. }, Planned::Plain) =>
+                Some(Op::Unnest { expr, element, ordinality, outer: *outer }),
+            (Node::PatchGaps { iid, valid_from, valid_to, document, from, to, .. }, Planned::Plain) =>
+                Some(Op::PatchGaps { iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to, }),
+            (Node::Effect { dispatch, args, output, .. }, Planned::Plain) =>
+                Some(Op::Effect { dispatch, args, output }),
+            _ => None,
+        }
+    }
+}
+
 impl PhysicalNode {
     pub fn lower(relation: Arc<Relation>) -> Arc<Self> {
         Self::lower_with_scan_paths(relation, &|scan| ScanPath::planned(&scan.access))
@@ -320,52 +514,18 @@ impl PhysicalNode {
         }
     }
 
-    #[allow(clippy::unreachable, reason = "Only `with_inputs` builds a node, and it gives each kind of relation its own shape.")]
+    #[allow(clippy::expect_used, reason = "with_inputs assigns each node the strategy for that same operator.")]
     pub fn operator(&self) -> PhysicalOperator<'_> {
-        use PhysicalOperator as Op;
-
-        match self.relation.node() {
-            RelationNode::Scan(scan) => {
-                let Shape::Scan(path) = &self.shape else { unreachable!("a scan has a physical access path") };
-                Op::Scan { scan, source: scan.table.source(), path: *path }
-            }
-            RelationNode::Values { rows } => Op::Values { rows },
-            RelationNode::LiteralPages { pages } => Op::LiteralPages { pages },
-            RelationNode::ArrowLiteralPages { pages } => Op::ArrowLiteralPages { pages },
-            RelationNode::List { expr, element, page_rows } => Op::List { expr, element, page_rows: *page_rows },
-            RelationNode::ColumnTable { expr, element } => Op::ColumnTable { expr, element },
-            RelationNode::Ordinality { field, scope, .. } => Op::Ordinality { field, scope: *scope },
-            RelationNode::Project { expressions, .. } => Op::Project { expressions },
-            RelationNode::Extend { expressions, .. } => Op::Extend { expressions },
-            RelationNode::Rename { prefix, expressions, .. } => Op::Rename { prefix, expressions },
-            RelationNode::Let { binding, .. } => Op::Let { binding },
-            RelationNode::Reference { binding } => Op::Reference { binding },
-            RelationNode::Filter { predicate, .. } => {
-                let Shape::Filter { row_number_limit, .. } = &self.shape else { unreachable!("a filter carries its planned strategy") };
-                Op::Filter { predicate, row_number_limit: row_number_limit.as_ref() }
-            }
-            RelationNode::Join { kind, condition, .. } => {
-                let Shape::Join { evidence, .. } = &self.shape else { unreachable!("a join carries its planned evidence") };
-                Op::Join { kind: *kind, condition, evidence: *evidence }
-            }
-            RelationNode::Apply { arguments, kind, output, .. } => Op::Apply { arguments, kind: *kind, output },
-            RelationNode::Mark { arguments, condition, comparison, output, .. } => Op::Mark { arguments, condition, comparison, output },
-            RelationNode::Aggregate { groups, aggregates, .. } => Op::Aggregate { groups, aggregates },
-            RelationNode::Window { partition_by, order_by, expressions, .. } => {
-                let Shape::Window { input_order, .. } = &self.shape else { unreachable!("a window carries its planned input order") };
-                Op::Window { partition_by, order_by, expressions, input_order: input_order.as_ref() }
-            }
-            RelationNode::Sort { order_by, .. } => Op::Sort { order_by },
-            RelationNode::SortLimit { order_by, offset, fetch, .. } => Op::SortLimit { order_by, offset, fetch },
-            RelationNode::Limit { offset, fetch, .. } => Op::Limit { offset, fetch },
-            RelationNode::Distinct { .. } => Op::Distinct,
-            RelationNode::Set { operator, all, .. } => Op::Set { operator: *operator, all: *all },
-            RelationNode::Unnest { expr, element, ordinality, outer, .. } => Op::Unnest { expr, element, ordinality, outer: *outer },
-            RelationNode::PatchGaps { iid, valid_from, valid_to, document, from, to, .. } => Op::PatchGaps {
-                iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to,
-            },
-            RelationNode::Effect { dispatch, args, output, .. } => Op::Effect { dispatch, args, output },
-        }
+        use projection_step::Planned;
+        let node = self.relation.node();
+        let planned = match (node, &self.shape) {
+            (RelationNode::Scan(scan), Shape::Scan(path)) => Planned::Scan(scan.table.source(), *path),
+            (_, Shape::Filter { row_number_limit, .. }) => Planned::Filter(row_number_limit.as_ref()),
+            (_, Shape::Window { input_order, .. }) => Planned::Window(input_order.as_ref()),
+            (_, Shape::Join { evidence, .. }) => Planned::Join(*evidence),
+            _ => Planned::Plain,
+        };
+        projection_step::operator_step(node, planned).expect("physical strategy matches the logical node")
     }
 }
 
@@ -411,6 +571,18 @@ mod tests {
         let extend = PhysicalOperator::Extend { expressions: &expressions };
         assert!(matches!(schema_step(project), SchemaRule::Map(SchemaMap::Project(_, false))));
         assert!(matches!(schema_step(extend), SchemaRule::Map(SchemaMap::Project(_, true))));
+    }
+
+    #[test]
+    fn projection_keeps_extension_and_timestamp_layout() {
+        let input = Arc::new(Relation::unit());
+        let plan = PhysicalNode::lower(Arc::new(Relation::new(Schema::default(), RelationNode::Extend {
+            input, expressions: Vec::new(),
+        }).unwrap()));
+        assert!(matches!(plan.operator(), PhysicalOperator::Extend { .. }));
+        let timestamp = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+        assert_eq!(WindowKeyLayout::bind(&timestamp.maybe()), Some(WindowKeyLayout::Timestamp(TimeUnit::Microsecond, true)));
+        assert_eq!(WindowKeyLayout::bind(&LogicalType::Scalar(ScalarType::I64)), Some(WindowKeyLayout::I64));
     }
 
     fn i64_field(id: u32, name: &str) -> Field {

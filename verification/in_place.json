@@ -83507,7 +83507,9 @@
         "rtdb_plan::join_push::join_name_step": "rust/crates/plan/src/join_push.rs",
         "rtdb_plan::apply_push::apply_name_step": "rust/crates/plan/src/apply_push.rs",
         "rtdb_plan::physical_step::label_step": "rust/crates/plan/src/physical_step.rs",
-        "rtdb_plan::physical_step::schema_step": "rust/crates/plan/src/physical_step.rs"
+        "rtdb_plan::physical_step::schema_step": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical.rs",
+        "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical.rs"
       },
       "controls": {
         "an_outer_unnest_loses_its_absent_row_witness": {
@@ -85291,6 +85293,18 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "Operator::Extend { expressions } => Map(SchemaMap::Project(expressions, true))",
           "replace": "Operator::Extend { expressions } => Map(SchemaMap::Project(expressions, false))"
+        },
+        "physical_projection_replaces_extend": {
+          "function": "rtdb_plan::physical::projection_step::operator_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "Some(Op::Extend { expressions })",
+          "replace": "Some(Op::Project { expressions })"
+        },
+        "physical_window_key_truncates_i64": {
+          "function": "rtdb_plan::physical::projection_step::layout_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "ScalarType::I64 => Layout::I64,",
+          "replace": "ScalarType::I64 => Layout::I32,"
         }
       }
     },
