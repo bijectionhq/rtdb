@@ -3279,7 +3279,7 @@ impl Table {
     }
 
     /// The keys of the rows that the `units` entries in `range` name.
-    fn posted_keys(&self, range: &rtdb_typed::seek::KeyRange) -> BTreeSet<Vec<u8>> {
+    fn posted_keys(&self, range: &rtdb_value::index_key::KeyRange) -> BTreeSet<Vec<u8>> {
         self.unit_keys.range(range.0.clone()..).take_while(|entry| rtdb_value::index_key::KeySpan::of(range).reaches(entry))
             .filter_map(|entry| rtdb_typed::seek::unit_row(entry)).collect()
     }
