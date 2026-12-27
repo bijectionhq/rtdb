@@ -18,17 +18,6 @@ pub enum Opened {
     Kept,
 }
 
-/// What a head says to a reader of its database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Stands {
-    Live,
-    /// The database was split, and its successors serve it.
-    Split,
-    Gone,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -41,10 +30,6 @@ pub open spec fn followed(ended: Option<bool>) -> bool { ended == Some(false) }
 
 pub open spec fn opened(current: bool, ended: bool) -> Opened {
     if !current { Opened::Superseded } else if ended { Opened::Ended } else { Opened::Kept }
-}
-
-pub open spec fn standing(ended: bool, split: bool) -> Stands {
-    if !ended { Stands::Live } else if split { Stands::Split } else { Stands::Gone }
 }
 
 }
@@ -117,18 +102,6 @@ pub(super) fn pool_admitted(named: Option<bool>) -> bool {
     match named {
         Some(same) => same,
         None => true,
-    }
-}
-
-/// What a head says. `split` counts only for a head that ended.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == standing(ended, split)))]
-pub(super) fn stands(ended: bool, split: bool) -> Stands {
-    if !ended {
-        Stands::Live
-    } else if split {
-        Stands::Split
-    } else {
-        Stands::Gone
     }
 }
 

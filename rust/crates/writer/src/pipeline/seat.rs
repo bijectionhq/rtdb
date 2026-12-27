@@ -565,13 +565,10 @@ impl WriterCore {
 
 impl SeatLifecycle<'_> {
     fn require_reader_head(head: &Versioned<Head>) -> Result<()> {
-        use seat_step::ReaderHead;
-        let end = rtdb_log::ended::head_end(head).map_err(log_anomaly)?;
-        match seat_step::reader_head(end.map(|reason| false) {
-            ReaderHead::Live => Ok(()),
-            ReaderHead::Split => Err(Anomaly::ended()),
-            ReaderHead::Gone => Err(Anomaly::gone("The database has ended")),
+        if rtdb_log::ended::head_end(head).map_err(log_anomaly)?.is_some() {
+            return Err(Anomaly::gone("The database has ended"));
         }
+        Ok(())
     }
 
     async fn reader_recorded_cut(log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_log::scoped_head::RecordedCut>> {

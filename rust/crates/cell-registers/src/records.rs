@@ -509,7 +509,7 @@ pub fn terminal_predecessor(end_version: u64) -> Result<u64> {
     })
 }
 
-/// Create-only terminal-seal evidence written before the `End{Terminal}` or `End{Split}` seal
+/// Create-only terminal-seal evidence written before the `End{Terminal}` seal
 /// (`ControlFamily::TerminalSealEvidence`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

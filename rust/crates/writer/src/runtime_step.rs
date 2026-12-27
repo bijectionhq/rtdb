@@ -6,11 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub enum Birth<F, C> {
-    Filtered(F, C),
-    Shared,
-}
-
 pub(crate) enum Witness<O, F> {
     Bound(O, F),
     Inherited(O),
@@ -35,12 +30,6 @@ pub open spec fn window_for<T>(requested: Option<T>, parent: T) -> T {
     match requested { Some(window) => window, None => parent }
 }
 
-pub open spec fn route<F, C>(selection: Option<(F, C)>) -> Birth<F, C> {
-    match selection {
-        Some((filter, cut)) => Birth::Filtered(filter, cut),
-        None => Birth::Shared,
-    }
-}
 }
 
 /// A live seal fixes the common search limit of the live and archived readers.
@@ -99,30 +88,6 @@ pub(crate) fn select_reader<T>(followed: Option<T>, base: T) -> T {
 ))]
 pub(crate) fn retained_window<T>(requested: Option<T>, parent: T) -> T {
     match requested { Some(window) => window, None => parent }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == Some(staging),
-))]
-pub(crate) fn cold_staging<T>(staging: T) -> Option<T> {
-    Some(staging)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == route(selection),
-))]
-pub(crate) fn birth_route<F, C>(selection: Option<(F, C)>) -> Birth<F, C> {
-    match selection {
-        Some((filter, cut)) => Birth::Filtered(filter, cut),
-        None => Birth::Shared,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (window_for(window, parent), Some(staging)),
-))]
-pub(crate) fn cold_plan<W, S>(window: Option<W>, parent: W, staging: S) -> (W, Option<S>) {
-    (retained_window(window, parent), cold_staging(staging))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

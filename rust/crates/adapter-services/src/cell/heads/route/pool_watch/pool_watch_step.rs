@@ -189,21 +189,6 @@ pub(super) fn accepts_birth(same_database: bool, same_key: bool) -> bool {
     same_database && same_key
 }
 
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (count > 0 && count <= limit),
-))]
-pub(crate) fn split_extent(count: usize, limit: usize) -> bool {
-    count != 0 && count <= limit
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!parent && distinct == count),
-))]
-pub(crate) fn split_children(parent: bool, distinct: usize, count: usize) -> bool {
-    distinct == count && !parent
-}
-
 /// An undelivered prior advance takes precedence even over a missing observation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if overdue { Err(incomplete) } else { Ok(change) },
@@ -421,12 +406,6 @@ mod tests {
         assert!(head_advances(Some(0), 1));
         assert!(!head_advances(Some(1), 0));
         assert!(!head_advances(Some(u64::MAX), u64::MAX));
-        assert!(!split_extent(0, 2));
-        assert!(!split_extent(3, 2));
-        assert!(split_extent(2, 2));
-        assert!(!split_children(true, 2, 2));
-        assert!(!split_children(false, 1, 2));
-        assert!(split_children(false, 2, 2));
     }
 
     #[test]

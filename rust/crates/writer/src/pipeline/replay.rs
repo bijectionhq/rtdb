@@ -12,7 +12,7 @@ use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
-use evidence_step::{Delivery, Judged, Witness};
+use evidence_step::{Judged, Witness};
 use kept::{Keeps, Stopped, kept};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, InterruptedKind, Kind, Result}};
 
@@ -254,12 +254,8 @@ impl WriterCore {
             return self.refresh_current().await;
         }
         let head = self.settled_head().await?;
-        let split = rtdb_log::ended::head_end(&head).map_err(rtdb_log::log_anomaly)?
-            .map(|end| false;
-        match evidence_step::delivery(split) {
-            Delivery::Leaves => {}
-            Delivery::Split => return Err(Anomaly::ended()),
-            Delivery::Gone => return Err(Anomaly::gone("The database has ended")),
+        if rtdb_log::ended::head_end(&head).map_err(rtdb_log::log_anomaly)?.is_some() {
+            return Err(Anomaly::gone("The database has ended"));
         }
         self.receipts_of_settled(&head)?;
         self.erasure_work().refresh_ledgers().await.map(drop)

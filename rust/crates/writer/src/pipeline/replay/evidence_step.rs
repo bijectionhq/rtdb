@@ -16,9 +16,6 @@ pub(super) enum Witness<S> {
     Segment(S),
 }
 
-/// What the head of a parked database lets a held answer do.
-pub(super) enum Delivery { Leaves, Split, Gone }
-
 /// How an answer that was judged without an append goes out.
 pub(super) enum Judged {
     /// Its row is not acknowledged on this history.
@@ -63,20 +60,6 @@ pub(super) fn witness_of<S>(writes: bool, seat: Option<S>) -> Witness<S> {
     match seat {
         Some(seat) => Witness::Segment(seat),
         None => Witness::Settled,
-    }
-}
-
-/// `split` is absent while the database has not ended, and says of an end whether a split caused it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Leaves <==> split is None,
-        out is Split <==> split == Some(true),
-))]
-pub(super) fn delivery(split: Option<bool>) -> Delivery {
-    match split {
-        None => Delivery::Leaves,
-        Some(true) => Delivery::Split,
-        Some(false) => Delivery::Gone,
     }
 }
 

@@ -4,31 +4,25 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_cell::lifecycle::placement::PlacedCreate;
-use rtdb_cell_registers::{name::DatabaseName, pool_class::PoolClass, records::{DropCoverage, DropStatement, RestoreBasis, RestoreStatement}};
+use rtdb_cell_registers::{name::DatabaseName, records::{DropCoverage, DropStatement, RestoreBasis, RestoreStatement}};
 use rtdb_adapter_api::carried::{self, RestoreForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_registers::records::{
-    Cell, Db, ForkSource, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord,
+    Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef,
 };
 use rtdb_seal_history::HistoryStart;
 use rtdb_log::{feed_key::FeedInterval, writer_seal::WriterSeal};
 use rtdb_pool_feed::FeedPosition;
-use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::TableRef};
+use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly};
 use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}, reach::limit_of};
 use tonic::Status;
 
 use super::cell_step::{
-    SelectorPlacesCheck, attach_route_name_valid, check_selector_places, confirm_scopes_nonempty,
-    lifecycle_mode_admitted,
+    confirm_scopes_nonempty, lifecycle_mode_admitted,
     pool_watch_follow_within, restore_chain_marker_valid, route_wait_clamped,
-    scope_writer_epoch_valid, seal_history_genesis_within, seal_terminal_successor_nil_order,
-    split_child_distinct, writer_continuation_restored_valid,
+    scope_writer_epoch_valid, seal_history_genesis_within, writer_continuation_restored_valid,
 };
-use super::order_step::{
-    CursorFault, SealBytes, cursor_fault, ends_a_parent,
-    is_inline_seal, reservation_pair, splits,
-};
+use super::order_step::{CursorFault, SealBytes, cursor_fault, is_inline_seal};
 use crate::protocol::proto;
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, retry_key};
 

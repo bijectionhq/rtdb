@@ -359,15 +359,15 @@ pub use peer::PeerDirectory;
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 10] = [
+    const DIRECTORY: [&str; 8] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
         cell_paths::SERVING_SCOPE,
-        cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
+        cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END, cell_paths::READ_SUSPENSION,
     ];
 
     #[test]
     fn only_observations_and_watch_remain_on_cell() {
-        assert_eq!(CELL_CALLS.len(), 13);
+        assert_eq!(CELL_CALLS.len(), DIRECTORY.len() + 1);
         assert_eq!(CellService::route(cell_paths::WATCH_SESSION), Some(Route::Watch));
         for removed in [
             "Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal", "Suspend", "Resume",
@@ -375,7 +375,7 @@ mod tests {
         ] {
             assert_eq!(CellService::route(&format!("/{}/{removed}", cell_paths::SERVICE)), None);
         }
-        for path in DIRECTORY.into_iter().chain(LIFECYCLE) {
+        for path in DIRECTORY.into_iter() {
             assert_eq!(CellService::route(path), Some(Route::Ordinary), "{path}");
         }
         assert_eq!(CellService::route("/rtdb.cell.v1.Cell/Capabilities"), None);
@@ -391,7 +391,7 @@ mod tests {
             CellRoutes::default(),
         );
         let paths = [cell_paths::WATCH_SESSION];
-        for path in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths) {
+        for path in DIRECTORY.into_iter().chain(paths) {
             let request = http::Request::post(path)
                 .header(REQUIRE_HEADER, "typed.describe, typed.future")
                 .body(Body::empty()).unwrap();
@@ -413,7 +413,7 @@ mod tests {
             CellRoutes::default(),
         );
         let paths = [cell_paths::WATCH_SESSION];
-        for path in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths) {
+        for path in DIRECTORY.into_iter().chain(paths) {
             let response = service.dispatch(http::Request::post(path).body(Body::empty()).unwrap()).await.unwrap();
             let status = Status::from_header_map(response.headers()).expect("a call without an admission is refused in the headers");
             assert_ne!(status.code(), tonic::Code::Unimplemented, "{path}");

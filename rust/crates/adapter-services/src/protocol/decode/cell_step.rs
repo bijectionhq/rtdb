@@ -8,37 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Structural check on the place list of a wire `Selector::Places`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SelectorPlacesCheck {
-    Valid,
-    TooMany,
-    Duplicate,
-}
-
-/// Checks place count and uniqueness for `Selector::Places`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is TooMany <==> (count > max_places),
-        out is Duplicate <==> (count <= max_places && unique_count != count),
-        out is Valid <==> (count <= max_places && unique_count == count),
-))]
-pub fn check_selector_places(
-    count: usize,
-    unique_count: usize,
-    max_places: usize,
-) -> SelectorPlacesCheck {
-    if count > max_places {
-        SelectorPlacesCheck::TooMany
-    } else if unique_count != count {
-        SelectorPlacesCheck::Duplicate
-    } else {
-        SelectorPlacesCheck::Valid
-    }
-}
-
 /// Whether `WriterContinuationRequest.restored_at` is absent or strictly positive.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures
@@ -75,12 +44,6 @@ pub fn pool_watch_follow_within(count: usize, max_followed: usize) -> bool {
     count <= max_followed
 }
 
-/// Whether a wire table reference is present with nonempty schema and table name.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid == (has_table && schema_nonempty && name_nonempty),
-))]
-
 /// Whether a confirm-scopes batch is nonempty (`count > 0`).
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures
@@ -88,33 +51,6 @@ pub fn pool_watch_follow_within(count: usize, max_followed: usize) -> bool {
 ))]
 pub fn confirm_scopes_nonempty(count: usize) -> bool {
     count > 0
-}
-
-/// Whether an optional explicit attach route name is absent or nonempty.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid == (!has_name || name_nonempty),
-))]
-pub fn attach_route_name_valid(has_name: bool, name_nonempty: bool) -> bool {
-    !has_name || name_nonempty
-}
-
-/// Whether `seal_terminal` rejects a nil successor id in `LifecycleMode::Order`.
-#[cfg_attr(verus_keep_ghost, verus_spec(reject =>
-    ensures
-        reject == (successor_is_nil && is_order_mode),
-))]
-pub fn seal_terminal_successor_nil_order(successor_is_nil: bool, is_order_mode: bool) -> bool {
-    successor_is_nil && is_order_mode
-}
-
-/// Whether a split child database is distinct from the parent and not previously listed.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid == (differs_from_parent && newly_inserted),
-))]
-pub fn split_child_distinct(differs_from_parent: bool, newly_inserted: bool) -> bool {
-    differs_from_parent && newly_inserted
 }
 
 /// Whether a serving scope reference names an installed writer epoch (`> 0`).
@@ -136,14 +72,6 @@ pub fn scope_writer_epoch_valid(writer_epoch: u64) -> bool {
 pub fn route_wait_clamped(wait_millis: u32, max_wait_millis: u64) -> u64 {
     let w = wait_millis as u64;
     if w <= max_wait_millis { w } else { max_wait_millis }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(has_after =>
-    ensures
-        has_after == (after_len > 0),
-))]
-pub fn list_forks_has_after(after_len: usize) -> bool {
-    after_len > 0
 }
 
 /// Whether a decoded `LifecycleMode` wire tag represents an explicit (non-unspecified) mode.

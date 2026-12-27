@@ -125,19 +125,6 @@ pub fn incident_quarantine_unseated_resume(is_resuming: bool, is_cold: bool) -> 
     is_resuming && is_cold
 }
 
-/// Whether an open move fence during `read_for_attach` is an adopted `PreparedFork` targeting this pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (is_prepared_fork && is_adopted && dest_matches),
-))]
-pub fn attach_move_fence_valid(
-    is_prepared_fork: bool,
-    is_adopted: bool,
-    dest_matches: bool,
-) -> bool {
-    is_prepared_fork && is_adopted && dest_matches
-}
-
 /// Whether an `Occupied` reply from `retire_unborn` matches the expected database and reserved feed key.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

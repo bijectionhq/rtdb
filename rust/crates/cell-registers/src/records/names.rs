@@ -435,7 +435,6 @@ impl ControlRecords {
             && names_step::drop_target_unserved_admitted(
                 born.name.as_deref() == Some(name),
                 born.succeeds.is_some(),
-                false,
             )
         {
             return Ok(Some((pool, db)));

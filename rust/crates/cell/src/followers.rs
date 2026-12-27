@@ -29,7 +29,7 @@ use tokio::sync::{OnceCell, Semaphore};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod followers_step;
-use followers_step::{self as step, Opened, Stands};
+use followers_step::{self as step, Opened};
 
 type Slot<T> = OnceCell<(Arc<DatabaseHandle>, T)>;
 
@@ -223,14 +223,12 @@ fn unobserved(refusal: logkeeper_contract::Refusal) -> Anomaly {
     }
 }
 
-/// Refuses a head that ended, and tells a split from any other end.
+/// Refuses a head that ended.
 fn require_live(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<()> {
-    let end = crate::head_evidence::feed_end(head)?;
-    match step::stands(end.is_some(), false) {
-        Stands::Live => Ok(()),
-        Stands::Split => Err(Anomaly::ended()),
-        Stands::Gone => Err(Anomaly::gone("The database has ended")),
+    if crate::head_evidence::feed_end(head)?.is_some() {
+        return Err(Anomaly::gone("The database has ended"));
     }
+    Ok(())
 }
 
 /// A read-only seat of a pool database opened at one checked head-register version: its pool, scope and standing are

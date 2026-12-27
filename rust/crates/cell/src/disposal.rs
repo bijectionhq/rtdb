@@ -654,13 +654,9 @@ pub(crate) struct DisposalRequester<'a> {
 
 pub(crate) struct RegisterDisposer<'a>(pub(crate) &'a DueStore);
 
-/// Only a decision or a split selects a predecessor's terminal evidence.
+/// Only a terminal decision selects the predecessor's evidence.
 fn selected_terminal(head: &Versioned<Head>) -> Result<Option<u64>> {
-    let (decided, split) = match feed_end(head)? {
-        Some(HeadEnd::Decided(_)) => (true, false),
-        Some(HeadEnd::Dropped | HeadEnd::Lost { .. }) | None => (false, false),
-    };
-    if disposal_step::terminal_evidence(decided, split) {
+    if matches!(feed_end(head)?, Some(HeadEnd::Decided(_))) {
         Ok(Some(rtdb_cell_registers::records::terminal_predecessor(head.version.0)?))
     } else {
         Ok(None)

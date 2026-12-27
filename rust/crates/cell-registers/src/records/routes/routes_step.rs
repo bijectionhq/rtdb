@@ -27,23 +27,6 @@ pub enum ForgetRouteAction {
     Done,
 }
 
-/// Whether a `PreparedFork` move guard authorizes the current route slot for Adopt or MarkSource.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == ((is_adopt && is_birth_reserved && pool_matches)
-            || (!is_adopt && is_routed && first_generation && pool_matches)),
-))]
-pub fn move_guard_fork_authorized(
-    is_adopt: bool,
-    is_birth_reserved: bool,
-    is_routed: bool,
-    first_generation: bool,
-    pool_matches: bool,
-) -> bool {
-    (is_adopt && is_birth_reserved && pool_matches)
-        || (!is_adopt && is_routed && first_generation && pool_matches)
-}
-
 /// Whether a route slot state still carries the original import reservation reference.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

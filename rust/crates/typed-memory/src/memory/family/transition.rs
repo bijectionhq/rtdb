@@ -96,7 +96,7 @@ impl Terminal {
     pub fn retention(&self) -> Option<TerminalRetention> {
         match &self.route {
             TerminalRoute::Frozen => None,
-            TerminalRoute::Successor { retention, .. } | TerminalRoute::Split { retention, .. } => Some(*retention),
+            TerminalRoute::Successor { retention, .. } => Some(*retention),
         }
     }
 

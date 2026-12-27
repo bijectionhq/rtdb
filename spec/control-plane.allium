@@ -1303,12 +1303,13 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The server answers both from the head and reads no root object. A client verifies them offline from these fields and the evidence.
 -- They carry no root, no basis and no masking position.
 -- An ended change is classified from the annex of its head, by the one judgment of an end. The page does not advance past a change that cannot be classified.
--- An ended head is told as dropped only where its End is a drop. A terminal seal is told as continued, a split as split and a loss as lost, by the same reading of the End as every other answer.
+-- A watch distinguishes deletion, succession and loss.
+-- Readers refuse an ended head as gone before releasing a held answer.
 -- An End that cannot be read fails the page and is never told as a drop.
--- RTDB accepts only data pool names for destinations and split successors in a pool watch cursor.
+-- A pool watch cursor names only data pools as destinations.
 -- The service names control, ingress and keepers cannot be destinations.
 -- A head without an End is never told as ended.
--- An event told as continued, dropped, split or lost carries no detail.
+-- An event told as continued, dropped or lost carries no detail.
 -- PoolWatch and per-database WatchSession subscriptions report head changes.
 -- Operator retirement requires a live mTLS operator permit naming the pool.
 -- The ingress rejects PoolWatch, FeedPosition, Route, RouteChanges, RouteSnapshot and PoolEnvelope on the client listener.
@@ -1595,7 +1596,7 @@ rule BirthStatesItsStatement {
 
 rule BirthSignsItsAudience {
     -- Every signed birth carries a digest of the database's audience and explicit ceilings, under a salt that only the birth record and a reply that opens the database tell.
-    -- RTDB computes it from the access it stores; only a two-phase fork states it, because its birth is signed before Attach.
+    -- RTDB computes the digest from the access it stores.
     when: DatabaseBorn(db, statement)
 
     ensures:
@@ -1672,7 +1673,7 @@ rule DropAndLossSelectOriginalEvidence {
     -- The direct End carries no root, so disposal certifies the last segment from that batch and needs stored coverage for every earlier generation, or the exception of DestroyDisposedGenerationSeries.
     -- A Drop waits while a fence instance its database issued stands. A quarantined database has no writer that could drain one, so its Drop does not wait and its disposal removes the instance.
     -- Without a fence quorum such an undisputed head has no Drop, and only a declared loss can end it.
-    -- Suspend, Restore, Move, a successor seal and a split need the parked root and stay refused on such a head.
+    -- Suspend, Restore, Move, and a successor seal need the parked root and stay refused on such a head.
     -- A Drop that finds its End already selected completes its post-seal steps under the same held database turn.
     -- A declared loss selects the admitted operator evidence and original successor birth in the exact End CAS after the keeper's quorum-loss decision.
     -- A keeper that the operator confirmed as terminated and that answers raises the alarm of a store recorded as destroyed, and the loss waits for it.
@@ -1688,22 +1689,18 @@ rule DropAndLossSelectOriginalEvidence {
 }
 
 rule TerminalSealWritesEvidenceBeforeEnd {
-    -- Split decoding preserves child order and the explicit source cut used by the recorded decision.
-    -- The cut of a split is a version, which its children fork. The parent is parked before it is judged, and it may end past the cut when it decided nothing after it (history.allium DecidedThrough). The End then stands at the parked position.
-    -- The cut of a successor seal is a version too, the one of the head that stands.
+    -- The cut of a successor seal is the version of the standing head.
     -- The ending node finds the exact seal of the batch that holds the cut and the frame at the cut, and records both in the evidence. A request does not carry them, so the digest of the order leaves them out. A cut above version zero without both is refused before the End.
     -- The frame states the version of the cut, and the seal names log positions. The receipt carries both, and the check of the reply opens the frame under the seal and compares its database and version with the cut.
     -- A database that no writer has opened yet holds no frame of its inherited cut. The order seats it once, its first writer signs the birth record above that cut, and the order is refused HeadMoved with the new head. An order at that head ends the database.
-    -- A split at an inherited cut is refused CutUnsealable with the version of the birth, also when it is repeated. A Drop needs no seal of a cut.
     -- In a local family, a Drop orders after the directory's last entry and no earlier than its admission.
     -- Its unreadability bound starts at the later of witnessed admission and the terminal hold end.
     -- Neither a stale nor a future directory order changes a witnessed deadline.
     -- Only a logical fixture takes the next directory tick as admission.
     -- The first admitted Drop fixes the deadline across retries and recovery.
-    -- A local DiscardFork ending a prepared child takes its fence deadline from the same retirement calculation.
     -- An unborn fence names no head and carries no deadline.
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
-    -- A terminal seal at another cut than the head, or of a split parent that recorded a decision past the cut, is refused HeadMoved with the head that stands.
+    -- A terminal seal at another cut than the head is refused HeadMoved with the head that stands.
     -- One of a suspended database is refused Suspended with the scope and the fence that stand.
     -- One with a single successor is refused as rtdb.multi/terminal-counters-pending while the head still owes an owner counter (transaction.allium R126). A successor is a fork, and a fork takes over no counter. A counter that a settlement retired or parked is owed no more.
     -- An ordered Drop is refused the same way only if the counters were read and one is owed, or if the read failed in a way that does not say that the history is lost or damaged. The order can give them up (DropRecord.counters.abandoned), and a suspension that carries the mark, a head that no writer can open and a history that nobody can read refuse nothing. The answer tells how many were lost where somebody could count them.
@@ -1715,14 +1712,14 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- If the first report is a cover and the seal fails, a lower confirmed serving report joins it without lowering its position.
     -- A higher confirmed seal replaces the stored set, while an equal or lower report against a confirmed seal cannot replace it.
     -- An annex change moves the predecessor just as a seal does.
-    -- The predecessor travels explicitly to the conditional write, and a successor or split End without it leaves the order indeterminate.
+    -- The predecessor travels explicitly to the conditional write, and a successor End without it leaves the order indeterminate.
     -- The seal envelope carries the selected terminal annex and exact predecessor through Logkeeper's sole seal entry.
     -- Only a committed terminal End names the evidence, and the evidence names the End's exact predecessor. Evidence that lost its race is named by no head and cannot block a later version's terminal seal.
     -- Fresh terminal orders have no write port for historical terminal decision or seal records.
     -- Historical receipts and drop evidence cannot establish a terminal End without matching the keeper head.
     -- The terminal order's expected time is checked against the observation that reports its recorded physical end.
     -- An evidence conflict or lost End CAS reopens the committed head to settle the order.
-    -- A matching recorded End replays its original decision. Over any other End that is final, a drop, another seal or a split, the order is refused as ended, because no repeat can succeed. A lost database goes on in its successor, so its caller is only asked to try again.
+    -- A matching recorded End replays its original decision. Over any other End that is final, a drop, or another seal, the order is refused as ended, because no repeat can succeed. A lost database goes on in its successor, so its caller is only asked to try again.
     -- When another digest occupies the same predecessor and the re-read head is still live at that exact version, the competing order returns retryable Busy with the predecessor version.
     -- A lost End CAS with a live head or a source-pool move projection leaves the terminal order indeterminate even when evidence was staged.
     -- ReplayTerminal reads the committed head and verifies the selected TerminalSealEvidenceRecord by content digest without mutating state or writing a receipt.
@@ -1796,7 +1793,7 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- All operators of the Cell share the key's record.
     -- The first call records a plan create-only before any act: the lost database, its pool, one fresh successor id and the version of the lost head. Every call under the key dispatches the recorded plan.
     -- The same key with the same statement answers the first outcome, also after a lost reply, a restart during a wait, a change of the name or two calls at once. The key refuses any other statement.
-    -- Over an End that is no loss, a drop, a seal or a split, the call is refused as ended, because no repeat can succeed.
+    -- Over an End that is no loss, a drop, or a seal, the call is refused as ended, because no repeat can succeed.
     -- A finished loss is answered from its record or from its End. Any other repeated call seals again with the whole wait, because no earlier wait is recorded.
     -- The seal replaces the recorded head version alone. A call that finds another version refuses, and the operator declares again under a new key.
     -- The record lies in the control scope, whose receipts no sweep removes.
@@ -1844,7 +1841,7 @@ rule SuspendDatabase {
     -- Whatever epoch is named, the head is frozen as it is now. A serving one parks: the exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
     -- A parked one keeps its cut, its writer epoch and its last seal, and takes the suspended standing by one compare of the head. A wake that wins that race moves the head, and the suspension is refused HeadMoved.
     -- A restore that another caller left pending is settled first.
-    -- A database that was dropped, sealed or split is told as ended, and nothing of it is read or written. A Resume and a Restore answer the same. A lost database goes on in its successor, so its caller is only asked to try again.
+    -- A database that was dropped, or sealed is told as ended, and nothing of it is read or written. A Resume and a Restore answer the same. A lost database goes on in its successor, so its caller is only asked to try again.
     -- The dues of an ended database are written only by the step that ends or disposes of it. An act on a living one reads the head again before it reports the dues of the head that it plans, and an End that landed since the act began refuses the act.
     -- An End that lands between that read and the report ranks above it, so the recorded dues stay those of the End. A timer that the report still armed finds the End when it fires.
     -- It stops commits and refuses calls that name a writer epoch. Reads, changes and holds that name none are served, by a replica and by the analytical and family readers too.
@@ -2093,9 +2090,6 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- The ceiling is no part of the request's identity. A repeat under the same retry key can bring another one.
     -- A repeat of a birth that took effect is answered under any ceiling.
     -- A repeat of a birth that is only reserved goes on in its reserved pool, and only if the ceiling covers it. Otherwise it is refused BirthPoolUncovered with MAY_HAVE_APPLIED, and no other pool is chosen. Only the caller of that birth is told.
-    -- An Attach needs a ceiling over the pool where the fork was prepared, because the fork stays there if its placement closes. A claimed placement must be covered too.
-    -- A range that was forked in the only covered pool is attached there without headroom, because its data is there already. The signed birth in the receipt of its reservation proves that it is a range. A closed pool, one without a live node, and every other reason still refuse it.
-    -- Open: no record of RTDB says at that time that the parent takes no more writes, so the exception does not require it.
     -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.
     -- The birth reservation records the chosen pool and the exact request before dispatching the birth.
     -- The holding node publishes the cold head with a create-only birth.

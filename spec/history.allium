@@ -609,7 +609,7 @@ value SignedBirth {
 }
 
 value DerivedOpening {
-    domain: restore_open | fork_filter
+    domain: restore_open
     derived_salt: Bytes
     payload_digest: Bytes
 }
@@ -871,7 +871,7 @@ entity FeedPin {
     readable_at_after: Boolean
     -- The hold is present on a fork child of its database.
     child_holds: Boolean
-    -- The database is terminally sealed, by a successor fork or a split.
+    -- The database is terminally sealed, by a successor fork.
     terminal: Boolean
     renewable: Boolean
     -- The hold keeps its terminally sealed database from disposal.
@@ -1464,7 +1464,7 @@ rule RaiseFloor {
     -- A projected restorable floor is bounded by the applied database version, including when Home's LSN differs.
     -- Its time bound selects the earliest version at or after the floor time on the same surviving map used by AsOf.
     -- The automatic floor and the root's reader lease also stop at the birth cut of a linked fork child, for as long as the parent decided nothing after that cut (DecidedThrough). The children of a split are born one after the other at one closing cut, and only the parent's own sweeps follow it.
-    -- That hold ends when the child is unlinked or the parent decides something after the cut, since a split can then no longer end the parent there. A child keeps its inherited files by its own reference, so a parent that goes on keeps no history for it.
+    -- The hold ends when the child is unlinked or the parent decides something after the cut.
     -- Before the first child is linked only the history window keeps the closing cut.
     -- They stop at the commit that stood in the first moment of the window too, however old that commit is, so every state that stood at some moment of the window can be read. After a quiet time longer than the window, or a commit whose time leaps ahead under wrong clocks, the state before the next commit is such a state.
     -- What a commit ended goes as soon as the window opens at or after that commit, exactly as without this hold. An erase masks and purges in a kept state as in every other. An owner's raise passes the hold.
@@ -1750,36 +1750,24 @@ invariant AlignedBirth {
 -- Fork and restore cap creation and retraction versions without undoing physical removal.
 -- A bitemporal birth keeps sample starts through its inclusive valid-time cap and clips inherited change extents to that cap.
 -- It inherits a removal only where that ended a sample that the birth keeps, so it names no sample that a later erase could not find in it.
--- Filtered births use the series identifier as the row id for the table and place selector.
--- A filtered birth takes a retained count or grouped residue only at a place an entry selects whole, and leaves out those of every other place.
--- A filtered birth takes no named global of its parent, whose name and change versions no selected row stands behind.
--- A filter that splits by row id a place holding one is refused `rtdb/fork-range` before the child's custody, since the summary names no row.
 
 -- Local family ownership.
 -- One exclusive local turn publishes at most one birth together with every changed member head, all at the same intake epoch.
 -- A named fork consumes exactly the first child position above the inherited cap, with a stamp strictly above the inherited time and no earlier than the current parent stamp.
 -- Its control entry creates no user global, retry receipt or witnessed lower bound.
--- A retained copy of a rewind takes the original head before truncation, after all fallible rewind checks and before either result is visible.
--- Refusal of the cap, copy identity or marker publishes neither result.
--- Terminal succession compares the standing head before checking that the published, live, unfiltered child forked directly at that exact position.
+-- The explicit fork and a later restore are separate orders, each with its own outcome.
+-- Terminal succession compares the standing head before checking that the published live child forked directly at that exact position.
 -- A successful terminal succession closes further write admission in the shared family ledger.
 -- A detached simulation copies every live family member or refuses the capture, rebinding pending purge leases exclusively to the copied histories.
 -- Local restore admission and succession.
 -- Restoring an unchanged head leaves ancestry, receipt state, deadlines, observations and epochs intact even at the last available position.
--- The optional retained copy is a distinct child born at that head and consumes one intake epoch without changing the parent.
 -- A family restore compares selection identity and time against the engine under the same exclusive borrow that commits the transition.
 -- It returns the exact displaced head observed under that borrow.
--- A retained copy belongs to that source even if an inherited erase moved the suspended member beyond its original fence.
 -- The local rewind marker takes its position and logical commit stamp from that source.
 -- Replaying the original order requires cap <= fence <= source and equality of the two readings at the same cap and fence.
 -- An unchanged order has cap = source and no marker. Otherwise the marker is exactly source + 1 without wrap.
 -- Rewind alone advances the writer epoch and advances it exactly once without wrap.
--- Recovery binds the live or retired copy to the exact source and compares the surviving marker with its derived position and stamp.
--- A terminal split seals the published current head only after every child is distinct, live, directly forked at the named source and has the committed filter.
--- Only attached forks qualify. A pending preparation, direct member, retired identity or terminal fork cannot qualify, even with a matching host receipt.
--- Later ordinary drop preserves a terminal decision. Recovery rejects a child retired by expiry or discard before publication.
--- An ancestor source must lie at or below every intervening birth cut, even with a matching reservation.
--- A rejected split leaves the original open.
+-- Recovery checks the marker position and stamp against the displaced head.
 
 -- A memory member retains each restore's cap and marker with their original readings
 -- even after collection. A child separately inherits the last link at its birth cut.

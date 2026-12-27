@@ -897,6 +897,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `fix(lifecycle): remove split-only reader and admission branches (unverified)`
+  Run `cargo test --locked -p rtdb-adapter-services only_observations_and_watch_remain_on_cell`, `cargo test --locked -p rtdb-writer refresh_for_delivery` and `cargo test --locked -p rtdb-cell followers`.
+  Exercise reader refusal after deletion, verify coverage of the remaining terminal evidence, and reconcile proof mounts for deleted helpers.
+  Execution deferred under the implementation-only policy.
+
 - fix(graph): retire fork staging and document independent ABI builds (unverified) — Check the resolved dependency graph after the Logkeeper repin, then run `cargo build --locked -p rtdb-ffi` and `cargo build --locked -p rtdb-ffi-sql` separately and inspect their exported tables and install names.
 - `refactor(typed-memory): separate snapshot forks from in-place restore (unverified)`
   Run `cargo test --locked -p rtdb-typed-memory an_explicit_fork_preserves_the_prior_head_across_rewind_and_reopen` and `cargo test --locked -p rtdb-typed-memory only_a_rewind_consumes_the_exact_held_writer`.

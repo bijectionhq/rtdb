@@ -85,24 +85,6 @@ pub(super) fn archive_fault(ask: ArchiveAsk) -> Option<ArchiveFault> {
     None
 }
 
-/// The reservation's parent is the entire directory key and its child is a different database.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (parent@ =~= database@) && !(child@ =~= database@),
-))]
-pub(super) fn reservation_pair(database: &[u8; 16], parent: &[u8], child: &[u8; 16]) -> bool {
-    parent == database.as_slice() && child.as_slice() != database.as_slice()
-}
-
-/// Whether a cut can be the end of a parent: it holds a commit and names the time of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (position > 0 && timed)))]
-pub(super) fn ends_a_parent(position: u64, timed: bool) -> bool { position > 0 && timed }
-
-/// Whether a split leaves enough children. One that finishes an earlier split may have the last child alone.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (children >= 2 || (children == 1 && of_split))))]
-pub(super) fn splits(children: usize, of_split: bool) -> bool {
-    children >= 2 || (children == 1 && of_split)
-}
-
 /// Why a read that redeems a count is refused.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

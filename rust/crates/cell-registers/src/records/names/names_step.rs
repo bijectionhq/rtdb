@@ -145,17 +145,16 @@ pub fn unserved_database_ended(
     dropped || loss_decided || ended_record
 }
 
-/// Whether an unserved birth may be ended directly by an operator drop of `name` (not a fork attach or loss successor).
+/// Whether an unserved birth may be ended directly by an operator drop of `name`.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures
-        admitted == (name_matches && !has_succeeds && !has_fork_reservation),
+        admitted == (name_matches && !has_succeeds),
 ))]
 pub fn drop_target_unserved_admitted(
     name_matches: bool,
     has_succeeds: bool,
-    has_fork_reservation: bool,
 ) -> bool {
-    name_matches && !has_succeeds && !has_fork_reservation
+    name_matches && !has_succeeds
 }
 
 /// Whether a failed claim during `Act::Claim` releases the temporary route-name reservation rather than failing hard.
