@@ -805,7 +805,7 @@ rule GrantRootRotatesInBand {
     -- RTDB assigns the successor set version to the new definition.
     -- Every pool observes that publication using the control notification and the register refresh.
     -- The same signed terms return their original versions while the installed definition stands, with the original rule used solely to authenticate this retry.
-    -- A stale version or absent root returns GrantRootRotationStale, with the current root version when known.
+    -- A stale version or absent root refuses with GrantRootRotationStale, told as a Conflict with the current root version where RTDB knows it.
     -- An insufficient or invalid set of signatures, or a request to change the maximum scope, returns GrantRootRotationNotAuthorized.
     -- Root registration, removal and widening require operator authority.
     when: GrantRootRotationRequested(cell, root, rotation)

@@ -42,22 +42,21 @@ fn page_event(reason: &Reason) -> Event {
         | VectorWork(_) | LimitExceeded(_) | InvalidRequest(_) | Unsupported(_) | ReservationDisabled(_)
         | StagingExhausted(_) | ErasureBehind(_) | Overloaded(_) | SpanBusy(_) | ReservationStockExhausted(_)
         | ScopedEvidenceMoved(_) | UnitErasedSinceDecision(_) | FounderUndeclared(_) | UnknownTable(_)
-        | CutUnsealable(_) | Withdrawn(_) | FencesUnenrolled(_) | NoBirthPool(_) | Unindexed(_) | IncompleteHistory(_)
+        | CutUnsealable(_) | Withdrawn(_) | NoBirthPool(_) | Unindexed(_) | IncompleteHistory(_)
         | NotSeat(_) | NotResident(_) | VectorUncalibrated(_) | CertificateRequired(_) | CursorExpired(_)
-        | BackupErased(_) | FencesUnconfirmed(_) | LayoutGenerationStale(_) | ReactionFiringNotPending(_)
-        | ReactionSourcesRetired(_) | NothingLost(_) | GlobalChanged(_) | FusionImageConflict(_) | BindingClosed(_)
-        | BindingConflict(_) | BindingProposalExpired(_) | FenceLineageSuperseded(_) | NotAfterPredecessor(_)
-        | LeadsTooFar(_) | AssertFailed(_) | KeyConflict(_) | PublicationMoved(_) | PublicationWrongDatabase(_)
-        | RetryBirthRebound(_) | PublicationAbandoned(_) | StagedErased(_) | StagedRestored(_) | EraseStagingHeld(_)
+        | BackupErased(_) | Conflict(_) | LayoutGenerationStale(_) | ReactionFiringNotPending(_)
+        | ReactionSourcesRetired(_) | NothingLost(_) | FusionImageConflict(_) | NotAfterPredecessor(_)
+        | LeadsTooFar(_) | AssertFailed(_) | KeyConflict(_) | PublicationWrongDatabase(_)
+        | RetryBirthRebound(_) | EraseStagingHeld(_)
         | ErasureFenced(_) | CounterBound(_) | Withheld(_) | ClockExhausted(_) | BasisAfterPredecessor(_)
         | CounterType(_) | ZeroVector(_) | EpochExhausted(_) | GenerationEnded(_) | GenerationBelowFloor(_)
         | NotErasable(_) | PinConflict(_) | FeedPinLapsed(_) | NameTaken(_) | ErasureIssuedByAncestor(_)
         | NoDecision(_) | HeadMoved(_) | NotForkedAt(_) | Terminal(_) | Suspended(_) | WriterQuarantined(_)
         | OutsideWindow(_) | ForkReservationMissing(_) | SplitChildRejected(_) | ForkAttachSelected(_)
         | ForkDiscardSelected(_) | ForkIdSpent(_) | BirthEndedUnborn(_) | BirthPoolUncovered(_) | RestoreGivenUp(_)
-        | PoolHeadReplayHistoryLoss(_) | InvalidMutation(_) | IncompatibleDefinition(_) | IndexBuilding(_)
-        | StageHeld(_) | HoldUnfound(_) | Erased(_) | Expired(_) | RowAbsent(_) | Duplicate(_) | CapacityExceeded(_)
-        | PoolNotEmpty(_) | PoolClosed(_) | GrantRootRotationStale(_) | EpochMismatch(_) => Event::Unrelated,
+        | InvalidMutation(_) | IncompatibleDefinition(_) | IndexBuilding(_)
+        | Erased(_) | Expired(_) | RowAbsent(_) | Duplicate(_) | CapacityExceeded(_)
+        | PoolNotEmpty(_) | PoolClosed(_) | EpochMismatch(_) => Event::Unrelated,
     }
 }
 
@@ -85,8 +84,8 @@ pub(crate) fn told(verb: Verb, continues: bool, refusal: Refusal) -> Refusal {
         PageTold::AsItIs => refusal,
         PageTold::BeginAgain => {
             tracing::info!(cause = ?loss, "A page could not be continued");
-            let Refusal { edep_evidence, registry_owners, .. } = refusal;
-            Refusal { edep_evidence, registry_owners, ..Refusal::for_verb(verb, Reason::RankedContinuationStale(Empty {}), true) }
+            let Refusal { edep_evidence, .. } = refusal;
+            Refusal { edep_evidence, ..Refusal::for_verb(verb, Reason::RankedContinuationStale(Empty {}), true) }
         }
     }
 }
@@ -107,7 +106,7 @@ mod tests {
     use crate::protocol::proto::{Busy, refusal};
 
     #[test]
-    fn a_restart_status_strips_work_and_cause_but_keeps_custody_and_owner_zero() {
+    fn a_restart_status_strips_work_and_cause_but_keeps_custody() {
         let mut original = Refusal::for_verb(Verb::Read, Reason::EraseRetired(Empty {}), true);
         original.work.push(Default::default());
         crate::protocol::status::attach_read_evidence(&mut original, rtdb_typed::read::ReadEvidence {
@@ -121,7 +120,6 @@ mod tests {
         let restarted = told_status(Verb::Read, true, status);
         let expected = Refusal {
             edep_evidence: original.edep_evidence,
-            registry_owners: original.registry_owners,
             ..Refusal::for_verb(Verb::Read, Reason::RankedContinuationStale(Empty {}), true)
         };
         assert_eq!(decode_status_refusal(&restarted), Some(expected));

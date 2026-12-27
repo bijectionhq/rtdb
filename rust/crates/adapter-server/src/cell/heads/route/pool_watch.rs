@@ -338,15 +338,8 @@ impl PoolWatch {
         let end = match pool_watch_step::replay_end(gap, page.end == FeedPageEnd::More) {
             Ok(end) => end,
             Err(lost) => {
-                let lost = lost.interval.intersect(&range).ok_or_else(incomplete)?;
-                return Err(Reason::PoolHeadReplayHistoryLoss(
-                    proto::refusal::PoolHeadReplayHistoryLoss {
-                        interval: Some(proto::FeedKeyInterval {
-                            start: lost.start.into(),
-                            end: lost.end.map(Into::into),
-                        }),
-                    },
-                ));
+                lost.interval.intersect(&range).ok_or_else(incomplete)?;
+                return Err(expired());
             }
         };
         let encoded = Bytes::from(page.position.encode().map_err(|error| refusal(&error))?);

@@ -101,9 +101,8 @@ impl Adapter {
         let current = self.propose(1).await?;
         applied(self.put_bound(2, reference(1, BindingIntent::Propose(current))).await?)?;
         let binding_ref = reference(1, BindingIntent::Propose(self.mint(1, 2).await?));
-        assert_eq!(self.put_bound(3, binding_ref.clone()).await?, Decision::Refused(Refusal::BindingConflict {
-            mutation: 0, current, binding_ref_index: 0, binding_ref,
-        }));
+        let refused = self.put_bound(3, binding_ref.clone()).await?;
+        assert!(refused.refuses(&Refusal::BindingConflict { mutation: 0, current, binding_ref_index: 0, binding_ref }), "{refused:?}");
         Ok(())
     }
 

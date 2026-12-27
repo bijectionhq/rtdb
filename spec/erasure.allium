@@ -1245,6 +1245,8 @@ invariant ReplacedRegionIsOutstanding {
 -- The live binding row carries its own unit, so a family erase masks it with its carriers.
 -- Binding creation records the subject and original issuance position in the same commit, and bound puts retain their wrapping-generation attachments subject to the same floor.
 -- BindingClosed identifies the closed reference by mutation ordinal and exact submitted value at its zero-based index.
+-- The adapter tells a refused binding as a Conflict with the mutation index, the zero-based place of the reference in PutBound.bindings and what stands there.
+-- BindingClosed says that nothing usable stands, which does not claim an erasure, and BindingConflict gives the current unit.
 
 -- A staged carrier's sealed proposal participates in Stage closure admission and staged-payload custody in either arm.
 -- Local Stage checks the exact proposed units for an undecided anchor freeze both before allocation and before installing its root.
@@ -1895,6 +1897,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The configured embedded window follows forks and remains in force across restores.
 -- Submit and Publish refuse Propose before reading binding state when mint time is below the commit time minus the minimum witness window plus five seconds and maximum skew.
 -- BindingProposalExpired identifies the mutation and binding reference, requiring a newly minted unit and resealed carrier before retry.
+-- The adapter tells it as Expired with the mutation index.
 
 -- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.
 -- A disposal admission disqualifies the descendant from either adoption route.

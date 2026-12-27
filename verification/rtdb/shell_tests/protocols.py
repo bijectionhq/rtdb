@@ -89,11 +89,13 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("queries-filter", law, original, (mutant,))
 
     def test_submit_refusal_binding_and_gap(self):
-        pair = "Every ordered binding refusal reports both coordinates and the reference or current unit when given"
+        pair = "Every ordered binding refusal reports both coordinates and what stands at the place"
         gap = "An unresolved binding reports the checked gap and preserves the cause through site attribution"
         self.check_rejected_replacements(
-            "binding-cross-owner", pair, "binding_coordinates(mutation, binding_ref_index)",
-            ("binding_coordinates(binding_ref_index, mutation)",), occurrences=3)
+            "binding-cross-owner", pair, "binding_coordinates(mutation, reference)",
+            ("binding_coordinates(reference, mutation)",))
+        self.check_rejected_replacements(
+            "binding-cross-owner", pair, "Standing::Unit(current.bytes().into())", ("Standing::Nothing(Empty {})",))
         for original, mutant in (
             ("unresolved(Gap::UnreadDescendant)", "unresolved(Gap::Binding)"),
             ("unresolved(Gap::RetiredProbe)", "unresolved(Gap::ParkedBinding)"),
@@ -3111,7 +3113,7 @@ class ProtocolsShellTests(ShellCase):
              "request.database.map(|id| u128::from_be_bytes(id.0)), u128::from_be_bytes(basis.database_id()),",
              ("None, u128::from_be_bytes(basis.database_id()),",)),
             ("a relay checks the cut of a peer's plan and pages against the read and its certificate",
-             "observe_refusal_edep_and_owners(&report, refusal)?;", ("",)),
+             "observe_wire_edep(&report, refusal.admitted_edep())?;", ("",)),
             ("a relay checks the cut of a peer's plan and pages against the read and its certificate",
              "check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;", ("",)),
             ("the follower relay carries the certified basis separately from the query",

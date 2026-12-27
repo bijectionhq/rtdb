@@ -1993,7 +1993,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let stale = Rotation { rule: a.slot().rule(), ..rotation };
     let stale = client.rotate_grant_root(signed(&stale, &[&a, &b])).await.unwrap().into_inner();
     assert!(matches!(stale.outcome, Some(Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::GrantRootRotationStale(detail)) if detail.current_root_version == Some(2))));
+        if matches!(refusal.reason, Some(Reason::Conflict(detail)) if detail.standing == Some(proto::refusal::conflict::Standing::Version(2)))));
     assert_eq!(plane.grant_root_set().await.unwrap().version(), 2);
 
     let leaf = Leaf {

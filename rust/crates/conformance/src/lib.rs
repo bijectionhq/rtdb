@@ -331,6 +331,45 @@ pub enum Decision {
     Applied(Receipt),
     Validated,
     Refused(Refusal),
+    /// The refusal of a runner that hears only what stands at the refused places, and not which judgement refused them.
+    Conflicted(Conflict),
+}
+
+/// What the adapter tells of a refusal that has no reason of its own on the wire.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Conflict {
+    pub site: Option<rtdb_typed::submit::SubmitSite>,
+    pub mutation: usize,
+    pub places: Vec<usize>,
+    /// The erasure unit at the place. `None` if nothing usable stands there.
+    pub unit: Option<Vec<u8>>,
+}
+
+impl Conflict {
+    /// What the adapter tells of `refusal`. `None` if the wire has a reason for it.
+    pub fn of(refusal: &Refusal) -> Option<Self> {
+        let (site, cause) = refusal.site_and_cause();
+        let (mutation, places, unit) = match cause {
+            Refusal::BindingClosed { mutation, binding_ref_index, .. } => (*mutation, vec![*binding_ref_index], None),
+            Refusal::BindingConflict { mutation, current, binding_ref_index, .. } => {
+                (*mutation, vec![*binding_ref_index], Some(current.bytes()))
+            }
+            Refusal::HoldUnfound { mutation, places } => (*mutation, places.iter().map(|place| *place as usize).collect(), None),
+            _ => return None,
+        };
+        Some(Self { site, mutation, places, unit })
+    }
+}
+
+impl Decision {
+    /// Whether this is `expected`, as far as the runner hears it.
+    pub fn refuses(&self, expected: &Refusal) -> bool {
+        match self {
+            Self::Refused(cause) => cause == expected,
+            Self::Conflicted(conflict) => Some(conflict) == Conflict::of(expected).as_ref(),
+            Self::Applied(_) | Self::Validated => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -701,9 +740,16 @@ impl Observations {
                     assert!(competitor.is_some());
                 }
             }
-            (Decision::Refused(cause), Expected::Refused(expected)) => assert_eq!(&cause, expected),
+            // The adapter tells a moved generation as the failed guard that names it, without a competitor.
             (
-                Decision::Refused(cause),
+                Decision::Refused(Refusal::AssertFailed { guard, competitor: None }),
+                Expected::Refused(Refusal::GlobalChangedAt { guard: expected }),
+            ) => assert_eq!(guard, *expected),
+            (result @ (Decision::Refused(_) | Decision::Conflicted(_)), Expected::Refused(expected)) => {
+                assert!(result.refuses(expected), "expected {expected:?}, received {result:?}");
+            }
+            (
+                result @ (Decision::Refused(_) | Decision::Conflicted(_)),
                 Expected::BindingConflict {
                     mutation,
                     current,
@@ -723,10 +769,10 @@ impl Observations {
                         intent: BindingIntent::Propose(self.bound_units[proposed]),
                     },
                 };
-                assert_eq!(cause, expected);
+                assert!(result.refuses(&expected), "expected {expected:?}, received {result:?}");
             }
             (
-                Decision::Refused(cause),
+                result @ (Decision::Refused(_) | Decision::Conflicted(_)),
                 Expected::BindingClosed {
                     mutation,
                     binding_ref_index,
@@ -744,7 +790,7 @@ impl Observations {
                         intent: BindingIntent::Propose(self.bound_units[proposed]),
                     },
                 };
-                assert_eq!(cause, expected);
+                assert!(result.refuses(&expected), "expected {expected:?}, received {result:?}");
             }
             (
                 Decision::Refused(Refusal::IndexBuilding { mutation, coverage }),

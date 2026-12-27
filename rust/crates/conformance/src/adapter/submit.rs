@@ -11,7 +11,7 @@ use rtdb_value::{
 use tonic::Status;
 
 use super::{Adapter, Reason, status_reason};
-use crate::{Batch, Decision, Receipt, Result};
+use crate::{Batch, Conflict, Decision, Receipt, Result};
 
 /// The part of an encoded batch seal that signing it again keeps: everything before its commit and signature.
 const SEAL_ORIGINAL_BYTES: usize = 112;
@@ -121,7 +121,7 @@ impl Adapter {
         let (reply, decided) = match self.submit_terminal(body).await? {
             SubmitTerminal::Reply(reply, decided) => (reply, decided),
             SubmitTerminal::RefusalStatus(status) => {
-                return Ok(Decision::Refused(cause(status_reason(&status)?)?));
+                return refused(status_reason(&status)?, None);
             }
         };
         Ok(
@@ -198,28 +198,40 @@ impl Adapter {
                 Outcome::Validated(_) => Decision::Validated,
                 Outcome::Refusal(refusal) => {
                     let reason = refusal.reason.ok_or("submit refusal lacks its reason")?;
-                    let refusal = cause(reason)?;
-                    Decision::Refused(
-                        match reply
-                            .refusal_site
-                            .map(wire::SubmitSite::try_from)
-                            .transpose()?
-                        {
-                            Some(wire::SubmitSite::Condition) => refusal.at(SubmitSite::Condition),
-                            Some(wire::SubmitSite::Primary) => refusal.at(SubmitSite::Primary),
-                            Some(wire::SubmitSite::Alternative) => {
-                                refusal.at(SubmitSite::Alternative)
-                            }
-                            Some(wire::SubmitSite::Unspecified) => {
-                                return Err("unspecified submit refusal site".into());
-                            }
-                            None => refusal,
-                        },
-                    )
+                    let site = reply.refusal_site.map(wire::SubmitSite::try_from).transpose()?.map(|site| match site {
+                        wire::SubmitSite::Condition => Ok(SubmitSite::Condition),
+                        wire::SubmitSite::Primary => Ok(SubmitSite::Primary),
+                        wire::SubmitSite::Alternative => Ok(SubmitSite::Alternative),
+                        wire::SubmitSite::Unspecified => Err("unspecified submit refusal site"),
+                    }).transpose()?;
+                    refused(reason, site)?
                 }
             },
         )
     }
+}
+
+/// The refusal that `reason` tells, at its site.
+fn refused(reason: Reason, site: Option<SubmitSite>) -> Result<Decision> {
+    use wire::refusal::conflict::Standing;
+
+    let Reason::Conflict(conflict) = reason else {
+        let refusal = cause(reason)?;
+        return Ok(Decision::Refused(match site { Some(site) => refusal.at(site), None => refusal }));
+    };
+    let mutation = conflict.mutation_index.ok_or("a conflict of a submission names no mutation")? as usize;
+    let unit = match conflict.standing.ok_or("a conflict of a submission does not say what stands")? {
+        Standing::Nothing(_) => None,
+        Standing::Unit(unit) => Some(unit.to_vec()),
+        Standing::Owner(owner) => {
+            let refusal = Refusal::StageHeld { mutation, owner: owner.to_vec() };
+            return Ok(Decision::Refused(match site { Some(site) => refusal.at(site), None => refusal }));
+        }
+        other @ (Standing::Version(_) | Standing::Lineage(_)) => return Err(format!("unexpected submit conflict {other:?}").into()),
+    };
+    if conflict.places.is_empty() { return Err("a conflict of a submission names no place".into()); }
+    let places = conflict.places.into_iter().map(|place| place as usize).collect();
+    Ok(Decision::Conflicted(Conflict { site, mutation, places, unit }))
 }
 
 fn cause(reason: Reason) -> Result<Refusal> {
@@ -284,10 +296,6 @@ fn cause(reason: Reason) -> Result<Refusal> {
                     .ok_or("index building lacks coverage")?,
             )?,
         },
-        Reason::StageHeld(reason) => Refusal::StageHeld {
-            mutation: reason.mutation_index as usize,
-            owner: reason.owner.to_vec(),
-        },
         Reason::InvalidMutation(reason) => Refusal::InvalidMutation {
             mutation: reason.mutation_index as usize,
         },
@@ -302,7 +310,17 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::KeyExpired(_) => Refusal::KeyExpired,
         Reason::Fenced(reason) if reason.fence.is_some() => {
             use rtdb_typed::fence::{FenceRefusal, FenceState};
+            use wire::refusal::fenced::Denial;
             let fence = typed::fences::id(reason.fence.as_ref())?;
+            let unjudged = match Denial::try_from(reason.denial)? {
+                Denial::Unspecified => None,
+                Denial::Unconfirmed => Some(FenceRefusal::FencesUnconfirmed { fence }),
+                Denial::Unenrolled => Some(FenceRefusal::FencesUnenrolled { fence }),
+            };
+            if let Some(denied) = unjudged {
+                if reason.current.is_some() || reason.raised_at.is_some() { return Err("an unjudged fence reports its state".into()); }
+                return Ok(Refusal::Fence(denied));
+            }
             let current = match (reason.current.as_ref(), reason.raised_at) {
                 (Some(value), Some(raised_at)) if raised_at > 0 => Some(FenceState {
                     fence, value: typed::fences::value(Some(value))?, raised_at: Version(raised_at),
@@ -312,15 +330,8 @@ fn cause(reason: Reason) -> Result<Refusal> {
             };
             Refusal::Fence(FenceRefusal::Fenced { fence, current })
         }
-        Reason::FencesUnconfirmed(reason) => Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnconfirmed {
-            fence: typed::fences::id(reason.fence.as_ref())?,
-        }),
-        Reason::FencesUnenrolled(reason) => Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled {
-            fence: typed::fences::id(reason.fence.as_ref())?,
-        }),
         Reason::IncarnationChanged(_) => Refusal::IncarnationChanged,
         Reason::UnitIdTooShort(_) => Refusal::UnitIdTooShort,
-        Reason::HoldUnfound(reason) => Refusal::HoldUnfound { mutation: ordinal(reason.mutation_index)?, places: reason.places.clone() },
         Reason::GenerationBelowFloor(reason) => Refusal::GenerationBelowFloor {
             mutation: ordinal(reason.mutation_index)?,
             protection: reason.protection.as_ref().try_into().map_err(|_| "invalid wrapping protection")?,
@@ -331,27 +342,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
             mutation: ordinal(reason.mutation_index)?,
             unit: reason.unit.to_vec(),
         },
-        Reason::BindingClosed(reason) => Refusal::BindingClosed {
-            mutation: ordinal(reason.mutation_ordinal)?,
-            binding_ref_index: ordinal(reason.binding_ref_index)?,
-            binding_ref: typed::append::binding_ref_from_wire(
-                reason.binding_ref.as_ref().ok_or("missing closed binding reference")?,
-            )?,
-        },
         Reason::EraseRetired(_) => Refusal::BindingProbeRetired,
-        Reason::BindingProposalExpired(reason) => Refusal::BindingProposalExpired {
-            mutation: ordinal(reason.mutation_ordinal)?,
-            binding_ref_index: ordinal(reason.binding_ref_index)?,
-        },
-        Reason::BindingConflict(reason) => Refusal::BindingConflict {
-            mutation: ordinal(reason.mutation_ordinal)?,
-            current: rtdb_typed::erase::binding::BoundUnit::from_bytes(&reason.current_unit)
-                .ok_or("invalid current binding unit")?,
-            binding_ref_index: ordinal(reason.binding_ref_index)?,
-            binding_ref: typed::append::binding_ref_from_wire(
-                reason.binding_ref.as_ref().ok_or("missing conflicting binding reference")?,
-            )?,
-        },
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
             Refusal::HistoryRegressed {
@@ -361,7 +352,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
                             DatabaseId::from_slice(&head.database_id)
                                 .ok_or("invalid head database")?,
                         ),
-                        through: Version(head.position),
+                        through: Version(head.position.ok_or("regression lacks its position")?),
                     },
                     time: head.time_micros.map(Timestamp),
                 },
@@ -423,34 +414,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn binding_closed_requires_an_explicit_index_and_exact_reference() {
+    fn a_binding_conflict_tells_its_place_and_what_stands_there() {
         use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-
-        let binding_ref = BindingRef {
-            place: b"singleton".to_vec(),
-            subject: [42; 32],
-            intent: BindingIntent::Existing(BoundUnit::new_dated(54, 0, [1; 10]).unwrap()),
-        };
-        let closed = wire::refusal::BindingClosed {
-            mutation_ordinal: Some(2),
-            binding_ref_index: Some(0),
-            binding_ref: Some(typed::append::binding_ref_to_wire(&binding_ref)),
-        };
-        assert_eq!(
-            cause(Reason::BindingClosed(closed.clone())).unwrap(),
-            Refusal::BindingClosed { mutation: 2, binding_ref_index: 0, binding_ref },
-        );
-        assert!(cause(Reason::BindingClosed(wire::refusal::BindingClosed {
-            binding_ref_index: None, ..closed.clone()
-        })).is_err());
-        assert!(cause(Reason::BindingClosed(wire::refusal::BindingClosed {
-            binding_ref: None, ..closed
-        })).is_err());
-    }
-
-    #[test]
-    fn binding_conflict_requires_an_explicit_reference_index_even_at_zero() {
-        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+        use wire::refusal::conflict::Standing;
 
         let binding_ref = BindingRef {
             place: b"singleton".to_vec(),
@@ -458,19 +424,22 @@ mod tests {
             intent: BindingIntent::Existing(BoundUnit::new_dated(54, 0, [1; 10]).unwrap()),
         };
         let current = BoundUnit::new_dated(54, 0, [2; 10]).unwrap();
-        let conflict = wire::refusal::BindingConflict {
-            mutation_ordinal: Some(2),
-            current_unit: current.bytes().into(),
-            binding_ref_index: Some(0),
-            binding_ref: Some(typed::append::binding_ref_to_wire(&binding_ref)),
-        };
-        assert_eq!(
-            cause(Reason::BindingConflict(conflict.clone())).unwrap(),
-            Refusal::BindingConflict { mutation: 2, current, binding_ref_index: 0, binding_ref },
-        );
-        assert!(cause(Reason::BindingConflict(wire::refusal::BindingConflict {
-            binding_ref_index: None, ..conflict
-        })).is_err());
+        let conflict = |standing| wire::refusal::Conflict { mutation_index: Some(2), places: vec![0], standing: Some(standing) };
+        for (standing, refusal) in [
+            (Standing::Nothing(wire::Empty {}), Refusal::BindingClosed { mutation: 2, binding_ref_index: 0, binding_ref: binding_ref.clone() }),
+            (Standing::Unit(current.bytes().into()), Refusal::BindingConflict { mutation: 2, current, binding_ref_index: 0, binding_ref }),
+        ] {
+            let (reason, site) = typed::submit_refusal_to_wire(DatabaseId([1; 16]), &refusal.clone().at(SubmitSite::Primary));
+            assert_eq!((&reason, site), (&Reason::Conflict(conflict(standing.clone())), Some(wire::SubmitSite::Primary)));
+            assert!(refused(reason, Some(SubmitSite::Primary)).unwrap().refuses(&refusal.at(SubmitSite::Primary)));
+            for incomplete in [
+                wire::refusal::Conflict { mutation_index: None, ..conflict(standing.clone()) },
+                wire::refusal::Conflict { places: Vec::new(), ..conflict(standing.clone()) },
+                wire::refusal::Conflict { standing: None, ..conflict(standing) },
+            ] {
+                assert!(refused(Reason::Conflict(incomplete), None).is_err());
+            }
+        }
     }
 
     #[test]
@@ -484,13 +453,17 @@ mod tests {
                 RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable => {
                     assert!(matches!(reason, Reason::IncompleteHistory(_)))
                 }
+                RefusalKind::HoldUnfound => {
+                    assert_eq!(site, None);
+                    assert!(refused(reason, None).unwrap().refuses(&refusal));
+                }
                 RefusalKind::At => {
                     assert_eq!(site, Some(wire::SubmitSite::Alternative));
                     assert_eq!(&cause(reason).unwrap(), refusal.site_and_cause().1);
                 }
                 _ => {
                     assert_eq!(site, None);
-                    assert_eq!(cause(reason).unwrap(), refusal, "{kind:?}");
+                    assert_eq!(refused(reason, None).unwrap(), Decision::Refused(refusal), "{kind:?}");
                 }
             }
         }

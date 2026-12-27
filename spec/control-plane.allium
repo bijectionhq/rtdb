@@ -1358,7 +1358,7 @@ entity PoolHeadReplayPage {
     position: FeedPosition?
     history_loss: Boolean
     feed_reset: Boolean
-    loss_within_gap_range: Boolean
+    gap_meets_interval: Boolean
 
     invariant NeverCompleteWhileChangesRemain {
         -- A page that stopped early (its limit, a full page, or a gap it surfaces next) is never complete; it carries its position as the continuation.
@@ -1372,8 +1372,9 @@ entity PoolHeadReplayPage {
     }
 
     invariant HistoryLossOnlyOnReset {
-        -- Replay refuses with history loss only when the feed reports a reset, and the refusal names only the gap's range within the requested interval.
-        history_loss implies (feed_reset and loss_within_gap_range)
+        -- Replay refuses with history loss only when the feed reports a reset whose gap meets the requested interval.
+        -- The refusal is CursorExpired without an end, so the reader lists the heads again.
+        history_loss implies (feed_reset and gap_meets_interval)
     }
 }
 

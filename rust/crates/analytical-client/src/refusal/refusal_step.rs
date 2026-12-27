@@ -173,14 +173,6 @@ pub(super) fn read_dependency(sent: Sent) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (named && !placed),
-))]
-// lean-link: wire_evidence = RTDB.Read.WireEvidence.singleLogOwner
-pub(super) fn single_log_owner(named: bool, placed: bool) -> bool {
-    named && !placed
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == smaller_page_spec(kind as int),
         out <==> (kind == PAGE_BYTES || kind == MESSAGE_SIZE),
 ))]

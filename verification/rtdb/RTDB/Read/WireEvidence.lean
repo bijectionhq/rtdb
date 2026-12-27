@@ -186,8 +186,6 @@ theorem selected_absence {database request : List UInt8} {position requested : N
 def refusedRead (effect : Int) (recorded : Bool) (work : Nat) : Prop :=
   effect = 1 ∧ recorded = false ∧ work = 0
 
-def singleLogOwner (named placed : Bool) : Prop := named = true ∧ placed = false
-
 /-- A refusal may precede the read.
 When present, the observation must open at the empty cut. -/
 def refusalEvidence (missing : Bool) (version through : Option Nat) : Prop :=
@@ -221,17 +219,11 @@ theorem ordinary_retry_evidence {kind : BoundKind} {tag : Int} {coordinate missi
 #print axioms ordinary_retry_evidence
 
 theorem smaller_page_keeps_read_only {effect kind : Int} {work : Nat} {recorded : Bool}
-    {owners : List (Bool × Bool)}
     (envelope : refusedRead effect recorded work)
-    (allOwners : ∀ o ∈ owners, singleLogOwner o.1 o.2)
     (limit : pageBound kind) :
-    effect = 1 ∧ recorded = false ∧ work = 0 ∧
-      (∀ o ∈ owners, o = (true, false)) ∧ (kind = 4 ∨ kind = 18) := by
+    effect = 1 ∧ recorded = false ∧ work = 0 ∧ (kind = 4 ∨ kind = 18) := by
   obtain ⟨unused, noCut, noWork⟩ := envelope
-  refine ⟨unused, noCut, noWork, ?_, limit⟩
-  intro o member
-  obtain ⟨named, single⟩ := allOwners o member
-  exact Prod.ext named single
+  exact ⟨unused, noCut, noWork, limit⟩
 
 #print axioms smaller_page_keeps_read_only
 

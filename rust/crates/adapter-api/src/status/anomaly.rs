@@ -11,9 +11,9 @@ use crate::data::v1 as proto;
 use proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        Busy, CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
+        Busy, CapacityExceeded, Conflict, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
-        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted,
+        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted, conflict::Standing,
     },
 };
 
@@ -81,6 +81,11 @@ const fn absent_database(missing: NotFoundKind) -> bool {
     }
 }
 
+/// A conflict of the whole request with what stands, where RTDB tells it.
+fn conflict(standing: Option<Standing>) -> Reason {
+    Reason::Conflict(Conflict { standing, ..Default::default() })
+}
+
 fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some(early) = early_refusal(error) {
         return Some(early);
@@ -98,18 +103,16 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => Reason::ReactionFiringNotPending(Empty {}),
         Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionSourcesRetired(Empty {}),
-        Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(proto::refusal::GlobalChanged { guard_ordinal: None }),
+        Kind::Conflict(ConflictKind::GlobalChanged) => Reason::AssertFailed(Default::default()),
         Kind::Incorrect(IncorrectKind::KeyColumnChanged) => Reason::KeyColumnChanged(Empty {}),
         Kind::Conflict(ConflictKind::LayoutGenerationStale) => Reason::LayoutGenerationStale(Empty {}),
         Kind::Incorrect(IncorrectKind::MemberIpv4) => Reason::MemberIpv4(Empty {}),
         Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
         Kind::Conflict(ConflictKind::FusionImageConflict) => Reason::FusionImageConflict(Empty {}),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
-        Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {
-            current_lineage: error.current_lineage().map(|current| proto::Lineage {
-                generation: Some(current.generation), lineage: current.lineage.to_vec().into(), store_epoch: Some(current.store_epoch),
-            }),
-        }),
+        Kind::Conflict(ConflictKind::FenceLineageSuperseded) => conflict(error.current_lineage().map(|current| Standing::Lineage(proto::Lineage {
+            generation: Some(current.generation), lineage: current.lineage.to_vec().into(), store_epoch: Some(current.store_epoch),
+        }))),
         Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
         Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: scope_told(error) }),
         Kind::Conflict(ConflictKind::Quarantined) => Reason::WriterQuarantined(Empty {}),
@@ -138,8 +141,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
             stock: table::stock_number(exhaustion.stock),
         }),
-        Kind::Conflict(ConflictKind::PublicationMoved { cause }) =>
-            Reason::PublicationMoved(proto::refusal::PublicationMoved { cause: table::move_cause_number(cause) }),
+        Kind::Conflict(ConflictKind::PublicationMoved { .. }) => conflict(None),
         Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => Reason::PublicationWrongDatabase(Empty {}),
         Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => Reason::FounderAuthorityIntegrity(Empty {}),
         Kind::Incorrect(IncorrectKind::NotAFounder) => Reason::NotAFounder(Empty {}),
@@ -152,19 +154,14 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked) => Reason::ReactionAuthorityRevoked(Empty {}),
         Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::NoStableActor(Empty {}),
         Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => Reason::ConfigurationDrift(Empty {}),
-        Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
-            Reason::PublicationAbandoned(proto::refusal::StagingRelease { position, cap: None, released_bytes: Some(released_bytes) }),
-        Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }) =>
-            Reason::StagedErased(proto::refusal::StagingRelease { position, cap: None, released_bytes }),
+        // The decision that ended the staged publication.
+        Kind::Conflict(ConflictKind::PublicationAbandoned { position, .. } | ConflictKind::StagedErased { position, .. }
+            | ConflictKind::StagedRestored { position, .. }) => conflict(Some(Standing::Version(position))),
         Kind::Conflict(ConflictKind::RetryUnverifiable { position }) =>
             Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position }),
-        Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) =>
-            Reason::StagedRestored(proto::refusal::StagingRelease { position, cap: Some(cap), released_bytes: Some(released_bytes) }),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(error.pool_need().map(wire_pool_need).unwrap_or_default()),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
-        Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {
-            current_root_version: error.current_root_version(),
-        }),
+        Kind::Conflict(ConflictKind::GrantRootRotationStale) => conflict(error.current_root_version().map(Standing::Version)),
         Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
         Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => Reason::ProtectedRowUnreadable(Empty {}),
         Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter) => Reason::ConstraintAboveWriter(Empty {}),

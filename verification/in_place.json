@@ -474,7 +474,6 @@
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::report": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
-        "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::binding_indices": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::index": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::is_pin_register": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::raised": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
@@ -4014,13 +4013,6 @@
           "replace": "        MoveStep::Moved | MoveStep::Admitted => true,\n        MoveStep::Reserved | MoveStep::Cancelled | MoveStep::Aborted => false,\n",
           "defect": "Lets the source tell that a move was dropped."
         },
-        "w37_c01_refusal_binding_indices": {
-          "function": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::binding_indices",
-          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
-          "find": "(index(mutation), index(reference))",
-          "replace": "(index(mutation), index(mutation))",
-          "defect": "Names the mutation where the binding reference belongs."
-        },
         "w37_c01_refusal_index": {
           "function": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_w37_step::index",
           "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
@@ -4897,8 +4889,6 @@
         "rtdb_adapter_server::protocol::status::status_step::handler_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::observe_page_opening_kind": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::refusal_route": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-        "rtdb_adapter_server::protocol::status::status_step::relayed_cover_max": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-        "rtdb_adapter_server::protocol::status::status_step::relayed_owner_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::status_after_handoff_rechecks": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::status_before_handoff_is_unappended": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
@@ -6924,20 +6914,6 @@
           "find": "    } else if has_cut {\n        PageOpeningKind::SingleLog",
           "replace": "    } else if has_cut {\n        PageOpeningKind::None",
           "defect": "observe_page_opening_kind returns None when cut is present without cert."
-        },
-        "w11_status_step_relayed_cover_max_picks_min": {
-          "function": "rtdb_adapter_server::protocol::status::status_step::relayed_cover_max",
-          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "find": "        (Some(a), Some(b)) => Some(if a >= b { a } else { b }),",
-          "replace": "        (Some(a), Some(b)) => Some(if a <= b { a } else { b }),",
-          "defect": "relayed_cover_max picks the smaller cover instead of the max."
-        },
-        "w11_status_step_relayed_owner_placed_next_requires_both": {
-          "function": "rtdb_adapter_server::protocol::status::status_step::relayed_owner_placed_next",
-          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "find": "pub fn relayed_owner_placed_next(local_placed: bool, has_relayed: bool) -> bool {\n    local_placed || has_relayed\n}",
-          "replace": "pub fn relayed_owner_placed_next(local_placed: bool, has_relayed: bool) -> bool {\n    local_placed && has_relayed\n}",
-          "defect": "relayed_owner_placed_next drops relayed owner observation."
         },
         "w11_status_step_relayed_placed_next_requires_both": {
           "function": "rtdb_adapter_server::protocol::status::status_step::relayed_placed_next",

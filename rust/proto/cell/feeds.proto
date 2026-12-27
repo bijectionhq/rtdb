@@ -32,7 +32,7 @@ message FeedPositionReply {
 // Both are required: a replay without a start is refused as an invalid request.
 // A replay answers only transitions, never which databases a pool holds.
 // A keeper range of after that has expired is repaired server-side; the page's position carries the repaired cursor.
-// A lost span refuses with PoolHeadReplayHistoryLoss naming only the lost part of the interval.
+// A replay whose interval lost history is refused CursorExpired without an end: list the heads again.
 
 message PoolHeadReplayRequest {
   string pool = 1;

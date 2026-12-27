@@ -998,11 +998,12 @@ A successor Home resumes from the exclusive cursor against its replayed log.
 The restore marker changes the cursor incarnation even when the last Home row batch precedes the restore cut.
 An expired floor or a changed incarnation requires reopening.
 The `typed.global-guard-ordinal` capability adds the failing common guard's zero-based ordinal to `GlobalChanged`.
+On the wire this is `AssertFailed` with that ordinal as its `guard_index`.
 Inline Submit orders ordinary guards before its global expectations.
 Publish uses the assembled common guard order across manifest parts and then its terminal part.
 Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
-PublicationMoved names the changed staging premise with a Manifest, Root, Placement or Lease cause.
+PublicationMoved names the changed staging premise with a Manifest, Root, Placement or Lease cause inside RTDB. The adapter tells a `Conflict` without the cause.
 PublicationWrongDatabase identifies a target mismatch before key classification.
 StagingExhausted means Stage would exceed the available staging stock, after every part whose lease is over gave its room back.
 The next flush gives that room back as well. Every part has a lease: a Stage without `lease_until_micros` is refused, and so is one that ends more than thirty seconds ahead.

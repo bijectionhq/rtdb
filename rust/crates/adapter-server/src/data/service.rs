@@ -1686,7 +1686,7 @@ impl DataService {
                 let position = plan_answer_position(answer)?;
                 check_relayed_page(asked, certified.as_ref(), answer.cut.as_ref(), PageCut { position, speculative: None, proven: false })?;
             }
-            Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => observe_refusal_edep_and_owners(report, refusal)?,
+            Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => observe_wire_edep(report, refusal.admitted_edep())?,
             None => return Err(internal_status("Missing plan join order reply outcome", RefusalEffect::NotApplied)),
         }
         self.admit_unary_relay_witness(&admitted, &session, egress, &anchor, reply.metadata_mut())?;
@@ -1930,7 +1930,7 @@ impl DataService {
                         check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;
                     }
                     Some(proto::read_reply::Outcome::Refusal(refusal)) => {
-                        observe_refusal_edep_and_owners(&report, refusal)?;
+                        observe_wire_edep(&report, refusal.admitted_edep())?;
                     }
                     None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
                 }
@@ -2441,15 +2441,6 @@ fn plan_answer_position(answer: &proto::PlanJoinOrderAnswer) -> Result<u64, Stat
         },
         None => Err(internal_status("The peer planned without a cut", RefusalEffect::NotApplied)),
     }
-}
-
-fn observe_refusal_edep_and_owners(report: &ReadReport, refusal: &proto::Refusal) -> Result<(), Status> {
-    observe_wire_edep(report, refusal.admitted_edep())?;
-    for owner in &refusal.registry_owners {
-        let version = owner.admitted_edep().map_err(pre)?.map(|(_, version)| version);
-        report.observe_registry_cover(owner.told_owner().map_err(pre)?, version).map_err(pre)?;
-    }
-    Ok(())
 }
 
 async fn bind_changes_pin(

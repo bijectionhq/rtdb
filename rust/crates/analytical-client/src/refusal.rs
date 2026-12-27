@@ -24,10 +24,8 @@ impl From<wire::Refusal> for ReadError {
         if !refusal_step::read_envelope(refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len()) {
             return Self::Protocol("invalid Data.Read refusal envelope");
         }
-        // A refusal may precede the read. Placed owner evidence has no single-log opening.
-        if !refusal_step::read_dependency(sent(refusal.edep_evidence.as_ref()))
-            || refusal.registry_owners.iter().any(|owner| !refusal_step::single_log_owner(owner.owner.is_some(), owner.edep_evidence.is_some()))
-        {
+        // A refusal may precede the read.
+        if !refusal_step::read_dependency(sent(refusal.edep_evidence.as_ref())) {
             return Self::Protocol("invalid custody evidence on a refusal");
         }
         let Some(reason) = refusal.reason else { return Self::Protocol("missing Data.Read refusal reason") };

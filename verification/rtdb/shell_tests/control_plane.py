@@ -3556,21 +3556,21 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pool-feed",
-            "replay refuses with history loss only on a Reset, naming only the lost range",
-            "let lost = lost.interval.intersect(&range).ok_or_else(incomplete)?;",
-            ("let lost = range.clone();",),
+            "replay ends the cursor only on a Reset whose gap meets the interval",
+            "lost.interval.intersect(&range).ok_or_else(incomplete)?;",
+            ("",),
         )
         self.check_rejected_replacements(
             "pool-feed",
-            "replay refuses with history loss only on a Reset, naming only the lost range",
+            "replay ends the cursor only on a Reset whose gap meets the interval",
             "Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } => Some(lost),",
             ("Continuity::Reset { .. } => None,",),
         )
         self.check_forbidden_replacements(
             "pool-feed",
-            "a second history-loss refusal in pool watch or replay",
+            "an advance that awaits its predecessor ends the cursor",
             "Applied::AwaitingPredecessor => return Err(incomplete()),",
-            ("Applied::AwaitingPredecessor => return Err(Reason::PoolHeadReplayHistoryLoss(Default::default())),",),
+            ("Applied::AwaitingPredecessor => return Err(expired()),",),
         )
         self.check_rejected_replacements(
             "pool-feed",

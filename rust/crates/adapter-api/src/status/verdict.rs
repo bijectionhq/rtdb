@@ -19,24 +19,21 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
         ),
         Some(
             // The key, or the publication it names.
-            Reason::KeyConflict(_) | Reason::RetryBirthRebound(_) | Reason::PublicationMoved(_)
-            | Reason::PublicationWrongDatabase(_) | Reason::PublicationAbandoned(_) | Reason::StagedErased(_)
-            | Reason::StagedRestored(_)
+            Reason::KeyConflict(_) | Reason::RetryBirthRebound(_) | Reason::PublicationWrongDatabase(_)
             // The request against the head.
-            | Reason::AssertFailed(_) | Reason::EpochMismatch(_) | Reason::GlobalChanged(_) | Reason::HeadMoved(_)
+            | Reason::Conflict(_) | Reason::AssertFailed(_) | Reason::EpochMismatch(_) | Reason::HeadMoved(_)
             | Reason::ScopedEvidenceMoved(_) | Reason::Duplicate(_) | Reason::CounterBound(_) | Reason::CounterType(_)
             | Reason::CapacityExceeded(_) | Reason::RowAbsent(_) | Reason::Expired(_) | Reason::Erased(_)
             | Reason::NotAfterPredecessor(_) | Reason::OutOfWindow(_) | Reason::OutsideWindow(_) | Reason::LeadsTooFar(_)
             | Reason::BasisAfterPredecessor(_) | Reason::BasisRetired(_) | Reason::BackupErased(_) | Reason::LogRegressed(_)
             | Reason::HistoryTruncated(_) | Reason::Undone(_) | Reason::CutRetired(_) | Reason::CertificateRequired(_)
-            | Reason::BindingClosed(_) | Reason::BindingConflict(_) | Reason::BindingProposalExpired(_)
             | Reason::GenerationBelowFloor(_) | Reason::LayoutGenerationStale(_) | Reason::UnitErasedSinceDecision(_)
             | Reason::EraseRetired(_) | Reason::PinConflict(_)
             // The request against the schema.
             | Reason::UnknownTable(_) | Reason::NotErasable(_) | Reason::InvalidPredicate(_) | Reason::RowPageUnbounded(_) | Reason::InvalidMutation(_)
             | Reason::InvalidReadWitness(_) | Reason::IncompatibleDefinition(_)
-            | Reason::ZeroVector(_) | Reason::HoldUnfound(_) | Reason::NothingLost(_)
-            | Reason::Unindexed(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_) | Reason::KeyColumnChanged(_)
+            | Reason::ZeroVector(_) | Reason::NothingLost(_)
+            | Reason::Unindexed(_) | Reason::IndexBuilding(_) | Reason::KeyColumnChanged(_)
             | Reason::UnitIdTooShort(_) | Reason::Unsupported(_) | Reason::LimitExceeded(_) | Reason::AppendEnvelopeExceeded(_)
             | Reason::ConstraintAboveWriter(_) | Reason::ClientAdmissionTagInvalid(_) | Reason::ClientAdmissionTagTooLarge(_)
             // The state of the database.
@@ -44,8 +41,7 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::Busy(_) | Reason::SpanBusy(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
             | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::ClockExhausted(_) | Reason::EpochExhausted(_)
             // Tenure fences, wakeups and founders.
-            | Reason::FencesUnconfirmed(_) | Reason::FencesUnenrolled(_) | Reason::IncarnationChanged(_)
-            | Reason::FenceLineageSuperseded(_) | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
+            | Reason::IncarnationChanged(_) | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
             | Reason::ConfigurationDrift(_) | Reason::ReactionAuthorityRevoked(_) | Reason::ReactionSourcesRetired(_)
             | Reason::ReactionFiringNotPending(_) | Reason::HistoryLost(_) | Reason::FounderUndeclared(_) | Reason::FounderAuthorityIntegrity(_)
             | Reason::NotAFounder(_)

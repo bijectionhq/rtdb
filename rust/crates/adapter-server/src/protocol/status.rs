@@ -18,7 +18,7 @@ use crate::protocol::{
     proto::{
         Empty, Refusal,
         refusal::{
-            Effect, Fenced, LimitExceeded, LimitKind, Reason, Unsupported,
+            Effect, Fenced, LimitExceeded, LimitKind, Reason, Unsupported, fenced::Denial,
         },
     },
 };
@@ -194,6 +194,8 @@ fn class(reason: &Reason) -> Class {
         Reason::SealUnavailable(_) => Class::SealUnavailable,
         Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_) => Class::KeyUnanswered,
         Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) => Class::KeyClosed,
+        // The fence is enrolled later in the same open.
+        Reason::Fenced(fenced) if fenced.denial == Denial::Unenrolled as i32 => Class::NotYet,
         Reason::Fenced(Fenced { fence, .. }) => class::fenced(fence.is_some()),
         Reason::WriterEpochStale(_) | Reason::LogRegressed(_)
         | Reason::HistoryTruncated(_) => Class::EpochOver,
@@ -219,17 +221,15 @@ fn class(reason: &Reason) -> Class {
         Reason::FounderUndeclared(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_) =>
             Class::Absent,
         Reason::Withdrawn(_) => Class::Withdrawn,
-        Reason::FencesUnenrolled(_) | Reason::Busy(_) | Reason::NoBirthPool(_) | Reason::Unindexed(_) | Reason::IncompleteHistory(_)
+        Reason::Busy(_) | Reason::NoBirthPool(_) | Reason::Unindexed(_) | Reason::IncompleteHistory(_)
         | Reason::NotSeat(_) | Reason::NotResident(_) | Reason::VectorUncalibrated(_) | Reason::CertificateRequired(_) =>
             Class::NotYet,
-        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::FencesUnconfirmed(_)
+        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::Conflict(_)
         | Reason::LayoutGenerationStale(_) | Reason::ReactionFiringNotPending(_) | Reason::ReactionSourcesRetired(_)
-        | Reason::HistoryLost(_) | Reason::NothingLost(_) | Reason::GlobalChanged(_) | Reason::RankedContinuationStale(_)
-        | Reason::FusionImageConflict(_) | Reason::BindingClosed(_) | Reason::BindingConflict(_)
-        | Reason::BindingProposalExpired(_) | Reason::IncarnationChanged(_) | Reason::FenceLineageSuperseded(_)
+        | Reason::HistoryLost(_) | Reason::NothingLost(_) | Reason::RankedContinuationStale(_)
+        | Reason::FusionImageConflict(_) | Reason::IncarnationChanged(_)
         | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_) | Reason::KeyConflict(_)
-        | Reason::PublicationMoved(_) | Reason::PublicationWrongDatabase(_) | Reason::RetryBirthRebound(_)
-        | Reason::PublicationAbandoned(_) | Reason::StagedErased(_) | Reason::StagedRestored(_)
+        | Reason::PublicationWrongDatabase(_) | Reason::RetryBirthRebound(_)
         | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::CounterBound(_) | Reason::Withheld(_)
         | Reason::ClockExhausted(_) | Reason::BasisAfterPredecessor(_) | Reason::CounterType(_) | Reason::ZeroVector(_)
         | Reason::EpochExhausted(_) | Reason::GenerationEnded(_) | Reason::GenerationBelowFloor(_)
@@ -238,11 +238,10 @@ fn class(reason: &Reason) -> Class {
         | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::Undone(_) | Reason::OutsideWindow(_)
         | Reason::ForkReservationMissing(_) | Reason::SplitChildRejected(_) | Reason::ForkAttachSelected(_)
         | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
-        | Reason::RestoreGivenUp(_) | Reason::PoolHeadReplayHistoryLoss(_) | Reason::InvalidMutation(_)
-        | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_) | Reason::HoldUnfound(_) | Reason::Erased(_)
+        | Reason::RestoreGivenUp(_) | Reason::InvalidMutation(_)
+        | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::Erased(_)
         | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
-        | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::GrantRootRotationStale(_)
-        | Reason::EpochMismatch(_) => Class::StateForbids,
+        | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::EpochMismatch(_) => Class::StateForbids,
     }
 }
 
@@ -289,14 +288,6 @@ pub(crate) fn relayed_read_evidence(
         local.cover = local.cover.max(Some(dependency));
         local.placed = status_step::relayed_placed_next(local.placed, opening == edep::Opening::CriticalPlaced);
     }
-    for owner in &refusal.registry_owners {
-        let relayed = edep::admit_refused(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))?
-            .map(|(_, dependency)| dependency);
-        let observed = local.registry_covers.entry(owner.told_owner()?).or_default();
-        *observed = (*observed).max(relayed);
-        local.cover = status_step::relayed_cover_max(local.cover, relayed);
-        local.placed = status_step::relayed_owner_placed_next(local.placed, relayed.is_some());
-    }
     Ok(local)
 }
 
@@ -304,10 +295,6 @@ pub fn attach_read_evidence(
     refusal: &mut Refusal, evidence: ReadEvidence,
 ) -> rtdb_value::error::Result<()> {
     refusal.edep_evidence = edep::encode_refused(evidence.cover, edep::Opening::from_placed(evidence.placed))?;
-    refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)| {
-        let edep_evidence = edep::encode_refused(dependency, edep::Opening::CriticalPlaced)?;
-        Ok(crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: Some(owner), edep_evidence })
-    }).collect::<rtdb_value::error::Result<_>>()?;
     Ok(())
 }
 

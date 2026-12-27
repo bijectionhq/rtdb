@@ -6,7 +6,7 @@ use rtdb_value::{error::{
 }, timestamp::Timestamp};
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
-use crate::data::v1::{Refusal, refusal::{self, Reason}};
+use crate::data::v1::{Refusal, refusal::{self, Reason, conflict::Standing, fenced::Denial}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod received_step;
@@ -219,14 +219,18 @@ fn leaf(reason: &Reason) -> Kind {
         Reason::Suspended(_) => Kind::Conflict(ConflictKind::Suspended),
         Reason::HeadMoved(_) => Kind::Conflict(ConflictKind::HeadMoved),
         Reason::Undone(_) => Kind::Conflict(ConflictKind::CutUndone),
-        Reason::Fenced(_) => Kind::Conflict(ConflictKind::Fenced),
-        Reason::FencesUnconfirmed(_) => Kind::Conflict(ConflictKind::FencesUnconfirmed),
-        Reason::FencesUnenrolled(_) => Kind::Busy(BusyKind::FencesUnenrolled),
-        Reason::FenceLineageSuperseded(_) => Kind::Conflict(ConflictKind::FenceLineageSuperseded),
+        Reason::Fenced(cause) => match cause.denial() {
+            Denial::Unspecified => Kind::Conflict(ConflictKind::Fenced),
+            Denial::Unconfirmed => Kind::Conflict(ConflictKind::FencesUnconfirmed),
+            Denial::Unenrolled => Kind::Busy(BusyKind::FencesUnenrolled),
+        },
+        Reason::Conflict(cause) => match cause.standing {
+            Some(Standing::Lineage(_)) => Kind::Conflict(ConflictKind::FenceLineageSuperseded),
+            _ => Kind::Conflict(ConflictKind::Conflict),
+        },
         Reason::WriterEpochStale(_) => Kind::Conflict(ConflictKind::WriterEpochStale),
         Reason::WriterQuarantined(_) => Kind::Conflict(ConflictKind::Quarantined),
         Reason::IncarnationChanged(_) => Kind::Conflict(ConflictKind::IncarnationChanged),
-        Reason::GlobalChanged(_) => Kind::Conflict(ConflictKind::GlobalChanged),
         Reason::LayoutGenerationStale(_) => Kind::Conflict(ConflictKind::LayoutGenerationStale),
         Reason::RankedContinuationStale(_) => Kind::Conflict(ConflictKind::RankedContinuationStale),
         Reason::FusionImageConflict(_) => Kind::Conflict(ConflictKind::FusionImageConflict),

@@ -3913,9 +3913,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
         vec![ScriptedRanges::at(&source.expiring, 1), ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.expiring, 2)],
         "each replay starts at the exact held cursor and never past the gap",
     );
-    assert_eq!(lost, Err(Reason::PoolHeadReplayHistoryLoss(proto::refusal::PoolHeadReplayHistoryLoss {
-        interval: Some(proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"a\x80")) }),
-    })));
+    assert_eq!(lost, Err(Reason::CursorExpired(proto::refusal::CursorExpired::default())));
 }
 
 #[tokio::test]

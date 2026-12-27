@@ -374,7 +374,7 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
 
 #[test]
 fn only_an_admitted_refusal_can_reduce_the_page_size() {
-    use wire::refusal::{Effect, LimitExceeded, RegistryOwnerEvidence};
+    use wire::refusal::{Effect, LimitExceeded};
 
     let admit = |refusal| request().admit_reply(reply(Outcome::Refusal(refusal))).unwrap_err();
     let valid = wire::Refusal {
@@ -382,17 +382,9 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
             kind: LimitKind::PageBytes as i32, limit: Some(11), ..Default::default()
         })),
         effect: Effect::NotApplied as i32,
-        registry_owners: vec![RegistryOwnerEvidence { owner: Some(0), ..Default::default() }],
         ..Default::default()
     };
     assert!(admit(valid.clone()).page_size_exceeded());
-    let mut second_placed = valid.clone();
-    second_placed.registry_owners.push(RegistryOwnerEvidence {
-        owner: Some(1), edep_evidence: evidence(Base(0)),
-    });
-    let rejected = admit(second_placed);
-    assert_eq!(rejected, ReadError::Protocol("invalid custody evidence on a refusal"));
-    assert!(!rejected.page_size_exceeded());
     for edep_evidence in [evidence(Base(0)), evidence(NoneThrough(0)), evidence(Base(u64::MAX))] {
         assert!(admit(wire::Refusal { edep_evidence, ..valid.clone() }).page_size_exceeded());
     }
@@ -401,11 +393,6 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
     }
     for malformed in [
         wire::Refusal { edep_evidence: Some(wire::EdepEvidence::default()), ..valid.clone() },
-        wire::Refusal { registry_owners: vec![RegistryOwnerEvidence::default()], ..valid.clone() },
-        wire::Refusal {
-            registry_owners: vec![RegistryOwnerEvidence { owner: Some(0), edep_evidence: evidence(Base(0)) }],
-            ..valid.clone()
-        },
         wire::Refusal { effect: 0, ..valid.clone() },
         wire::Refusal { effect: i32::MAX, ..valid.clone() },
         wire::Refusal { effect: Effect::MayHaveApplied as i32, ..valid.clone() },

@@ -31,14 +31,6 @@ pub(super) open spec fn together<V>(value: Option<V>, at: Option<u64>) -> Raised
     }
 }
 
-/// The indices that a pair of ordinals names.
-pub(super) open spec fn indices(mutation: Option<u32>, reference: Option<u32>) -> Option<(usize, usize)> {
-    match (mutation, reference) {
-        (Some(one), Some(other)) => Some((one as usize, other as usize)),
-        _ => None,
-    }
-}
-
 }
 
 /// The state of a fence from its value and the version that raised it. Neither says anything without the other.
@@ -60,19 +52,6 @@ pub(super) fn raised<V>(value: Option<V>, at: Option<u64>) -> Raised<V> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == ordinal as int))]
 pub(super) fn index(ordinal: u32) -> usize {
     ordinal as usize
-}
-
-/// The indices of a mutation and of its binding reference. A refusal that leaves out either one names no operation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == indices(mutation, reference),
-    out is Some <==> (mutation is Some && reference is Some),
-    out matches Some(at) ==> at.0 as int == mutation->Some_0 as int && at.1 as int == reference->Some_0 as int,
-))]
-pub(super) fn binding_indices(mutation: Option<u32>, reference: Option<u32>) -> Option<(usize, usize)> {
-    match (mutation, reference) {
-        (Some(mutation), Some(reference)) => Some((index(mutation), index(reference))),
-        (Some(_), None) | (None, _) => None,
-    }
 }
 
 /// Whether a capacity refusal is about a full pin register, which is no bound of a submission.

@@ -191,23 +191,6 @@ pub fn after_handoff_reason_source(has_refusal: bool, has_anomaly: bool) -> Reas
     }
 }
 
-/// Joins an optional local dependency cover with an optional relayed dependency cover (monotone max).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.is_none() <==> (local.is_none() && relayed.is_none()),
-        local matches Some(a) ==> (out matches Some(m) && m >= a),
-        relayed matches Some(b) ==> (out matches Some(m) && m >= b),
-        out == local || out == relayed,
-))]
-pub fn relayed_cover_max(local: Option<u64>, relayed: Option<u64>) -> Option<u64> {
-    match (local, relayed) {
-        (Some(a), Some(b)) => Some(if a >= b { a } else { b }),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    }
-}
-
 /// Updates the `placed` flag when admitting top-level relayed read evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(placed =>
     ensures
@@ -215,15 +198,6 @@ pub fn relayed_cover_max(local: Option<u64>, relayed: Option<u64>) -> Option<u64
 ))]
 pub fn relayed_placed_next(local_placed: bool, is_critical_placed: bool) -> bool {
     local_placed || is_critical_placed
-}
-
-/// Updates the `placed` flag when admitting a registry-owner relayed read observation.
-#[cfg_attr(verus_keep_ghost, verus_spec(placed =>
-    ensures
-        placed == (local_placed || has_relayed),
-))]
-pub fn relayed_owner_placed_next(local_placed: bool, has_relayed: bool) -> bool {
-    local_placed || has_relayed
 }
 
 /// Classifies how `observe_read_edep` chooses the opening from certificate and cut presence.

@@ -5,7 +5,7 @@
 
 use rtdb_value::error::{Failure, OutcomeClass, StorageRefusal};
 
-use crate::data::v1::{Refusal, refusal::{self, Effect, Reason}};
+use crate::data::v1::{Refusal, refusal::{self, Effect, Reason, fenced::Denial}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod storage_step;
@@ -33,8 +33,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::RestoreGivenUp(_) => Because::KeyExhausted,
 
         Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::HistoryTruncated(_)
-        | Reason::CutRetired(_) | Reason::Undone(_) | Reason::EraseRetired(_) | Reason::HistoryLost(_)
-        | Reason::PoolHeadReplayHistoryLoss(_) => Because::HistoryTrimmed,
+        | Reason::CutRetired(_) | Reason::Undone(_) | Reason::EraseRetired(_) | Reason::HistoryLost(_) => Because::HistoryTrimmed,
 
         Reason::BasisAfterPredecessor(_) | Reason::LogRegressed(_) => Because::BasisAhead,
 
@@ -52,7 +51,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::ErasureIssuedByAncestor(_) => Because::NotFound,
 
         Reason::Terminal(_) | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::PoolClosed(_)
-        | Reason::BindingClosed(_) | Reason::GenerationEnded(_) | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_)
+        | Reason::GenerationEnded(_) | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_)
         | Reason::BirthEndedUnborn(_) => Because::Closed,
 
         Reason::Cancelled(_) | Reason::Withdrawn(_) => Because::Cancelled,
@@ -65,23 +64,24 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::ClientAdmissionTagTooLarge(_) | Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_)
         | Reason::SplitChildRejected(_) | Reason::ZeroVector(_) => Because::InvalidRequest,
 
-        Reason::Fenced(_) | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_)
+        // The open has not enrolled the fence yet.
+        Reason::Fenced(fenced) if fenced.denial == Denial::Unenrolled as i32 => return PASSES,
+
+        Reason::Conflict(_) | Reason::Fenced(_) | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_)
         | Reason::CounterBound(_) | Reason::PinConflict(_) | Reason::NameTaken(_) | Reason::HeadMoved(_)
         | Reason::NotForkedAt(_) | Reason::WriterEpochStale(_) | Reason::ForkAttachSelected(_) | Reason::OutsideWindow(_)
         | Reason::Erased(_) | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::PoolNotEmpty(_)
-        | Reason::GrantRootRotationStale(_) | Reason::StageHeld(_) | Reason::PublicationMoved(_) | Reason::Duplicate(_)
-        | Reason::UnitErasedSinceDecision(_) | Reason::GenerationBelowFloor(_) | Reason::FencesUnconfirmed(_)
-        | Reason::IncarnationChanged(_) | Reason::FenceLineageSuperseded(_) | Reason::GlobalChanged(_)
-        | Reason::RankedContinuationStale(_) | Reason::BindingConflict(_) | Reason::ReactionFiringNotPending(_)
-        | Reason::BindingProposalExpired(_) | Reason::FusionImageConflict(_) | Reason::LayoutGenerationStale(_)
-        | Reason::PublicationAbandoned(_) | Reason::StagedErased(_) | Reason::StagedRestored(_)
+        | Reason::Duplicate(_)
+        | Reason::UnitErasedSinceDecision(_) | Reason::GenerationBelowFloor(_)
+        | Reason::IncarnationChanged(_) | Reason::RankedContinuationStale(_) | Reason::ReactionFiringNotPending(_)
+        | Reason::FusionImageConflict(_) | Reason::LayoutGenerationStale(_)
         | Reason::ReactionSourcesRetired(_) | Reason::ScopedEvidenceMoved(_) | Reason::EpochMismatch(_)
-        | Reason::DatabaseIdTaken(_) | Reason::NothingLost(_) | Reason::HoldUnfound(_) => Because::GuardConflict,
+        | Reason::DatabaseIdTaken(_) | Reason::NothingLost(_) => Because::GuardConflict,
 
         Reason::Unavailable(_) | Reason::IncompleteHistory(_) | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_)
         | Reason::SealUnavailable(_) | Reason::NotResident(_) | Reason::IndexBuilding(_) | Reason::VectorUncalibrated(_)
         | Reason::NotSeat(_) | Reason::ErasureBehind(_) | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_)
-        | Reason::SpanBusy(_) | Reason::FencesUnenrolled(_) | Reason::NoBirthPool(_) | Reason::ReadOvertaken(_) => return PASSES,
+        | Reason::SpanBusy(_) | Reason::NoBirthPool(_) | Reason::ReadOvertaken(_) => return PASSES,
 
         Reason::Internal(_) | Reason::UnrecordableDecision(_) | Reason::ReplicationDiffers(_) | Reason::KeyMissing(_)
         | Reason::ConfigurationDrift(_) | Reason::ClockExhausted(_) | Reason::EpochExhausted(_) => return STAYS,
@@ -160,6 +160,17 @@ mod tests {
         let ahead = Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "refused")
             .with_remedy(Remedy::CutPastHead { greatest: Some(7) });
         assert_eq!(unapplied_class(&reason_for_anomaly(&ahead)), OutcomeClass::Refused(StorageRefusal::BasisAhead));
+    }
+
+    #[test]
+    fn a_fence_that_is_not_enrolled_yet_passes_and_every_other_denial_is_a_conflict() {
+        let denied = |denial: Denial| unapplied_class(&Reason::Fenced(refusal::Fenced {
+            fence: Some(Default::default()), denial: denial.into(), ..Default::default()
+        }));
+        assert_eq!(denied(Denial::Unenrolled), OutcomeClass::Failed(Failure::Transient));
+        for denial in [Denial::Unspecified, Denial::Unconfirmed] {
+            assert_eq!(denied(denial), OutcomeClass::Refused(StorageRefusal::GuardConflict));
+        }
     }
 
     #[test]

@@ -58,26 +58,9 @@ pub fn admit_refused(
 }
 
 impl wire::Refusal {
-    /// Admits the refusal's dependency evidence and all examined registry owners before use.
+    /// Admits the refusal's dependency evidence before use.
     pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
-        let observation = admit_refused(self.edep_evidence.as_ref(), None)?;
-        for owner in &self.registry_owners {
-            owner.told_owner()?;
-            owner.admitted_edep()?;
-        }
-        Ok(observation)
-    }
-}
-
-impl wire::refusal::RegistryOwnerEvidence {
-    /// The owner that this evidence is about. One that was lost is never owner 0.
-    pub fn told_owner(&self) -> Result<u32> {
-        edep_opening_step::named_owner(self.owner).map_err(|_| invalid("The registry evidence names no owner"))
-    }
-
-    /// Admits the observation of a placed registry owner.
-    pub fn admitted_edep(&self) -> Result<Option<(Opening, u64)>> {
-        admit_refused(self.edep_evidence.as_ref(), Some(Opening::CriticalPlaced))
+        admit_refused(self.edep_evidence.as_ref(), None)
     }
 }
 
@@ -216,8 +199,6 @@ mod tests {
         observed!(data, WitnessInvalidated, [0x2a]);
         observed!(data, OwnerCompleteThrough, [0x52]);
         observed!(data, Refusal, [0xea, 8]);
-        use data::refusal;
-        observed!(refusal, RegistryOwnerEvidence, [0x22]);
         observed!(data, PlaceCensusReply, [0x42]);
         observed!(data, FamilyMemberPageReply, [0x52]);
         observed!(data, OwnerCounterPage, [0x52]);
@@ -305,10 +286,6 @@ mod tests {
         assert_eq!(page.admitted_edep().unwrap_err().code, CERTIFICATE_INVALID);
         page.owner_complete_through.as_mut().unwrap().owner = Some(0);
         assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, 0)));
-        let mut registry = wire::refusal::RegistryOwnerEvidence::default();
-        assert_eq!(registry.told_owner().unwrap_err().code, CERTIFICATE_INVALID);
-        registry.owner = Some(u32::MAX);
-        assert_eq!(registry.told_owner().unwrap(), u32::MAX);
     }
 
     #[test]

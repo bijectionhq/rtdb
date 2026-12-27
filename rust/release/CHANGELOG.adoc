@@ -137,6 +137,55 @@ It does not retry either.
 The hosted client owns its connections, the second copy of a slow exact read, the order of submissions that meet, the change feed and the retries.
 `dev/architecture/client.md` states what both promise and where they differ.
 
+=== A refusal says what stands, and no longer which workflow met it
+
+Sixteen members of `rtdb.data.v1.Refusal` are gone, and their numbers and names are reserved.
+A build that sends or expects one of them does not understand this one: replace both ends together.
+
+[cols="1,2"]
+|===
+|Before |Now
+
+|`binding_closed`
+|`conflict` with the mutation, the place of the reference and `nothing`. Its class was `Closed` and is now `GuardConflict`.
+
+|`binding_conflict`
+|`conflict` with the mutation, the place of the reference and the current `unit`. The reference itself is not sent back.
+
+|`binding_proposal_expired`
+|`expired` with the mutation. Mint another unit and seal the carrier again.
+
+|`hold_unfound`
+|`conflict` with the mutation, the places of the units and `nothing`
+
+|`stage_held`
+|`conflict` with the mutation and the `owner`
+
+|`grant_root_rotation_stale`
+|`conflict` with the current `version`, or without it if RTDB does not tell it
+
+|`fence_lineage_superseded`
+|`conflict` with the current `lineage`
+
+|`publication_moved`
+|`conflict`. The cause is not told.
+
+|`publication_abandoned`, `staged_erased`, `staged_restored`
+|`conflict` with the `version` of the decision. The cap and the released bytes are not told.
+
+|`global_changed`
+|`assert_failed` with the index of the guard
+
+|`fences_unconfirmed`, `fences_unenrolled`
+|`fenced` with `denial`. A fence that is not enrolled can be asked for again as before.
+
+|`pool_head_replay_history_loss`
+|`cursor_expired` without an `end`. List the heads again.
+
+|`registry_owners`
+|Nothing. `edep_evidence` already covers every owner that was read.
+|===
+
 === One Submit takes a batch of up to 8 MiB
 
 `Submit` admits 8192 guards, 8192 mutations and 8 MiB in one request, in place of 2048, 2048 and 4 MiB, and `Capabilities.append_envelope` says so.
@@ -245,7 +294,7 @@ A message without one of these fields is refused now, and nothing is applied. A 
 * `rtdb.data.v1.ChangeCursor.position`, in an acknowledgement, in the edit of a reaction lane and in the answers that name a cursor. Send 0 for the empty database.
 * `rtdb.data.v1.LogCut.log_position`, in a logical census. An answer without it is refused.
 * In the definition of a table: `ColumnDef.nullable` and `FieldType.nullable`. Send `false` for a column that is required.
-* In an answer or a refusal: `VectorServed.after_approximate`, `Validated.took_alternative`, the owner of `OwnerCompleteThrough`, `OwnerCounterWake` and `RegistryOwnerEvidence`, `EpochMismatch.history_truncated`, and in a disclosed `CapacityExceeded` its `exact_bound` and both numbers of a crossing.
+* In an answer or a refusal: `VectorServed.after_approximate`, `Validated.took_alternative`, the owner of `OwnerCompleteThrough` and `OwnerCounterWake`, `EpochMismatch.history_truncated`, and in a disclosed `CapacityExceeded` its `exact_bound` and both numbers of a crossing.
 * In `rtdb.v1`: `SearchIndexOptions.history`. Send `false` for an index of the current rows alone.
 * In `rtdb.v1`: `Put.if_absent`. Send `false` for a put that may replace a row.
 * In `rtdb.v1`: `QueryRequest.require_clear_rank_input` and `QueryRequest.verify_ranked_artefacts`. Send `false` for a query that asks for neither proof.

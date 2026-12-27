@@ -22,7 +22,7 @@
         "rust/proto/data/refusal.proto"
       ],
       "require": {
-        "R103 the typed refusal declares its dependency with presence": "(?s)message\\s+Refusal\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+141;.*?message\\s+RegistryOwnerEvidence\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+4;.*?repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;"
+        "R103 the typed refusal declares its dependency with presence": "(?s)message\\s+Refusal\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+141;"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{\\s*crate::protocol::status::observe_read_edep\\(&report, page\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{\\s*observe_refusal_edep_and_owners\\(&report, refusal\\)\\?;\\s*\\}.*?yield\\s+reply;.*?fn observe_refusal_edep_and_owners\\(report: &ReadReport, refusal: &proto::Refusal\\) -> Result<\\(\\), Status> \\{\\s*observe_wire_edep\\(report, refusal\\.admitted_edep\\(\\)\\)\\?;\\s*for owner in &refusal\\.registry_owners \\{\\s*let version = owner\\.admitted_edep\\(\\)\\.map_err\\(pre\\)\\?\\.map\\(\\|\\(_, version\\)\\| version\\);\\s*report\\.observe_registry_cover\\(owner\\.told_owner\\(\\)\\.map_err\\(pre\\)\\?, version\\)\\.map_err\\(pre\\)\\?;"
+        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{\\s*crate::protocol::status::observe_read_edep\\(&report, page\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{\\s*observe_wire_edep\\(&report, refusal\\.admitted_edep\\(\\)\\)\\?;\\s*\\}.*?yield\\s+reply;"
       }
     },
     {

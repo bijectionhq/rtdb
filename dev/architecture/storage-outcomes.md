@@ -63,6 +63,13 @@ Every reason but two implies its class.
 `Busy` and `InvalidRequest` each stand for many causes, so their producer states the reason in `class`.
 Where `class` is unspecified, `Busy` is `Failed(Transient)` and `InvalidRequest` is `Refused(InvalidRequest)`.
 
+`Conflict` stands for each refusal that says no more than what stands now, and it is always a `GuardConflict`.
+It gives the mutation and the places in it, and then the unit, the owner, the version or the lineage that stands there, or that nothing does.
+A stale grant root, a superseded fence lineage, a stage of another owner, a refused binding, a hold on units that no closed version carries and an ended staged publication are all told so.
+The error kinds inside RTDB still differ, because the writer decides by them whether to order a request again.
+`Fenced` tells every refusal under a fence, and its `denial` says where the value of the fence was not judged.
+A fence that is not enrolled yet is the one denial that passes, as `Failed(Transient)`.
+
 ## Idempotency keys
 
 A caller hands over two values: an opaque `IdempotencyKey` of 16 to 56 bytes that are not all zero, and an `Option<Timestamp>`, the horizon.

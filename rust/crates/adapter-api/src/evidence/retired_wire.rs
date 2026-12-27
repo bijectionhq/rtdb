@@ -239,25 +239,16 @@ mod tests {
     }
 
     #[test]
-    fn registry_owner_evidence_is_admitted_even_when_the_refusal_has_no_top_level_observation() {
-        let owner = |observation| data::refusal::RegistryOwnerEvidence {
-            owner: Some(2), edep_evidence: Some(data::EdepEvidence { observation: Some(observation) }),
-        };
-        let mut refusal = data::Refusal::new(Reason::InvalidRequest(Default::default()), data::RefusalEffect::NotApplied);
-        refusal.registry_owners.push(owner(Observation::Base(0)));
-        assert_eq!(
-            refusal.admitted_edep().unwrap_err().code,
-            super::super::certificate::CERTIFICATE_INVALID,
-        );
-        let mut owner = Vec::new();
-        encode(4, &vec![18, 2, 8, 0], &mut owner);
-        let mut bytes = Vec::new();
-        encode(135, &owner, &mut bytes);
-        let mut reply = Vec::new();
-        encode(2, &bytes, &mut reply);
-        assert_unsupported_cut(check_request_fields::<data::ReadReply>(&reply).unwrap_err());
-        let details = Status::with_details(rtdb_wire::status::Code::InvalidArgument, "Refused", bytes.into());
-        assert_unsupported_cut(status::decode_refusal(&details).unwrap_err());
+    fn a_retired_refusal_field_is_refused_on_a_reply_and_in_status_details() {
+        for number in [113, 135, 177] {
+            let mut bytes = Vec::new();
+            encode(number, &vec![8, 0], &mut bytes);
+            let mut reply = Vec::new();
+            encode(2, &bytes, &mut reply);
+            assert!(check_request_fields::<data::ReadReply>(&reply).is_err(), "{number}");
+            let details = Status::with_details(rtdb_wire::status::Code::InvalidArgument, "Refused", bytes.into());
+            assert!(status::decode_refusal(&details).is_err(), "{number}");
+        }
     }
 
     #[test]

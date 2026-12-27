@@ -81,9 +81,7 @@
     "proof::status_step::status_after_handoff_rechecks": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::after_handoff_uses_anomaly": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::after_handoff_reason_source": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-    "proof::status_step::relayed_cover_max": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::relayed_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-    "proof::status_step::relayed_owner_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::observe_page_opening_kind": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::grpc_code_reason_group": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
     "proof::status_step::feed_status_rewrites_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
@@ -1093,23 +1091,6 @@
         }
       ]
     },
-    "w11_status_step_relayed_cover_max_picks_min": {
-      "defect": "relayed_cover_max picks the smaller cover instead of the max.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "find": "        (Some(a), Some(b)) => Some(if a >= b { a } else { b }),",
-          "replace": "        (Some(a), Some(b)) => Some(if a <= b { a } else { b }),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "function": "relayed_cover_max",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_status_step_relayed_placed_next_requires_both": {
       "defect": "relayed_placed_next drops critical-placed observation when local was false.",
       "mutate": [
@@ -1123,23 +1104,6 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
           "function": "relayed_placed_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_status_step_relayed_owner_placed_next_requires_both": {
-      "defect": "relayed_owner_placed_next drops relayed owner observation.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "find": "pub fn relayed_owner_placed_next(local_placed: bool, has_relayed: bool) -> bool {\n    local_placed || has_relayed\n}",
-          "replace": "pub fn relayed_owner_placed_next(local_placed: bool, has_relayed: bool) -> bool {\n    local_placed && has_relayed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-          "function": "relayed_owner_placed_next",
           "category": "postcondition not satisfied"
         }
       ]

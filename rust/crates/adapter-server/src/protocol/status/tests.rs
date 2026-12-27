@@ -199,11 +199,10 @@ fn all_reasons() -> Vec<Reason> {
         Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
         Reason::UnitIdTooShort(Empty {}),
         Reason::RowPageUnbounded(Empty {}),
-        Reason::HoldUnfound(refusal::HoldUnfound { mutation_index: Some(1), places: vec![0, 2] }),
-        Reason::FencesUnconfirmed(refusal::FencesUnconfirmed::default()),
-        Reason::FencesUnenrolled(refusal::FencesUnenrolled::default()),
+        Reason::Conflict(refusal::Conflict {
+            mutation_index: Some(1), places: vec![0, 2], standing: Some(refusal::conflict::Standing::Nothing(Empty {})),
+        }),
         Reason::IncarnationChanged(Empty {}),
-        Reason::FenceLineageSuperseded(refusal::FenceLineageSuperseded::default()),
         Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into(), ..Default::default() }),
         Reason::FenceEnrolledCellMove(Empty {}),
         Reason::Forbidden(Empty {}),
@@ -258,9 +257,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::LifecycleCapabilityRequired(Empty {}),
         Reason::UnrecordableDecision(Empty {}),
         Reason::RestoreGivenUp(Empty {}),
-        Reason::PoolHeadReplayHistoryLoss(refusal::PoolHeadReplayHistoryLoss {
-            interval: None,
-        }),
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),
             limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
@@ -301,7 +297,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ConstraintAboveWriter(Empty {}),
         Reason::PoolNotEmpty(refusal::PoolNotEmpty::default()),
         Reason::PoolClosed(Empty {}),
-        Reason::GrantRootRotationStale(Default::default()),
         Reason::GrantRootRotationNotAuthorized(Empty {}),
         Reason::ProtectedRowUnreadable(Empty {}),
         Reason::InvalidReadWitness(Default::default()),
@@ -577,7 +572,6 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         effect: Effect::Unspecified.into(),
         work: Vec::new(),
         edep_evidence: None,
-        registry_owners: Vec::new(),
         appended_nothing: false,
     };
     let bad_effect = Status::with_details_and_metadata(
@@ -595,7 +589,6 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         effect: Effect::NotApplied.into(),
         work: Vec::new(),
         edep_evidence: None,
-        registry_owners: Vec::new(),
         appended_nothing: false,
     };
     let no_reason = Status::with_details_and_metadata(
@@ -890,6 +883,17 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 }
 
 #[test]
+fn only_a_fence_that_is_not_enrolled_yet_is_told_as_not_yet() {
+    let code = |denial: Denial| status_code(&Reason::Fenced(refusal::Fenced {
+        fence: Some(Default::default()), denial: denial.into(), ..Default::default()
+    }));
+    let conflict = status_code(&Reason::Conflict(Default::default()));
+    assert_eq!(code(Denial::Unenrolled), status_code(&Reason::Busy(Default::default())));
+    assert_eq!(code(Denial::Unconfirmed), conflict);
+    assert_ne!(code(Denial::Unenrolled), conflict);
+}
+
+#[test]
 fn read_status_preserves_and_joins_refusal_evidence() {
     use rtdb_adapter_api::evidence::edep;
     let status = status_from_refusal(Refusal::new(Reason::Withheld(Empty {}), RefusalEffect::NotApplied), "withheld");
@@ -906,10 +910,6 @@ fn read_status_preserves_and_joins_refusal_evidence() {
     let reply = refused(read_status(peer, &local));
     assert_eq!(reply.reason, Some(Reason::Withheld(Empty {})));
     assert_eq!(reply.edep_evidence, edep::encode_refused(Some(41), edep::Opening::SingleLog).unwrap());
-    assert_eq!(reply.registry_owners, [
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: Some(2), edep_evidence: None },
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: Some(3), edep_evidence: None },
-    ]);
 
     let placed = ReadReport::default();
     placed.observe_registry_cover(2, Some(0)).unwrap();

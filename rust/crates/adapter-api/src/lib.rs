@@ -179,7 +179,6 @@ pub mod data {
                     effect,
                     work: Vec::new(),
                     edep_evidence: None,
-                    registry_owners: Vec::new(),
                     appended_nothing: false,
                 }
             }

@@ -105,7 +105,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "a relay checks the cut of a peer's plan and pages against the read and its certificate": "async fn relay_plan_join_order\\([\\s\\S]*?check_relayed_page\\(asked, certified\\.as_ref\\(\\), answer\\.cut\\.as_ref\\(\\),[\\s\\S]*?async fn relay_read\\([\\s\\S]*?check_relayed_page\\(asked, certified\\.as_ref\\(\\), page\\.cut\\.as_ref\\(\\), verbs::data::page_cut\\(page\\)\\?\\)\\?;\\s*\\}\\s*Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\) => \\{\\s*observe_refusal_edep_and_owners\\(&report, refusal\\)\\?;[\\s\\S]*?yield reply;"
+        "a relay checks the cut of a peer's plan and pages against the read and its certificate": "async fn relay_plan_join_order\\([\\s\\S]*?check_relayed_page\\(asked, certified\\.as_ref\\(\\), answer\\.cut\\.as_ref\\(\\),[\\s\\S]*?async fn relay_read\\([\\s\\S]*?check_relayed_page\\(asked, certified\\.as_ref\\(\\), page\\.cut\\.as_ref\\(\\), verbs::data::page_cut\\(page\\)\\?\\)\\?;\\s*\\}\\s*Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\) => \\{\\s*observe_wire_edep\\(&report, refusal\\.admitted_edep\\(\\)\\)\\?;[\\s\\S]*?yield reply;"
       }
     },
     {
