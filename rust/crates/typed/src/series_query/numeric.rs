@@ -10,9 +10,22 @@ const FIELDS: &[u8; 4] = b"RTN1";
 const FRAME: &[u8; 4] = b"RTF1";
 const HEADER: usize = 8;
 
+fn payload_len(bytes: &mut &[u8], magic: &[u8; 4]) -> Result<usize> {
+    if take::<4>(bytes)? != *magic { return Err(malformed()); }
+    Ok(u32::from_be_bytes(take(bytes)?) as usize)
+}
+
+impl Input {
+    /// Only the first storage page is available when sizing the buffer.
+    pub(crate) fn prefix_len(self, mut first: &[u8], stored: u64) -> Result<usize> {
+        let magic = match self { Self::Fields => FIELDS, Self::Frames => FRAME };
+        let len = payload_len(&mut first, magic)?;
+        HEADER.checked_add(len).filter(|&end| end as u64 <= stored).ok_or_else(malformed)
+    }
+}
+
 fn split<'a>(mut bytes: &'a [u8], magic: &[u8; 4]) -> Result<(&'a [u8], &'a [u8])> {
-    if take::<4>(&mut bytes)? != *magic { return Err(malformed()); }
-    let len = u32::from_be_bytes(take(&mut bytes)?) as usize;
+    let len = payload_len(&mut bytes, magic)?;
     bytes.split_at_checked(len).ok_or_else(malformed)
 }
 
@@ -172,6 +185,15 @@ pub(super) fn frame(at: i64, bytes: &[u8], memory: &mut impl Admission) -> Resul
 mod tests {
     use super::*;
     use crate::workspace::Workspace;
+
+    #[test]
+    fn first_page_sizes_the_numeric_prefix_against_the_stored_extent() {
+        let header = b"RTF1\0\x04\0\0";
+        assert_eq!(Input::Frames.prefix_len(header, 300_000).unwrap(), 262_152);
+        assert!(Input::Frames.prefix_len(header, 262_151).is_err());
+        assert!(Input::Fields.prefix_len(header, 300_000).is_err());
+        assert!(Input::Fields.prefix_len(b"RTN1\0", 300_000).is_err());
+    }
 
     #[test]
     fn fields_borrow_and_replace_opaque_bytes_without_charging_them() {

@@ -2,6 +2,7 @@
 //! The parent authenticates each extent. A copied fork reads inherited pages
 //! only when it has to publish them under new names.
 use super::{Bytes, PageRef, PageStore, RootImage, ObjectName, Digest, Result, Arc, BTreeMap, corrupt, sha256};
+use sha2::{Digest as _, Sha256};
 
 pub(super) type Directory = Vec<(Digest, u64, Vec<PageRef>)>;
 
@@ -80,34 +81,67 @@ impl SeriesPages {
     pub(crate) fn len(&self) -> usize { self.entries.len() }
 
     pub(crate) async fn load(&self, id: Digest, length: u64) -> Result<Bytes> {
+        self.load_prefix(id, length, |_| usize::try_from(length).map_err(|_| corrupt("Oversized series value"))).await
+    }
+
+    /// Authenticate all pages in order even when only a prefix is retained.
+    pub(crate) async fn load_prefix(
+        &self, id: Digest, length: u64, keep: impl FnOnce(&[u8]) -> Result<usize>,
+    ) -> Result<Bytes> {
         let mut source = self;
-        loop {
+        let payload = loop {
             let segment = source.entries.get(&id).ok_or_else(|| corrupt("Missing series value"))?;
-            let payload = match &segment.source {
-                Source::Import(other) => { source = other; continue; }
-                Source::Prepared(bytes) => bytes.clone(),
+            if segment.length != length { return Err(corrupt("Wrong series value length")); }
+            match &segment.source {
+                Source::Import(other) => source = other,
+                Source::Prepared(bytes) => break bytes.clone(),
                 Source::Stored => {
                     let store = source.store.as_ref().ok_or_else(|| corrupt("Detached series value directory"))?;
-                    if let [page] = segment.pages.as_slice() {
-                        store.fetch(*page).await?
-                    } else {
-                        let len = usize::try_from(length).map_err(|_| corrupt("Oversized series value"))?;
-                        if len.div_ceil(Self::WIDTH) != segment.pages.len() { return Err(corrupt("Wrong series page count")); }
-                        let mut out = Vec::with_capacity(len);
-                        for &page in &segment.pages {
-                            let part = store.fetch(page).await?;
-                            if part.len() != Self::WIDTH.min(len - out.len()) { return Err(corrupt("Wrong series page length")); }
-                            out.extend_from_slice(&part);
-                        }
-                        Bytes::from(out)
+                    if length.div_ceil(Self::WIDTH as u64) != segment.pages.len() as u64 {
+                        return Err(corrupt("Wrong series page count"));
+                    }
+                    match segment.pages.as_slice() {
+                        [] => break Bytes::new(),
+                        [page] => break store.fetch(*page).await?,
+                        [first, rest @ ..] => return Self::assemble_prefix(store, id, length, *first, rest, keep).await,
                     }
                 }
-            };
-            if payload.len() as u64 != length || sha256(&payload) != id {
-                return Err(corrupt("A series value differs from its index"));
             }
-            return Ok(payload);
+        };
+        if payload.len() as u64 != length || sha256(&payload) != id {
+            return Err(corrupt("A series value differs from its index"));
         }
+        let wanted = keep(&payload)?;
+        if wanted > payload.len() { return Err(corrupt("Oversized series prefix")); }
+        Ok(payload.slice(..wanted))
+    }
+
+    async fn assemble_prefix(
+        store: &PageStore, id: Digest, length: u64, first: PageRef, rest: &[PageRef],
+        keep: impl FnOnce(&[u8]) -> Result<usize>,
+    ) -> Result<Bytes> {
+        let first = store.fetch(first).await?;
+        if first.len() != Self::WIDTH { return Err(corrupt("Wrong series page length")); }
+        let wanted = keep(&first)?;
+        if wanted as u64 > length { return Err(corrupt("Oversized series prefix")); }
+        let mut out = Vec::with_capacity(wanted);
+        out.extend_from_slice(&first[..wanted.min(first.len())]);
+        let mut hash = Sha256::new_with_prefix(&first);
+        let mut remaining = length.checked_sub(first.len() as u64).ok_or_else(|| corrupt("Short series value"))?;
+        drop(first);
+        for &page in rest {
+            let part = store.fetch(page).await?;
+            let size = remaining.min(Self::WIDTH as u64);
+            if part.len() as u64 != size { return Err(corrupt("Wrong series page length")); }
+            remaining -= size;
+            hash.update(&part);
+            let take = part.len().min(wanted - out.len());
+            out.extend_from_slice(&part[..take]);
+        }
+        if remaining != 0 || Digest::from(hash.finalize()) != id {
+            return Err(corrupt("A series value differs from its index"));
+        }
+        Ok(Bytes::from(out))
     }
 
     pub(super) fn revised(

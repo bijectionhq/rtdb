@@ -732,6 +732,8 @@ Use `encode_fields_with_attachment` or `encode_frame_with_attachment` to append 
 An empty slice removes the attachment.
 Numeric decoders never parse, copy or charge the suffix to operator state.
 The full stored value still determines the record's content commitment.
+Storage still admits block decode scratch and one checkpoint page at a time.
+For a multi-page value the first page supplies the header, and the reader assembles only the declared numeric prefix while authenticating every page.
 The query refuses malformed values and does not infer a numeric encoding from opaque bytes.
 `Answer::Groups` keys contain a single timestamp.
 Bucket measures follow request order and reading cells are the value, basis (missing 0, observed 1, previous 2, next 3, linear 4), and nullable before and after timestamps.

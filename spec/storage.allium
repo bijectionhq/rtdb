@@ -1171,6 +1171,8 @@ invariant ReadVerifiesDigestAndKey {
 -- Installing a root and replaying evidence require no sample value reads.
 -- Rewriting an installed root against an older base resolves precisely the value pages in the publication interval.
 -- Delivery checks page digests, the exact length and the complete value commitment.
+-- A prefix request derives its extent from the first page and cannot retain more than the stored length.
+-- Authenticate all pages in order even when the requested prefix ends before the last page.
 -- A later root omits a value once neither a retained edit nor a retained slot names it.
 -- Recovery refuses an unregistered series, inconsistent inline descriptor or a replacement whose predecessor is still live at its creation cut.
 -- Transition export admits each selected table and place at one retained cut.

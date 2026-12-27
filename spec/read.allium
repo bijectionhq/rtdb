@@ -180,6 +180,8 @@
 -- Count one sample for fields and the entire declared sample count for frames before clipping to the support or next start.
 -- Refuse excess records or samples with LimitExceeded RowCount and excess bytes with LimitExceeded SeriesBytes, reporting the limit and no partial answer.
 -- Evidence replay does not repeat the reduction or spend its input budgets.
+-- For a paged reduction input reserve one storage page of scratch and assemble only the header and declared numeric payload.
+-- Check the declared prefix against the stored extent before allocation and authenticate the complete value before folding.
 -- Reserve assembly scratch alongside the loaded value and any delivery copy, returning partial admissions on failed selection.
 -- Charge the numeric input, retained frame, fold state and output cells to the read account.
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.

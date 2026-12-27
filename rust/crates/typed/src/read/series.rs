@@ -174,6 +174,12 @@ pub trait Values: Sync {
     fn reference(&self, origin: Version, sample: &Sample) -> Result<Option<([u8; 32], u64)>>;
     fn load_scratch(&self, length: u64) -> u64;
     fn load(&self, digest: [u8; 32], length: u64) -> impl Future<Output = Result<bytes::Bytes>> + Send;
+    /// Authenticate the entire value, retaining only the extent requested from its first page.
+    /// The caller drops the scratch account with the returned prefix.
+    fn load_prefix(
+        &self, digest: [u8; 32], length: u64, scratch: &mut impl Admission,
+        keep: impl FnOnce(&[u8]) -> Result<usize> + Send,
+    ) -> impl Future<Output = Result<bytes::Bytes>> + Send;
 }
 
 struct Local;
@@ -182,6 +188,9 @@ impl Values for Local {
     fn reference(&self, _: Version, _: &Sample) -> Result<Option<([u8; 32], u64)>> { Ok(None) }
     fn load_scratch(&self, _: u64) -> u64 { 0 }
     async fn load(&self, _: [u8; 32], _: u64) -> Result<bytes::Bytes> { Err(crate::query::other_shape()) }
+    async fn load_prefix(
+        &self, _: [u8; 32], _: u64, _: &mut impl Admission, _: impl FnOnce(&[u8]) -> Result<usize> + Send,
+    ) -> Result<bytes::Bytes> { Err(crate::query::other_shape()) }
 }
 
 /// Only for a scan with no asynchronous input (memory or evidence replay).
@@ -330,13 +339,9 @@ async fn scan<S: Seek, A: Admission>(
                     }
                     if let Some(accumulator) = &mut fold {
                         if let Some((id, len)) = reference {
-                            let extra = values.load_scratch(len);
-                            budget.charge(len.saturating_add(extra))?;
-                            let payload = values.load(id, len).await?;
-                            budget.release(extra);
-                            accumulator.push(at, &payload, budget)?;
-                            drop(payload);
-                            budget.release(len);
+                            let mut input = Pending::new(budget);
+                            let prefix = values.load_prefix(id, len, &mut input, |first| plan.input.prefix_len(first, len)).await?;
+                            accumulator.push(at, &prefix, &mut *input.parent)?;
                         } else {
                             accumulator.push(at, &sample.value, budget)?;
                         }
@@ -732,6 +737,9 @@ mod tests {
             }
             fn load_scratch(&self, _: u64) -> u64 { panic!("oversized value") }
             async fn load(&self, _: [u8; 32], _: u64) -> Result<bytes::Bytes> { panic!("oversized value") }
+            async fn load_prefix(
+                &self, _: [u8; 32], _: u64, _: &mut impl Admission, _: impl FnOnce(&[u8]) -> Result<usize> + Send,
+            ) -> Result<bytes::Bytes> { panic!("oversized value") }
         }
         let live = Timeline::from([(10, (Version(1), sample(10)))]);
         let mut plan = count_plan(Input::Fields);

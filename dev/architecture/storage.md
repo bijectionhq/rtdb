@@ -1358,7 +1358,9 @@ Opening verifies the tree and traces the ordered directory of distinct values.
 Each entry names immutable pages of at most 256 KiB and a value shared by a feed edit and a slot has one entry.
 Publication reuses unchanged pages, rebases newly allocated names with the catalog and records every child in the reachability walk.
 A filtered fork and a checkpoint after erasure emit only entries referenced by the retained slots and feed.
-A reader checks the page digest and the reassembled length and digest before returning any bytes.
+A reader checks each page digest and the complete value length and digest before returning any bytes.
+An instant-series reduction requests a prefix whose length it reads from the first page.
+For multi-page values the catalog retains only the prefix and streams every page through the full value digest with one page of scratch.
 
 Opening an image rebuilds the start and evidence indexes without reading value pages.
 A time seek checks the applicable mask and zone map and resolves custody and expiry before fetching a result.

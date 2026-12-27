@@ -533,9 +533,11 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     use rtdb_typed::{
         filter::{Predicate, ValidSelect},
         instant::{Edit, Op, Sample},
-        model::TableName,
+        model::{TableName, ValidTime},
         query::{Query, SeriesDirection, Shape},
-        read::series::Purpose,
+        read::{Admission, series::Purpose},
+        series_buckets::SeriesMeasure,
+        series_query::{Input, Operator, Reduction, encode_fields_with_attachment},
         workspace::Workspace,
     };
     use rtdb_value::{coord::{Cut, TimedCut}, scope::RowAccess};
@@ -554,6 +556,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         }),
     };
     let head = DbHead::genesis([1; 16]);
+    let first_value = encode_fields_with_attachment(&BTreeMap::new(), &vec![7; 300_000 - 8])?;
     let admission = head.admitted_schemas().lazy_admissions_for(&inventory, |name| {
         name == InstantSeriesDelta::NAME || name == crate::history::InstantSeriesManifest::NAME
     })?.unwrap();
@@ -561,7 +564,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(1) })?
         .apply_instant_series_delta(&InstantSeriesDelta {
             version: Version(1), registrations: vec![table()],
-            edits: vec![put(-10, vec![7; 300_000]), put(9, vec![8; 100])],
+            edits: vec![put(-10, first_value.clone()), put(9, vec![8; 100])],
         })?;
     let image = empty.step(Version(1), &CatalogEvent::Advance).unwrap()
         .with_head_image_with(&head, &crate::BaseHead, &inventory)?;
@@ -596,7 +599,25 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         assert_eq!(bytes, 600_000 + (256 << 10));
         Ok(())
     }).await?;
-    assert_eq!(row.value, vec![7; 300_000]);
+    assert_eq!(row.value, first_value);
+    let fold = Query {
+        predicate: Predicate { table: name.clone(), places: [vec![1]].into(), families: Default::default(),
+            valid: ValidSelect::Overlaps(ValidTime { from: -10, to: Some(0) }), filter: None },
+        shape: Shape::InstantSeries {
+            reduction: Some(Reduction {
+                input: Input::Fields,
+                operator: Operator::Buckets { edges: vec![-10, 0], span: 1, measures: vec![SeriesMeasure::Count] },
+                max_frame_span: None, max_records: Some(1), max_samples: Some(1), max_bytes: Some(300_000),
+            }),
+            direction: SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 0, after: None,
+        },
+        staged: Default::default(), section_after: None,
+    };
+    let expected = head.instant_series().select_samples(&fold, Version(1), Timestamp(1), RowAccess::All, None,
+        |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
+    let actual = loaded.instant_series().read_samples(&fold, Version(1), Timestamp(1), RowAccess::All, None,
+        |_| false, &mut Workspace::new(288 << 10), Purpose::Record).await?;
+    assert_eq!(actual, expected);
     let replacement = InstantSeriesDelta {
         version: Version(2), registrations: vec![],
         edits: vec![put(-1, vec![1; 40]), put(9, vec![2; 40])],
@@ -630,7 +651,13 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let mixed = evolve(&loaded)?;
     assert_eq!(raw.checkpoint_values(Version(3), &Default::default())?.0.encode_standalone()?,
         mixed.checkpoint_values(Version(3), &Default::default())?.0.encode_standalone()?);
-    let first = pages.iter().find(|page| page.digest == sha256(&vec![7; 256 << 10])).unwrap();
+    let suffix = pages.iter().find(|page| page.digest == sha256(&first_value[SeriesPages::WIDTH..])).unwrap();
+    media.retire(&image.store.key(*suffix)?).await.unwrap();
+    let mut scratch = Workspace::unlimited();
+    assert!(loaded.instant_series().read_samples(&fold, Version(1), Timestamp(1), RowAccess::All, None,
+        |_| false, &mut scratch, Purpose::Record).await.is_err());
+    assert_eq!(scratch.charged(), 0);
+    let first = pages.iter().find(|page| page.digest == sha256(&first_value[..SeriesPages::WIDTH])).unwrap();
     media.retire(&image.store.key(*first)?).await.unwrap();
     let reopened = installed(root, &store).await;
     let cold = reopened.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
@@ -659,7 +686,6 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let replay = cold.instant_series().select_samples(&tail, Version(1), Timestamp(1), RowAccess::All, None,
         |_| false, &mut Workspace::unlimited(), Purpose::Replay)?;
     assert_eq!(replay.digest, actual.digest);
-    use rtdb_typed::read::Admission;
     let mut budget = Workspace::unlimited();
     assert!(cold.instant_series().read_samples(&query(SeriesDirection::Ascending), Version(1), Timestamp(1),
         RowAccess::All, None, |_| false, &mut budget, Purpose::Page).await.is_err());

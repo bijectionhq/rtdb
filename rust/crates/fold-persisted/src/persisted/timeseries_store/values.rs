@@ -49,6 +49,19 @@ impl Values for InstantSeriesManifest {
     fn load_scratch(&self, length: u64) -> u64 { crate::catalog::SeriesPages::load_scratch(length) }
 
     async fn load(&self, id: [u8; 32], length: u64) -> Result<Bytes> { self.pages.load(id, length).await }
+
+    async fn load_prefix(
+        &self, id: [u8; 32], length: u64, scratch: &mut impl rtdb_typed::read::Admission,
+        keep: impl FnOnce(&[u8]) -> Result<usize> + Send,
+    ) -> Result<Bytes> {
+        let width = crate::catalog::SeriesPages::WIDTH as u64;
+        scratch.charge(length.min(width))?;
+        self.pages.load_prefix(id, length, |first| {
+            let prefix = keep(first)?;
+            if length > width { scratch.charge(prefix as u64)?; }
+            Ok(prefix)
+        }).await
+    }
 }
 
 impl InstantSeriesManifest {
