@@ -37619,8 +37619,7 @@ rust/crates/typed-memory/src/durable/local.rs	answering	shell	Passes the live re
 rust/crates/typed-memory/src/durable/local.rs	append	shell	Sends stamped decisions to the log and checks the barrier receipt, or delegates the batch to write_records.
 rust/crates/typed-memory/src/durable/local.rs	append_losing_reply	shell	Injects the test delivery error at the requested last decision of write_records.
 rust/crates/typed-memory/src/durable/local.rs	apply_register	shell	Routes the edit to the memory database or journal and projects its reply.
-rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	Checks readiness and forwards a durable database and its directory to the single writer, rejecting the in-memory case.
-rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	hands the database and its directory to the journal, and refuses a database without one
+rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	Wraps the supplied clock for try_checkpoint.
 rust/crates/typed-memory/src/durable/local.rs	checkpoint_due	shell	Asks the guarded journal about outstanding erasures and its log about compaction.
 rust/crates/typed-memory/src/durable/local.rs	collect	shell	Dispatches the requested floor to the current storage backend.
 rust/crates/typed-memory/src/durable/local.rs	create	shell	makes the directory, its lock, its empty journal and its first checkpoint in that order
@@ -37633,7 +37632,6 @@ rust/crates/typed-memory/src/durable/local.rs	durable	shell	Wraps the recovered 
 rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::register
 rust/crates/typed-memory/src/durable/local.rs	erase_status	shell	Checks ready and dispatches to the journal for a durable handle or to the database for memory alone.
 rust/crates/typed-memory/src/durable/local.rs	failed_append	shell	Checks the keeper expectation and appends the remaining unattempted ordinals to the failure.
-rust/crates/typed-memory/src/durable/local.rs	fire_due_deadlines	shell	folds the witness and fires through the journal, or on the database in memory
 rust/crates/typed-memory/src/durable/local.rs	fmt	shell	Formats the typed submission or append failure with its own evidence.
 rust/crates/typed-memory/src/durable/local.rs	fold_time	shell	Flushes the witnessed journal time or updates the memory clock and reclaims expired receipts.
 rust/crates/typed-memory/src/durable/local.rs	from	shell	Wraps the submission failure with its capacity, storage or general I/O error kind.
@@ -37647,8 +37645,7 @@ rust/crates/typed-memory/src/durable/local.rs	log	shell	Borrows the decision log
 rust/crates/typed-memory/src/durable/local.rs	memory	shell	constructs a MemoryDatabase without a directory writer
 rust/crates/typed-memory/src/durable/local.rs	object_limit	shell	Returns the fixed image ceiling or the keeper's object limit.
 rust/crates/typed-memory/src/durable/local.rs	observe_source	shell	Lends the guarded database with its keeper incarnation when present.
-rust/crates/typed-memory/src/durable/local.rs	open	shell	Acquires the existing lock and passes the independently restored checkpoint and measured file to DurableSession::recover_with.
-rust/crates/typed-memory/src/durable/local.rs	open	shell	restores the checkpoint and lets DurableSession::recover_with replay the journal under the directory lock
+rust/crates/typed-memory/src/durable/local.rs	open	shell	Passes the exclusive log and retirement clock to from_log.
 rust/crates/typed-memory/src/durable/local.rs	order	shell	hands the prepared request to the journal or to the database in memory, and tells the answer by its own slots
 rust/crates/typed-memory/src/durable/local.rs	pin_feed	shell	forwards feed identity, terms and time through register
 rust/crates/typed-memory/src/durable/local.rs	publish	shell	Forwards the prepared order to the journal or in-memory publisher and projects its submitted ordinals, propagating missing slots and epoch errors.
@@ -37659,8 +37656,7 @@ rust/crates/typed-memory/src/durable/local.rs	reclaim	shell	dispatches the reque
 rust/crates/typed-memory/src/durable/local.rs	reclaim_window	shell	asks the database for the target of the policy and hands it to reclaim
 rust/crates/typed-memory/src/durable/local.rs	record_limit	shell	Forwards the log's append limit.
 rust/crates/typed-memory/src/durable/local.rs	recover	shell	Replays stamped entries under bound_frame, checks the restored and final tips and activates the log.
-rust/crates/typed-memory/src/durable/local.rs	register	shell	Checks readiness and dispatches the same operation to the journal or the in-memory database.
-rust/crates/typed-memory/src/durable/local.rs	register	shell	runs the edit through the journal or on the database in memory
+rust/crates/typed-memory/src/durable/local.rs	register	shell	Executes apply_register through the writer turn.
 rust/crates/typed-memory/src/durable/local.rs	release_cursor_pin	shell	forwards the pin release through LocalDatabase::register
 rust/crates/typed-memory/src/durable/local.rs	release_feed_pin	shell	forwards client, principal and release time through register
 rust/crates/typed-memory/src/durable/local.rs	restore	shell	Replays keeper ordinals through the recovery callback and propagates projection and repair failures.
@@ -37670,7 +37666,6 @@ rust/crates/typed-memory/src/durable/local.rs	source	shell	Borrows the underlyin
 rust/crates/typed-memory/src/durable/local.rs	stopped	shell	Reports the journal stop state for durable storage.
 rust/crates/typed-memory/src/durable/local.rs	submission	shell	Samples the log tip around the call, classifies failures and guards delivery of the reply.
 rust/crates/typed-memory/src/durable/local.rs	submit	shell	passes the complete request to order without a lease and projects the unticketed answer
-rust/crates/typed-memory/src/durable/local.rs	submit_with_lease	shell	passes the complete request and generation lease to order
 rust/crates/typed-memory/src/durable/local.rs	submit_witnessed	shell	Orders the request at the witnessed time and returns its evidence with the fresh tip.
 rust/crates/typed-memory/src/durable/local.rs	sweep_expired	shell	plans one expiry page, folds the witness first and hands the page to sweep_page
 rust/crates/typed-memory/src/durable/local.rs	sweep_page	shell	publishes one page and tells its end by swept_cut
@@ -37685,8 +37680,6 @@ rust/crates/typed-memory/src/durable/local/family.rs	admission_error	shell	Words
 rust/crates/typed-memory/src/durable/local/family.rs	admit_generation	shell	Installs one newly allocated generation on the directory and every supplied member.
 rust/crates/typed-memory/src/durable/local/family.rs	admits_member	shell	Refuses a reopened identity and asks birth_is_new about a member that was not there before.
 rust/crates/typed-memory/src/durable/local/family.rs	answer_guard	shell	Takes the guard of the journal once may_go_on admits the owner
-rust/crates/typed-memory/src/durable/local/family.rs	attach	shell	Finds the reserved copy and attaches it through Families.
-rust/crates/typed-memory/src/durable/local/family.rs	born	shell	Reads from a discard whether the closed fork had a copy
 rust/crates/typed-memory/src/durable/local/family.rs	capture	shell	Reads each member and its evidence from Families; member_head and roster_is_whole admit the roster.
 rust/crates/typed-memory/src/durable/local/family.rs	checkpoint	shell	Compacts the committed journal between staged and landed states after require_certain admits the owner.
 rust/crates/typed-memory/src/durable/local/family.rs	checkpoint_len	shell	Hands the length of the digest and of the records to checkpoint_bytes
@@ -37695,28 +37688,22 @@ rust/crates/typed-memory/src/durable/local/family.rs	create_root	shell	Creates a
 rust/crates/typed-memory/src/durable/local/family.rs	date_removals	shell	Records the instant of removals behind the replacement barrier and writes the dated image.
 rust/crates/typed-memory/src/durable/local/family.rs	delivery_guard	shell	Stops the owner on guard failure and attaches the sequence and append selected by delivery_record.
 rust/crates/typed-memory/src/durable/local/family.rs	detached	shell	Copies the state once each member is identified.
-rust/crates/typed-memory/src/durable/local/family.rs	discard_fork	shell	Finds the reservation of a fork and passes it to the discard of Families.
 rust/crates/typed-memory/src/durable/local/family.rs	erase_status	shell	Looks up the issuer and forwards to durable_erase_status under the local certainty check or the directory generation, key and cut check in published_issuer.
-rust/crates/typed-memory/src/durable/local/family.rs	expire_reservations	shell	Retires due reservations through Families while expiry_has_room admits another one.
-rust/crates/typed-memory/src/durable/local/family.rs	filter_digest	shell	Reads the filter commitment of a fork from Families.
 rust/crates/typed-memory/src/durable/local/family.rs	finish_open	shell	Publishes the repair only when recover_pending reports work and obtains the delivery guard for that turn.
 rust/crates/typed-memory/src/durable/local/family.rs	fmt	shell	Formats each family error with its sequence and the underlying maintenance failure where present.
 rust/crates/typed-memory/src/durable/local/family.rs	follows	shell	Folds the verified comparisons of two publications over their members.
 rust/crates/typed-memory/src/durable/local/family.rs	fork	shell	Forks the named parent through the membership and keeps the copy under its id.
-rust/crates/typed-memory/src/durable/local/family.rs	fork_closure	shell	Reads the closure of a fork from Families without a retry key.
 rust/crates/typed-memory/src/durable/local/family.rs	identified	shell	Hands the two ids to is_identified.
 rust/crates/typed-memory/src/durable/local/family.rs	live_member	shell	Looks up the member and tests the lease only for the same opening before member_at selects it.
 rust/crates/typed-memory/src/durable/local/family.rs	member	shell	Borrows the member under the supplied database identifier.
 rust/crates/typed-memory/src/durable/local/family.rs	named	shell	Passes each named slot through identified before collecting its database.
 rust/crates/typed-memory/src/durable/local/family.rs	new	shell	Captures the snapshot entries of each member beside its image.
-rust/crates/typed-memory/src/durable/local/family.rs	next_reservation	shell	Reads the next expiry of a reservation from Families, once the owner is certain.
 rust/crates/typed-memory/src/durable/local/family.rs	observe	shell	Lends a detached snapshot to the read callback.
 rust/crates/typed-memory/src/durable/local/family.rs	observe_member	shell	Holds the answer guard through live_member, published_issuer and the read bound to the derived member identity.
 rust/crates/typed-memory/src/durable/local/family.rs	observe_source	shell	Borrows the requested member and passes it and the callback to observe_member.
 rust/crates/typed-memory/src/durable/local/family.rs	open	shell	Restores the committed image and its roster, between the staged and opened moments of stops_at.
 rust/crates/typed-memory/src/durable/local/family.rs	open_and_settle	shell	Supplies settlement reporting to recover before repair and passes the standalone opening to finish_open.
 rust/crates/typed-memory/src/durable/local/family.rs	pending_root	shell	Reads the lineage of a database that has pending work, and refuses one that is not registered.
-rust/crates/typed-memory/src/durable/local/family.rs	prepare_fork	shell	Builds the order of a timed fork and keeps its reserved copy.
 rust/crates/typed-memory/src/durable/local/family.rs	progress	shell	Lends the live members to Families::progress and maps its error.
 rust/crates/typed-memory/src/durable/local/family.rs	publish	shell	Runs the turn that begin_family admits: stale predecessors are refused before the journal write.
 rust/crates/typed-memory/src/durable/local/family.rs	reclaim	shell	Trims the family at the member's retained floor after the member completes reclamation.
@@ -37729,7 +37716,6 @@ rust/crates/typed-memory/src/durable/local/family.rs	restore	shell	Lends the sel
 rust/crates/typed-memory/src/durable/local/family.rs	retire	shell	Drops the named member from the membership and then from the map.
 rust/crates/typed-memory/src/durable/local/family.rs	retires_payload	shell	Refuses a lost retirement and asks retirement_replaces about each entry.
 rust/crates/typed-memory/src/durable/local/family.rs	root	shell	Projects the root reported by Families::root for the supplied identifier.
-rust/crates/typed-memory/src/durable/local/family.rs	seal_split	shell	Finds the parent and seals its split through Families.
 rust/crates/typed-memory/src/durable/local/family.rs	seal_successor	shell	Finds the parent and its successor and seals the parent through Families.
 rust/crates/typed-memory/src/durable/local/family.rs	settle	shell	Forwards the expected append to the journal of the owner
 rust/crates/typed-memory/src/durable/local/family.rs	snapshot	shell	Copies the state of an owner that require_certain takes.
@@ -37752,7 +37738,6 @@ rust/crates/typed-memory/src/durable/local/family/delta.rs	run	shell	Commits the
 rust/crates/typed-memory/src/durable/local/family/journal.rs	admit	shell	journal_w40_step::place decides; words each refusal
 rust/crates/typed-memory/src/durable/local/family/journal.rs	answer_guard	shell	one call of the storage
 rust/crates/typed-memory/src/durable/local/family/journal.rs	begin	shell	journal_w40_step::begins decides; reads the root and compares the digest of its image
-rust/crates/typed-memory/src/durable/local/family/journal.rs	checkpoint	shell	Frames the bounded image, takes its committed end from append_extent, then replaces the slot, commits the head and retires the prior slot in the order guarded by format-tags.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	codec	shell	states the options of the stored form
 rust/crates/typed-memory/src/durable/local/family/journal.rs	commit	shell	Passes the sealed head and its domain to directory replacement and propagates publication failure.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	compact	shell	Replaces the checkpoint in the alternate slot only when needs_compaction finds a suffix.
@@ -37766,8 +37751,6 @@ rust/crates/typed-memory/src/durable/local/family/journal.rs	install	shell	Uses 
 rust/crates/typed-memory/src/durable/local/family/journal.rs	open	shell	Replays only the selected prefix under the checkpoint and replay guards, then syncs and removes staging files.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	prepare	shell	family_step::can_extend, suffix_space and record_fits decide between a delta and the whole image
 rust/crates/typed-memory/src/durable/local/family/journal.rs	publish	shell	Checks the supplied sequence against next_sequence and requests a turn from install.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	read	shell	Reads and authenticates a marker or frame under its supplied label. record_fits and sealed_size bound the reads, journal_generation and journal_lengths admit the marker.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	retire	shell	Clears the named slot and requests a directory sync, propagating errors from both operations.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	root	shell	encodes the root of an image
 rust/crates/typed-memory/src/durable/local/family/journal.rs	settle	shell	one call of the storage
 rust/crates/typed-memory/src/durable/local/family/journal.rs	undated_base	shell	family_step::receipt_due decides; compares the suffix with zero
@@ -37816,7 +37799,6 @@ rust/crates/typed-memory/src/durable/transitions.rs	changed_addresses	shell	read
 rust/crates/typed-memory/src/durable/transitions.rs	closed	shell	intersects the closures with the dependencies
 rust/crates/typed-memory/src/durable/transitions.rs	closure_revision	shell	reads the closure revision of the snapshot
 rust/crates/typed-memory/src/durable/transitions.rs	current_cut	shell	reads the cut from the guarded cut
-rust/crates/typed-memory/src/durable/transitions.rs	custody_stamp	shell	reads the cut, the writer and the closure revision of one snapshot
 rust/crates/typed-memory/src/durable/transitions.rs	describe	shell	reads the definition; transitions_w34_step::owned decides
 rust/crates/typed-memory/src/durable/transitions.rs	frontier	shell	gathers the frontier from the owner and its snapshot
 rust/crates/typed-memory/src/durable/transitions.rs	guard_cut	shell	lends the cut of the owner and its guard
@@ -37832,12 +37814,8 @@ rust/crates/typed-memory/src/durable/transitions.rs	stamp	shell	transitions_w34_
 rust/crates/typed-memory/src/durable/transitions.rs	standing	shell	lends the guarded cut to the callback
 rust/crates/typed-memory/src/durable/transitions.rs	suffix	shell	maps each end of the plan; transitions_w34_step::exact_suffix decides
 rust/crates/typed-memory/src/durable/transitions.rs	with_capture	shell	passes the call on to capture
-rust/crates/typed-memory/src/durable/transitions.rs	with_closure_index	shell	passes the call on to with_index
-rust/crates/typed-memory/src/durable/transitions.rs	with_closures	shell	holds the owner while Frontier::reconcile decides
-rust/crates/typed-memory/src/durable/transitions.rs	with_index	shell	Frontier::admit_custody decides; holds the owner while the callback reads the closures
 rust/crates/typed-memory/src/durable/transitions.rs	with_installation	shell	lends a member under its incarnation to the callback
 rust/crates/typed-memory/src/durable/transitions.rs	with_member	shell	lends a member without an incarnation to the callback
-rust/crates/typed-memory/src/durable/transitions.rs	with_standing	shell	passes the call on to standing
 rust/crates/typed-memory/src/durable/wal.rs	append_losing_reply	shell	defaults to an append in test builds
 rust/crates/typed-memory/src/durable/wal.rs	growth_limit	shell	defaults to the limit of an object
 rust/crates/typed-memory/src/durable/wal.rs	record_limit	shell	defaults to the limit of an object
@@ -37860,8 +37838,6 @@ rust/crates/typed-memory/src/durable/writer.rs	end_group	shell	Takes the active 
 rust/crates/typed-memory/src/durable/writer.rs	erase_checkpoint_due	shell	owes_checkpoint decides over the newest erase, the last checkpoint and whether any erase can settle.
 rust/crates/typed-memory/src/durable/writer.rs	erase_status	shell	Refuses on a session that session_stopped ended, and otherwise hands on the durable status.
 rust/crates/typed-memory/src/durable/writer.rs	finish_reply	shell	Uses permits_reply for the direct path and propagates flush failure before returning the value.
-rust/crates/typed-memory/src/durable/writer.rs	fire	shell	publishes the due firing, if the engine gives one; a refusal of the engine is the answer
-rust/crates/typed-memory/src/durable/writer.rs	fire_registered	shell	Holds the firing grant across fire and passes back any activation refusal.
 rust/crates/typed-memory/src/durable/writer.rs	flush	shell	settles a turn without an effect
 rust/crates/typed-memory/src/durable/writer.rs	from	shell	Wraps the group failure with its own I/O error kind.
 rust/crates/typed-memory/src/durable/writer.rs	install	shell	hands each kind of decision to the engine method of its kind
@@ -37914,7 +37890,6 @@ rust/crates/typed-memory/src/memory.rs	basis_history	shell	raises the floor to t
 rust/crates/typed-memory/src/memory.rs	basis_restores	shell	chains the own restores to the inherited ones that reach the birth cut
 rust/crates/typed-memory/src/memory.rs	basis_selection	shell	passes the restores and the floor to the selection of the history
 rust/crates/typed-memory/src/memory.rs	before_drop	shell	delegates start version advance to memory_step::before_drop_first_version
-rust/crates/typed-memory/src/memory.rs	binding_cell	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	block	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	born	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	boundary_verdict	shell	finds the first end of a row; memory_step::witness_boundary_invalidated decides
@@ -37985,7 +37960,6 @@ rust/crates/typed-memory/src/memory.rs	holds_rows	shell	thin projection, arithme
 rust/crates/typed-memory/src/memory.rs	image	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	index	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	index_version	shell	hands the previous and new images to derive_event
-rust/crates/typed-memory/src/memory.rs	inherit	shell	thin collection traversal shell over bounded entries
 rust/crates/typed-memory/src/memory.rs	inherited_state	shell	copies the retained state and applies the floors, the reflection, the cap and the filter in order
 rust/crates/typed-memory/src/memory.rs	insert	shell	delegates points index threshold to memory_step::should_build_points_index
 rust/crates/typed-memory/src/memory.rs	insert_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -37998,7 +37972,6 @@ rust/crates/typed-memory/src/memory.rs	is_visible	shell	gathers the inputs and a
 rust/crates/typed-memory/src/memory.rs	iter	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	judge_witness	shell	goes over the commits behind the witness and hands the head to one of two verdicts
 rust/crates/typed-memory/src/memory.rs	judged_case	shell	gathers what the witness fixes; memory_w33_step::judges_all_valid selects the valid time
-rust/crates/typed-memory/src/memory.rs	kept_copy	shell	forks the head for the copy that was asked for
 rust/crates/typed-memory/src/memory.rs	kept_counts	shell	ranges over the kept counts of the carried places
 rust/crates/typed-memory/src/memory.rs	keyed_changes	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	kind	shell	maps the operation to its step tag
@@ -38026,8 +37999,6 @@ rust/crates/typed-memory/src/memory.rs	open_retained	shell	thin projection, arit
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
 rust/crates/typed-memory/src/memory.rs	origin	shell	delegates put origin attribution to memory_step::decide_put_origin or builds AdapterOrigin
 rust/crates/typed-memory/src/memory.rs	overlapping	shell	projects the slices that edited_slices gives and that no erase hides
-rust/crates/typed-memory/src/memory.rs	pass_on_deadlines	shell	continues or ends the deadlines; Succession::takes_over decides which
-rust/crates/typed-memory/src/memory.rs	pass_on_receipts	shell	copies the receipts through the cut where engine_step::keeps_receipts says so
 rust/crates/typed-memory/src/memory.rs	past_restore	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	places	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	position	shell	thin variant projection or dispatch shell over typed enum variants
@@ -38068,7 +38039,6 @@ rust/crates/typed-memory/src/memory.rs	require_ordinary_history	shell	asks needs
 rust/crates/typed-memory/src/memory.rs	rereads	shell	joins the three channels that end an answer whatever its index entries say
 rust/crates/typed-memory/src/memory.rs	restore	shell	gathers the inputs and acts on the result; engine_step::next_incarnation decides
 rust/crates/typed-memory/src/memory.rs	restore_member	shell	orders the checks, the rewound state, the copy and the publication of a restore
-rust/crates/typed-memory/src/memory.rs	restore_with_copy	shell	checks the birth of a copy and passes the restore on
 rust/crates/typed-memory/src/memory.rs	restored_span	shell	passes starts_empty to past_restore and reads the time of the cap
 rust/crates/typed-memory/src/memory.rs	retained	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	retained_stamp	shell	reads the frame of a position that basis_selection admits
@@ -38096,7 +38066,6 @@ rust/crates/typed-memory/src/memory.rs	slices_under	shell	gathers the inputs and
 rust/crates/typed-memory/src/memory.rs	slot_mut	shell	projects the slot at an index
 rust/crates/typed-memory/src/memory.rs	sole_edit	shell	delegates sole-edit check to memory_step::is_sole_edit
 rust/crates/typed-memory/src/memory.rs	sort_feed	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-memory/src/memory.rs	stay_restored	shell	checks that the family is open and keeps the copy
 rust/crates/typed-memory/src/memory.rs	stored	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	stored_row	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	stored_slice	shell	thin guard or option-projection shell delegating decisions to verified rules
@@ -38133,15 +38102,12 @@ rust/crates/typed-memory/src/memory/ancestry.rs	bytes	shell	tag decides the firs
 rust/crates/typed-memory/src/memory/ancestry.rs	taken	shell	names what took the position
 rust/crates/typed-memory/src/memory/ancestry.rs	time_bytes	shell	time_tag decides the first byte; copies the time
 rust/crates/typed-memory/src/memory/controls.rs	control_body	shell	Opens the suffix selected by body_end, checks same_digest and passes the decoded header to follows.
-rust/crates/typed-memory/src/memory/controls.rs	firing_basis	shell	Hashes the previous slots in the order of the changed row keys.
 rust/crates/typed-memory/src/memory/controls.rs	install_clock	shell	installs the witness, the register and the retirements after clock_after, retired_receipts, read_register and read_out accept the whole record
 rust/crates/typed-memory/src/memory/controls.rs	install_collection	shell	Obtains the target from collection_request and applies the observed floor only under collection_admitted.
-rust/crates/typed-memory/src/memory/controls.rs	install_firing	shell	Passes the decoded map to install_fired only after fires and same_digest accept the complete record and its prior slots.
 rust/crates/typed-memory/src/memory/controls.rs	install_register	shell	Decodes the register at register_head after register_floor and same_digest, checks register_fits and restores a missing collection under raises_floor and floor_agrees before publication.
 rust/crates/typed-memory/src/memory/controls.rs	invalid	shell	gives the refusal of an invalid snapshot
 rust/crates/typed-memory/src/memory/controls.rs	journal_clock	shell	plans the record that clock_after admits; carries_register decides whether the register goes along
 rust/crates/typed-memory/src/memory/controls.rs	journal_collection	shell	Delegates admission and clamping to require_collection and collection_floor and seals the resulting record.
-rust/crates/typed-memory/src/memory/controls.rs	journal_firing	shell	Checks live and terminal status, obtains rows from due_changes and seals the firing only when owes_firing selects a nonempty map.
 rust/crates/typed-memory/src/memory/controls.rs	journal_register	shell	Seals the register under its original basis according to basis_stands, register_motion, stationary_entry and advanced_entry.
 rust/crates/typed-memory/src/memory/controls.rs	open_entry	shell	Opens the journal tag at body_end using the supplied sequence and checks the sealed body with same_digest.
 rust/crates/typed-memory/src/memory/controls.rs	read_register	shell	decodes the next register after same_digest and checks its instant by register_of_clock
@@ -38171,7 +38137,6 @@ rust/crates/typed-memory/src/memory/decided.rs	invalid	shell	thin decided-submit
 rust/crates/typed-memory/src/memory/decided.rs	of	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	own_erasures	shell	Hands out the erases of an applied record that has any.
 rust/crates/typed-memory/src/memory/decided.rs	payload_coherent	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
-rust/crates/typed-memory/src/memory/decided.rs	react	shell	Collects the declarations and the lost samples, and hands the decision to apply_interests of the state.
 rust/crates/typed-memory/src/memory/decided.rs	receipt_key	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	receipt_only_cover	shell	residual_cover decides over the applied branch, stamps_state and the bound cover.
 rust/crates/typed-memory/src/memory/decided.rs	receipt_units	shell	Joins the units of the record with those of its writes, without the ones that it closed.
@@ -38195,7 +38160,6 @@ rust/crates/typed-memory/src/memory/ended_rows.rs	redact_receipts	shell	thin end
 rust/crates/typed-memory/src/memory/ended_rows.rs	remove_still_named	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	rewrite_cut_table	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/family.rs	accounts_for	shell	Asks family_w30_step::known_ancestor and family_step::live_ancestor about each ancestor.
-rust/crates/typed-memory/src/memory/family.rs	allows_attach	shell	Gives the witnessed time to the window of the key, or to family_w30_step::unkeyed_attach without one.
 rust/crates/typed-memory/src/memory/family.rs	attach_journal	shell	Installs the journal turn as the binding.
 rust/crates/typed-memory/src/memory/family.rs	begin	shell	Installs next_turn's checked epoch and returns a fresh exclusive turn.
 rust/crates/typed-memory/src/memory/family.rs	belongs_to	shell	Reads the binding under its lock and compares the turn that it names with the given one.
@@ -38204,25 +38168,17 @@ rust/crates/typed-memory/src/memory/family.rs	birth	shell	Reads a member's birth
 rust/crates/typed-memory/src/memory/family.rs	bore_retired	shell	Reads the parent of a retired birth and gives what it finds to family_w30_step::bore.
 rust/crates/typed-memory/src/memory/family.rs	check_owner	shell	Requires a live database that holds the lease of its member.
 rust/crates/typed-memory/src/memory/family.rs	check_turn	shell	Propagates next_turn failure without installing the epoch.
-rust/crates/typed-memory/src/memory/family.rs	closed	shell	Reads whether a retired fork carries a closure.
-rust/crates/typed-memory/src/memory/family.rs	deadline	shell	Converts the end of the reservation into a stamp.
 rust/crates/typed-memory/src/memory/family.rs	descends_from	shell	Looks up the member and tests membership of the given ancestor in its recorded path.
 rust/crates/typed-memory/src/memory/family.rs	detached	shell	Copies the binding, except that an independent journal becomes free.
-rust/crates/typed-memory/src/memory/family.rs	due_reservation	shell	Judges the visited reservation by the clock that the caller gives.
 rust/crates/typed-memory/src/memory/family.rs	families_of	shell	Groups the checked members by the root of their family.
 rust/crates/typed-memory/src/memory/family.rs	feed_key	shell	Reads the feed key off an origin.
-rust/crates/typed-memory/src/memory/family.rs	fork_admission	shell	Reads the admission off the origin of a live member.
-rust/crates/typed-memory/src/memory/family.rs	fork_issue	shell	Takes the issue time out of the retry key and requires that it fits a signed clock.
-rust/crates/typed-memory/src/memory/family.rs	fork_key_conflicts	shell	Reads which member spent the order and gives both to transition::key_conflict.
 rust/crates/typed-memory/src/memory/family.rs	fork_members	shell	Copies each family through one detached ledger once family_w30_step::copies_roster accepts its roster.
-rust/crates/typed-memory/src/memory/family.rs	fork_window	shell	Reads the orders, the retired members and the admission of one identity, and answers the first that settles the window.
 rust/crates/typed-memory/src/memory/family.rs	fork_with_birth	shell	Takes the shared ledger lock and forwards the birth to fork_with_birth_locked.
 rust/crates/typed-memory/src/memory/family.rs	fork_with_birth_locked	shell	Opens the retained cut and publishes the child control frame at child_stamp and successor after fork_locked installs inherited state.
 rust/crates/typed-memory/src/memory/family.rs	fresh	shell	Projects membership in the live and retired maps into fresh_member.
 rust/crates/typed-memory/src/memory/family.rs	from_image	shell	Builds a membership without a lease from the image.
 rust/crates/typed-memory/src/memory/family.rs	head_at	shell	Looks up the member, partitions its retained heads with visible_turn and reads the position at last_visible.
 rust/crates/typed-memory/src/memory/family.rs	holds	shell	Compares the lease of the member with the one that the database holds.
-rust/crates/typed-memory/src/memory/family.rs	holds_fork_order	shell	Compares the member that spent the order with the given one.
 rust/crates/typed-memory/src/memory/family.rs	insert	shell	Reads the published parent, checks the birth slot through family_step and installs the member and its timer.
 rust/crates/typed-memory/src/memory/family.rs	invalid	shell	Constructs the typed invalid anomaly for the directory and its cursor decoder.
 rust/crates/typed-memory/src/memory/family.rs	is_journaled	shell	Reads the binding under its lock and tests whether it names an independent journal.
@@ -38231,26 +38187,20 @@ rust/crates/typed-memory/src/memory/family.rs	leave_roster	shell	Removes the ret
 rust/crates/typed-memory/src/memory/family.rs	lend_control	shell	Hands the control loan to the membership of the candidate.
 rust/crates/typed-memory/src/memory/family.rs	listed_under	shell	Reads the parent of the child and gives what it finds to family_w30_step::listed.
 rust/crates/typed-memory/src/memory/family.rs	live_birth	shell	Reads the birth of a live member.
-rust/crates/typed-memory/src/memory/family.rs	logical	shell	Begins the preparation at the millisecond of the time that the parent shows.
 rust/crates/typed-memory/src/memory/family.rs	matches	shell	Reads the binding under its lock and compares the directory generation with the expected one.
-rust/crates/typed-memory/src/memory/family.rs	matches_restore_source	shell	Gives the two cuts to family_w30_step::displaces and compares the birth of the copy.
 rust/crates/typed-memory/src/memory/family.rs	may_link	shell	Negates is_journaled.
 rust/crates/typed-memory/src/memory/family.rs	member_histories	shell	Collects the history of each engine and requires one shared ledger and no repeated member.
 rust/crates/typed-memory/src/memory/family.rs	membership	shell	Copies the lease under its lock, or an empty one without a membership.
-rust/crates/typed-memory/src/memory/family.rs	next_reservation	shell	Reads the first deadline of the ordered reservations.
 rust/crates/typed-memory/src/memory/family.rs	next_turn	shell	Maps successor exhaustion to the intake diagnostic.
 rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit selected by head_edit to the member tail and delegates floor trimming.
 rust/crates/typed-memory/src/memory/family.rs	ordered_time	shell	Looks up the roster and its members, checks each slot with names_member and folds their order times through extend_family_order.
 rust/crates/typed-memory/src/memory/family.rs	parent_cut	shell	Reads the parent cut off a birth.
-rust/crates/typed-memory/src/memory/family.rs	preparation	shell	Reads the preparation of a fork whose attach is still open.
 rust/crates/typed-memory/src/memory/family.rs	published	shell	Passes the standing of the route to family_w30_step::shown.
 rust/crates/typed-memory/src/memory/family.rs	register	shell	Binds the database and inserts it as a member at its head.
 rust/crates/typed-memory/src/memory/family.rs	reopen	shell	Decodes the image and hands each stored part to its own rule; the first refusal refuses the image.
 rust/crates/typed-memory/src/memory/family.rs	reopen_ancestors	shell	Collects the stored ancestors and accepts the shape that family_step::ancestry_shape does.
-rust/crates/typed-memory/src/memory/family.rs	reopen_fork	shell	Builds the kind that family_w30_step::shape answers, spends the fork order and arms an open timer.
 rust/crates/typed-memory/src/memory/family.rs	reopen_heads	shell	Checks each stored head through family_step and answers the first one.
 rust/crates/typed-memory/src/memory/family.rs	reopen_member	shell	Checks the birth slot through family_step and installs the member that its parts reopen.
-rust/crates/typed-memory/src/memory/family.rs	reopen_origin	shell	Reads the stored parent through family_w30_step::cut_is_whole and builds the origin that it names.
 rust/crates/typed-memory/src/memory/family.rs	reopen_retired	shell	Loads one retirement and spends its identity and its fork order.
 rust/crates/typed-memory/src/memory/family.rs	require_control	shell	Refuses a registered member whose control loan has expired.
 rust/crates/typed-memory/src/memory/family.rs	require_detached_lifecycle	shell	Requires a standalone database that holds no lease of a family.
@@ -38258,21 +38208,14 @@ rust/crates/typed-memory/src/memory/family.rs	require_standalone	shell	Refuses a
 rust/crates/typed-memory/src/memory/family.rs	retain_until	shell	Projects the duration in nanoseconds and maps terminal_hold to a timestamp or its precise tier or range refusal.
 rust/crates/typed-memory/src/memory/family.rs	retire	shell	Moves an occupied member into retired storage with its root and origin, then removes its roster entry.
 rust/crates/typed-memory/src/memory/family.rs	retired_birth	shell	Reads the birth that a retirement keeps.
-rust/crates/typed-memory/src/memory/family.rs	retired_by_drop	shell	Tests whether the retirement carries no closure.
-rust/crates/typed-memory/src/memory/family.rs	retired_member	shell	Tests the presence of a retired root.
 rust/crates/typed-memory/src/memory/family.rs	retired_root	shell	Reads the lineage of a retired member.
-rust/crates/typed-memory/src/memory/family.rs	retired_unborn	shell	Looks up the reserved slot without a birth.
 rust/crates/typed-memory/src/memory/family.rs	retirement	shell	Forwards the checked drop_tick and retirement_base to legal_erase_by, and builds what the directory keeps of a member that leaves.
 rust/crates/typed-memory/src/memory/family.rs	root	shell	Projects the root identifier from the member map and propagates an absent lookup.
-rust/crates/typed-memory/src/memory/family.rs	route	shell	Maps the origin and the standing of family_w30_step onto the route.
 rust/crates/typed-memory/src/memory/family.rs	simulate_remaining_turns	shell	Moves the epoch of a simulation up to its last turns.
 rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the intake, retired roots and ordered membership records.
-rust/crates/typed-memory/src/memory/family.rs	standing	shell	Maps the route onto the standing that family_w30_step reads.
 rust/crates/typed-memory/src/memory/family.rs	stored	shell	Lays out an origin as its stored tuple.
 rust/crates/typed-memory/src/memory/family.rs	trim	shell	Uses retired_head both to protect the tail and locate the retired prefix to drain.
 rust/crates/typed-memory/src/memory/family.rs	trim_member	shell	Checks the member and trims it to its retention floor.
-rust/crates/typed-memory/src/memory/family.rs	valid	shell	Asks family_w30_step::began_in_range about the start, and the fork window about the key.
-rust/crates/typed-memory/src/memory/family.rs	visited_reservation	shell	Reads the first reservation, or on a logical clock the one after its cursor, which it moves.
 rust/crates/typed-memory/src/memory/family.rs	writer_mode	shell	Reads the mode off the writer image.
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.
 rust/crates/typed-memory/src/memory/family/image.rs	authenticate	shell	Splits the body and tags, checks the header and authenticates every supplied key before directory decoding.
@@ -38282,7 +38225,6 @@ rust/crates/typed-memory/src/memory/family/image.rs	check_copy	shell	copy_stands
 rust/crates/typed-memory/src/memory/family/image.rs	check_roster	shell	Projects live and retired omissions into the roster completeness check.
 rust/crates/typed-memory/src/memory/family/image.rs	check_route	shell	hands each child of a terminal route to its own check
 rust/crates/typed-memory/src/memory/family/image.rs	check_successor	shell	successor_stands decides; projects the birth, filter and edge of a successor
-rust/crates/typed-memory/src/memory/family/image.rs	check_target	shell	target_stands decides; projects the birth, filter and edge of a child of a split
 rust/crates/typed-memory/src/memory/family/image.rs	edits	shell	is_new decides; lists the positions that are gone and those with another entry
 rust/crates/typed-memory/src/memory/family/image.rs	export_full_snapshot_bytes	shell	Checks roster equality, writes the directory and families, then seals the digest for each live member.
 rust/crates/typed-memory/src/memory/family/image.rs	from_full_snapshot_bytes	shell	Authenticates the image, reopens the exact directory and refuses trailing bytes.
@@ -38303,14 +38245,12 @@ rust/crates/typed-memory/src/memory/family/image.rs	validate_family	shell	Checks
 rust/crates/typed-memory/src/memory/family/image.rs	validate_members	shell	Compares reopened ancestry, membership, birth and retained heads with the recorded family.
 rust/crates/typed-memory/src/memory/family/image.rs	was_published	shell	known_ancestor decides; projects the live route and the retirement of a child
 rust/crates/typed-memory/src/memory/family/image.rs	write_families	shell	Locks each ledger, validates the lineage and encodes its members under the shared row identity.
-rust/crates/typed-memory/src/memory/family/register.rs	activate	shell	spends the inner permit through control
 rust/crates/typed-memory/src/memory/family/register.rs	bind	shell	may_bind and opens of the verified register_w31_step decide; then the register and the member take one new version
 rust/crates/typed-memory/src/memory/family/register.rs	clone	shell	copies the value as a detached register
 rust/crates/typed-memory/src/memory/family/register.rs	control	shell	requires the permit, then gives the member a new control grant
 rust/crates/typed-memory/src/memory/family/register.rs	current	shell	is_current of the verified register_w31_step decides over the lease and version of the member
 rust/crates/typed-memory/src/memory/family/register.rs	detached	shell	pairs the value with a version that no member has
 rust/crates/typed-memory/src/memory/family/register.rs	expiry	shell	takes the control grant of a registered member, or a standalone mutation
-rust/crates/typed-memory/src/memory/family/register.rs	firing_permit	shell	requires the published family, the member and the permit in this order
 rust/crates/typed-memory/src/memory/family/register.rs	install	shell	stores the next value and its stamp under one new version on both sides
 rust/crates/typed-memory/src/memory/family/register.rs	ordered_head	shell	takes_orders of the verified register_w31_step decides over the three requirements
 rust/crates/typed-memory/src/memory/family/register.rs	require	shell	each owner asks current for the version it holds; in_planned_turn of the verified register_w31_step decides for an expiry and require_writer for the writer
@@ -38336,36 +38276,20 @@ rust/crates/typed-memory/src/memory/family/transaction.rs	submitted	shell	orders
 rust/crates/typed-memory/src/memory/family/transaction.rs	transact	shell	forwards with the standalone authority
 rust/crates/typed-memory/src/memory/family/transaction.rs	transact_authorized	shell	reads the retry route, checks the request, folds the witness and lends the admission; check_request and fold_witness hold its decisions
 rust/crates/typed-memory/src/memory/family/transaction.rs	transact_registered	shell	forwards with the permit as authority
-rust/crates/typed-memory/src/memory/family/transition.rs	admit_split_child	shell	admits_child decides; maps each verdict to its refusal
-rust/crates/typed-memory/src/memory/family/transition.rs	attach_decision	shell	projects the route to whether the reservation was attached
-rust/crates/typed-memory/src/memory/family/transition.rs	attach_fork_at	shell	the preparation decides at the witnessed lower bound; records the attachment once
-rust/crates/typed-memory/src/memory/family/transition.rs	birth	shell	projects the birth of each kind of retirement
 rust/crates/typed-memory/src/memory/family/transition.rs	check_candidate	shell	checks the opening and the head of a candidate, if there is one
 rust/crates/typed-memory/src/memory/family/transition.rs	check_child	shell	Maps the directory's fresh_member refusal to the reused member anomaly.
-rust/crates/typed-memory/src/memory/family/transition.rs	check_claimed_key	shell	key_conflict decides through the retained orders
 rust/crates/typed-memory/src/memory/family/transition.rs	check_member	shell	Requires a live member and maps holds_head over the current directory entry to the family head refusal.
-rust/crates/typed-memory/src/memory/family/transition.rs	close_fork	shell	names_reservation decides; an order goes to its slot or to its born child
-rust/crates/typed-memory/src/memory/family/transition.rs	close_unborn	shell	unborn_slot decides; only a vacant slot gets a fence, once the closure is valid
-rust/crates/typed-memory/src/memory/family/transition.rs	closure	shell	projects the closure of each kind of retirement
 rust/crates/typed-memory/src/memory/family/transition.rs	control	shell	Reserves the turn before calling the member and dispatches the returned identity and head through after_control.
 rust/crates/typed-memory/src/memory/family/transition.rs	control_registered	shell	the permit admits the member before the controlled call
 rust/crates/typed-memory/src/memory/family/transition.rs	controlled	shell	after_control decides; checks the route and the turn before the member is called
 rust/crates/typed-memory/src/memory/family/transition.rs	descends	shell	is_direct decides over the roots, the source, the ledger edge and the seal of the child
-rust/crates/typed-memory/src/memory/family/transition.rs	discard_born	shell	born_discard decides over the claim, the root and attach_decision. Only End calls end_born
-rust/crates/typed-memory/src/memory/family/transition.rs	discard_fork	shell	closes a fork without an expiry
-rust/crates/typed-memory/src/memory/family/transition.rs	disposition	shell	maps never_admitted to the disposition that it names
 rust/crates/typed-memory/src/memory/family/transition.rs	drop_member	shell	Requires a published route before calling retire_member.
 rust/crates/typed-memory/src/memory/family/transition.rs	drop_published	shell	requires a published route before the member is retired without a closure
 rust/crates/typed-memory/src/memory/family/transition.rs	drop_registered	shell	fence_stands and the disposal statement decide before the member is dropped
-rust/crates/typed-memory/src/memory/family/transition.rs	end_born	shell	records the coordinates of the birth, checks the closure and then retires the member
-rust/crates/typed-memory/src/memory/family/transition.rs	expire_fork	shell	closes a fork with the witnessed lower bound as its expiry
-rust/crates/typed-memory/src/memory/family/transition.rs	filter_digest	shell	projects the filter commitment of a live fork
 rust/crates/typed-memory/src/memory/family/transition.rs	first_frame_position	shell	gives the first frame unless it is above the head
 rust/crates/typed-memory/src/memory/family/transition.rs	fork	shell	Checks the parent, new name and available turn before delegating inheritance and publishing the child's returned head.
 rust/crates/typed-memory/src/memory/family/transition.rs	fork_at_time	shell	reserves a fork at the supplied clock reading
-rust/crates/typed-memory/src/memory/family/transition.rs	fork_closure	shell	gives a closure only to the exact claim that it retired
 rust/crates/typed-memory/src/memory/family/transition.rs	fork_cut	shell	Passes the terminal position, head, floor and held authority to family_step::fork_cut.
-rust/crates/typed-memory/src/memory/family/transition.rs	fork_kind	shell	projects the kind of a live fork
 rust/crates/typed-memory/src/memory/family/transition.rs	fork_registered	shell	refuses an earlier opening and a suspended parent before the fork is reserved
 rust/crates/typed-memory/src/memory/family/transition.rs	fork_source	shell	projects the source of a live fork
 rust/crates/typed-memory/src/memory/family/transition.rs	from_standing	shell	the register admits the expected writer before its loan is made
@@ -38375,27 +38299,16 @@ rust/crates/typed-memory/src/memory/family/transition.rs	inherited_through	shell
 rust/crates/typed-memory/src/memory/family/transition.rs	is_terminal	shell	Projects presence of the ledger's terminal cut.
 rust/crates/typed-memory/src/memory/family/transition.rs	judge_successor	shell	projects both members to the inputs of the verified seal step
 rust/crates/typed-memory/src/memory/family/transition.rs	load	shell	duration_parts and lapse_stands decide for a seal, and valid for a retirement; reopens the stored fields
-rust/crates/typed-memory/src/memory/family/transition.rs	load_control	shell	reopens the control frames of a fork; refuses frames without a fork
-rust/crates/typed-memory/src/memory/family/transition.rs	load_dropped	shell	reopens the order of a dropped fork; refuses a nil child, a closure and an unissued key
-rust/crates/typed-memory/src/memory/family/transition.rs	load_route	shell	split_shape decides for a stored split; one target without filter and source is a successor
 rust/crates/typed-memory/src/memory/family/transition.rs	matches_creation	shell	compares the live or retired birth with that of a root
 rust/crates/typed-memory/src/memory/family/transition.rs	matches_fork	shell	agrees decides on the source; compares the kind and the feed key
-rust/crates/typed-memory/src/memory/family/transition.rs	matches_live	shell	claims_birth decides over the live source, feed key and filter
 rust/crates/typed-memory/src/memory/family/transition.rs	matches_retired_fork	shell	compares the retired birth with that of a fork
-rust/crates/typed-memory/src/memory/family/transition.rs	matches_spent_fork	shell	compares the retained order of a dropped fork with the claim
-rust/crates/typed-memory/src/memory/family/transition.rs	names_targets	shell	splits_into decides for each stored target
-rust/crates/typed-memory/src/memory/family/transition.rs	names_vacancy	shell	vacancy_stands and target_stands decide over the stored vacancy
 rust/crates/typed-memory/src/memory/family/transition.rs	new	shell	keeps the opening, the duration and the end that retain_until gives
 rust/crates/typed-memory/src/memory/family/transition.rs	observe	shell	hold_state decides; records the expiry that ends_hold reports
 rust/crates/typed-memory/src/memory/family/transition.rs	observe_terminal	shell	forwards the clock reading to the ledger under its lock
-rust/crates/typed-memory/src/memory/family/transition.rs	of	shell	maps the share of a fork to its kind with the salted digest of its filter
 rust/crates/typed-memory/src/memory/family/transition.rs	open_seal	shell	refuses a parent that is unpublished, sealed or suspended, in this order, and returns its locked ledger
-rust/crates/typed-memory/src/memory/family/transition.rs	prepared_under	shell	compares the key of the live preparation
 rust/crates/typed-memory/src/memory/family/transition.rs	publish_fork	shell	Checks membership and turn capacity, forks under the parent erase ledger lock, then registers the child with its source cut and feed key.
 rust/crates/typed-memory/src/memory/family/transition.rs	record_collection	shell	the in-memory member has no external evidence to retire
 rust/crates/typed-memory/src/memory/family/transition.rs	register_root	shell	Checks liveness, freshness and the ledger's registered_root verdict before forwarding the root head to birth.
-rust/crates/typed-memory/src/memory/family/transition.rs	replay_fork	shell	replay_slot decides; one answer for each slot
-rust/crates/typed-memory/src/memory/family/transition.rs	replay_live	shell	receipt_stands decides; checks the member and hands the birth back unless the child is sealed
 rust/crates/typed-memory/src/memory/family/transition.rs	reported_through	shell	finds the newest restore that marked_by and its span admit
 rust/crates/typed-memory/src/memory/family/transition.rs	require_opening	shell	refuses a writer whose lease is not that of this opening
 rust/crates/typed-memory/src/memory/family/transition.rs	require_published	shell	refuses a member without a published route
@@ -38405,23 +38318,15 @@ rust/crates/typed-memory/src/memory/family/transition.rs	restore_registered	shel
 rust/crates/typed-memory/src/memory/family/transition.rs	restore_target	shell	Projects history presence and the optional time through same_reading and delegates the cut decision to family_step::restore_target.
 rust/crates/typed-memory/src/memory/family/transition.rs	restore_turn	shell	takes_turn and restore_marker decide; checks every refusal before the engine is restored
 rust/crates/typed-memory/src/memory/family/transition.rs	retention	shell	projects the retention of the route; a freeze has none
-rust/crates/typed-memory/src/memory/family/transition.rs	retire_member	shell	Checks the current head and releases the member's lease only after retire succeeds.
-rust/crates/typed-memory/src/memory/family/transition.rs	retry_key	shell	projects the retry key of each kind of retirement
 rust/crates/typed-memory/src/memory/family/transition.rs	rewind_stamp	shell	maps each restore_target verdict to its refusal or to the stamp of the rewind
 rust/crates/typed-memory/src/memory/family/transition.rs	rewind_time	shell	takes the next logical stamp after the displaced head
-rust/crates/typed-memory/src/memory/family/transition.rs	root	shell	projects the root of each kind of retirement
-rust/crates/typed-memory/src/memory/family/transition.rs	seal_split	shell	splits_from, splits_into and admit_split_child decide; seals only after every child is admitted
 rust/crates/typed-memory/src/memory/family/transition.rs	seal_successor	shell	judge_successor decides over the open ledger; seals on Admit alone
 rust/crates/typed-memory/src/memory/family/transition.rs	settle	shell	owes_here decides for each pending member; a refusal defers that member only
 rust/crates/typed-memory/src/memory/family/transition.rs	source_from	shell	gives the source of a child only to its own parent
-rust/crates/typed-memory/src/memory/family/transition.rs	splits_from	shell	split_shape and split_lineage decide over the closing and the source cut
 rust/crates/typed-memory/src/memory/family/transition.rs	store	shell	projects a seal, or a retirement, to its stored fields
 rust/crates/typed-memory/src/memory/family/transition.rs	terminal	shell	reads the seal record from the ledger under its lock
 rust/crates/typed-memory/src/memory/family/transition.rs	terminal_cut	shell	Reads the terminal cut from the member ledger while holding its lock.
-rust/crates/typed-memory/src/memory/family/transition.rs	unborn_discard	shell	projects a keyed vacancy that did not expire to its claim
 rust/crates/typed-memory/src/memory/family/transition.rs	undone_by	shell	Scans newest first for the restore whose open interval contains the requested position according to undoes.
-rust/crates/typed-memory/src/memory/family/transition.rs	valid	shell	names_vacancy and window decide; an expiry must lie past the window of its fork
-rust/crates/typed-memory/src/memory/family/transition.rs	window	shell	frames_stand and the preparation decide; gives the window of the prepared birth
 rust/crates/typed-memory/src/memory/family/transition.rs	witness	shell	records the clock reading and reclaims the receipts that it expires
 rust/crates/typed-memory/src/memory/feeds.rs	admit_change_page	shell	Binds the database and retained timed cut to the native page after page::native or checks the marker with restore_here.
 rust/crates/typed-memory/src/memory/feeds.rs	bind_ranges	shell	Keys admitted ranges by registration and start, updating only after extend_range accepts their ends.
@@ -38468,7 +38373,6 @@ rust/crates/typed-memory/src/memory/predecessor.rs	answer_ordered_or_corpus	shel
 rust/crates/typed-memory/src/memory/predecessor.rs	apply_history_erasures	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	apply_history_to_selections	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	changes	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
-rust/crates/typed-memory/src/memory/predecessor.rs	collect_adoption_evidence	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	collect_erased_unit_versions	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	collect_expiring_candidate_keys	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	collect_row_unit_versions	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
@@ -38482,7 +38386,6 @@ rust/crates/typed-memory/src/memory/predecessor.rs	expiring_changes	shell	thin p
 rust/crates/typed-memory/src/memory/predecessor.rs	expiry_version	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	find_series_history_conflict	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	from_iter	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
-rust/crates/typed-memory/src/memory/predecessor.rs	generation_floor	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	global_generation	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	has_open_ancestor	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	indexed_guard	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
@@ -38502,7 +38405,6 @@ rust/crates/typed-memory/src/memory/predecessor.rs	note_guard_units	shell	thin p
 rust/crates/typed-memory/src/memory/predecessor.rs	note_one_guard_predicate	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	note_unique_holder_units	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	probed_rows	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
-rust/crates/typed-memory/src/memory/predecessor.rs	prove_bindings	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	read_guards	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	receipt	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	record_guard_events	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
@@ -38521,26 +38423,21 @@ rust/crates/typed-memory/src/memory/predecessor.rs	skips_unchanged_at_head	shell
 rust/crates/typed-memory/src/memory/predecessor.rs	state_time_or_min	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	unchanged_changes	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	unique_holders	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
-rust/crates/typed-memory/src/memory/predecessor.rs	unit_binding	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	versions	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	visible	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	witness_conflict	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/purge.rs	admit_history_inherited_carries	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	admit_inherited_carries	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	admit_table_inherited_carries	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	adoption_birth	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	affected_cut_series	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	affected_cut_tables	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	apply_reflected_masks	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	awaiting	shell	scan_peers gates the ledger walk and awaiting_live selects each outstanding member
 rust/crates/typed-memory/src/memory/purge.rs	awaiting_live	shell	projects an optional weak lease count from MemberPurge for awaiting_member
 rust/crates/typed-memory/src/memory/purge.rs	awaits_publication	shell	owes_receipt and erase_status_is_pending decide
-rust/crates/typed-memory/src/memory/purge.rs	build_table_hold_version	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	check_binding_issued	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	checkpoint_erases	shell	owes_receipt decides; collects one id for each decision
 rust/crates/typed-memory/src/memory/purge.rs	closed_units	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	closes	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	closure_index	shell	captures lineage counts and closed unit sets for the derivation index membership probe
 rust/crates/typed-memory/src/memory/purge.rs	closure_revision	shell	Hashes each lineage issuer and its closed-unit count in lineage order.
 rust/crates/typed-memory/src/memory/purge.rs	collect_table_settled_rows	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	decode_cohort	shell	refuses a ledger whose erases name an unknown member
@@ -38550,7 +38447,6 @@ rust/crates/typed-memory/src/memory/purge.rs	decode_full_snapshot_members	shell	
 rust/crates/typed-memory/src/memory/purge.rs	decode_full_snapshot_purge_members	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	decode_ledger	shell	is_new_entry decides; reads the members and erases in order
 rust/crates/typed-memory/src/memory/purge.rs	decode_snapshot	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	descendant_erase_basis	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	detach_erases	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	detach_family	shell	rebinds the members and then their obligations on a private copy
 rust/crates/typed-memory/src/memory/purge.rs	detach_members	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -38565,24 +38461,16 @@ rust/crates/typed-memory/src/memory/purge.rs	erase_settled_totals	shell	thin mem
 rust/crates/typed-memory/src/memory/purge.rs	erase_status	shell	requests evidence for the in-memory state
 rust/crates/typed-memory/src/memory/purge.rs	erase_turn	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	erased_unit_events	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	event_holds_units	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	excluded_from_purge	shell	projects owner and unit membership into purge_settled_event_excluded with short circuiting covered by purge_projection_preserves_eligibility
-rust/crates/typed-memory/src/memory/purge.rs	family_members_for	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	forget	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	forget_before	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	has_in	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	has_member	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	has_open_ancestor	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	has_pending_members	shell	probes the same awaiting iterator used for settlement
-rust/crates/typed-memory/src/memory/purge.rs	head_seen_versions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	hold_series_feed_puts	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	hold_series_winners	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	hold_state_tables	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	hold_versions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	holds_erased	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	independent	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	inherits_decision	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	is_duplicate_feed_winner	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	is_root	shell	projects presence and parentage from the directory for registered_root
 rust/crates/typed-memory/src/memory/purge.rs	join	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	journal_erases	shell	folds outstanding receipts and settled counts under the family ledger lock
@@ -38594,27 +38482,21 @@ rust/crates/typed-memory/src/memory/purge.rs	lineage	shell	thin memory purge she
 rust/crates/typed-memory/src/memory/purge.rs	live_child_of	shell	looks up the child and passes its lease count, parent identity and recorded birth to direct_child
 rust/crates/typed-memory/src/memory/purge.rs	mask_cover	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	names_keys_at	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	newest_first	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	note	shell	records a position while a publication tracks edits
 rust/crates/typed-memory/src/memory/purge.rs	observe_terminal	shell	passes the recorded terminal of a member on
 rust/crates/typed-memory/src/memory/purge.rs	of	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	open	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	pending_inherited_erases	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	pending_members	shell	collects the awaiting iterator into distinct member identifiers
-rust/crates/typed-memory/src/memory/purge.rs	prepare_binding_probe	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	probe_bindings	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge	shell	require_live decides; then settle_inherited settles under the lock; open callees: require_live (typed-memory/src/memory.rs), settle_inherited (this file)
 rust/crates/typed-memory/src/memory/purge.rs	purge_changes	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_cut_entry	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_cut_entry_deltas	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_payloads	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_settlement	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	purge_state_armings	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_state_sections	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_state_series	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge_state_tables	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	purged_generation	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	push_series_winner	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	puts	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	reached_since	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	reaches_rows	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -38640,23 +38522,18 @@ rust/crates/typed-memory/src/memory/purge.rs	settled	shell	thin memory purge she
 rust/crates/typed-memory/src/memory/purge.rs	settled_closed_units	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	snapshot_parents	shell	iterates recorded edges and asks history_retained whether their weak leases are live
 rust/crates/typed-memory/src/memory/purge.rs	standing	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	state_has_masked_armings	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	surviving_for_purge	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	terminal	shell	reads the optional recorded terminal cut by member identifier
 rust/crates/typed-memory/src/memory/purge.rs	unit_events	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	unit_row_keys	shell	reads each requested unit prefix in key order and collects the rows decoded by seek::unit_row in a set
-rust/crates/typed-memory/src/memory/purge.rs	validate_probe_target	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	verify_snapshot_lineage	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	versions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/reads.rs	admit_answer_target	shell	Uses check_owner before locking the publication binding and redeems_unwitnessed before opening a recorded count.
 rust/crates/typed-memory/src/memory/reads.rs	admit_guard	shell	splits the tag off and has the key verify it
 rust/crates/typed-memory/src/memory/reads.rs	admit_read	shell	judges the evidence of a read and opens its cut token
 rust/crates/typed-memory/src/memory/reads.rs	bind_guard	shell	puts the tag before the guard
-rust/crates/typed-memory/src/memory/reads.rs	check_read_target	shell	Rejects volatile recording for journaled reads and consults redeems_unwitnessed
-rust/crates/typed-memory/src/memory/reads.rs	evaluate_at	shell	Captures the retained cut and family view and hands both to one typed page evaluation
 rust/crates/typed-memory/src/memory/reads.rs	evaluate_at	shell	Opens the admitted cut and erasure state, sets expiry_clock, evaluates the batch, then rechecks redemption or publishes staged answers.
 rust/crates/typed-memory/src/memory/reads.rs	evaluate_batch	shell	Calls the typed storage read or redemption port between the cooperative yield sites.
-rust/crates/typed-memory/src/memory/reads.rs	evaluate_pages	shell	Runs the shared read or redemption and rechecks erasure before delivering observations
 rust/crates/typed-memory/src/memory/reads.rs	evaluation_basis	shell	Checks the terminal hold and opens the retained cut, mapping a hidden basis failure to an invalid token via disclose_basis.
 rust/crates/typed-memory/src/memory/reads.rs	guard_binding	shell	may_open decides over the length; opens the guard and hashes the parts under the key
 rust/crates/typed-memory/src/memory/reads.rs	invalid	shell	names the one refusal of a derived read token for the cut token
@@ -38664,15 +38541,11 @@ rust/crates/typed-memory/src/memory/reads.rs	open_section_cursor	shell	refuses a
 rust/crates/typed-memory/src/memory/reads.rs	plan_at	shell	Opens the retained basis selected by plan_basis and passes visible definitions and snapshot statistics to the join planner and validator.
 rust/crates/typed-memory/src/memory/reads.rs	plan_join_order	shell	Wraps the plan_at choice and maps errors through the read report.
 rust/crates/typed-memory/src/memory/reads.rs	publish_answers	shell	Rechecks every staged erasure under the family lock before encoding the journal batch or inserting absent memory handles.
-rust/crates/typed-memory/src/memory/reads.rs	publish_read_answers	shell	Checks the complete batch under the ledger lock before staging journal bytes or installing holds
 rust/crates/typed-memory/src/memory/reads.rs	read	shell	forwards to read_bounded without an output page bound
 rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate_at and adapts errors through end_of_read
-rust/crates/typed-memory/src/memory/reads.rs	read_basis	shell	Opens a terminally admitted cut and takes both the timestamp and state from that basis
 rust/crates/typed-memory/src/memory/reads.rs	read_bounded	shell	packages the output page bound in ReadOptions and forwards to read_with_options
-rust/crates/typed-memory/src/memory/reads.rs	read_expiry	shell	Combines the clock witnesses and delegates the cut floor to expiry_time
 rust/crates/typed-memory/src/memory/reads.rs	read_primary_page	shell	is_primary_page decides over the question; reads it and admits the answer at the same cut
 rust/crates/typed-memory/src/memory/reads.rs	read_with_options	shell	passes the read report to read_at and maps refusal evidence
-rust/crates/typed-memory/src/memory/reads.rs	read_witnesses	shell	Seals encodable derived footprints against the admitted cut and query
 rust/crates/typed-memory/src/memory/reads.rs	redeemed_read	shell	Revalidates the recorded inputs under the erase lock and returns the aligned contributor page without a new handle.
 rust/crates/typed-memory/src/memory/reads.rs	seal_read_cut	shell	Seals the retained position and its recorded time under the database key.
 rust/crates/typed-memory/src/memory/reads.rs	seal_section_cursor	shell	is_of_cut decides over the cursor, then seals it
@@ -38887,10 +38760,8 @@ rust/crates/typed-memory/src/memory/snapshot/cut.rs	read	shell	Deserializes the 
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	renewed	shell	cut_step::recount_stats decides over the definition and the visibility.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	samples_stand	shell	cut_step::sample_before and snapshot_step::sample_stands decide for each sample.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn	shell	Removes the keys that go, refuses one that is missing, and puts the rest.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn_deadlines	shell	Replaces the slots of each row that the edit names.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn_dropped	shell	Removes and puts the names of dropped tables.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn_expiries	shell	Moves each expiry in both indexes, and refuses one that is missing.
-rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn_floors	shell	Edits::turn changes the floors, and each is raised again in an empty register.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn_globals	shell	snapshot_step::known_at decides; removes and puts the named globals.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	turn_series	shell	cut_step::{sample_version,series_delta} decide; applies one reduction or indexes the timeline again.
 rust/crates/typed-memory/src/memory/snapshot/cut.rs	with_postings	shell	Applies the postings of a commit to the sections before it.
@@ -38951,9 +38822,6 @@ rust/crates/typed-memory/src/memory/state.rs	end_expiries	shell	Removes the same
 rust/crates/typed-memory/src/memory/state.rs	erased_events	shell	concatenates each table's erased_unit_events iterator for the supplied set
 rust/crates/typed-memory/src/memory/state.rs	events	shell	flattens table rows and their event lists without selecting or filtering
 rust/crates/typed-memory/src/memory/state.rs	fold_expired	shell	Records transfers only for events admitted by the carry book
-rust/crates/typed-memory/src/memory/state.rs	inherit	shell	Installs filtered tables, series and sections and retains deadlines according to state_step
-rust/crates/typed-memory/src/memory/state.rs	inherit_expiries	shell	Filters both expiry indexes and drops empty buckets through state_step
-rust/crates/typed-memory/src/memory/state.rs	inherited_table	shell	Rebuilds row, place, version and unit indexes from the rows admitted by the fork filter
 rust/crates/typed-memory/src/memory/state.rs	keep_surviving	shell	Copies surviving tables and selects the source of each restored section through state_step
 rust/crates/typed-memory/src/memory/state.rs	prepare_settlement	shell	Projects put and delete writes into ledger changes and rejects other operations
 rust/crates/typed-memory/src/memory/state.rs	record_visible_erase	shell	Records affected images and asks carry_source to take the first live removed image
@@ -38963,14 +38831,12 @@ rust/crates/typed-memory/src/memory/stats.rs	clear_untracked	shell	empties the s
 rust/crates/typed-memory/src/memory/stats.rs	count_lists	shell	counts each visible row into the statistics
 rust/crates/typed-memory/src/memory/stats.rs	count_of	shell	reads a count, or zero where there is none
 rust/crates/typed-memory/src/memory/stats.rs	counts_rows_of	shell	reads the two facts for stats_w40_step::counts_rows
-rust/crates/typed-memory/src/memory/stats.rs	decode_full_snapshot	shell	reads what encode_full_snapshot wrote; an unknown tag is refused
 rust/crates/typed-memory/src/memory/stats.rs	decode_step	shell	stats_w40_step::tells_trackers, tagged_start and counts_rows decide; reads the trackers
 rust/crates/typed-memory/src/memory/stats.rs	decrement_hist	shell	certified: left_after decides whether the count stays
 rust/crates/typed-memory/src/memory/stats.rs	default	shell	builds a tracker that counts no key
 rust/crates/typed-memory/src/memory/stats.rs	discloses	shell	certified: disclosed decides; reads the three facts
 rust/crates/typed-memory/src/memory/stats.rs	distinct_keys	shell	certified: estimated decides what a sketch answers; reads the estimate
 rust/crates/typed-memory/src/memory/stats.rs	encode	shell	stats_w40_step::tells_trackers decides; writes the tag and the trackers
-rust/crates/typed-memory/src/memory/stats.rs	encode_full_snapshot	shell	writes the trackers that a rebuild cannot know
 rust/crates/typed-memory/src/memory/stats.rs	erases	shell	reads whether an event is erased by itself or by its units
 rust/crates/typed-memory/src/memory/stats.rs	erasure_hides	shell	reads whether an erased unit still has an event here
 rust/crates/typed-memory/src/memory/stats.rs	feed_fixed_value	shell	certified: canonical_float and reduced give the one form; gives each kind its tag
@@ -39003,20 +38869,17 @@ rust/crates/typed-memory/src/memory/stats.rs	restore	shell	puts back the listed 
 rust/crates/typed-memory/src/memory/stats.rs	sketch_bytes	shell	takes the told or the held bytes and puts the changed ones in
 rust/crates/typed-memory/src/memory/stats.rs	sketch_step	shell	stats_w40_step::tells_sketch decides; lists the bytes that changed
 rust/crates/typed-memory/src/memory/stats.rs	sketched	shell	registers each key in a new sketch
-rust/crates/typed-memory/src/memory/stats.rs	sketches	shell	lists the trackers with a sketch
 rust/crates/typed-memory/src/memory/stats.rs	snapshot_of	shell	certified: selected and mean_bytes decide; assembles the statistics
 rust/crates/typed-memory/src/memory/stats.rs	table_column_distinct	shell	certified: disclosed and tracked decide; reads the tracker of the column
 rust/crates/typed-memory/src/memory/stats.rs	take_lists	shell	takes each visible row out of the statistics
 rust/crates/typed-memory/src/memory/stats.rs	tracker_step	shell	stats_w40_step::is_uncounted decides; passes each sketch to sketch_step
 rust/crates/typed-memory/src/memory/stats.rs	turned	shell	stats_w40_step::counts_rows decides; takes the prior rows and then counts the next ones
-rust/crates/typed-memory/src/memory/stats.rs	uncounted	shell	lists the trackers without a key
 rust/crates/typed-memory/src/memory/stats.rs	unique_composite_prefixes	shell	certified: composite decides each index; lists its prefixes once
 rust/crates/typed-memory/src/memory/submissions.rs	admit_fresh_order	shell	Applies the prepared envelope and resolution_scope verdict, resolves inherited erasures, then checks requested versions under the family lock.
 rust/crates/typed-memory/src/memory/submissions.rs	admitted_advance	shell	admits the lanes and the definitions of a decision in order
 rust/crates/typed-memory/src/memory/submissions.rs	classify_pin_settlement	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	decide_ordered	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	decide_unsettled	shell	judge_fresh and defer_with_occupancy decide; stages and commits the decision
-rust/crates/typed-memory/src/memory/submissions.rs	exec_procedure	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	finish_order	shell	Packages the ordered result and conflict evidence, releasing only the reservation selected by spent_turn.
 rust/crates/typed-memory/src/memory/submissions.rs	judge_fresh	shell	SubmitJudge decides; builds the decision from its answer
 rust/crates/typed-memory/src/memory/submissions.rs	judge_over	shell	SubmitJudge decides; repeats it once what it names is read
@@ -39024,11 +38887,9 @@ rust/crates/typed-memory/src/memory/submissions.rs	literal_footprint	shell	takes
 rust/crates/typed-memory/src/memory/submissions.rs	next_cut	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	normalized_submit	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	order_route	shell	Reads the retry route at the submitted lower bound and repeats the lookup at the fault injection point.
-rust/crates/typed-memory/src/memory/submissions.rs	prepare_fresh	shell	Applies fresh_route to preparation and scope before resolving outstanding erasures
 rust/crates/typed-memory/src/memory/submissions.rs	prepare_order	shell	refuses an expired key and prepares the submission as fresh or retained
 rust/crates/typed-memory/src/memory/submissions.rs	publish	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	publish_control	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
-rust/crates/typed-memory/src/memory/submissions.rs	read_unread	shell	reads what the judge names as unread
 rust/crates/typed-memory/src/memory/submissions.rs	reflected_carries	shell	reads the carries with the erases of the lineage
 rust/crates/typed-memory/src/memory/submissions.rs	remember_cut	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	replay_control	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
@@ -39038,27 +38899,21 @@ rust/crates/typed-memory/src/memory/submissions.rs	require_erase_turn	shell	thin
 rust/crates/typed-memory/src/memory/submissions.rs	require_submit_scope	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	reservation_footprint	shell	takes the footprint of each conflicting guard from its predicate or its authenticated witness
 rust/crates/typed-memory/src/memory/submissions.rs	reserve_after_conflict	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
-rust/crates/typed-memory/src/memory/submissions.rs	reserve_and_decide	shell	Admits the turn and finishes it on every nondeferred outcome while returning the decided record
 rust/crates/typed-memory/src/memory/submissions.rs	retained_receipt	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	retry_route	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submission_time	shell	Projects the incoming and retained witnesses into submission_lower and wraps the resulting lower bound.
 rust/crates/typed-memory/src/memory/submissions.rs	submit	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
-rust/crates/typed-memory/src/memory/submissions.rs	submit_fresh	shell	Checks ordered version expectations against the open family before reserving
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_recording	shell	Dispatches retry_route before fresh admission, then passes the admitted reservation and decision to finish_order.
-rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_recording	shell	Routes expired and retained keys before fresh preparation or reservation
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_erasure	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_versions	shell	Prepares the request, delegates ordering to submit_ordered_recording and restores input ordinals.
-rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_versions	shell	Takes the answer of submit_ordered_recording with the supplied version expectation
 rust/crates/typed-memory/src/memory/submissions.rs	unticketed	shell	names the evidence or the refusal of each answer without a ticket
 rust/crates/typed-memory/src/memory/table_versions.rs	check_table_versions	shell	opens the requested retained cut or head and forwards the ledger independence flag and expectation to TableVersions::check
-rust/crates/typed-memory/src/memory/table_versions.rs	gates_erasure	shell	projects legal hold and binding membership for deletions into memory_step::epoch_gates_erasure
 rust/crates/typed-memory/src/memory/table_versions.rs	purge_change	shell	records an erase for each row that excluded_from_purge does not keep
 rust/crates/typed-memory/src/memory/table_versions.rs	record	shell	Forwards the entry and gate to the mask with the table reference selected by keeps_version.
 rust/crates/typed-memory/src/memory/table_versions.rs	record_write	shell	Forwards each write to the version mask using the binding and erasure rules for its table.
 rust/crates/typed-memory/src/memory/table_versions.rs	version_change	shell	Records the batch erasure and passes each write to record_write in order.
 rust/crates/typed-memory/src/memory/transitions.rs	changed_addresses	shell	reads two adjoining entries and collects from the later one
-rust/crates/typed-memory/src/memory/transitions.rs	closure_index	shell	Locks the erase ledger and requests the closure index for this database.
 rust/crates/typed-memory/src/memory/transitions.rs	closure_revision	shell	Locks the erase ledger and reads the closure revision for this database.
 rust/crates/typed-memory/src/memory/transitions.rs	collect_edits	shell	asks the step about each edit of the table and adds the rows of the place
 rust/crates/typed-memory/src/memory/transitions.rs	collect_images	shell	adds the images of the place

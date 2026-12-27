@@ -16,11 +16,11 @@
   "required_functions": {
     "proof::memory_w50_step::schema_first": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
     "proof::memory_w50_step::new_group": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
-    "proof::reads_w50_step::expiry_time": "rust/crates/typed-memory/src/memory/reads/reads_w50_step.rs",
+    "proof::reads_w31_step::expiry_clock": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::state_w50_step::stats_action": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
     "proof::state_w50_step::carry_source": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
     "proof::state_w50_step::same_rows": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
-    "proof::submissions_w50_step::fresh_route": "rust/crates/typed-memory/src/memory/submissions/submissions_w50_step.rs",
+    "proof::submissions_step::resolution_scope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::laws::generation_change_precedes_rows": "verification/verus/w50_a14_steps/laws.rs",
     "proof::laws::later_expiry_cannot_revive_a_carried_image": "verification/verus/w50_a14_steps/laws.rs",
     "proof::laws::resolution_requires_fresh_scope": "verification/verus/w50_a14_steps/laws.rs"
