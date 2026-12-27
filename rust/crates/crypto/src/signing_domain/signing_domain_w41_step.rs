@@ -24,8 +24,46 @@ pub(super) const fn can_begin(prefix: usize, bytes: usize) -> bool {
     prefix <= bytes
 }
 
+/// A domain begins with a prefix exactly when every byte of the prefix agrees.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (prefix@.len() <= bytes@.len()
+        && forall|i: int| 0 <= i < prefix@.len() ==> #[trigger] prefix@[i] == bytes@[i]),
+))]
+#[allow(clippy::indexing_slicing, reason = "The prefix fits and at is below its length.")]
+pub(super) const fn begins(bytes: &[u8], prefix: &[u8]) -> bool {
+    if !can_begin(prefix.len(), bytes.len()) {
+        return false;
+    }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= prefix@.len() <= bytes@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] prefix@[i] == bytes@[i],
+        decreases prefix@.len() - at,
+    ))]
+    while at < prefix.len() {
+        if bytes[at] != prefix[at] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(prefix@[at as int] != bytes@[at as int]); }
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
 /// Whether a name ends as its kind does: that of a statement signed as `raw` bytes in a NUL, and no other one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ends(raw, last)))]
 pub(super) const fn ends_as_signed(raw: bool, last: u8) -> bool {
     raw == (last == 0)
+}
+
+#[cfg(test)]
+#[test]
+fn a_domain_prefix_can_be_empty_or_the_whole_name() {
+    assert!(begins(b"rtdb", b""));
+    assert!(begins(b"rtdb", b"rtdb"));
+    assert!(begins(b"rtdb/x", b"rtdb"));
+    assert!(!begins(b"rtdb", b"rtdb/x"));
+    assert!(!begins(b"rtdb/x", b"rtdb/y"));
 }

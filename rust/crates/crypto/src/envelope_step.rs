@@ -141,6 +141,15 @@ pub fn parts(bytes: &[u8], detached: bool) -> Option<Parts<'_>> {
     Some(Parts { header, payload, signature })
 }
 
+/// A payload must round-trip byte for byte, and signed envelopes compare by the same rule.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (left@ == right@)))]
+pub(crate) fn same_encoding(left: &[u8], right: &[u8]) -> bool {
+    let same = left == right;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(left@ =~= right@); } }
+    same
+}
+
 /// What an envelope claims under this header, with a payload of `most` bytes at most.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(claim) ==> bytes@ == envelope_form(header@, Some(claim.payload@), claim.signature@)

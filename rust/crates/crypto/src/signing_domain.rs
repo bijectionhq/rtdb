@@ -73,32 +73,17 @@ signing_domains! {
     }
 }
 
-#[allow(clippy::indexing_slicing, reason = "`at` stays below the length of `prefix`, which is not longer than `bytes`.")]
-const fn begins(bytes: &[u8], prefix: &[u8]) -> bool {
-    if !step::can_begin(prefix.len(), bytes.len()) {
-        return false;
-    }
-    let mut at = 0;
-    while at < prefix.len() {
-        if bytes[at] != prefix[at] {
-            return false;
-        }
-        at += 1;
-    }
-    true
-}
-
 #[allow(clippy::indexing_slicing, reason = "It runs at compile time, where an index out of bounds fails the build.")]
 const _: () = {
     let domains = SigningDomain::ALL;
     let mut one = 0;
     while one < domains.len() {
         let name = domains[one].as_str().as_bytes();
-        assert!(begins(name, b"rtdb"), "a signing domain belongs to RTDB's family");
+        assert!(step::begins(name, b"rtdb"), "a signing domain belongs to RTDB's family");
         assert!(step::ends_as_signed(domains[one].is_raw(), name[name.len() - 1]), "a raw signing domain ends in a NUL, and no other one does");
         let mut other = 0;
         while other < domains.len() {
-            assert!(one == other || !begins(name, domains[other].as_str().as_bytes()), "a signing domain begins another one");
+            assert!(one == other || !step::begins(name, domains[other].as_str().as_bytes()), "a signing domain begins another one");
             other += 1;
         }
         one += 1;

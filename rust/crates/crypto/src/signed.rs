@@ -145,7 +145,7 @@ impl<T: Signable> Signed<T> {
 
     fn decode_payload(payload: &[u8]) -> Result<T> {
         let value = T::decode_cbor(payload).ok_or_else(invalid)?;
-        if value.encode_cbor().as_slice() != payload {
+        if !envelope_step::same_encoding(&value.encode_cbor(), payload) {
             return Err(invalid());
         }
         Ok(value)
@@ -154,7 +154,7 @@ impl<T: Signable> Signed<T> {
 
 impl<T: Signable> PartialEq for Signed<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.bytes == other.bytes
+        envelope_step::same_encoding(&self.bytes, &other.bytes)
     }
 }
 
@@ -314,6 +314,14 @@ mod tests {
         let mut noncanonical = vec![0xd8, 18];
         noncanonical.extend_from_slice(&detached[1..]);
         assert!(Signed::attach(&Statement(7), &noncanonical).is_err());
+    }
+
+    #[test]
+    fn signed_equality_checks_the_contents_and_length() {
+        let one = Signed::<Statement>::from_bytes(&[1, 2]).unwrap();
+        assert_eq!(one, one.clone());
+        assert_ne!(one, Signed::from_bytes(&[1, 3]).unwrap());
+        assert_ne!(one, Signed::from_bytes(&[1, 2, 0]).unwrap());
     }
 
     #[test]

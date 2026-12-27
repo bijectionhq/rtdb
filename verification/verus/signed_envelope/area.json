@@ -13,6 +13,7 @@
     "proof::envelope_step::envelope": "rust/crates/crypto/src/envelope_step.rs",
     "proof::envelope_step::signed_bytes": "rust/crates/crypto/src/envelope_step.rs",
     "proof::envelope_step::parts": "rust/crates/crypto/src/envelope_step.rs",
+    "proof::envelope_step::same_encoding": "rust/crates/crypto/src/envelope_step.rs",
     "proof::envelope_step::claimed": "rust/crates/crypto/src/envelope_step.rs",
     "proof::laws::one_header": "verification/verus/signed_envelope/laws.rs",
     "proof::laws::one_envelope": "verification/verus/signed_envelope/laws.rs",
@@ -85,6 +86,23 @@
           "file": "rust/crates/crypto/src/envelope_step.rs",
           "function": "parts",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "trailing_bytes_are_ignored": {
+      "defect": "Accepts a payload with trailing bytes after the canonical encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "    same\n",
+          "replace": "    same || left.len() < right.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "function": "same_encoding",
+          "category": "postcondition not satisfied"
         }
       ]
     },

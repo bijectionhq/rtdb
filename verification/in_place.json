@@ -24464,6 +24464,7 @@
         "rtdb_crypto::envelope_step::envelope": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::envelope_step::header_of": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::envelope_step::parts": "rust/crates/crypto/src/envelope_step.rs",
+        "rtdb_crypto::envelope_step::same_encoding": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::envelope_step::signed_bytes": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::keyed_message::behind_domain": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::coordinate": "rust/crates/crypto/src/keyed_message.rs",
@@ -24494,6 +24495,7 @@
         "rtdb_crypto::sign_step::envelope_fits": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::payload_fits": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::raw_key_fits": "rust/crates/crypto/src/sign_step.rs",
+        "rtdb_crypto::signing_domain::signing_domain_w41_step::begins": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
         "rtdb_crypto::signing_domain::signing_domain_w41_step::can_begin": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
         "rtdb_crypto::signing_domain::signing_domain_w41_step::ends_as_signed": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
         "rtdb_crypto::signing_key::signing_key_w45_step::next_draw": "rust/crates/crypto/src/signing_key/signing_key_w45_step.rs"
@@ -24589,6 +24591,20 @@
           "find": "    message.extend_from_slice(database);\n",
           "replace": "    message.extend_from_slice(purpose);\n",
           "defect": "Derives the seed of every database from one message."
+        },
+        "signed_envelope_accepts_same_length": {
+          "function": "rtdb_crypto::envelope_step::same_encoding",
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "    same\n",
+          "replace": "    same || left.len() == right.len()\n",
+          "defect": "Admits a different encoding of the same length as the canonical payload."
+        },
+        "w41-c07-signing-domain-begins": {
+          "function": "rtdb_crypto::signing_domain::signing_domain_w41_step::begins",
+          "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+          "find": "    true\n",
+          "replace": "    at > 0\n",
+          "defect": "Rejects the empty prefix even though it fits every name."
         },
         "w41-c07-signing-domain-can-begin": {
           "function": "rtdb_crypto::signing_domain::signing_domain_w41_step::can_begin",

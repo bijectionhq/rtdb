@@ -10038,8 +10038,9 @@ rust/crates/crypto/src/sign.rs	verify_der_signature	shell	verify decides under t
 rust/crates/crypto/src/signed.rs	attach	shell	checks payload size via verified sign_step::payload_fits and builds envelope via verified envelope_step::parts
 rust/crates/crypto/src/signed.rs	attach_der	shell	checks algorithm via verified sign_step::der_signature_allowed and converts DER via verified der_step::raw_signature
 rust/crates/crypto/src/signed.rs	check_size	shell	delegates envelope length bound to verified sign_step::envelope_fits
-rust/crates/crypto/src/signed.rs	decode_payload	shell	decodes CBOR payload and enforces round-trip canonical encoding
-rust/crates/crypto/src/signed.rs	eq	shell	compares raw Signed envelope bytes
+rust/crates/crypto/src/signed.rs	claimed	shell	Passes the envelope, expected header and payload limit of the statement type to envelope_step::claimed.
+rust/crates/crypto/src/signed.rs	decode_payload	shell	Calls the statement codec and asks envelope_step::same_encoding whether its output reproduces the payload.
+rust/crates/crypto/src/signed.rs	eq	shell	Passes both envelopes to envelope_step::same_encoding.
 rust/crates/crypto/src/signed.rs	from_bytes	shell	check_size decides; open callees: check_size (this file)
 rust/crates/crypto/src/signed.rs	from_envelope	shell	check_size decides; open callees: check_size (this file)
 rust/crates/crypto/src/signed.rs	into_detached	shell	parses via verified envelope_step::parts, checks verified sign_step::detached_payload_fits and re-encodes detached
@@ -10051,7 +10052,6 @@ rust/crates/crypto/src/signed.rs	unverified_payload	shell	finds claim via verifi
 rust/crates/crypto/src/signed.rs	verify	shell	Checks the claim under the domain header, submits its COSE signing bytes to the key provider and decodes only on success.
 rust/crates/crypto/src/signing_domain.rs	as_bytes	shell	gives the bytes of the name
 rust/crates/crypto/src/signing_domain.rs	as_str	shell	static macro-generated mapping from SigningDomain to domain string
-rust/crates/crypto/src/signing_domain.rs	begins	shell	const-eval prefix check enforcing compile-time domain prefix-freedom
 rust/crates/crypto/src/signing_domain.rs	is_raw	shell	macro-generated match on the raw domains
 rust/crates/crypto/src/signing_key.rs	from_ed25519_seed	shell	hands the seed to the signing provider and keeps the public key of the pair
 rust/crates/crypto/src/signing_key.rs	from_pkcs8	shell	offers the document to the signing provider as an Ed25519 and then as a P-256 key

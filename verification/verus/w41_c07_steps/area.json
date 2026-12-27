@@ -27,6 +27,7 @@
     "proof::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
     "proof::submit_w41_step::is_unbounded": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
     "proof::node_heads_w41_step::stands_at": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
+    "proof::signing_domain_w41_step::begins": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::signing_domain_w41_step::can_begin": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::signing_domain_w41_step::ends_as_signed": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::lineage_secrets_w41_step::is_live": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w41_step.rs",
@@ -180,6 +181,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
           "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-signing-domain-begins": {
+      "defect": "Treats a matching name as a prefix only if it is strictly shorter.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+          "find": "    true\n",
+          "replace": "    at < bytes.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+          "function": "begins",
           "category": "postcondition not satisfied"
         }
       ]
