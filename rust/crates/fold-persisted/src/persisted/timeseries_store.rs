@@ -284,8 +284,8 @@ impl DecodeBudget<'_> {
         if let Self::Opening(charge) = self {
             // The slot chains, inline images and evidence nodes coexist with
             // labels, owned samples, canonical columns and the decode buffers.
-            let index = rows.saturating_mul(1024).saturating_add(decoded);
-            charge(index, decoded.saturating_mul(4))?;
+            let (index, scratch) = store_step::block_charge(rows, decoded);
+            charge(index, scratch)?;
         }
         Ok(())
     }
@@ -302,10 +302,11 @@ impl DecodeBudget<'_> {
             while !bytes.is_empty() {
                 let (tag, wire) = prost::encoding::decode_key(&mut bytes).map_err(malformed)?;
                 prost::encoding::skip_field(wire, tag, &mut bytes, Default::default()).map_err(malformed)?;
-                if tag == 4 { units = units.saturating_add(1); }
+                units = store_step::count_unit(units, tag);
             }
         }
-        charge(units.saturating_mul(128), decoded.saturating_mul(4).saturating_add(units.saturating_mul(512)))
+        let (resident, scratch) = store_step::unit_charge(units, decoded);
+        charge(resident, scratch)
     }
 }
 
@@ -454,7 +455,7 @@ impl PersistedTimeSeriesStore {
             self.evidence = Some(InlineEvidence { since: entry.created_at, index: Index::default() });
         }
         if let Some(evidence) = &mut self.evidence { evidence.append(cut.through, &entry, origins.into_iter().zip(&samples))?; }
-        self.catalog_bytes = self.catalog_bytes.saturating_add(extent.catalog_bytes);
+        self.catalog_bytes = store_step::root_add(self.catalog_bytes, extent.catalog_bytes);
         self.inline.insert(entry.created_at, extent);
         for (slot, sample) in samples.iter().enumerate() {
             Arc::make_mut(&mut self.slots).entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
@@ -1044,7 +1045,12 @@ impl InstantSeriesManifest {
 
     /// Whether any retained series edit below `floor` has not yet been settled.
     pub(crate) fn needs_compact_below(&self, floor: Timestamp) -> bool {
-        self.edit_times.range(..(floor, Version(0))).next_back().is_some_and(|((_, at), _)| at.0 > self.retained_floor)
+        self.settlement_below(floor).is_some()
+    }
+
+    fn settlement_below(&self, floor: Timestamp) -> Option<Version> {
+        let latest = self.edit_times.range(..(floor, Version(0))).next_back().map(|((_, at), _)| at.0);
+        store_step::settlement_target(latest, self.retained_floor).map(Version)
     }
 
     /// The history without what no cut at or above the read floor needs, or none where it holds nothing of that. The newest
@@ -1052,8 +1058,7 @@ impl InstantSeriesManifest {
     /// as that commit left them, and every cut below it is retired. So each older edit goes without an ordered raise, and so
     /// does each older mark. The commit itself stays until a later one passes the floor.
     pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Option<Self>> {
-        let settled = self.edit_times.range(..(floor, Version(0))).next_back().map(|((_, at), _)| *at);
-        let Some(settled) = settled.filter(|at| at.0 > self.retained_floor) else { return Ok(None) };
+        let Some(settled) = self.settlement_below(floor) else { return Ok(None) };
         // A creation or displacement above the last floor must have a
         // surviving edit. An erased sentinel never masks a surviving slot.
         let mut touched = std::collections::BTreeSet::new();

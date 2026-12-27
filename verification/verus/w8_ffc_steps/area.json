@@ -12,6 +12,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::head_step::compaction_plan": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::head_step::names_every_table": "rust/crates/fold-persisted/src/head/head_step.rs",
     "proof::builder_step::bitmap_clear_count": "rust/crates/columnar/src/builders/builder_step.rs",
     "proof::builder_step::bitmap_growth_needed": "rust/crates/columnar/src/builders/builder_step.rs",
@@ -76,6 +77,10 @@
     "proof::snapshot_step::transaction_time_visible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::with_masks_noop": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::laws::root_admission": "verification/verus/w8_ffc_steps/laws.rs",
+    "proof::store_step::settlement_target": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::unit_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::count_unit": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::block_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::has_registrations": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -97,6 +102,23 @@
     "proof::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"
   },
   "controls": {
+    "fold-head-step-compaction-plan": {
+      "defect": "Skips pending series compaction at an unchanged read floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "else if requested { Compaction::InspectSeries }",
+          "replace": "else if requested { Compaction::Keep }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "compaction_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w8_head_totals_lose_a_table": {
       "defect": "An answer leaves out a table that its census counts.",
       "mutate": [
@@ -1164,6 +1186,74 @@
         {
           "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
           "function": "with_masks_noop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-store-step-settlement-target": {
+      "defect": "Compacts an edit that is already settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "Some(at) if at > retained => Some(at)",
+          "replace": "Some(at) if at >= retained => Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "settlement_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-store-step-unit-charge": {
+      "defect": "Charges only the resident price for temporary unit expansion.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "units.saturating_mul(512)",
+          "replace": "units.saturating_mul(128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "unit_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-store-step-count-unit": {
+      "defect": "Counts the preceding field instead of each unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "if tag == 4 { held.saturating_add(1) }",
+          "replace": "if tag == 3 { held.saturating_add(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "count_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-store-step-block-charge": {
+      "defect": "Omits decoded bytes from the resident block index.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "rows.saturating_mul(1024).saturating_add(decoded)",
+          "replace": "rows.saturating_mul(1024)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_charge",
           "category": "postcondition not satisfied"
         }
       ]

@@ -177,3 +177,17 @@ pub fn reflects_any_erase_above(
 ) -> bool {
     own_last_erase > position || reflects_lineage
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Compaction { Advance, InspectSeries, Keep }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Advance <==> raised,
+    out is InspectSeries <==> !raised && requested,
+    out is Keep <==> !raised && !requested,
+))]
+pub(super) fn compaction_plan(raised: bool, requested: bool) -> Compaction {
+    if raised { Compaction::Advance }
+    else if requested { Compaction::InspectSeries }
+    else { Compaction::Keep }
+}

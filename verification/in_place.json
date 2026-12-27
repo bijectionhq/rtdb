@@ -34511,6 +34511,7 @@
         "rtdb_fold_persisted::head::head_step::cold_archives_already_empty": "rust/crates/fold-persisted/src/head/head_step.rs",
         "rtdb_fold_persisted::head::head_step::cold_meta_update": "rust/crates/fold-persisted/src/head/head_step.rs",
         "rtdb_fold_persisted::head::head_step::cold_successor_verdict": "rust/crates/fold-persisted/src/head/head_step.rs",
+        "rtdb_fold_persisted::head::head_step::compaction_plan": "rust/crates/fold-persisted/src/head/head_step.rs",
         "rtdb_fold_persisted::head::head_step::has_own_erase_above": "rust/crates/fold-persisted/src/head/head_step.rs",
         "rtdb_fold_persisted::head::head_step::holds_cold_successor_state": "rust/crates/fold-persisted/src/head/head_step.rs",
         "rtdb_fold_persisted::head::head_step::lineage_mask_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
@@ -35734,9 +35735,11 @@
         "rtdb_fold_persisted::persisted::timeseries_store::slot_end::masks": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::standing_slot::standing": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_row_count_fits_u32": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_strictly_newer": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::count_unit": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::delta_put_stamp_valid": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::edit_time_monotonic": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::erase_mark_valid": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -35750,8 +35753,10 @@
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::series_floor_matches_manifest": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::settled_edit_is_sound": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::settled_sample_decode_needed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::settlement_target": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::table_names_nonempty": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::unit_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w39_step::is_referenced": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w39_step::is_spent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::timeseries_store_w39_step::packed_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
@@ -37037,6 +37042,12 @@
           "find": "    !has_event\n",
           "replace": "    has_event\n"
         },
+        "fold-head-step-compaction-plan": {
+          "function": "rtdb_fold_persisted::head::head_step::compaction_plan",
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "else if requested { Compaction::InspectSeries }",
+          "replace": "else if requested { Compaction::Keep }"
+        },
         "fold-router-rows-step-phase-name": {
           "function": "rtdb_fold_persisted::router_rows::router_rows_step::phase_name",
           "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
@@ -37061,11 +37072,35 @@
           "find": "if empty { 0 } else { charge }",
           "replace": "charge"
         },
+        "fold-store-step-block-charge": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "rows.saturating_mul(1024).saturating_add(decoded)",
+          "replace": "rows.saturating_mul(1024)"
+        },
+        "fold-store-step-count-unit": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::count_unit",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "if tag == 4 { held.saturating_add(1) }",
+          "replace": "if tag == 3 { held.saturating_add(1) }"
+        },
         "fold-store-step-has-registrations": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::has_registrations",
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
           "find": "    count != 0\n",
           "replace": "    count > 1\n"
+        },
+        "fold-store-step-settlement-target": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::settlement_target",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "Some(at) if at > retained => Some(at)",
+          "replace": "Some(at) if at >= retained => Some(at)"
+        },
+        "fold-store-step-unit-charge": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::unit_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "units.saturating_mul(512)",
+          "replace": "units.saturating_mul(128)"
         },
         "fold-transaction-step-declares-table": {
           "function": "rtdb_fold_persisted::live::transaction::transaction_step::declares_table",

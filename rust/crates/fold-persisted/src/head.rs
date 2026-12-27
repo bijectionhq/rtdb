@@ -279,9 +279,13 @@ impl HeadState {
 
     fn with_catalog_compacting(self, catalog: Arc<BoundedCatalog>, compact_series: bool) -> Self {
         let floor = catalog.fold().read_floor();
-        let meta = if crate::history::floor_passes(self.catalog().fold().read_floor(), floor)
-            || (compact_series && self.meta.instant_series().needs_compact_below(floor))
-        {
+        let raised = crate::history::floor_passes(self.catalog().fold().read_floor(), floor);
+        let compact = match head_step::compaction_plan(raised, compact_series) {
+            head_step::Compaction::Advance => true,
+            head_step::Compaction::InspectSeries => self.meta.instant_series().needs_compact_below(floor),
+            head_step::Compaction::Keep => false,
+        };
+        let meta = if compact {
             // The next root refuses a head that does not compact, so nothing is lost by keeping it whole until then.
             self.meta.compact_below(floor).map_or_else(|_| Arc::clone(&self.meta), Arc::new)
         } else {

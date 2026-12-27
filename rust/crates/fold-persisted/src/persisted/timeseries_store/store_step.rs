@@ -323,3 +323,40 @@ pub fn settled_edit_is_sound(
 pub(super) fn has_registrations(count: usize) -> bool {
     count != 0
 }
+
+/// Resident slot chains and temporary decode buffers have different lifetimes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == if 1024 * rows + decoded > usize::MAX { usize::MAX as int } else { 1024 * rows + decoded },
+    out.1 as int == if 4 * decoded > usize::MAX { usize::MAX as int } else { 4 * decoded },
+))]
+pub(super) fn block_charge(rows: usize, decoded: usize) -> (usize, usize) {
+    (rows.saturating_mul(1024).saturating_add(decoded), decoded.saturating_mul(4))
+}
+
+/// Field four is repeated. Charge each occurrence before decoding the set.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if tag == 4 && held < usize::MAX { held + 1 } else { held as int },
+))]
+pub(super) fn count_unit(held: usize, tag: u32) -> usize {
+    if tag == 4 { held.saturating_add(1) } else { held }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == if 128 * units > usize::MAX { usize::MAX as int } else { 128 * units },
+    out.1 as int == if 4 * decoded + 512 * units > usize::MAX { usize::MAX as int } else { 4 * decoded + 512 * units },
+))]
+pub(super) fn unit_charge(units: usize, decoded: usize) -> (usize, usize) {
+    (units.saturating_mul(128), decoded.saturating_mul(4).saturating_add(units.saturating_mul(512)))
+}
+
+/// Only a newer edit strictly below the time boundary can advance the retained version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (latest matches Some(at) && at > retained),
+    out is Some ==> out == latest,
+))]
+pub(super) fn settlement_target(latest: Option<u64>, retained: u64) -> Option<u64> {
+    match latest {
+        Some(at) if at > retained => Some(at),
+        _ => None,
+    }
+}
