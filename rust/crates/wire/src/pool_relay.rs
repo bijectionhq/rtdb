@@ -3,6 +3,8 @@
 #[path = "pool_relay_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_relay_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_relay_w44_step;
 
 use crate::{data_paths, family_paths};
 
@@ -30,7 +32,7 @@ pub fn owner_feed_path(path: &str) -> bool {
 
 /// The router's directory reads require a transport-authenticated ingress connection.
 pub fn ingress_only_path(path: &str) -> bool {
-    crate::peer_paths::DIRECTORY.contains(&path)
+    pool_relay_w44_step::in_directory(&crate::peer_paths::DIRECTORY.map(str::as_bytes), path.as_bytes())
 }
 
 /// The path of `rtdb.peer.family.v1.Family`. A cell ingress refuses it to its clients.
@@ -46,6 +48,17 @@ pub fn authorized_pool_feature(path: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ingress_requires_an_exact_directory_path() {
+        for path in crate::peer_paths::DIRECTORY {
+            assert!(ingress_only_path(path));
+            assert!(!ingress_only_path(&format!("{path}/")));
+        }
+        for path in ["", "/other/Route", data_paths::CHANGES, family_paths::DESCENDANT_BINDING_PROBE] {
+            assert!(!ingress_only_path(path));
+        }
+    }
 
     #[test]
     fn only_the_owner_feed_crosses_pools() {

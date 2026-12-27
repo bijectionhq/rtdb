@@ -107,25 +107,83 @@ impl Value {
     /// This value without its members, as [`crate::identity`] reads it.
     pub fn held(&self) -> Held<'_> {
         match self {
+            Self::Undefined | Self::Null | Self::Bool(_) | Self::Oid(_) | Self::RegClass(_) | Self::RegProc(_) => self.held_scalar(),
+            Self::I8(_) | Self::I16(_) | Self::I32(_) | Self::I64(_) => self.held_signed(),
+            Self::U8(_) | Self::U16(_) | Self::U32(_) | Self::U64(_) => self.held_unsigned(),
+            Self::F16(_) | Self::F32(_) | Self::F64(_) | Self::Decimal(_) => self.held_real(),
+            Self::Utf8(_) | Self::Binary(_) | Self::FixedSizeBinary(_)
+                | Self::Keyword(_) | Self::Uuid(_) | Self::Uri(_) => self.held_bytes(),
+            Self::Date(_) | Self::DateDay(_) | Self::DateMilli(_)
+                | Self::Time { .. } | Self::Timestamp { .. } | Self::Duration { .. } | Self::TimestampTzRange(_) => self.held_temporal(),
+            Self::IntervalYearMonth(_) | Self::IntervalDayTime { .. } | Self::IntervalMonthDayNano { .. }
+                | Self::IntervalMonthDayMicro { .. } => self.held_interval(),
+            Self::List(_) | Self::FixedSizeList(_) | Self::Set(_) | Self::Map { .. } | Self::Struct(_) => self.held_collection(),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_scalar(&self) -> Held<'_> {
+        match self {
             Self::Undefined => Held::Undefined,
             Self::Null => Held::Null,
             Self::Bool(value) => Held::Bool(*value),
+            Self::Oid(id) => Held::Oid(*id),
+            Self::RegClass(id) => Held::RegClass(*id),
+            Self::RegProc(id) => Held::RegProc(*id),
+            _ => unreachable!("held selected a different value family"),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_signed(&self) -> Held<'_> {
+        match self {
             Self::I8(value) => opened_step::signed_8(*value),
             Self::I16(value) => opened_step::signed_16(*value),
             Self::I32(value) => opened_step::signed_32(*value),
             Self::I64(value) => Held::Signed { bits: 64, value: *value },
+            _ => unreachable!("held selected a different value family"),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_unsigned(&self) -> Held<'_> {
+        match self {
             Self::U8(value) => opened_step::unsigned_8(*value),
             Self::U16(value) => opened_step::unsigned_16(*value),
             Self::U32(value) => opened_step::unsigned_32(*value),
             Self::U64(value) => Held::Unsigned { bits: 64, value: *value },
+            _ => unreachable!("held selected a different value family"),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_real(&self) -> Held<'_> {
+        match self {
             Self::F16(bits) => opened_step::float_16(*bits),
             Self::F32(value) => opened_step::float_32(value.to_bits()),
             Self::F64(value) => opened_step::float_64(value.to_bits()),
+            Self::Decimal(DecimalValue { unscaled, precision, scale, bit_width }) =>
+                Held::Decimal { coefficient: unscaled, precision: *precision, scale: *scale, bits: *bit_width },
+            _ => unreachable!("held selected a different value family"),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_bytes(&self) -> Held<'_> {
+        match self {
             Self::Utf8(text) => Held::Utf8(text.as_bytes()),
             Self::Binary(bytes) => Held::Binary(bytes),
             Self::FixedSizeBinary(bytes) => Held::FixedSizeBinary(bytes),
-            Self::Decimal(DecimalValue { unscaled, precision, scale, bit_width }) =>
-                Held::Decimal { coefficient: unscaled, precision: *precision, scale: *scale, bits: *bit_width },
+            Self::Keyword(keyword) => Held::Keyword(keyword.as_str().as_bytes()),
+            Self::Uuid(bytes) => Held::Uuid(bytes),
+            Self::Uri(text) => Held::Uri(text.as_bytes()),
+            _ => unreachable!("held selected a different value family"),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_temporal(&self) -> Held<'_> {
+        match self {
             Self::Date(date) => Held::Date { day: date.date().epoch_day(), millis: date.unit() == DateUnit::Millisecond },
             Self::DateDay(day) => Held::DateDay(*day),
             Self::DateMilli(millis) => Held::DateMilli(*millis),
@@ -133,24 +191,33 @@ impl Value {
             Self::Timestamp { value, unit, timezone } =>
                 Held::Timestamp { value: *value, unit: *unit, zone: timezone.as_deref().map(str::as_bytes) },
             Self::Duration { value, unit } => Held::Duration { value: *value, unit: *unit },
+            Self::TimestampTzRange(period) => Held::TimestampTzRange { lower: period.lower(), upper: period.upper() },
+            _ => unreachable!("held selected a different value family"),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_interval(&self) -> Held<'_> {
+        match self {
             Self::IntervalYearMonth(months) => Held::IntervalYearMonth(*months),
             Self::IntervalDayTime { days, milliseconds } => Held::IntervalDayTime { days: *days, millis: *milliseconds },
             Self::IntervalMonthDayNano { months, days, nanoseconds } =>
                 Held::IntervalMonthDayNano { months: *months, days: *days, nanos: *nanoseconds },
             Self::IntervalMonthDayMicro { months, days, nanoseconds } =>
                 Held::IntervalMonthDayMicro { months: *months, days: *days, nanos: *nanoseconds },
-            Self::Keyword(keyword) => Held::Keyword(keyword.as_str().as_bytes()),
-            Self::Uuid(bytes) => Held::Uuid(bytes),
-            Self::Uri(text) => Held::Uri(text.as_bytes()),
-            Self::Oid(id) => Held::Oid(*id),
-            Self::RegClass(id) => Held::RegClass(*id),
-            Self::RegProc(id) => Held::RegProc(*id),
+            _ => unreachable!("held selected a different value family"),
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The exhaustive match in held selects only this family.")]
+    fn held_collection(&self) -> Held<'_> {
+        match self {
             Self::List(values) => Held::List(values.len() as u64),
             Self::FixedSizeList(values) => Held::FixedSizeList(values.len() as u64),
             Self::Set(values) => Held::Set(values.len() as u64),
             Self::Map { entries, sorted } => Held::Map { sorted: *sorted, entries: entries.len() as u64 },
-            Self::TimestampTzRange(period) => Held::TimestampTzRange { lower: period.lower(), upper: period.upper() },
             Self::Struct(fields) => Held::Struct(fields.len() as u64),
+            _ => unreachable!("held selected a different value family"),
         }
     }
 }

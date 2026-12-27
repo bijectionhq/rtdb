@@ -2,6 +2,10 @@
 
 use std::cell::Cell;
 
+#[path = "scratch_w44_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scratch_w44_step;
+
 const MAX_RETAINED: usize = 128 * 1024;
 
 thread_local! {
@@ -13,7 +17,7 @@ thread_local! {
 pub(crate) fn with_bytes<R>(use_bytes: impl FnOnce(&mut Vec<u8>) -> R) -> R {
     let mut bytes = BYTES.try_with(Cell::take).unwrap_or_default();
     let result = use_bytes(&mut bytes);
-    if bytes.capacity() <= MAX_RETAINED {
+    if scratch_w44_step::retain_buffer(bytes.capacity(), MAX_RETAINED) {
         bytes.clear();
         let _ = BYTES.try_with(|slot| slot.set(bytes));
     }

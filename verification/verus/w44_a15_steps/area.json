@@ -1,0 +1,20 @@
+{
+  "summary": "Application and prior use of a retry key from typed submission evidence.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::submit_w44_step::is_applied": "rust/crates/typed/src/submit/submit_w44_step.rs",
+    "proof::submit_w44_step::prior_use_unknown": "rust/crates/typed/src/submit/submit_w44_step.rs",
+    "proof::laws::applied_has_known_prior_use": "verification/verus/w44_a15_steps/laws.rs",
+    "proof::laws::neither_applied_nor_uncertain": "verification/verus/w44_a15_steps/laws.rs"
+  },
+  "controls": {}
+}

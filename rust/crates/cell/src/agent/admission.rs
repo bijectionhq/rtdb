@@ -7,6 +7,7 @@
 //! next node of the ring. A wake refuses past its share of the activations. A recovery storm after a zone loss queues on
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
+use logkeeper_effects::within as timeout;
 use rtdb_database::attached::AWAKE_IDLE_FOOTPRINT;
 use std::{collections::BTreeMap, sync::Arc};
 use std::time::Duration;
@@ -24,6 +25,8 @@ use crate::residency::admission_step::{Turn, turn};
 
 use super::queue_step::Queue;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_w44_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slots_step;
 
@@ -296,15 +299,13 @@ impl Admission {
                 Decision::Queue(_) => {}
             }
             let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
-            if now >= deadline {
-                drop(guard);
-                return Err(ResidencyOverload::WakesInFlight);
-            }
-            let Some((_, notify)) = &guard.entry else { return Err(ResidencyOverload::WakesInFlight) };
+            let remaining = deadline.saturating_duration_since(now);
+            let signal = guard.entry.as_ref().map(|(_, notify)| notify);
+            let (notify, nanos) = admission_w44_step::next_wait(signal, remaining.as_nanos())
+                .ok_or(ResidencyOverload::WakesInFlight)?;
             let notify = Arc::clone(notify);
-            // A pace refills with time, not with a release: look again within a tick even if nothing notifies.
-            let tick = Duration::from_millis(50).min(deadline - now);
-            let _ = logkeeper_effects::within(self.monotonic.as_ref(), tick, notify.notified()).await;
+            // A pace can refill without a release. Either wakeup calls for a fresh budget reading.
+            let _ = timeout(self.monotonic.as_ref(), Duration::from_nanos(nanos), notify.notified()).await;
         }
     }
 
@@ -361,6 +362,18 @@ pub fn store_prefix(db: Uuid) -> u8 { rtdb_cell_due::due_queue::due_prefix(&db.s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_queued_wait_needs_its_signal_and_ends_at_the_earlier_of_tick_and_deadline() {
+        use admission_w44_step::next_wait;
+
+        assert_eq!(next_wait(None::<u64>, 1), None);
+        assert_eq!(next_wait(Some(7), 0), None);
+        assert_eq!(next_wait(Some(7), 1), Some((7, 1)));
+        assert_eq!(next_wait(Some(7), 49_999_999), Some((7, 49_999_999)));
+        assert_eq!(next_wait(Some(7), 50_000_000), Some((7, 50_000_000)));
+        assert_eq!(next_wait(Some(7), u128::MAX), Some((7, 50_000_000)));
+    }
 
     fn roomy() -> Budgets {
         Budgets {

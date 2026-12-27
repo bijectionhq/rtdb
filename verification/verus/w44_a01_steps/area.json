@@ -1,0 +1,41 @@
+{
+  "summary": "Authentication provider secret fields and twelve-digit AWS account numbers.",
+  "caller_sources": [
+    "rust/crates/deploy-config/src/secret.rs",
+    "rust/crates/identity-aws/src/accounts.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::secret_w44_step::secret_field": "rust/crates/deploy-config/src/secret_w44_step.rs",
+    "proof::secret_w44_step::accepts_field": "rust/crates/deploy-config/src/secret_w44_step.rs",
+    "proof::accounts_w44_step::is_account_number": "rust/crates/identity-aws/src/accounts_w44_step.rs",
+    "proof::laws::only_the_providers_own_secret_is_visited": "verification/verus/w44_a01_steps/laws.rs",
+    "proof::laws::changing_provider_excludes_the_previous_secret": "verification/verus/w44_a01_steps/laws.rs",
+    "proof::laws::a_non_digit_anywhere_excludes_an_account": "verification/verus/w44_a01_steps/laws.rs"
+  },
+  "controls": {
+    "w44-a01-accounts-is-account-number": {
+      "defect": "Accepts a twelve-byte account number when a byte is outside the decimal range.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/accounts_w44_step.rs",
+          "find": "if byte < b'0' || byte > b'9' {\n            return false;",
+          "replace": "if byte < b'0' || byte > b'9' {\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/accounts_w44_step.rs",
+          "function": "is_account_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

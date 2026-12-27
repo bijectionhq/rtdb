@@ -1,0 +1,22 @@
+{
+  "summary": "Member socket family, dialable IPv6 advertisements and name fallback.",
+  "caller_sources": [
+    "rust/crates/domain/src/member_endpoint.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::member_endpoint_w44_step::member_family": "rust/crates/domain/src/member_endpoint_w44_step.rs",
+    "proof::member_endpoint_w44_step::dialable": "rust/crates/domain/src/member_endpoint_w44_step.rs",
+    "proof::member_endpoint_w44_step::check_literal": "rust/crates/domain/src/member_endpoint_w44_step.rs",
+    "proof::laws::ipv4_stops_at_family": "verification/verus/w44_a03_steps/laws.rs",
+    "proof::laws::native_advertisement": "verification/verus/w44_a03_steps/laws.rs",
+    "proof::laws::only_parse_failure_resolves": "verification/verus/w44_a03_steps/laws.rs"
+  },
+  "controls": {}
+}

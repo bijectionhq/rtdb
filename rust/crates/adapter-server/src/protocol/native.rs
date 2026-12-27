@@ -542,69 +542,103 @@ fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
+    mutations.iter().map(|mutation| {
+        if let Some(schema) = lower_schema_op(mutation)? { return Ok(schema); }
+        if let Some(row) = lower_row_op(mutation, rows)? { return Ok(row); }
+        lower_upkeep_op(mutation)?.ok_or_else(|| invalid_request_status("missing adapter mutation").into())
+    }).collect()
+}
+
+// As in the append envelope, each operation belongs to one family. Name the other
+// families explicitly so a new wire operation must be considered in every decoder.
+fn lower_schema_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, Status> {
     use proto::mutation::Op;
 
-    mutations
-        .iter()
-        .map(|mutation| {
-            match &mutation.op {
-            Some(Op::Define(wire)) => {
-                let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
-                use native_step::Definition;
-                Ok(match native_step::definition(uncovered_fields.len(), visibility) {
-                    Definition::Coverage(visibility) => tx::Mutation::DefineWithCoverage { def, visibility, uncovered_fields },
-                    Definition::Governed(visibility) => tx::Mutation::DefineGoverned { def, visibility },
-                    Definition::Plain => tx::Mutation::Define(def),
-                })
+    Ok(Some(match &mutation.op {
+        Some(Op::Define(wire)) => {
+            let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
+            use native_step::Definition;
+            match native_step::definition(uncovered_fields.len(), visibility) {
+                Definition::Coverage(visibility) => tx::Mutation::DefineWithCoverage { def, visibility, uncovered_fields },
+                Definition::Governed(visibility) => tx::Mutation::DefineGoverned { def, visibility },
+                Definition::Plain => tx::Mutation::Define(def),
             }
-            Some(Op::PrepareIndex(wire)) => Ok(typed_wire::prepare_index(wire)?),
-            Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(lower_unique(wire)?)),
-            Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
-                table: typed_wire::table(drop.table.as_ref())?,
-                permit: permit(&drop.permit_digest)?,
-            }),
-            Some(Op::Put(put)) => {
-                let (table, mut row) = lower_put(put, rows)?;
-                Ok(tx::Mutation::Put { table, row })
+        }
+        Some(Op::PrepareIndex(wire)) => typed_wire::prepare_index(wire)?,
+        Some(Op::RequireUnique(wire)) => tx::Mutation::RequireUnique(lower_unique(wire)?),
+        Some(Op::DropTable(drop)) => tx::Mutation::DropTable {
+            table: typed_wire::table(drop.table.as_ref())?,
+            permit: permit(&drop.permit_digest)?,
+        },
+        None | Some(
+            Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
+            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+        ) => return Ok(None),
+    }))
+}
+
+fn lower_row_op(
+    mutation: &proto::Mutation, rows: &BTreeMap<TableName, SubmitBatch>,
+) -> Result<Option<tx::Mutation>, Status> {
+    use proto::mutation::Op;
+
+    Ok(Some(match &mutation.op {
+        Some(Op::Put(put)) => {
+            let (table, row) = lower_put(put, rows)?;
+            tx::Mutation::Put { table, row }
+        }
+        Some(Op::PutBound(bound)) => {
+            let put = bound.carrier.as_ref().ok_or_else(|| invalid_request_status("missing bound put carrier"))?;
+            let (table, row) = lower_put(put, rows)?;
+            tx::Mutation::PutBound { table, row, bindings: binding_refs(&bound.bindings)? }
+        }
+        Some(Op::InstantSeries(edit)) => tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?),
+        Some(Op::DeleteRow(delete)) => {
+            let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
+            tx::Mutation::Delete {
+                table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
+                units: removal_units(&delete.units)?,
             }
-            Some(Op::PutBound(bound)) => {
-                let put = bound.carrier.as_ref().ok_or_else(|| invalid_request_status("missing bound put carrier"))?;
-                let (table, mut row) = lower_put(put, rows)?;
-                Ok(tx::Mutation::PutBound { table, row, bindings: binding_refs(&bound.bindings)? })
-            }
-            Some(Op::InstantSeries(edit)) => Ok(tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?)),
-            Some(Op::DeleteRow(delete)) => {
-                let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
-                Ok(tx::Mutation::Delete {
-                    table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
-                    units: removal_units(&delete.units)?,
-                })
-            }
-            Some(Op::Retract(retract)) => Ok(lower_retract(retract)?),
-            Some(Op::AtomicAdd(d)) => {
-                let carried::DeltaForm { delta, min, max } = carried::delta(d);
-                Ok(tx::Mutation::AtomicAdd(tx::AtomicAdd {
-                    table: typed_wire::table(d.table.as_ref())?, place: d.place.to_vec(), id: d.id.to_vec(),
-                    column: d.column.clone(), delta: present("atomic_add.delta", delta).map_err(field_refused)?, min, max,
-                }))
-            }
-            Some(Op::Erase(erase)) => {
-                erase.whole().map_err(field_refused)?;
-                Ok(tx::Mutation::Erase(tx::EraseUnits {
-                    units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
-                        .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
-                    permit: permit(&erase.permit_digest)?,
-                    hold: limit_of("erase.spared", carried::erase_hold(erase)).map_err(field_refused)?.map(lower_hold).transpose()?,
-                    requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
-                }))
-            }
-            Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
-            Some(Op::Interest(edit)) => Ok(tx::Mutation::Interest(typed_wire::interest_from_wire(edit)?)),
-            Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
-            None => Err(invalid_request_status("missing adapter mutation").into()),
-            }
-        })
-        .collect()
+        }
+        Some(Op::Retract(retract)) => lower_retract(retract)?,
+        Some(Op::AtomicAdd(delta)) => lower_atomic_add(delta)?,
+        None | Some(
+            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_)
+            | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+        ) => return Ok(None),
+    }))
+}
+
+fn lower_atomic_add(d: &proto::AtomicAdd) -> Result<tx::Mutation, Status> {
+    let carried::DeltaForm { delta, min, max } = carried::delta(d);
+    Ok(tx::Mutation::AtomicAdd(tx::AtomicAdd {
+        table: typed_wire::table(d.table.as_ref())?, place: d.place.to_vec(), id: d.id.to_vec(),
+        column: d.column.clone(), delta: present("atomic_add.delta", delta).map_err(field_refused)?, min, max,
+    }))
+}
+
+fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, DataSubmitError> {
+    use proto::mutation::Op;
+
+    Ok(Some(match &mutation.op {
+        Some(Op::Erase(erase)) => {
+            erase.whole().map_err(field_refused)?;
+            tx::Mutation::Erase(tx::EraseUnits {
+                units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
+                    .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
+                permit: permit(&erase.permit_digest)?,
+                hold: limit_of("erase.spared", carried::erase_hold(erase)).map_err(field_refused)?.map(lower_hold).transpose()?,
+                requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
+            })
+        }
+        Some(Op::RowDeadline(edit)) => tx::Mutation::RowDeadline(lower_row_deadline(edit)?),
+        Some(Op::Interest(edit)) => tx::Mutation::Interest(typed_wire::interest_from_wire(edit)?),
+        Some(Op::Floor(_)) => return Err(DataSubmitError::RequiresOrderedControl),
+        None | Some(
+            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
+        ) => return Ok(None),
+    }))
 }
 
 

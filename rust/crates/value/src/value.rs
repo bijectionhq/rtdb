@@ -2,7 +2,7 @@ use crate::decimal_text::DecimalValue;
 use crate::ordered::StructFields;
 use crate::{calendar_value::CalendarValue, numeric_list::NumericCell};
 use arrow_array::Array;
-use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
+use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
 use crate::coercion::{Entering, refusal};
 use crate::{identity::Identity, period_relation::Period, same_value};
@@ -14,6 +14,8 @@ mod opened;
 mod pairs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod value_w44_step;
 
 use opened::Flattened;
 
@@ -314,55 +316,51 @@ impl Value {
     }
 
     pub fn logical_type(&self) -> LogicalType {
-        use ScalarType as S;
-        let scalar = match self {
-            Self::Undefined => return LogicalType::Nothing,
-            Self::Null => return LogicalType::Null,
-            Self::Bool(_) => S::Bool,
-            Self::I8(_) => S::I8, Self::I16(_) => S::I16, Self::I32(_) => S::I32, Self::I64(_) => S::I64,
-            Self::U8(_) => S::U8, Self::U16(_) => S::U16, Self::U32(_) => S::U32, Self::U64(_) => S::U64,
-            Self::F16(_) => S::F16, Self::F32(_) => S::F32, Self::F64(_) => S::F64,
-            Self::Utf8(_) => S::Utf8, Self::Binary(_) => S::Binary,
-            Self::FixedSizeBinary(bytes) => S::FixedSizeBinary(value_step::fixed_width(bytes.len())),
-            Self::Decimal(decimal) => S::Decimal { precision: decimal.precision, scale: decimal.scale, bit_width: decimal.bit_width },
-            Self::Date(value) => match value.unit() { DateUnit::Day => S::DateDay, DateUnit::Millisecond => S::DateMilli },
-            Self::DateDay(_) => S::DateDay, Self::DateMilli(_) => S::DateMilli,
-            Self::Time { unit, bit_width, .. } => S::Time { unit: *unit, bit_width: *bit_width },
-            Self::Timestamp { unit, timezone, .. } => S::Timestamp { unit: *unit, timezone: timezone.clone() },
-            Self::Duration { unit, .. } => S::Duration(*unit),
-            Self::IntervalYearMonth(_) => S::Interval(IntervalUnit::YearMonth),
-            Self::IntervalDayTime { .. } => S::Interval(IntervalUnit::DayTime),
-            Self::IntervalMonthDayNano { .. } => S::Interval(IntervalUnit::MonthDayNano),
-            Self::IntervalMonthDayMicro { .. } => S::IntervalMonthDayMicro,
-            Self::Keyword(_) => S::Keyword, Self::Uuid(_) => S::Uuid, Self::Uri(_) => S::Uri,
-            Self::Oid(_) => S::Oid, Self::RegClass(_) => S::RegClass, Self::RegProc(_) => S::RegProc,
-            Self::List(values) | Self::FixedSizeList(values) => return LogicalType::List {
-                kind: match self {
-                    Self::FixedSizeList(_) => ListKind::FixedSizeList(value_step::fixed_width(values.len())),
-                    _ => ListKind::List,
-                },
-                element: Box::new(values.element_type()),
+        match self {
+            Self::List(values) => Self::list_type(values, ListKind::List),
+            Self::FixedSizeList(values) => Self::list_type(values, ListKind::FixedSizeList(value_step::fixed_width(values.len()))),
+            Self::Set(values) => Self::set_type(values),
+            Self::Map { entries, sorted } => Self::map_type(entries, *sorted),
+            Self::TimestampTzRange(_) => LogicalType::List {
+                kind: ListKind::TimestampTzRange,
+                element: Box::new(LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })),
             },
-            Self::Set(values) => {
-                let types: Vec<_> = values.iter().map(Self::logical_type).collect();
-                return LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::join_all(&types)) };
-            }
-            Self::Map { entries, sorted } => {
-                let keys: Vec<_> = entries.iter().map(|(key, _)| key.logical_type()).collect();
-                let values: Vec<_> = entries.iter().map(|(_, value)| value.logical_type()).collect();
-                let element = LogicalType::Struct(StructFields::from([
-                    ("key".to_owned(), LogicalType::join_all(&keys)),
-                    ("value".to_owned(), LogicalType::join_all(&values)),
-                ]));
-                return LogicalType::List { kind: ListKind::Map { sorted: *sorted }, element: Box::new(element) };
-            }
-            Self::TimestampTzRange(_) => {
-                return LogicalType::List { kind: ListKind::TimestampTzRange,
-                    element: Box::new(LogicalType::Scalar(S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })) };
-            }
-            Self::Struct(fields) => return LogicalType::Struct(fields.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect()),
-        };
-        LogicalType::Scalar(scalar)
+            Self::Struct(fields) => LogicalType::Struct(fields.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect()),
+            Self::Undefined | Self::Null | Self::Bool(_) | Self::I8(_) | Self::I16(_) | Self::I32(_) | Self::I64(_)
+            | Self::U8(_) | Self::U16(_) | Self::U32(_) | Self::U64(_) | Self::F16(_) | Self::F32(_) | Self::F64(_)
+            | Self::Utf8(_) | Self::Binary(_) | Self::FixedSizeBinary(_) | Self::Decimal(_) | Self::Date(_)
+            | Self::DateDay(_) | Self::DateMilli(_) | Self::Time { .. } | Self::Timestamp { .. } | Self::Duration { .. }
+            | Self::IntervalYearMonth(_) | Self::IntervalDayTime { .. } | Self::IntervalMonthDayNano { .. }
+            | Self::IntervalMonthDayMicro { .. } | Self::Keyword(_) | Self::Uuid(_) | Self::Uri(_)
+            | Self::Oid(_) | Self::RegClass(_) | Self::RegProc(_) => self.leaf_type(),
+        }
+    }
+
+    fn leaf_type(&self) -> LogicalType {
+        match self {
+            Self::Undefined => LogicalType::Nothing,
+            Self::Timestamp { unit, timezone, .. } => LogicalType::Scalar(ScalarType::Timestamp { unit: *unit, timezone: timezone.clone() }),
+            _ => value_w44_step::plain_scalar(self.held()).map_or(LogicalType::Null, LogicalType::Scalar),
+        }
+    }
+
+    fn list_type(values: &ListValue, kind: ListKind) -> LogicalType {
+        LogicalType::List { kind, element: Box::new(values.element_type()) }
+    }
+
+    fn set_type(values: &[Self]) -> LogicalType {
+        let types: Vec<_> = values.iter().map(Self::logical_type).collect();
+        LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::join_all(&types)) }
+    }
+
+    fn map_type(entries: &[(Self, Self)], sorted: bool) -> LogicalType {
+        let keys: Vec<_> = entries.iter().map(|(key, _)| key.logical_type()).collect();
+        let values: Vec<_> = entries.iter().map(|(_, value)| value.logical_type()).collect();
+        let element = LogicalType::Struct(StructFields::from([
+            ("key".to_owned(), LogicalType::join_all(&keys)),
+            ("value".to_owned(), LogicalType::join_all(&values)),
+        ]));
+        LogicalType::List { kind: ListKind::Map { sorted }, element: Box::new(element) }
     }
 
     pub fn list(values: Vec<Value>) -> Self { Self::List(values.into()) }
@@ -389,6 +387,28 @@ pub use crate::float_order::cmp_f64 as float_order;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logical_types_preserve_scalar_widths_and_parameters() {
+        use ScalarType as S;
+        for (value, scalar) in [
+            (Value::I8(-1), S::I8), (Value::I16(-1), S::I16), (Value::I32(-1), S::I32), (Value::I64(-1), S::I64),
+            (Value::U8(1), S::U8), (Value::U16(1), S::U16), (Value::U32(1), S::U32), (Value::U64(1), S::U64),
+            (Value::F16(0), S::F16), (Value::F32(0.0), S::F32), (Value::F64(0.0), S::F64),
+            (Value::FixedSizeBinary(vec![1, 2, 3]), S::FixedSizeBinary(3)),
+            (Value::Decimal(DecimalValue::new(1i128.to_be_bytes().to_vec(), 10, 2, 128).unwrap()),
+                S::Decimal { precision: 10, scale: 2, bit_width: 128 }),
+            (Value::Time { value: 1, unit: TimeUnit::Second, bit_width: 32 }, S::Time { unit: TimeUnit::Second, bit_width: 32 }),
+            (Value::instant(1, TimeUnit::Microsecond, "UTC"), S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) }),
+        ] {
+            assert_eq!(value.logical_type(), LogicalType::Scalar(scalar));
+        }
+        assert_eq!(Value::Null.logical_type(), LogicalType::Null);
+        assert_eq!(Value::Undefined.logical_type(), LogicalType::Nothing);
+        assert_eq!(Value::FixedSizeList(vec![Value::U8(1)].into()).logical_type(), LogicalType::List {
+            kind: ListKind::FixedSizeList(1), element: Box::new(LogicalType::Scalar(S::U8)),
+        });
+    }
 
     #[test]
     fn text_allocation_bound_covers_nested_structs() {

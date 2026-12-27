@@ -1,5 +1,8 @@
 //! Bounded point reads of complete register objects under a bucket-owner constraint.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registers_w44_step;
+
 use std::sync::Arc;
 use logkeeper_effects::Monotonic;
 use std::time::Duration;
@@ -72,8 +75,10 @@ async fn whole_record(mut body: ByteStream, valid_size: fn(Option<i64>) -> bool)
     let mut record = Vec::new();
     while let Some(chunk) = body.next().await {
         let chunk = chunk.map_err(unavailable)?;
-        let size = record.len().checked_add(chunk.len()).and_then(|n| i64::try_from(n).ok());
-        if !chunk.is_empty() && !valid_size(size) {
+        if chunk.is_empty() {
+            continue;
+        }
+        if !valid_size(registers_w44_step::extended_size(record.len(), chunk.len())) {
             return Err(unavailable("Invalid register size"));
         }
         record.extend_from_slice(&chunk);
@@ -141,6 +146,18 @@ mod tests {
             assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED, "{status} {code}");
         }
         assert_eq!(unread(&failed(400, coded("InvalidRequest")), KEY).unwrap_err().code, rtdb_blob::error::REMOTE);
+    }
+
+    #[test]
+    fn register_size_counts_the_prefix_and_rejects_unrepresentable_totals() {
+        use registers_w44_step::extended_size;
+
+        assert_eq!(extended_size(4095, 1), Some(4096));
+        assert_eq!(extended_size(usize::MAX, 1), None);
+        if let Ok(limit) = usize::try_from(i64::MAX) {
+            assert_eq!(extended_size(limit - 1, 1), Some(i64::MAX));
+            assert_eq!(extended_size(limit, 1), None);
+        }
     }
 
     #[tokio::test]

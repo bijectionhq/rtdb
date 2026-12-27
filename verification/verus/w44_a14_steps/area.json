@@ -1,0 +1,23 @@
+{
+  "summary": "An expiry scan starts strictly after the live cut, reads through one lookahead and debits every examined posting before resuming.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/expiry_rows.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::expiry_rows_w44_step::can_resume": "rust/crates/typed/src/read/expiry_rows_w44_step.rs",
+    "proof::expiry_rows_w44_step::charge": "rust/crates/typed/src/read/expiry_rows_w44_step.rs",
+    "proof::expiry_rows_w44_step::first_live": "rust/crates/typed/src/read/expiry_rows_w44_step.rs",
+    "proof::expiry_rows_w44_step::needs_batch": "rust/crates/typed/src/read/expiry_rows_w44_step.rs",
+    "proof::laws::resuming_spends_work": "verification/verus/w44_a14_steps/laws.rs",
+    "proof::laws::exhausted_budget_cannot_resume": "verification/verus/w44_a14_steps/laws.rs",
+    "proof::laws::a_closed_run_stays_closed": "verification/verus/w44_a14_steps/laws.rs"
+  },
+  "controls": {}
+}

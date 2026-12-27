@@ -1,0 +1,35 @@
+{
+  "summary": "Protobuf field diagnostics preserve the field number across wire types.",
+  "caller_sources": [
+    "rust/crates/value/src/proto_field.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::proto_field_w44_step::field_number": "rust/crates/value/src/proto_field_w44_step.rs"
+  },
+  "controls": {
+    "w44-a11-proto-field-number": {
+      "defect": "Drops the lowest field bit along with the wire type, reporting field one as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field_w44_step.rs",
+          "find": "    key / 8\n",
+          "replace": "    key / 16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field_w44_step.rs",
+          "function": "field_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

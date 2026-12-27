@@ -7,7 +7,12 @@
 //! Lean mirror: `RTDB.Recovery.ProtoRecord`.
 #![allow(unexpected_cfgs)]
 
+#[path = "proto_field_w44_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod proto_field_w44_step;
+
 use crate::{submessage, varint};
+use proto_field_w44_step::field_number;
 #[cfg(verus_keep_ghost)]
 pub use crate::submessage::{bytes as bytes_spec, parse as parse_bytes};
 #[cfg(verus_keep_ghost)]
@@ -31,8 +36,8 @@ pub enum FieldError {
 impl std::fmt::Display for FieldError {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Absent(key) => write!(out, "field {} is not at its place", key >> 3),
-            Self::Malformed(key) => write!(out, "field {} is malformed", key >> 3),
+            Self::Absent(key) => write!(out, "field {} is not at its place", field_number(*key)),
+            Self::Malformed(key) => write!(out, "field {} is malformed", field_number(*key)),
             Self::Trailing => out.write_str("bytes follow the last field"),
         }
     }
@@ -267,6 +272,16 @@ mod tests {
         assert_eq!(take_signed(&[24, 128], 24), Err(FieldError::Malformed(24)));
         assert_eq!(take_fixed::<1>(&[18, 0], 18), Err(FieldError::Malformed(18)));
         assert_eq!(end(&[0]), Err(FieldError::Trailing));
+    }
+
+    #[test]
+    fn both_field_errors_discard_only_the_wire_type() {
+        for key in u8::MIN..=u8::MAX {
+            let number = key >> 3;
+            assert_eq!(FieldError::Absent(key).to_string(), format!("field {number} is not at its place"));
+            assert_eq!(FieldError::Malformed(key).to_string(), format!("field {number} is malformed"));
+        }
+        assert_eq!(FieldError::Trailing.to_string(), "bytes follow the last field");
     }
 
     #[test]

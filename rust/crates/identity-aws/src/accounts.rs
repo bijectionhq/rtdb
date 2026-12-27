@@ -7,9 +7,14 @@ use rtdb_identity::issuer_records::accounts::{CellAccountSource, account_key, de
 use rtdb_domain::cell_account::{AccountId, CellAccount};
 use rtdb_value::error::Result;
 
+#[path = "accounts_w44_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The loop invariant proves the digit index is in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod accounts_w44_step;
+
 /// Accept only AWS account numbers at the AWS attestation boundary.
 pub fn aws_account_id(text: &str) -> Result<AccountId> {
-    if text.len() != 12 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !accounts_w44_step::is_account_number(text.as_bytes()) {
         return Err(rtdb_value::error::Anomaly::from_code(
             rtdb_value::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id",
         ));
@@ -20,7 +25,9 @@ pub fn aws_account_id(text: &str) -> Result<AccountId> {
 #[test]
 fn aws_account_numbers_require_exactly_twelve_ascii_digits() {
     assert_eq!(aws_account_id("000123456789").unwrap().as_str(), "000123456789");
-    for invalid in ["project-east", "00012345678", "0001234567890", "00012345678a"] {
+    for invalid in [
+        "project-east", "00012345678", "0001234567890", "00012345678a", "/00123456789", "00012345678:", "0001234567é",
+    ] {
         assert!(aws_account_id(invalid).is_err());
     }
 }

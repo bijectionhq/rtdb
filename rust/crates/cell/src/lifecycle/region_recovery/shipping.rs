@@ -14,7 +14,7 @@
 //! The cadence law keeps coverage live: a pass starts every `period` and is abandoned after `period`, so the newest
 //! published cut is never older than two periods, and each certified bucket must outlive that by its own width.
 
-use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, future::Future, num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_identity::{Certified, PoolRole};
@@ -228,20 +228,26 @@ impl ImageShipper {
         Ok(Self { active, cell, period, ports, unlisted: Default::default() })
     }
 
+    /// A shipping pass and its fallback coverage report each have one period on the shipper's clock.
+    async fn timeout<T: Send>(&self, work: impl Future<Output = T> + Send) -> Option<T> {
+        logkeeper_effects::within(self.ports.monotonic.as_ref(), self.period, work).await
+    }
+
     pub async fn run(self, cancel: CancellationToken) {
         let this = &self;
         run_job(Ticked::new(this.period, || async move {
             // The rest of the period confirms and publishes what arrived.
-            match logkeeper_effects::within(this.ports.monotonic.as_ref(), this.period, this.ship_once(this.period * 3 / 4)).await.ok_or(()) {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => {
+            let pass = this.ship_once(this.period * 3 / 4);
+            match this.timeout(pass).await {
+                Some(Ok(_)) => {}
+                Some(Err(error)) => {
                     tracing::warn!(
                         cell = %this.cell, code = %error.code.name,
                         "recovery image pass did not publish, so the newest certified cut of every database of the cell stays as it is"
                     );
                     this.tell_unpublished().await;
                 }
-                Err(_) => {
+                None => {
                     tracing::warn!(cell = %this.cell, "recovery image pass exceeded its period");
                     this.tell_unpublished().await;
                 }
@@ -257,10 +263,7 @@ impl ImageShipper {
         let until = clock.now().saturating_add(within);
         let ShipperPorts { barriers, journal, publications, .. } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
-        let barrier = journal.barrier(&self.cell, barrier_id).await?;
-        if !ship_step::is_reserved(barrier.cell == self.cell, barrier.barrier.get(), barrier_id.get()) {
-            return Err(fault("The witness returned another Cell barrier"));
-        }
+        let barrier = self.reserved_barrier(barrier_id).await?;
         let barrier = &barrier;
         let newest = journal.newest(&self.cell).await?;
         let newest = newest.as_ref();
@@ -286,6 +289,14 @@ impl ImageShipper {
         Ok(certificate)
     }
 
+    async fn reserved_barrier(&self, barrier_id: NonZeroU64) -> Result<CellBarrier> {
+        let barrier = self.ports.journal.barrier(&self.cell, barrier_id).await?;
+        if !ship_step::is_reserved(barrier.cell == self.cell, barrier.barrier.get(), barrier_id.get()) {
+            return Err(fault("The witness returned another Cell barrier"));
+        }
+        Ok(barrier)
+    }
+
     /// Tells of every database that a loss of the region would not bring back, after a pass that published `point` over
     /// `before`. A node shows the coverage of the databases it writes, so this is the only word on one that is parked or has no
     /// route.
@@ -308,29 +319,31 @@ impl ImageShipper {
     /// The same after a pass that published nothing: every database has the image it had at the newest point, or none again. A
     /// database that was born after that point is in no manifest, so the birth records say which ones there are.
     async fn tell_unpublished(&self) {
-        let told = logkeeper_effects::within(self.ports.monotonic.as_ref(), self.period, async {
-            let Some(point) = self.ports.journal.newest(&self.cell).await? else {
-                tracing::error!(
-                    target: "rtdb::incident", cell = %self.cell,
-                    "The cell has no recovery point, so a loss of the region brings back none of its databases"
-                );
-                return Ok(());
-            };
-            self.tell_kept(&point.databases).await;
-            for (database, _) in point.behind.iter().filter(|(_, kept)| kept.is_none()) {
-                self.tell(*database, Image::Missing { again: true });
-            }
-            let known = point.databases.iter().map(|cut| cut.bucket.database).chain(point.behind.keys().copied()).collect();
-            let unlisted = self.ports.barriers.unlisted(&self.cell, &known).await?;
-            let before = std::mem::replace(&mut *self.unlisted.lock(), unlisted.clone());
-            for database in unlisted {
-                self.tell(database, Image::Missing { again: before.contains(&database) });
-            }
-            Ok::<_, Anomaly>(())
-        }).await;
+        let told = self.timeout(self.report_unpublished()).await;
         if !matches!(told, Some(Ok(()))) {
             tracing::warn!(cell = %self.cell, "it is not known which databases of the cell a loss of the region would bring back");
         }
+    }
+
+    async fn report_unpublished(&self) -> Result<()> {
+        let Some(point) = self.ports.journal.newest(&self.cell).await? else {
+            tracing::error!(
+                target: "rtdb::incident", cell = %self.cell,
+                "The cell has no recovery point, so a loss of the region brings back none of its databases"
+            );
+            return Ok(());
+        };
+        self.tell_kept(&point.databases).await;
+        for (database, _) in point.behind.iter().filter(|(_, kept)| kept.is_none()) {
+            self.tell(*database, Image::Missing { again: true });
+        }
+        let known = point.databases.iter().map(|cut| cut.bucket.database).chain(point.behind.keys().copied()).collect();
+        let unlisted = self.ports.barriers.unlisted(&self.cell, &known).await?;
+        let before = std::mem::replace(&mut *self.unlisted.lock(), unlisted.clone());
+        for database in unlisted {
+            self.tell(database, Image::Missing { again: before.contains(&database) });
+        }
+        Ok(())
     }
 
     async fn tell_kept(&self, cuts: &[DatabaseCut]) {

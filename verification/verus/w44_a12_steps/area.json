@@ -1,0 +1,35 @@
+{
+  "summary": "The inclusive capacity limit for reuse of thread-local scratch buffers.",
+  "caller_sources": [
+    "rust/crates/value/src/scratch.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::scratch_w44_step::retain_buffer": "rust/crates/value/src/scratch_w44_step.rs"
+  },
+  "controls": {
+    "w44-a12-value-retain-buffer": {
+      "defect": "Discards a buffer exactly at the retention limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scratch_w44_step.rs",
+          "find": "    capacity <= limit\n",
+          "replace": "    capacity < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scratch_w44_step.rs",
+          "function": "retain_buffer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

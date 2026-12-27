@@ -1,0 +1,55 @@
+{
+  "summary": "Ingress-only directory reads match complete path bytes using the relay comparator.",
+  "caller_sources": [
+    "rust/crates/wire/src/pool_relay.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pool_relay_step::same_path": "rust/crates/wire/src/pool_relay_step.rs",
+    "proof::pool_relay_w44_step::in_directory": "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs",
+    "proof::laws::extending_directory": "verification/verus/w44_a17_steps/laws.rs",
+    "proof::laws::relay_paths_stay_outside_directory": "verification/verus/w44_a17_steps/laws.rs"
+  },
+  "controls": {
+    "w44-a17-relay-length": {
+      "defect": "Treats different path lengths as an exact match.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/pool_relay_step.rs",
+          "find": "if left.len() != right.len() { return false; }",
+          "replace": "if left.len() != right.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/pool_relay_step.rs",
+          "function": "same_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w44-a17-directory-miss": {
+      "defect": "Restricts an unlisted RPC to ingress after exhausting the directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs",
+          "find": "    false\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs",
+          "function": "in_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

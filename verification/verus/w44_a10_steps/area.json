@@ -1,0 +1,53 @@
+{
+  "summary": "Queued activation deadlines, notification targets and bounded pace rechecks.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/admission.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::admission_w44_step::tick_nanos": "rust/crates/cell/src/agent/admission/admission_w44_step.rs",
+    "proof::admission_w44_step::next_wait": "rust/crates/cell/src/agent/admission/admission_w44_step.rs"
+  },
+  "controls": {
+    "w44-a10-admission-tick-nanos": {
+      "defect": "Shortens the pace tick when the deadline is more than 50 ms away.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/admission/admission_w44_step.rs",
+          "find": "    if remaining > 50_000_000 { 50_000_000 } else { remaining as u64 }",
+          "replace": "    if remaining > 50_000_000 { 49_999_999 } else { remaining as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/admission/admission_w44_step.rs",
+          "function": "tick_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w44-a10-admission-next-wait": {
+      "defect": "Refuses a queued activation with one nanosecond left to wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/admission/admission_w44_step.rs",
+          "find": "    if remaining == 0 { return None; }",
+          "replace": "    if remaining <= 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/admission/admission_w44_step.rs",
+          "function": "next_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
