@@ -13,7 +13,7 @@ pub use attachment::AttachmentJournal;
 use super::{Stamp, invalid, local::family::delta};
 
 /// The commitment of the next decided body, independent of file segmentation.
-fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
+pub(super) fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
     let position = prior
         .position
         .checked_add(1)
