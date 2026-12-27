@@ -9881,6 +9881,7 @@ rust/crates/database/src/feeds/adapter_changes.rs	unique_touches	shell	orders to
 rust/crates/database/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
 rust/crates/database/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	append_primary_range	shell	Visits slices for each binary key and observes the key only after the history fits, rolling it back when PrimaryWalk ends before it.
 rust/crates/database/src/feeds/adapter_read.rs	append_typed_value_to_array	shell	passes the values to the builder of the column type
 rust/crates/database/src/feeds/adapter_read.rs	apply_zone_map_access_filters	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	as_binary	shell	takes the value of one variant
@@ -9992,6 +9993,8 @@ rust/crates/database/src/feeds/adapter_read.rs	point_array	shell	collects both c
 rust/crates/database/src/feeds/adapter_read.rs	point_value	shell	reads both coordinates by name
 rust/crates/database/src/feeds/adapter_read.rs	populate_table_zone_maps	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	prepare_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/database/src/feeds/adapter_read.rs	primary_counts	shell	Counts a projected history if one of its puts passes the optional Row::live_at test.
+rust/crates/database/src/feeds/adapter_read.rs	primary_rows	shell	Seeks the current primary ranges under one allowance, feeds their histories to append_primary_range and reports pruning work.
 rust/crates/database/src/feeds/adapter_read.rs	projected_typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	push_columnar_slice	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read.rs	put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps

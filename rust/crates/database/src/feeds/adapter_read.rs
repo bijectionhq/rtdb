@@ -1229,12 +1229,10 @@ impl SectionSource for DurableSections<'_> {
         let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
         let access = self.scope.for_table(visibility.is_some());
         let mut allowance = RowWindowAllowance::new(limit);
-        let counts = |events: &[ProjectedEvent<TypedPut>]| events.iter().any(|event| {
-            event.put.as_ref().is_some_and(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)))
-        });
+        let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-        'page: while let Some((range, remaining)) = walk.current() {
+        while let Some((range, remaining)) = walk.current() {
             let keys = byte_range(range.keys.clone())?;
             let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
             let found = self.range.seek_projected(
@@ -1245,25 +1243,8 @@ impl SectionSource for DurableSections<'_> {
             let [entries]: [_; 1] = found.entries.try_into().map_err(|_| {
                 Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Primary seek did not return exactly one range")
             })?;
-            for (id, events) in entries {
-                let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
-                let (held, counted) = (window.len(), counts(&events));
-                let visited = visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time(), events, budget,
-                    |version, row| {
-                        if row.0.key() != *key {
-                            return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Row history belongs to another key"));
-                        }
-                        window.push(version, row)
-                    }).await;
-                match visited {
-                    // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
-                    Err(error) if is_unbounded(&error) && walk.end_before(key) => {
-                        window.truncate(held);
-                        break 'page;
-                    }
-                    visited => visited?,
-                }
-                walk.observe(key, counted)?;
+            if !self.append_primary_range(def, walk, live_at, budget, &mut window, entries).await? {
+                break;
             }
             if !found.exhausted {
                 walk.end();
@@ -1309,6 +1290,41 @@ fn require_complete_places(index: KeyIndex, length: usize, wanted: Option<usize>
         return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
     }
     Ok(())
+}
+
+fn primary_counts(events: &[ProjectedEvent<TypedPut>], live_at: Option<Timestamp>) -> bool {
+    events.iter().any(|event| {
+        event.put.as_ref().is_some_and(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)))
+    })
+}
+
+impl DurableSections<'_> {
+    async fn append_primary_range(
+        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, live_at: Option<Timestamp>,
+        budget: &mut ReadBudget, window: &mut RowWindow, entries: Vec<(EntityId, Vec<ProjectedEvent<TypedPut>>)>,
+    ) -> Result<bool> {
+        for (id, events) in entries {
+            let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
+            let (held, counted) = (window.len(), primary_counts(&events, live_at));
+            let visited = visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time(), events, budget,
+                |version, row| {
+                    if row.0.key() != *key {
+                        return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Row history belongs to another key"));
+                    }
+                    window.push(version, row)
+                }).await;
+            match visited {
+                // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
+                Err(error) if is_unbounded(&error) && walk.end_before(key) => {
+                    window.truncate(held);
+                    return Ok(false);
+                }
+                visited => visited?,
+            }
+            walk.observe(key, counted)?;
+        }
+        Ok(true)
+    }
 }
 
 /// Whether a page ended because it may read no more.
