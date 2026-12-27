@@ -92,7 +92,7 @@ fn value_pages_cost_references_and_replay_preserves_the_charge() -> Result<()> {
     assert!(size < 4096);
     manifest.require_room(std::slice::from_ref(&edit), size)?;
     assert!(manifest.require_room(&[edit], size - 1).is_err());
-    let (projected, _) = manifest.checkpoint_values(Version(1))?;
+    let (projected, _, _) = manifest.checkpoint_values(Version(1), &Default::default())?;
     let reopened = InstantSeriesManifest::decode_standalone(&projected.encode_standalone()?)?;
     assert_eq!(reopened.catalog_bytes(), size);
     Ok(())

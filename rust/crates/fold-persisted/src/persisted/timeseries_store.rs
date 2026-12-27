@@ -47,6 +47,7 @@ use block_dates::{MaskRefusal, all_fit, mask_refusal, succeeds};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_entry;
 mod values;
+pub(crate) use values::SeriesProjections;
 mod budget;
 mod series_masks;
 pub use series_masks::{MasksAt, SeriesMasks};
@@ -484,7 +485,7 @@ impl Schema for InstantSeriesDelta {
 /// Durable MVCC manifest of all `valid: "instant"` tables, immutable `RTDBTS04` block descriptors,
 /// and cut-stamped roaring retraction deltas.
 ///
-/// Carried on the sealed schema page of [`crate::history::IndexHead`] / [`crate::history::DbHead`]
+/// Carried in the paged series register of [`crate::history::IndexHead`] / [`crate::history::DbHead`]
 /// (omitted completely from checkpoints when empty) and deterministically preserved across
 /// recovery, checkpoint restore, fork inheritance, and in-place restore.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

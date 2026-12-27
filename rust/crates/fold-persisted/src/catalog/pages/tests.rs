@@ -586,7 +586,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     rewritten.prepare_series_delta(&empty).await?;
     assert_eq!(rewritten.write_delta(&empty, Lsn(1))?.objects()?, delta.objects()?);
     let loaded = installed(root, &store).await.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
-    let (unchanged, carried) = loaded.instant_series().checkpoint_values(Version(2))?;
+    let (unchanged, carried, _) = loaded.instant_series().checkpoint_values(Version(2), &Default::default())?;
     assert!(carried.values().all(|(_, payload)| payload.is_none()));
     let block = &loaded.instant_series().series.values().next().unwrap().blocks()[0];
     assert!(Arc::ptr_eq(&block.bytes, &unchanged.series.values().next().unwrap().blocks()[0].bytes));
@@ -618,10 +618,18 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         series.compact_through(Version(2))?;
         Ok(series)
     };
+    let (projected, _, prior) = head.instant_series().checkpoint_values(Version(1), &Default::default())?;
+    let mut live = head.instant_series().clone();
+    live.apply_delta(&replacement)?;
+    let (again, _, _) = live.checkpoint_values(Version(2), &prior)?;
+    let (fresh, _, _) = live.checkpoint_values(Version(2), &Default::default())?;
+    assert_eq!(again.encode_standalone()?, fresh.encode_standalone()?);
+    assert!(Arc::ptr_eq(&projected.series.values().next().unwrap().blocks()[0].bytes,
+        &again.series.values().next().unwrap().blocks()[0].bytes));
     let raw = evolve(&head)?;
     let mixed = evolve(&loaded)?;
-    assert_eq!(raw.checkpoint_values(Version(3))?.0.encode_standalone()?,
-        mixed.checkpoint_values(Version(3))?.0.encode_standalone()?);
+    assert_eq!(raw.checkpoint_values(Version(3), &Default::default())?.0.encode_standalone()?,
+        mixed.checkpoint_values(Version(3), &Default::default())?.0.encode_standalone()?);
     let first = pages.iter().find(|page| page.digest == sha256(&vec![7; 256 << 10])).unwrap();
     media.retire(&image.store.key(*first)?).await.unwrap();
     let reopened = installed(root, &store).await;

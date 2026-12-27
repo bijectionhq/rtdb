@@ -32,6 +32,7 @@ use super::extension::{missing_admission, required_extension, retired_layout};
 use rtdb_value::coord::Lsn;
 use crate::history::{DbHead, IndexHead, InstantSeriesManifest};
 use super::series_catalog::SeriesCatalog;
+use crate::persisted::timeseries_store::SeriesProjections;
 
 const SERIES: &[&str] = &[InstantSeriesManifest::NAME];
 
@@ -89,6 +90,7 @@ pub(super) struct RootImage {
     pub(super) census: CensusPages,
     pub(super) series: super::SeriesPages,
     series_catalog: SeriesCatalog,
+    projections: SeriesProjections,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
     /// What the head's register snapshots take, by section. It is stored nowhere, and an opener counts it again.
@@ -103,7 +105,8 @@ impl RootImage {
         let salt = TopSalt::MISSING;
         Self {
             database_id, salt, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
-            head: HeadImage::default(), series_catalog: SeriesCatalog::default(), series: super::SeriesPages::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
+            head: HeadImage::default(), series_catalog: SeriesCatalog::default(), projections: SeriesProjections::default(),
+            series: super::SeriesPages::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             registers: SectionSizes::default(),
         }
     }
@@ -112,6 +115,7 @@ impl RootImage {
     fn held_bytes(&self) -> usize {
         root_step::held_root_bytes(self.head.bytes.len(), self.schema_page.bytes.len(), self.stats_page.bytes.len())
             .saturating_add(self.series.held_bytes()).saturating_add(self.series_catalog.held_bytes())
+            .saturating_add(self.projections.held_bytes())
     }
 
     fn section_sizes(&self) -> SectionSizes {
@@ -209,16 +213,17 @@ impl RootImage {
         Ok(())
     }
 
-    /// Records `head` as this image's head: its register snapshots that carry names go to the schema page, and every
-    /// other one to the top page, past `head::INLINE` as pages under it. The census rows the live rows count go to
+    /// Records series in their own subtree, other named registers on the schema page,
+    /// and remaining registers under the top page. The census rows the live rows count go to
     /// the census pages, since the live rows' snapshot is their summary alone.
     /// A head awaiting its census recount takes no snapshot, so it is refused.
     fn record_head(
         &mut self, head: &DbHead, schema: &TableCatalog, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<()> {
         let series = head.instant_series();
-        let (index, values) = series.checkpoint_values(head.head().basis.version())?;
+        let (index, values, projections) = series.checkpoint_values(head.head().basis.version(), &self.projections)?;
         self.series = self.series.clone().revised(self, &series.pages, values)?;
+        self.projections = projections;
         let indexed = head.with_instant_series(index);
         let snapshots = extension.checkpoint(&indexed, inventory)?;
         self.record_head_snapshots(head, schema, snapshots)
@@ -253,7 +258,7 @@ impl RootImage {
         Ok(())
     }
 
-    /// The authenticated register sections on the top and schema pages.
+    /// The authenticated register sections from all three placements.
     fn head_sections(&self) -> Result<Option<Entry>> {
         head_sections(&self.head, &self.schema_page, &self.series_catalog)
     }
@@ -501,7 +506,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), salt: top.salt, version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            series, series_catalog,
+            series, series_catalog, projections: SeriesProjections::default(),
             head, census, schema_page, stats_page, registers,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))

@@ -1160,6 +1160,8 @@ invariant ReadVerifiesDigestAndKey {
 -- The transaction version identifies each appended block and each newly retracted slot.
 -- A checkpoint binds each sample and retained put to its payload digest and length.
 -- Reuse checkpointed blocks through the previous value cut and project only the newer suffix, preserving masks and slot origins.
+-- Repeated publication of a live head reuses the preceding projection for identical source blocks at the same input value cut.
+-- Each publication takes masks from the current head and keeps projections only for its surviving blocks.
 -- Trace surviving references from admitted slots and feed edits after packing, rewind or erase.
 -- One block decode supplies history evidence and directory membership checks at install.
 -- A cut identifies which slots carry commitments, including packed slots whose original commit precedes the cut.
