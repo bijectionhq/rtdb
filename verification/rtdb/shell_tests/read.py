@@ -931,24 +931,6 @@ class ReadShellTests(ShellCase):
              "entry.discharged_by(self.issuer.into_bytes(), &settlement),", ("true,",)),
             ("log review waits for every original and subsequently claimed member",
              "leaves_a_member(&evidence, &settlement),", ("false,",)),
-            ("the purge signature binds the mask digest after the physical settlement",
-             "put_bytes(&mut hash, &receipt.family_mask_digest);", ("",)),
-            ("the purge signature binds the mask digest after the physical settlement",
-             "put_bytes(&mut hash, &lost.statement_digest);", ("",)),
-            ("the purge signature binds the retirement floor and digest",
-             "content_digest(receipt, receipt.retired.as_ref())", ("content_digest(receipt, None)",)),
-            ("the purge signature binds the retirement floor and digest",
-             "hash.update(retired.floor.to_be_bytes());", ("",)),
-            ("the purge signature binds the retirement floor and digest",
-             "put_bytes(&mut hash, &retired.digest);", ("",)),
-            ("the purge signature binds the mask digest after the physical settlement",
-             "hash.update(receipt.erasure_assurance.to_be_bytes());", ("",)),
-            ("a verifier takes a purge under distributed attested custody alone unless its caller says otherwise",
-             "AcceptedAssurance::DistributedAttested => Some(proto::ErasureAssurance::DistributedAttested as i32)",
-             ("AcceptedAssurance::DistributedAttested => None", "AcceptedAssurance::DistributedAttested => Some(proto::ErasureAssurance::Local as i32)")),
-            ("a verifier takes a purge under distributed attested custody alone unless its caller says otherwise",
-             "step::check(signed, receipt_digest(receipt), required, receipt.erasure_assurance)",
-             ("step::check(signed, signed, required, receipt.erasure_assurance)", "step::check(signed, receipt_digest(receipt), None, receipt.erasure_assurance)")),
             ("a receipt states the assurance of the key custody that the settling store opened",
              "evidence.erasure_assurance = self.store.keys().lineages().erasure_assurance().await?;", ("",)),
         ):
@@ -959,6 +941,21 @@ class ReadShellTests(ShellCase):
             "for catalog in plan.retained_catalogs(member).await? {",
             ("for catalog in [Arc::clone(&member.catalog)] {",),
         )
+
+    def test_erasure_claim_verification(self):
+        scope = "An answer claim covers the domain, cell, pool and activation"
+        check = "The selected slot verifies the seal and the entire expected claim"
+        pair = "Erasure signing and verification use the same certificate and origin"
+        for law, original, mutant in (
+            (scope, "answer_step::domain(self.kind)", "answer_step::domain(Kind::PoolWatch)"),
+            (scope, "origin.cell.as_bytes(), origin.pool.as_bytes()", "origin.pool.as_bytes(), origin.cell.as_bytes()"),
+            (scope, "subject: self.subject, content: self.content", "subject: self.content, content: self.subject"),
+            (check, "self.claim(origin, slot.version())", "self.claim(origin, signed.activation)"),
+            (check, "answers(&signed, &self.claim(origin, slot.version()))", "true"),
+            (pair, "erasure(database, issuer, certificate).sign", "erasure(database, database, certificate).sign"),
+            (pair, "erasure(database, issuer, certificate).verify", "erasure(issuer, database, certificate).verify"),
+        ):
+            self.check_rejected_replacements("purge-receipt", law, original, (mutant,))
 
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
         gate = "check_erasure_pending(head, cut.basis, tables).await?;"

@@ -1674,9 +1674,10 @@ class TransactionShellTests(ShellCase):
             "let mut group = ordered_place(row.place());",
             ("let mut group = ordered_place(row.id());", "let mut group = row.version().iid.to_vec();"),
         )
-        self.check_rejected_replacements(
-            "kept-total-erasure", "the purge seal binds every kept total identity",
-            "put_bytes(&mut hash, &total.projection);", ("let _ = &total.projection;",),
+        self.check_forbidden_replacements(
+            "kept-total-erasure", "The adapter never recovers kept total identities from retired purge receipts",
+            "content: Sha256::digest(unsigned.encode_to_vec()).into(),",
+            ("content: Sha256::digest(unsigned.kept_totals.encode_to_vec()).into(),",),
         )
 
     def test_lineage_attachment_mutants(self):

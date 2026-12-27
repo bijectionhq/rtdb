@@ -1,9 +1,8 @@
 //! The pool signer's seals over a database's restorable floors (wave 46 R2) and over a raise of its floor (wave 46 R1).
 //!
-//! The floors are sealed as a purge receipt is ([`crate::evidence::purge`]): a COSE_Sign1 envelope by the pool signer of
-//! the database's pool, under its own domain, over the signer's activation, the cell and pool, and the SHA-256 digest
-//! of the floors' canonical content (every field but `seal`, in field order, each length-prefixed or fixed-width).
-//! No new key signs it.
+//! The database's pool signer seals the floors under their own signing domain.
+//! The COSE_Sign1 envelope covers the signer's activation, the cell and pool, and the SHA-256 digest of the canonical fields.
+//! The digest includes every field except `seal`, in field order, each length-prefixed or fixed-width.
 
 use bytes::Bytes;
 use rtdb_history::history_pin::{FloorClamp, FloorHolder, HoldingPins, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, RaisedFloor};
@@ -536,7 +535,7 @@ mod tests {
     fn the_seal_statement_round_trips_under_its_own_domain() {
         let statement = FloorsSeal { activation: 2, cell: "c".into(), pool: "p".into(), floors: [5; 32] };
         assert_eq!(FloorsSeal::decode_cbor(&statement.encode_cbor()), Some(statement));
-        assert_ne!(FloorsSeal::DOMAIN, crate::evidence::purge::PurgeSeal::DOMAIN);
+        assert_ne!(FloorsSeal::DOMAIN, crate::evidence::cut::judge::AnswerClaim::DOMAIN);
     }
 
     fn raised() -> proto::RaisedFloor {

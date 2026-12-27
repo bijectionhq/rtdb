@@ -145,13 +145,13 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (mutant,))
 
-    def test_purge_receipt_surface_and_cut_framing(self):
-        law = "Purge receipt framing preserves the cut, time coordinates, surface variants and counts, and held presence"
+    def test_erasure_certificate_binds_subject_and_content(self):
+        law = "An erasure binds the requested database and issuer to the entire certificate except its proof"
         for original, mutant in (
-            ("step::presence_byte(receipt.erased.is_some())", "0"),
-            ("Status::Deleted(_) => step::Surface::Deleted", "Status::Deleted(_) => step::Surface::Pending"),
-            ("step::part_word(receipt.surfaces.len())", "step::part_word(receipt.databases.len())"),
-            ("step::presence_byte(receipt.held.is_some())", "1"),
+            ("proof: Bytes::new(), ..certificate.clone()", "proof: certificate.proof.clone(), ..certificate.clone()"),
+            ("kind: Kind::Erasure,", "kind: Kind::PoolWatch,"),
+            ("subject: digest([database, issuer])", "subject: digest([issuer, database])"),
+            ("Sha256::digest(unsigned.encode_to_vec())", "Sha256::digest(certificate.erasure_id.as_ref())"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
@@ -216,15 +216,15 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
-    def test_purge_seal_binds_both_names_and_the_final_byte(self):
-        write = "A purge seal writes its activation cell pool and receipt in that order"
-        read = "The purge reader checks arity and the final digest before releasing either name"
+    def test_answer_claim_framing(self):
+        write = "An answer seal writes activation, scope, subject and content in order"
+        read = "The answer reader checks arity, reads three fixed digests and rejects trailing bytes"
         for law, original, mutant in (
-            (write, "step::seal_form(self.activation,", "step::seal_form(0,"),
-            (write, ".str(form.cell).str(form.pool)", ".str(form.pool).str(form.cell)"),
-            (read, "step::is_seal(decoder.array()?)", "step::is_seal(4)"),
-            (read, "step::read_seal(form, decoder.finished())", "step::read_seal(form, true)"),
-            (read, "pool: seal.pool.to_owned()", "pool: seal.cell.to_owned()"),
+            (write, ".u64(self.activation)", ".u64(0)"),
+            (write, ".bytes(&self.scope).bytes(&self.subject)", ".bytes(&self.subject).bytes(&self.scope)"),
+            (read, "answer_step::is_claim(decoder.array()?)", "answer_step::is_claim(4)"),
+            (read, "decoder.finished().then_some", "true.then_some"),
+            (read, "let (scope, subject, content)", "let (subject, scope, content)"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 

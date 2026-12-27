@@ -28,10 +28,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/purge.rs"
+        "rust/crates/adapter-api/src/evidence/answer.rs"
       ],
       "require": {
-        "Purge receipt framing preserves the cut, time coordinates, surface variants and counts, and held presence": "hash\\.update\\(b\"rtdb\\.data\\.v1\\.purge-receipt\\.v2\"\\);\\s*put_bytes\\(&mut hash, &receipt\\.erasure\\);\\s*hash\\.update\\(\\[step::presence_byte\\(receipt\\.erased\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(cut\\) = &receipt\\.erased \\{\\s*put_bytes\\(&mut hash, &cut\\.database_id\\);\\s*match cut\\.position \\{\\s*Some\\(position\\) => hash\\.update\\(position\\.to_be_bytes\\(\\)\\),\\s*None => hash\\.update\\(b\"a cut without its position\"\\),\\s*\\}\\s*put_optional\\(&mut hash, cut\\.time_micros\\);\\s*\\}\\s*for micros in \\[receipt\\.purged_micros, receipt\\.target_micros, receipt\\.deadline_micros\\] \\{\\s*hash\\.update\\(micros\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*hash\\.update\\(step::part_word\\(receipt\\.surfaces\\.len\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*for line in &receipt\\.surfaces \\{\\s*hash\\.update\\(line\\.surface\\.to_be_bytes\\(\\)\\);\\s*let status = line\\.status\\.as_ref\\(\\)\\.map\\(\\|status\\| match status \\{\\s*Status::Pending\\(_\\) => step::Surface::Pending,\\s*Status::Deleted\\(_\\) => step::Surface::Deleted,\\s*Status::Punctured\\(_\\) => step::Surface::Punctured,\\s*\\}\\);\\s*hash\\.update\\(\\[step::surface_tag\\(status\\)\\]\\);\\s*hash\\.update\\(line\\.deleted_count\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(line\\.punctured_count\\.to_be_bytes\\(\\)\\);\\s*put_bytes\\(&mut hash, &line\\.digest\\);\\s*put_optional\\(&mut hash, line\\.settled_micros\\);\\s*\\}\\s*put_bytes\\(&mut hash, &receipt\\.key_posture\\);\\s*hash\\.update\\(step::part_word\\(receipt\\.databases\\.len\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*for database in &receipt\\.databases \\{\\s*put_bytes\\(&mut hash, database\\);\\s*\\}\\s*hash\\.update\\(\\[step::presence_byte\\(receipt\\.held\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(held\\) = receipt\\.held \\{\\s*hash\\.update\\(held\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*put_bytes\\(&mut hash, &receipt\\.audit\\);"
+        "An erasure binds the requested database and issuer to the entire certificate except its proof": "let unsigned = proto::ErasureCertificate \\{ proof: Bytes::new\\(\\), \\.\\.certificate\\.clone\\(\\) \\};\\s+Stated \\{\\s+kind: Kind::Erasure,\\s+subject: digest\\(\\[database, issuer\\]\\),\\s+content: Sha256::digest\\(unsigned\\.encode_to_vec\\(\\)\\)\\.into\\(\\),\\s+\\}"
       }
     },
     {
@@ -62,11 +62,11 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/purge.rs"
+        "rust/crates/adapter-api/src/evidence/answer.rs"
       ],
       "require": {
-        "A purge seal writes its activation cell pool and receipt in that order": "let form = step::seal_form\\(self\\.activation, &self\\.cell, &self\\.pool, &self\\.receipt\\);\\s*super::cbor\\(\\|b\\| b\\.array\\(step::seal_items\\(\\)\\)\\.u64\\(form\\.activation\\)\\.str\\(form\\.cell\\)\\.str\\(form\\.pool\\)\\.bytes\\(form\\.receipt\\)\\)",
-        "The purge reader checks arity and the final digest before releasing either name": "let mut decoder = Reader::new\\(bytes\\);\\s*if !step::is_seal\\(decoder\\.array\\(\\)\\?\\) \\{\\s*return None;\\s*\\}\\s*let form = step::Seal \\{\\s*activation: decoder\\.u64\\(\\)\\?, cell: decoder\\.str\\(\\)\\?, pool: decoder\\.str\\(\\)\\?, receipt: decoder\\.bytes\\(\\)\\?,\\s*\\};\\s*let seal = step::read_seal\\(form, decoder\\.finished\\(\\)\\)\\?;\\s*Some\\(Self \\{\\s*activation: seal\\.activation, cell: seal\\.cell\\.to_owned\\(\\), pool: seal\\.pool\\.to_owned\\(\\), receipt: seal\\.receipt,\\s*\\}\\)"
+        "An answer seal writes activation, scope, subject and content in order": "super::cbor\\(\\|b\\| b\\.array\\(answer_step::claim_items\\(\\)\\)\\.u64\\(self\\.activation\\)\\.bytes\\(&self\\.scope\\)\\.bytes\\(&self\\.subject\\)\\.bytes\\(&self\\.content\\)\\)",
+        "The answer reader checks arity, reads three fixed digests and rejects trailing bytes": "if !answer_step::is_claim\\(decoder\\.array\\(\\)\\?\\) \\{ return None; \\}\\s+let activation = decoder\\.u64\\(\\)\\?;\\s+let mut digest = \\|\\| -> Option<\\[u8; 32\\]> \\{ rtdb_value::record_field::fixed\\(decoder\\.bytes\\(\\)\\?\\) \\};\\s+let \\(scope, subject, content\\) = \\(digest\\(\\)\\?, digest\\(\\)\\?, digest\\(\\)\\?\\);\\s+decoder\\.finished\\(\\)\\.then_some\\(Self \\{ activation, scope, subject, content \\}\\)"
       }
     },
     {

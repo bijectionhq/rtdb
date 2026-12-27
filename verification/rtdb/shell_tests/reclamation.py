@@ -1066,21 +1066,15 @@ class ReclamationShellTests(ShellCase):
             "        let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();\n        let _ = erase_ledger::family_resolutions(self.store, self.domain, self.issuer, position).await?;",
         ))
 
-    def test_the_purge_receipt_signature_rejects_an_omitted_durable_position(self):
-        law = "the signed receipt binds every durable settlement position (SHARD-v2 R53)"
-        for field in ("member.erase_position", "first", "terminal", "position"):
-            self.check_rejected_replacements(
-                "purge-receipt", law, f"hash.update({field}.to_be_bytes());", (f"let _ = {field};",),
-            )
-        for field, mutant in (
-            ("issuer: disposal.at", "issuer: 0"),
-            ("terminal: disposal.end", "terminal: 0"),
-            ("step::Member::Rewritten(*at)", "step::Member::Rewritten(0)"),
-            ("step::Member::Clear(*at)", "step::Member::Clear(0)"),
-            ("step::Member::Covered(*through)", "step::Member::Covered(0)"),
-            ("let (tag, first, terminal) = step::discharge(value);", "let (tag, terminal, first) = step::discharge(value);"),
+    def test_erasure_certificate_checks_the_requested_identity_time_and_status(self):
+        law = "An erasure certificate must name the requested database and erasure and state a time and known status"
+        for original, mutant in (
+            ("super::reply_step::same_database(&reply.database_id, &self.database)", "true"),
+            ("certificate.erasure_id.as_ref() != erasure", "false"),
+            ("certificate.erased_at_micros.ok_or_else(malformed)?;", ""),
+            ("certificate.status.ok_or_else(malformed)?", "certificate.status.unwrap_or_default()"),
         ):
-            self.check_rejected_replacements("purge-receipt", law, field, (mutant,))
+            self.check_rejected_replacements("purge-receipt", law, original, (mutant,))
 
     def test_an_unsettled_staging_claim_reports_its_own_receipt_refusal(self):
         self.check_rejected_replacements(
