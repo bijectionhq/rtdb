@@ -8,6 +8,8 @@
   "flags": [
     "--cfg",
     "typed_area",
+    "--cfg",
+    "interest_keys_model",
     "--edition",
     "2024",
     "--no-external-by-default",

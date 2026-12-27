@@ -5,6 +5,7 @@
 //! where an equality join has one ([`JoinKey`]). A row with a cell of another kind gives no key, and then the index finds
 //! every interest of the row's places.
 
+//! The `interest_keys_model` configuration selects the area that mounts the typed row and join-key model.
 #![allow(unexpected_cfgs)]
 
 #[path = "held_keys_step.rs"]
@@ -15,15 +16,15 @@ use std::{cmp::Ordering, sync::Arc};
 
 use rtdb_typed::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, query::equijoin::JoinKey};
 use rtdb_value::{id::Iid, text_lookup::under};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, interest_keys_model))]
 use rtdb_typed::query::equijoin::join_key::{copies, key_order_under, placed};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, interest_keys_model))]
 use rtdb_value::{comparison::same, text_order::texts_are_ordered};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, interest_keys_model))]
 use vstd::{prelude::*, std_specs::btree::*};
 
 use super::{interval_tree::Order, posting_step::{Heading, Image, Key}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, interest_keys_model))]
 use super::{interval_tree::Ranked, posting_step::{Alike, Row}};
 
 pub(super) type RowId = Arc<[u8]>;
@@ -59,7 +60,7 @@ mod believed {
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, interest_keys_model))]
 verus! {
 
 pub open spec fn same_column(a: Column, b: Column) -> bool {
@@ -152,11 +153,11 @@ pub(crate) open spec fn read_through(cells: Seq<Option<Value>>, values: Seq<Valu
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Key for Vec<u8> {
     fn copy(&self) -> Self {
         let out = self.clone();
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, interest_keys_model))]
         proof! {
             assert(out@ =~= self@);
             rtdb_value::byte_order_keys::byte_strings_are_ordered();
@@ -165,22 +166,22 @@ impl Key for Vec<u8> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Key for Iid {
     fn copy(&self) -> Self { *self }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Key for RowId {
     fn copy(&self) -> Self { Arc::clone(self) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Key for Values {
     fn copy(&self) -> Self { Arc::clone(self) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Heading for Columns {
     fn repeat(&self) -> Self { Arc::clone(self) }
 
@@ -190,7 +191,7 @@ impl Heading for Columns {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == same_column(*one, *two)))]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures out == same_column(*one, *two)))]
 fn is_same_column(one: &Column, two: &Column) -> bool {
     match (one, two) {
         (Column::Id, Column::Id) | (Column::Units, Column::Units) | (Column::ValidFrom, Column::ValidFrom)
@@ -200,7 +201,7 @@ fn is_same_column(one: &Column, two: &Column) -> bool {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Heading for By {
     fn repeat(&self) -> Self { Arc::clone(self) }
 
@@ -209,7 +210,7 @@ impl Heading for By {
         let (one, two) = (&**self, &**other);
         if one.len() != two.len() { return false; }
         let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
             invariant
                 at <= one@.len(), one@.len() == two@.len(), one@ == self@, two@ == other@,
                 forall|i: int| 0 <= i < at ==> same_column((#[trigger] one@[i]).column, two@[i].column) && one@[i].descending == two@[i].descending,
@@ -217,7 +218,7 @@ impl Heading for By {
         ))]
         while at < one.len() {
             if one[at].descending != two[at].descending || !is_same_column(&one[at].column, &two[at].column) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, interest_keys_model))]
                 proof! { assert(!(same_column(self@[at as int].column, other@[at as int].column) && self@[at as int].descending == other@[at as int].descending)); }
                 return false;
             }
@@ -228,23 +229,23 @@ impl Heading for By {
 }
 
 /// Two positions compare as a sort under the order lists them.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Order<JoinKey> for By {
     #[allow(clippy::indexing_slicing, reason = "The length is asked first.")]
     fn compare(&self, a: &JoinKey, b: &JoinKey) -> Ordering {
         let order = &**self;
         let descends = {
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said => ensures said == (descending(order@))(i as int)))]
+            #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(said => ensures said == (descending(order@))(i as int)))]
             |i: usize| -> bool { i < order.len() && order[i].descending }
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, interest_keys_model))]
         proof_with! { Ghost(descending(order@)) }
         a.compare_under(b, descends)
     }
 }
 
 /// A copy of a declared column of the row, or nothing where its value has no order.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures
     btree_map_inv(&row.columns) ==> match out {
         Some(value) => placed(field(*row, name@)) && copies(field(*row, name@), value),
         None => !placed(field(*row, name@)),
@@ -252,7 +253,7 @@ impl Order<JoinKey> for By {
 ))]
 fn read_field(row: &Stored, name: &String) -> Option<Value> {
     let found = under(&row.columns, name.as_str());
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, interest_keys_model))]
     proof! {
         texts_are_ordered();
         if btree_map_inv(&row.columns) {
@@ -267,7 +268,7 @@ fn read_field(row: &Stored, name: &String) -> Option<Value> {
 }
 
 /// A copy of a cell of the row, or nothing where it has no order.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures
     btree_map_inv(&row.columns) ==> match out {
         Some(value) => has_order(cell(*row, *column)) && copies(cell(*row, *column)->Some_0, value),
         None => !has_order(cell(*row, *column)),
@@ -284,15 +285,15 @@ fn read_cell(row: &Stored, column: &Column) -> Option<Value> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures copies(Value::Id(row.id), out), out is Id))]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(out => ensures copies(Value::Id(row.id), out), out is Id))]
 fn read_id(row: &Stored) -> Value {
     let id = row.id.clone();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, interest_keys_model))]
     proof! { assert(id@ =~= row.id@); }
     Value::Id(id)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_verify)]
 impl Image<Columns, Values, By, JoinKey> for &Stored {
     #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
     fn values(&self, columns: &Columns) -> Option<Values> {
@@ -300,19 +301,19 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
         let cols = &**columns;
         let mut values: Vec<Value> = Vec::with_capacity(cols.len());
         let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
             invariant
                 row == *self, cols@ == columns@, at <= cols@.len(), values@.len() == at,
                 btree_map_inv(&row.columns) ==> read_through(fields(*row, cols@), values@),
             decreases cols@.len() - at,
         ))]
         while at < cols.len() {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, interest_keys_model))]
             proof! { assert(fields(*row, cols@)[at as int] == Some(field(*row, cols@[at as int]@))); }
             let value = match read_field(row, &cols[at]) {
                 Some(value) => value,
                 None => {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(all(verus_keep_ghost, interest_keys_model))]
                     proof! {
                         if btree_map_inv(&row.columns) {
                             let cells = fields(**self, columns@);
@@ -327,7 +328,7 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
             values.push(value);
             at += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, interest_keys_model))]
         proof! {
             if btree_map_inv(&row.columns) {
                 assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(fields(*row, cols@)[i])); }
@@ -342,19 +343,19 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
         let ord = &**order;
         let mut values: Vec<Value> = Vec::new();
         let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, interest_keys_model), verus_spec(
             invariant
                 row == *self, ord@ == order@, at <= ord@.len(), values@.len() == at,
                 btree_map_inv(&row.columns) ==> read_through(stand(*row, ord@), values@),
             decreases ord@.len() - at,
         ))]
         while at < ord.len() {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, interest_keys_model))]
             proof! { assert(stand(*row, ord@)[at as int] == cell(*row, ord@[at as int].column)); }
             let value = match read_cell(row, &ord[at].column) {
                 Some(value) => value,
                 None => {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(all(verus_keep_ghost, interest_keys_model))]
                     proof! {
                         if btree_map_inv(&row.columns) {
                             let cells = stand(**self, order@);
@@ -369,10 +370,10 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
             values.push(value);
             at += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, interest_keys_model))]
         proof! { assert(stand(*row, ord@)[at as int] == Some(Value::Id(row.id))); }
         values.push(read_id(row));
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, interest_keys_model))]
         proof! {
             if btree_map_inv(&row.columns) {
                 assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(stand(*row, ord@)[i])); }
@@ -382,7 +383,7 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, interest_keys_model))]
 verus! {
 
 /// Row ids compare by their bytes.
