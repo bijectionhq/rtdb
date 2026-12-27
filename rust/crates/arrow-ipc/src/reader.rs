@@ -359,7 +359,7 @@ impl RecordBatchDecoder<'_> {
         buffers: &[Buffer],
     ) -> Result<ArrayRef, ArrowError> {
         let length = field_node.length() as usize;
-        let null_buffer = (field_node.null_count() > 0).then_some(buffers[0].clone());
+        let null_buffer = validity(field_node, &buffers[0])?;
         let data_buffers = match data_type {
             Utf8 | Binary | LargeBinary | LargeUtf8 => {
                 // read 3 buffers: null buffer (optional), offsets buffer and data buffer
@@ -407,7 +407,7 @@ impl RecordBatchDecoder<'_> {
         buffers: &[Buffer],
         child_array: ArrayRef,
     ) -> Result<ArrayRef, ArrowError> {
-        let null_buffer = (field_node.null_count() > 0).then_some(buffers[0].clone());
+        let null_buffer = validity(field_node, &buffers[0])?;
         let length = field_node.length() as usize;
         let child_data = child_array.into_data();
         let mut builder = match data_type {
@@ -442,7 +442,7 @@ impl RecordBatchDecoder<'_> {
     ) -> Result<ArrayRef, ArrowError> {
         assert!(matches!(data_type, ListView(_) | LargeListView(_)));
 
-        let null_buffer = (field_node.null_count() > 0).then_some(buffers[0].clone());
+        let null_buffer = validity(field_node, &buffers[0])?;
         let length = field_node.length() as usize;
         let child_data = child_array.into_data();
         let data_buffers = self.align_data_buffers(data_type, &buffers[1..3])?;
@@ -519,7 +519,7 @@ impl RecordBatchDecoder<'_> {
         value_array: ArrayRef,
     ) -> Result<ArrayRef, ArrowError> {
         if let Dictionary(_, _) = *data_type {
-            let null_buffer = (field_node.null_count() > 0).then_some(buffers[0].clone());
+            let null_buffer = validity(field_node, &buffers[0])?;
             let data_buffers = self.align_data_buffers(data_type, &buffers[1..2])?;
             let builder = ArrayData::builder(data_type.clone())
                 .len(field_node.length() as usize)
@@ -894,6 +894,13 @@ fn sized_buffer(buffer: Buffer, bytes: usize, what: &str) -> Result<Buffer, Arro
         return Err(ArrowError::IpcError(format!("Arrow {what} buffer holds {} bytes, needing {bytes}", buffer.len())));
     }
     Ok(buffer.slice_with_length(0, bytes))
+}
+
+/// RTDB: the validity bitmap of a column that has nulls. One too short for the rows is an error, where the
+/// `BooleanBuffer` that `ArrayDataBuilder::build` makes would assert. Arrow checks that only when it validates.
+fn validity(node: &FieldNode, buffer: &Buffer) -> Result<Option<Buffer>, ArrowError> {
+    let bytes = (node.length() as usize).div_ceil(8);
+    (node.null_count() > 0).then(|| sized_buffer(buffer.clone(), bytes, "validity")).transpose()
 }
 
 /// RTDB: children that do not have exactly their parent's length, which the unchecked constructors would truncate.
@@ -2532,6 +2539,9 @@ mod tests {
         assert!(read(integers(0), -1, &[], &[], None, None).is_err());
         assert!(read(integers(1), 2, &[FieldNode::new(2, -1)], &[bits, cells], None, None).is_err());
         assert!(read(integers(1), 2, &[FieldNode::new(2, 3)], &[bits, cells], None, None).is_err());
+        // A bitmap too short for the rows is refused here, and not by the validation that an unchecked read leaves out.
+        let error = read(integers(1), 2, &[FieldNode::new(2, 1)], &[bits, cells], None, None).unwrap_err();
+        assert!(matches!(&error, ArrowError::IpcError(text) if text.contains("validity")), "{error}");
         for further in [-1, -2, i64::MIN, i64::MAX] {
             assert!(read(view(), 2, &[node], &[bits, cells], Some(&[further]), None).is_err());
             assert!(read(view(), 2, &[node], &[bits, cells], Some(&[further]), Some(&[])).is_err());

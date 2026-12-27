@@ -20,7 +20,7 @@ A workspace that links RTDB and leaves out this override builds, and panics on s
 
 These checks were read in the sources of 60.3.0, which has them all:
 
-* `ArrayDataBuilder::build` rejects a validity buffer too short for its array instead of letting `BooleanBuffer::new` assert. Upstream does so only when it validates. The unchecked reads of `rtdb-arrow-ipc` depend on it.
+* `ArrayDataBuilder::build` rejects a validity buffer too short for its array instead of letting `BooleanBuffer::new` assert. Upstream does so only when it validates. `rtdb-arrow-ipc` makes the check itself, so its unchecked reads do not depend on this one.
 * An empty array of a union without legs is built. Upstream asserts when such an array has rows.
 * A fixed-size list whose values cannot be counted is an error, where 58.4.1 asserts.
 
