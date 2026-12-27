@@ -79324,7 +79324,7 @@
         "rtdb_query_operators::vectorized_join::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
-        "rtdb_query_operators::window::order::layout_step::arrow_step": "rust/crates/query-operators/src/window/order.rs",
+        "rtdb_query_operators::window::order::layout_step::arrow_step": "rust/crates/query-operators/src/window/order/layout_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::candidate_order": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::double_charge": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::fits": "rust/crates/query-operators/src/window/top_k_step.rs",
@@ -80371,7 +80371,7 @@
         },
         "query_operators_window_arrow_step": {
           "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
-          "file": "rust/crates/query-operators/src/window/order.rs",
+          "file": "rust/crates/query-operators/src/window/order/layout_step.rs",
           "find": "C::Int32 => K::I32,",
           "replace": "C::Int32 => K::I64,",
           "defect": "A 32-bit physical column binds a 64-bit window reader."

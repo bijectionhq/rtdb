@@ -1,13 +1,17 @@
 {
-  "summary": "The kind of a flat key from its declared type and from its column: both give one answer by the table of columns and types, and two types of one kind differ at most in the name of a time zone. So a grouping, a join and a sort compare the cells that the plan names.",
+  "summary": "The kind of a flat key from its declared type and from its column: both give one answer by the table of columns and types, and two types of one kind differ at most in the name of a time zone. So a grouping, a join and a sort compare the cells that the plan names. Window input order uses the same physical layout as the planner for every plain scalar column.",
   "caller_sources": [
     "rust/crates/query-operators/src/flat_keys.rs",
-    "rust/crates/query-operators/src/sort/flat_order.rs"
+    "rust/crates/query-operators/src/sort/flat_order.rs",
+    "rust/crates/query-operators/src/window/order.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
+    "proof::layout_step::arrow_step": "rust/crates/query-operators/src/window/order/layout_step.rs",
+    "proof::laws::window_layout_agrees": "verification/verus/key_kind/laws.rs",
     "proof::binding::physical": "rust/crates/query-operators/src/flat_keys/binding.rs",
     "proof::binding::agrees": "rust/crates/query-operators/src/flat_keys/binding.rs",
     "proof::laws::bound_reading": "verification/verus/key_kind/laws.rs",
@@ -18,6 +22,19 @@
     "proof::laws::one_sort_kind_is_one_read": "verification/verus/key_kind/laws.rs"
   },
   "controls": {
+    "window_reads_wider_integers": {
+      "defect": "A 32-bit physical column binds a 64-bit window reader.",
+      "mutate": [{"file": "rust/crates/query-operators/src/window/order/layout_step.rs", "find": "C::Int32 => K::I32,", "replace": "C::Int32 => K::I64,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/window/order/layout_step.rs", "function": "arrow_step", "category": "postcondition not satisfied"}]
+    },
+    "window_reader_and_contract_lose_the_tick": {
+      "defect": "Both the reader and its contract mistake microseconds for milliseconds, contradicting the planner.",
+      "mutate": [
+        {"file": "rust/crates/query-operators/src/window/order/layout_step.rs", "find": "C::Timestamp { unit, zoned } => Some(K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Second,\n            Unit::Millisecond => TimeUnit::Millisecond,\n            Unit::Microsecond => TimeUnit::Microsecond,", "replace": "C::Timestamp { unit, zoned } => Some(K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Second,\n            Unit::Millisecond => TimeUnit::Millisecond,\n            Unit::Microsecond => TimeUnit::Millisecond,"},
+        {"file": "rust/crates/query-operators/src/window/order/layout_step.rs", "find": "C::Timestamp { unit, zoned } => K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Second,\n            Unit::Millisecond => TimeUnit::Millisecond,\n            Unit::Microsecond => TimeUnit::Microsecond,", "replace": "C::Timestamp { unit, zoned } => K::Timestamp(match unit {\n            Unit::Second => TimeUnit::Second,\n            Unit::Millisecond => TimeUnit::Millisecond,\n            Unit::Microsecond => TimeUnit::Millisecond,"}
+      ],
+      "expect": [{"file": "verification/verus/key_kind/laws.rs", "function": "window_layout_agrees", "category": "postcondition not satisfied"}]
+    },
     "a_null_array_is_unsupported": {
       "defect": "Refuse a null column instead of binding a kindless reader.",
       "mutate": [

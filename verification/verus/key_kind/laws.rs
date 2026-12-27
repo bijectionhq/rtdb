@@ -3,6 +3,7 @@
 use crate::binding::{agrees, physical};
 use crate::column_type::ColumnKind;
 use crate::key_kind::{keyed, of_type};
+use crate::{WindowKeyLayout, layout_step::arrow_step, projection_step::layout_step};
 use crate::rtdb_value::logical::ScalarType;
 use crate::scalar_table::{as_read, plain};
 use vstd::prelude::*;
@@ -24,6 +25,15 @@ fn bound_reading(column: ColumnKind, declared: &ScalarType, Ghost(stored): Ghost
         },
         _ => false,
     }
+}
+
+/// For a plain scalar column, planning and execution agree on both eligibility and the exact window layout.
+fn window_layout_agrees(column: ColumnKind, scalar: &ScalarType)
+    -> (out: (Option<WindowKeyLayout>, Option<WindowKeyLayout>))
+    requires plain(column, *scalar),
+    ensures out.0 == out.1,
+{
+    (layout_step(scalar), arrow_step(column))
 }
 
 /// KEY-KIND-1. Two types of one kind are one type, but for the name of a time zone. An instant is the same in each zone.
