@@ -1,6 +1,6 @@
-//! Composition laws for witness replay, sealed points, record tags and maintenance replies.
+//! Composition laws for witness replay, sealed points and maintenance replies.
 
-use crate::{commitment_step, failure_step, jobs_step, sealed_frame_step, signed_time_step, time_step};
+use crate::{failure_step, jobs_step, sealed_frame_step, signed_time_step, time_step};
 use vstd::prelude::*;
 
 verus! {
@@ -21,16 +21,6 @@ proof fn invalid_byte_excludes_label(bytes: Seq<u8>, i: int)
     ensures !failure_step::label(bytes),
 {}
 
-proof fn exact_tag_implies_family(bytes: Seq<u8>, tag: Seq<u8>)
-    requires
-        tag.len() > 0,
-        commitment_step::fits(bytes.len() as int, tag.len() as int, tag.len() as int),
-        commitment_step::agrees(bytes, tag, tag.len() as int),
-    ensures
-        commitment_step::fits(bytes.len() as int, tag.len() as int, tag.len() - 1),
-        commitment_step::agrees(bytes, tag, tag.len() - 1),
-{}
-
 fn persisted_witness_agrees(lower: i64, upper: i64, position: u64, head: u64) {
     let ordered = time_step::interval_ordered(lower, upper);
     let valid = signed_time_step::persisted_interval(lower, upper);
@@ -46,19 +36,11 @@ fn persisted_witness_agrees(lower: i64, upper: i64, position: u64, head: u64) {
     assert(kept == covered);
 }
 
-fn proof_and_tag_bounds(count: usize, bytes: &[u8], tag: &[u8]) {
+fn proof_bounds(count: usize) {
     if let Some(depth) = sealed_frame_step::wire_depth(count) {
         let permitted = sealed_frame_step::depth_allowed(depth);
         let width = sealed_frame_step::hash_bytes(depth);
         assert(permitted && width == count * 32);
-    }
-    if tag.len() > 0 {
-        let rep = commitment_step::representation(bytes, tag);
-        let family = commitment_step::record_family(bytes, tag);
-        if let commitment_step::Representation::Opened = rep {
-            proof { exact_tag_implies_family(bytes@, tag@); }
-            assert(family);
-        }
     }
 }
 

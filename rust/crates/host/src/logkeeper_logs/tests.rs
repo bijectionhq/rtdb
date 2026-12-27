@@ -613,8 +613,9 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     ).unwrap();
     let born = log.create(Bytes::from_static(b"empty")).await.unwrap();
     let (_, writer) = wake_as(&log, born.version).await;
+    let bound = writer.segment().id;
     let header = FrameHeader::Continuing(ContinuingHeader {
-        segment: writer.segment().id, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+        segment: bound, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
         coordinates: Default::default(), digest: [3; 32], commitment: None,
     });
     let opening = FrameOpening { header, record_leaf: [7; 32] };
@@ -627,7 +628,7 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     });
     let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
     let records = (1..=count).map(|at| (Lsn(at), Record::plain(stored.clone(), commitment))).collect();
-    let records = SealedRows::raw(records);
+    let records = SealedRows::raw_for(bound, records);
     let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
     assert!(pending.holds());
     assert_eq!(capacity.try_totals().unwrap().groups, 0);

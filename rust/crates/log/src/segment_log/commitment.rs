@@ -81,10 +81,6 @@ pub struct StoredFrame<'a> {
 }
 
 impl<'a> StoredFrame<'a> {
-    pub(crate) fn bound_segment(bytes: &'a [u8]) -> Option<Result<logkeeper_contract::SegmentId>> {
-        commitment_step::record_family(bytes, charge::RECORD).then(|| Self::decode(bytes).map(|stored| stored.opening.header.segment()))
-    }
-
     pub fn decode(bytes: &'a [u8]) -> Result<Self> {
         let (opening, ciphertext) = charge::stored(bytes).ok_or_else(invalid)?;
         Ok(Self { opening: FrameOpening::decode(opening)?, ciphertext })

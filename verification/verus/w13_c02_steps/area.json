@@ -32,11 +32,9 @@
     "proof::sealed_frame_step::range_birth": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
     "proof::sealed_frame_step::fork_genesis": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
     "proof::sealed_frame_step::witness_length": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
-    "proof::commitment_step::family_width": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::prefix_fits": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::prefix_matches": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::has_tag": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-    "proof::commitment_step::record_family": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::representation": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::page_segment": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
     "proof::commitment_step::accepted_index": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
@@ -75,9 +73,8 @@
     "proof::laws::split_frontier_round_trip": "verification/verus/w13_c02_steps/laws.rs",
     "proof::laws::surviving_commit": "verification/verus/w13_c02_steps/laws.rs",
     "proof::laws::invalid_byte_excludes_label": "verification/verus/w13_c02_steps/laws.rs",
-    "proof::laws::exact_tag_implies_family": "verification/verus/w13_c02_steps/laws.rs",
     "proof::laws::persisted_witness_agrees": "verification/verus/w13_c02_steps/laws.rs",
-    "proof::laws::proof_and_tag_bounds": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::laws::proof_bounds": "verification/verus/w13_c02_steps/laws.rs",
     "proof::laws::job_reply_coordinates": "verification/verus/w13_c02_steps/laws.rs"
   },
   "controls": {
@@ -353,23 +350,6 @@
         }
       ]
     },
-    "w13_c02_commitment_step_family_width": {
-      "defect": "Includes the version in the family name.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "find": "    width - 1",
-          "replace": "    width"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "function": "family_width",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w13_c02_commitment_step_prefix_fits": {
       "defect": "Requires a payload byte after the tag.",
       "mutate": [
@@ -417,23 +397,6 @@
         {
           "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
           "function": "has_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c02_commitment_step_record_family": {
-      "defect": "Skips recognized record families.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "find": "    has_tag(bytes, record, family_width(record.len()))",
-          "replace": "    !has_tag(bytes, record, family_width(record.len()))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/commitment/commitment_step.rs",
-          "function": "record_family",
           "category": "postcondition not satisfied"
         }
       ]

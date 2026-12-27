@@ -29,14 +29,6 @@ pub open spec fn fits(size: int, width: int, n: int) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires width > 0,
-    ensures out + 1 == width,
-))]
-pub(super) fn family_width(width: usize) -> usize {
-    width - 1
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (fits(size as int, width as int, n as int)),
 ))]
 pub(super) fn prefix_fits(size: usize, width: usize, n: usize) -> bool {
@@ -69,14 +61,6 @@ pub(super) fn prefix_matches(bytes: &[u8], tag: &[u8], n: usize) -> bool {
 ))]
 pub(super) fn has_tag(bytes: &[u8], tag: &[u8], n: usize) -> bool {
     prefix_fits(bytes.len(), tag.len(), n) && prefix_matches(bytes, tag, n)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires record@.len() > 0,
-    ensures out <==> (bytes@.len() >= record@.len() - 1 && agrees(bytes@, record@, record@.len() - 1)),
-))]
-pub(super) fn record_family(bytes: &[u8], record: &[u8]) -> bool {
-    has_tag(bytes, record, family_width(record.len()))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

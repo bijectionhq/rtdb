@@ -288,7 +288,7 @@ mod send_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod segment_log_w29_step;
 use segment_log_w29_step as append_step;
-pub(crate) use sealed::Claimed;
+pub(crate) use sealed::{Claimed, SealedFor};
 pub use sealed::{SealedGroup, SealedRecord, SealedRows};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod round_step;
@@ -1701,7 +1701,7 @@ impl SegmentLog {
                     let group = records.group(range);
                     // A frame bound to this segment cannot roll on pending expiry. Refill the
                     // seat in order, never waiting for the capability while still holding it.
-                    if group.first().is_some_and(|(_, record)| commitment::StoredFrame::bound_segment(&record.bytes).is_some()) {
+                    if group.sealed_for().is_bound() {
                         loop {
                             match seat.send_group(group, kind, max_wall_us).await {
                                 Ok(pending) => inflight.push_back(pending),

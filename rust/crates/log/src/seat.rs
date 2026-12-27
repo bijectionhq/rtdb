@@ -21,7 +21,7 @@ use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedFor, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -980,9 +980,7 @@ impl Seat {
             Err(error) => Err(VerifiedAppendError::Write(error)),
         };
         let expired = matches!(outcome, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));
-        let bound = expired && records.iter()
-            .any(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_some());
-        if !resends(expired, bound) { return (sent_stand, outcome); }
+        if !resends(expired, records.sealed_for().is_bound()) { return (sent_stand, outcome); }
         if self.roll(sent_stand.segment.id, None).await.is_err() {
             return (sent_stand, Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Expired))));
         }
@@ -1032,16 +1030,16 @@ impl Seat {
         if records.is_empty() {
             return Err(WriteError::Definite(Refusal::Malformed));
         }
-        let records = records.into_records();
         let sent_segment = writer.segment().clone();
-        for record in &records {
-            if let Some(segment) = crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes) {
-                let segment = segment.map_err(|_| WriteError::Definite(Refusal::Corrupted))?;
-                if !turn::frame_fits(Some(segment.0), sent_segment.id.0) {
-                    return Err(WriteError::Definite(Refusal::Expired));
-                }
-            }
+        let fits = match records.sealed_for() {
+            SealedFor::Any => turn::frame_fits(None, sent_segment.id.0),
+            SealedFor::One(segment) => turn::frame_fits(Some(segment.0), sent_segment.id.0),
+            SealedFor::Mixed => false,
+        };
+        if !fits {
+            return Err(WriteError::Definite(Refusal::Expired));
         }
+        let records = records.into_records();
         if turn::outgrows(at.0, sent_segment.genesis.base.0, records.len() as u64, self.archive_limit) {
             return Err(WriteError::Definite(Refusal::Expired));
         }
@@ -2894,6 +2892,7 @@ mod tests {
             let commitment = opening.commitment().unwrap();
             let stored = StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
             let base = writer.segment().genesis.base;
+            let bound = writer.segment().id;
             let split_bytes = stored.len() * logkeeper_contract::MAX_APPEND_RECORDS;
             writer.append(base, vec![Record::plain(vec![0u8; split_bytes], [1; 32])], AppendKind::Other, Arc::clone(&log.verifier))
                 .await.unwrap();
@@ -2904,7 +2903,7 @@ mod tests {
             });
             let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
             let records = (1..=count).map(|i| (Lsn(base.0 + i), Record::plain(stored.clone(), commitment))).collect();
-            let records = SealedRows::raw(records);
+            let records = SealedRows::raw_for(bound, records);
             let started = clock.now();
             let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
             assert!(pending.holds());
