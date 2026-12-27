@@ -3227,8 +3227,8 @@ class WriterShellTests(ShellCase):
     def test_unchanged_index_range_keeps_half_open_bounds(self):
         self.check_rejected_replacements(
             "funded-clock-range", "an unchanged index range checks its half open bounds and refuses changes",
-            "upper.as_deref().is_none_or(|upper| key < upper))",
-            ("upper.as_deref().is_none_or(|upper| key <= upper))",),
+            "upper.map(|hi| key.cmp(hi))",
+            ("upper.map(|hi| hi.cmp(key))",),
         )
 
     def test_placed_claim_checks_point_erasure_valid_boundaries_and_compound_ranges(self):
@@ -3240,9 +3240,9 @@ class WriterShellTests(ShellCase):
              "let time = recorded_time(found, position)\n                .ok_or_else(|| unknown(\"No retained batch time establishes the requested cut\"))?;",
              "let time = found.unwrap_or(i64::MIN);"),
             ("the placed claim uses the retained time of its exact cut",
-             "applied.0, below_root)", "applied.0, false)"),
+             "applied.0, below_root)? {", "applied.0, false)? {"),
             ("a claimed point checks its erase and current generation before accepting",
-             "rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };", "rows.reads().claimed(table, *iid, *standing, cut)? else { continue; };"),
+             "rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };", "rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(true); };"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              "written: version.position,", "written: None,"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
@@ -3250,11 +3250,11 @@ class WriterShellTests(ShellCase):
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              "expires: version.cells.as_ref().map(rtdb_fold_persisted::persisted::stored_expiry).transpose()?.flatten(),", "expires: None,"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             "live_at: claim.live_at.unwrap_or(cut.system_time).0,", "live_at: claim.valid_at.unwrap_or(cut.system_time).0,"),
+             "live_at: decide_w41_step::claim_clock(claim.live_at, cut.system_time).0,", "live_at: decide_w41_step::claim_clock(claim.valid_at, cut.system_time).0,"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             "claim.live_at.unwrap_or(cut.system_time)", "cut.system_time"),
+             "decide_w41_step::claim_clock(claim.live_at, cut.system_time)", "cut.system_time"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             "claim.valid_at.unwrap_or(cut.system_time)", "cut.system_time"),
+             "decide_w41_step::claim_clock(claim.valid_at, cut.system_time)", "cut.system_time"),
             ("a tracked query's claim carries the clock its statement read valid time at, and leaves lifetimes to its cut",
              "valid_at: Some(clock),", "valid_at: None,"),
             ("a tracked query's claim carries the clock its statement read valid time at, and leaves lifetimes to its cut",

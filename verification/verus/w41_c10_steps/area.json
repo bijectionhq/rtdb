@@ -20,6 +20,8 @@
   "required_functions": {
     "proof::table_versions_w41_step::is_named": "rust/crates/adapter-api/src/typed/table_versions/table_versions_w41_step.rs",
     "proof::table_versions_w41_step::observation": "rust/crates/adapter-api/src/typed/table_versions/table_versions_w41_step.rs",
+    "proof::decide_w41_step::claim_clock": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+    "proof::decide_w41_step::in_claim_range": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
     "proof::decide_w41_step::is_changed": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
     "proof::state_w41_step::stands_on": "rust/crates/tx/src/transact/state/state_w41_step.rs",
     "proof::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
@@ -40,6 +42,40 @@
     "proof::laws::a_table_has_a_version_where_a_client_puts_rows": "verification/verus/w41_c10_steps/laws.rs"
   },
   "controls": {
+    "tx_claim_clock": {
+      "defect": "Ignore a statement's explicitly chosen clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+          "find": "match specified { Some(time) => time, None => at_cut }",
+          "replace": "match specified { Some(_) => at_cut, None => at_cut }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+          "function": "claim_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_in_claim_range": {
+      "defect": "Include the upper endpoint of a half-open range.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+          "find": "matches!(upper, None | Some(Ordering::Less))",
+          "replace": "matches!(upper, None | Some(Ordering::Less | Ordering::Equal))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+          "function": "in_claim_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w41-c10-table-versions-is-named": {
       "defect": "Takes a table without a name.",
       "mutate": [

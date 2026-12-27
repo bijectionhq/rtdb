@@ -35555,22 +35555,28 @@ rust/crates/tx/src/transact/db_writer.rs	visible_event	shell	thin orchestration 
 rust/crates/tx/src/transact/db_writer.rs	written	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/decide.rs	after	shell	names the phase of a count guard
 rust/crates/tx/src/transact/decide.rs	check_requirements	shell	asks the given judgment of each requirement and names the first that fails
+rust/crates/tx/src/transact/decide.rs	claim_unchanged	shell	Clear the footprint and open the cut, select the two claim clocks, and check visibility before history_stands for each relevant history.
+rust/crates/tx/src/transact/decide.rs	clear_claim	shell	Supply the decision scope with governance and write support for each footprint region before any history lookup.
 rust/crates/tx/src/transact/decide.rs	count_at_most	shell	clears open support before requesting the count from Rows
+rust/crates/tx/src/transact/decide.rs	database_unchanged	shell	Check the catalog cut with covered and is_changed before scanning the tables in metadata and the snapshot.
 rust/crates/tx/src/transact/decide.rs	decide_ops	shell	checks the request, then takes its first arm or the other one, as decide_w31_step::takes_then says
 rust/crates/tx/src/transact/decide.rs	decide_otherwise	shell	runs the other arm and checks its constraints
 rust/crates/tx/src/transact/decide.rs	decide_then	shell	runs the first arm and asks each guard over its writes; decide_w31_step::takes_then decides
 rust/crates/tx/src/transact/decide.rs	evaluate	shell	clears the read of each guard; claim_unchanged, version_stands and the count decide
 rust/crates/tx/src/transact/decide.rs	expected	shell	names the version that a guard expects
+rust/crates/tx/src/transact/decide.rs	history_intersects	shell	Read index keys and pass endpoint comparisons to the half-open in_claim_range predicate.
 rust/crates/tx/src/transact/decide.rs	history_stands	shell	decodes every stored expiry before passing positions and intervals to claim_step::unchanged
 rust/crates/tx/src/transact/decide.rs	judge_before	shell	asks each guard of the state before the writes; claim_step::failed_claim judges a session claim that cannot be read
 rust/crates/tx/src/transact/decide.rs	names	shell	looks up the exact table and entity in the authorized write set
 rust/crates/tx/src/transact/decide.rs	names_iid	shell	projects only successfully keyed authorized writes into the claimed table and IID lookup
 rust/crates/tx/src/transact/decide.rs	of	shell	write_gate::authorized decides; collects the rows that the caller may write
+rust/crates/tx/src/transact/decide.rs	region_unchanged	shell	Read a point at its claimed cut and generation or resolve the index definition and byte range for the table scan.
 rust/crates/tx/src/transact/decide.rs	require_features	shell	names the features that a request uses; decide_w29_step::lacks_feature decides
 rust/crates/tx/src/transact/decide.rs	require_version	shell	passes the declared label of a present image to decision visibility
 rust/crates/tx/src/transact/decide.rs	require_window	shell	refuses by the answers of crate::time_window
 rust/crates/tx/src/transact/decide.rs	require_written	shell	has validate_written_basis check the basis that a guard names
 rust/crates/tx/src/transact/decide.rs	session_resolution	shell	projects the intent digest, sole unchanged guard and empty alternative to claim_step::resolution
+rust/crates/tx/src/transact/decide.rs	table_unchanged	shell	Check the erase history before scanning the entities and pass intersecting histories through the visibility and change checks.
 rust/crates/tx/src/transact/decide.rs	validate_written_basis	shell	passes basis order to claim_step::covered and maps rejection to WRITTEN_BASIS
 rust/crates/tx/src/transact/decide/author.rs	names_a_unit	shell	applies the erased unit check to a stored units cell
 rust/crates/tx/src/transact/decide/author.rs	of	shell	checks table clearance, projects the units and id kinds of each put into untyped_put and maps its typed refusal before retaining the arm

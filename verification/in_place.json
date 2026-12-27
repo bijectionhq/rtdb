@@ -105140,6 +105140,8 @@
         "rtdb_tx::transact::decide::decide_w29_step::version_stands": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
         "rtdb_tx::transact::decide::decide_w31_step::is_undecided": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
         "rtdb_tx::transact::decide::decide_w31_step::takes_then": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+        "rtdb_tx::transact::decide::decide_w41_step::claim_clock": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+        "rtdb_tx::transact::decide::decide_w41_step::in_claim_range": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
         "rtdb_tx::transact::decide::decide_w41_step::is_changed": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
         "rtdb_tx::transact::decide::held_copies::held_copies_step::bookkeeping": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
         "rtdb_tx::transact::decide::held_copies::held_copies_step::clean_metadata": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
@@ -105501,6 +105503,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_claim_clock": {
+          "function": "rtdb_tx::transact::decide::decide_w41_step::claim_clock",
+          "file": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+          "find": "match specified { Some(time) => time, None => at_cut }",
+          "replace": "match specified { Some(_) => at_cut, None => at_cut }"
+        },
+        "tx_in_claim_range": {
+          "function": "rtdb_tx::transact::decide::decide_w41_step::in_claim_range",
+          "file": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+          "find": "matches!(upper, None | Some(Ordering::Less))",
+          "replace": "matches!(upper, None | Some(Ordering::Less | Ordering::Equal))"
+        },
         "tx_same_mask": {
           "function": "rtdb_tx::transact::adapter_resolve::rows::rows_w31_step::same_mask",
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",

@@ -417,6 +417,32 @@ pub(super) fn history_stands(judged: &claim_step::Judged, history: &[db_writer::
 pub(super) fn claim_unchanged(
     rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionScope, written: &WrittenRows,
 ) -> Result<bool> {
+    clear_claim(rows, claim, visibility, written)?;
+    let basis = claim.basis;
+    let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
+    let judged = claim_step::Judged {
+        position: cut.basis.position(), time: cut.system_time.0, now: now.0,
+        live_at: decide_w41_step::claim_clock(claim.live_at, cut.system_time).0,
+        valid_at: decide_w41_step::claim_clock(claim.valid_at, cut.system_time).0,
+    };
+    let changed = |table: &TableRef, history: &[db_writer::Version]| -> Result<bool> {
+        for version in history {
+            require_version(visibility, rows.meta(), table, version)?;
+        }
+        Ok(!history_stands(&judged, history)?)
+    };
+    let Some(regions) = claim.footprint.regions() else {
+        return database_unchanged(rows, claim, cut, &changed);
+    };
+    for region in regions {
+        let table = region.table();
+        if is_changed(rows.meta().defined_at(table).map(|at| claim_step::covered(at.order(basis)))) { return Ok(false); }
+        if !region_unchanged(rows, region, cut, &changed)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn clear_claim(rows: &dyn Rows, claim: &ClaimEvidence, visibility: &DecisionScope, written: &WrittenRows) -> Result<()> {
     let governed = |table: &TableRef| rows.meta().visibility(table).is_some();
     match claim.footprint.regions() {
         None => for (table, _) in rows.meta().tables(rows.meta().head().basis) {
@@ -431,63 +457,70 @@ pub(super) fn claim_unchanged(
             visibility.clear(governed(table), support)?;
         },
     }
-    let basis = claim.basis;
-    let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
-    let judged = claim_step::Judged {
-        position: cut.basis.position(), time: cut.system_time.0, now: now.0,
-        live_at: claim.live_at.unwrap_or(cut.system_time).0, valid_at: claim.valid_at.unwrap_or(cut.system_time).0,
-    };
+    Ok(())
+}
+
+fn database_unchanged(
+    rows: &dyn Rows, claim: &ClaimEvidence, cut: Cut,
+    changed: &impl Fn(&TableRef, &[db_writer::Version]) -> Result<bool>,
+) -> Result<bool> {
     let meta = rows.meta();
-    let changed = |table, history: &[db_writer::Version]| -> Result<bool> {
-        for version in history {
-            require_version(visibility, rows.meta(), table, version)?;
-        }
-        Ok(!history_stands(&judged, history)?)
-    };
-    let redeclared = |table: &TableRef| is_changed(meta.defined_at(table).map(|at| claim_step::covered(at.order(basis))));
-    let Some(regions) = claim.footprint.regions() else {
-        if is_changed(meta.changed_catalog().map(|at| claim_step::covered(at.order(basis)))) { return Ok(false); }
-        let tables: BTreeSet<_> = meta.tables(meta.head().basis).map(|(table, _)| table)
-            .chain(rows.reads().head().snapshot().table_names()).collect();
-        for table in tables {
-            if rows.reads().table_erased_after(table, cut)? { return Ok(false); }
-            for (_, history) in rows.entities(table)? {
-                if changed(table, &history)? { return Ok(false); }
-            }
-        }
-        return Ok(true);
-    };
-    for region in regions {
-        let table = region.table();
-        if redeclared(table) { return Ok(false); }
-        if let ClaimRegion::Row { iid, standing, .. } = region {
-            let Some(history) = rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };
-            let history = state::current_generation(meta, table, history);
-            if changed(table, &history)? { return Ok(false); }
-            continue;
-        }
-        let range = match region {
-            ClaimRegion::IndexRange { index, lower, upper, .. } => {
-                let (definition, column) = meta.table(table).and_then(|definition| Some((definition, definition.indexes.get(index)?)))
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Claim names an unknown index"))?;
-                // Use a table footprint when byte comparisons cannot delimit the key.
-                column.uses_byte_keys(&definition.schema).then(|| (column.column.clone(), lower.clone(), upper.clone()))
-            }
-            _ => None,
-        };
-        if rows.reads().table_erased_after(table, cut)? { return Ok(false); }
-        for (_, history) in rows.entities(table)? {
-            if let Some((column, lower, upper)) = &range
-                && !history.iter().filter_map(|version| version.cells.as_ref())
-                    .filter_map(|cells| cells.get(column).and_then(db_writer::index_key))
-                    .any(|key| lower.as_deref().is_none_or(|lower| key >= lower) && upper.as_deref().is_none_or(|upper| key < upper))
-            {
-                continue;
-            }
-            if changed(table, &history)? { return Ok(false); }
-        }
+    if is_changed(meta.changed_catalog().map(|at| claim_step::covered(at.order(claim.basis)))) { return Ok(false); }
+    let tables: BTreeSet<_> = meta.tables(meta.head().basis).map(|(table, _)| table)
+        .chain(rows.reads().head().snapshot().table_names()).collect();
+    for table in tables {
+        if !table_unchanged(rows, table, cut, None, changed)? { return Ok(false); }
     }
     Ok(true)
+}
+
+type ClaimRange = (String, Option<Vec<u8>>, Option<Vec<u8>>);
+
+fn region_unchanged(
+    rows: &dyn Rows, region: &ClaimRegion, cut: Cut,
+    changed: &impl Fn(&TableRef, &[db_writer::Version]) -> Result<bool>,
+) -> Result<bool> {
+    let meta = rows.meta();
+    let table = region.table();
+    if let ClaimRegion::Row { iid, standing, .. } = region {
+        let Some(history) = rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };
+        let history = state::current_generation(meta, table, history);
+        return Ok(!changed(table, &history)?);
+    }
+    let range = match region {
+        ClaimRegion::IndexRange { index, lower, upper, .. } => {
+            let (definition, column) = meta.table(table).and_then(|definition| Some((definition, definition.indexes.get(index)?)))
+                .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Claim names an unknown index"))?;
+            // Use a table footprint when byte comparisons cannot delimit the key.
+            column.uses_byte_keys(&definition.schema).then(|| (column.column.clone(), lower.clone(), upper.clone()))
+        }
+        _ => None,
+    };
+    table_unchanged(rows, table, cut, range, changed)
+}
+
+fn table_unchanged(
+    rows: &dyn Rows, table: &TableRef, cut: Cut, range: Option<ClaimRange>,
+    changed: &impl Fn(&TableRef, &[db_writer::Version]) -> Result<bool>,
+) -> Result<bool> {
+    if rows.reads().table_erased_after(table, cut)? { return Ok(false); }
+    for (_, history) in rows.entities(table)? {
+        if let Some((column, lower, upper)) = &range
+            && !history_intersects(&history, column, lower.as_deref(), upper.as_deref())
+        {
+            continue;
+        }
+        if changed(table, &history)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn history_intersects(
+    history: &[db_writer::Version], column: &str, lower: Option<&[u8]>, upper: Option<&[u8]>,
+) -> bool {
+    history.iter().filter_map(|version| version.cells.as_ref())
+        .filter_map(|cells| cells.get(column).and_then(db_writer::index_key))
+        .any(|key| decide_w41_step::in_claim_range(lower.map(|lo| key.cmp(lo)), upper.map(|hi| key.cmp(hi))))
 }
 
 #[test]
