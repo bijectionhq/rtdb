@@ -73,6 +73,7 @@
     "proof::release::release_complete": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::release::drops_complete": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::release::journal_settles_log": "rust/crates/reclaim-ledger/src/collection/release.rs",
+    "proof::retirement::terminal_drop_step": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::transition": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::deadline": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::pending": "rust/crates/reclaim-ledger/src/collection/retirement.rs",

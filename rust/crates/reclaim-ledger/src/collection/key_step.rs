@@ -145,9 +145,32 @@ pub(crate) fn follow_step(unsettled: bool, used: usize, limit: usize, cursor: us
     Some((count, count == limit && cursor < len))
 }
 
+/// A cursor carries its exclusive position and the dirty prefix together.
+/// A different log ending starts a clean scan from the beginning.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match saved {
+        Some((true, after, dirty)) => (after, dirty),
+        Some((false, _, _)) | None => (None, false),
+    },
+))]
+pub(crate) fn terminal_cursor_step<T>(saved: Option<(bool, Option<T>, bool)>) -> (Option<T>, bool) {
+    if let Some((same_end, after, dirty)) = saved {
+        if same_end { return (after, dirty); }
+    }
+    (None, false)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::follow_step;
+    use super::{follow_step, terminal_cursor_step};
+
+    #[test]
+    fn only_a_matching_end_resumes_the_position_and_dirty_prefix() {
+        assert_eq!(terminal_cursor_step::<u64>(None), (None, false));
+        assert_eq!(terminal_cursor_step(Some((false, Some(7), true))), (None, false));
+        assert_eq!(terminal_cursor_step(Some((true, Some(7), true))), (Some(7), true));
+        assert_eq!(terminal_cursor_step::<u64>(Some((true, None, true))), (None, true));
+    }
 
     #[test]
     fn only_the_last_available_follow_rotates_a_proper_prefix() {

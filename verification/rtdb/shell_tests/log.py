@@ -1486,6 +1486,8 @@ class LogShellTests(ShellCase):
              "for candidate in local {", "for candidate in self.segment_retirements(log.database()).await? {"),
             ("terminal deletion is confined to the checked dropped ending and its exact local extents",
              "let extent = terminal_extent(&candidate);", "let extent = older_span;"),
+            ("terminal deletion is confined to the checked dropped ending and its exact local extents",
+             "retirement::terminal_drop_step(record, receipt)", "retirement::terminal_drop_step(record, None)"),
             ("a named terminal predecessor uses the range checked by the successor",
              "base: candidate.base().0, end: candidate.end().0,", "base: candidate.base().0, end: previous.end,"),
             ("the terminal entry checks its ending, its settled successors and the identity of each local predecessor",

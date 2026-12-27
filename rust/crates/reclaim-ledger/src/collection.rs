@@ -2159,6 +2159,14 @@ impl<'a> CollectionRecords<'a> {
         // head is a checked End, so no later segment can be installed.
         let inventory = self.take_over_installed(log, ended).await?;
         let terminal = local.first().map(|candidate| Uuid::from_u128(candidate.id().0));
+        self.drop_terminal_chain(log, &inventory, local).await?;
+        self.settle_terminal_keys(log, &inventory, end, terminal).await
+    }
+
+    async fn drop_terminal_chain(
+        &self, log: &DatabaseLog, inventory: &rtdb_log::JournaledEnd<rtdb_log::database_scope::EndedLog>,
+        local: Vec<rtdb_log::database_scope::TerminalSegment>,
+    ) -> Result<()> {
         let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
             .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
         let mut pending = Vec::new();
@@ -2176,8 +2184,9 @@ impl<'a> CollectionRecords<'a> {
             let extent = terminal_extent(&candidate);
             let record = self.edit_segment_drop(log.database(), id, DropEdit::End(extent)).await?
                 .ok_or_else(malformed_retirement)?;
-            if record.state.deadline().is_none() {
-                pending.push((candidate, record.extent, receipt.ok_or_else(malformed_retirement)?));
+            let drop = retirement::terminal_drop_step(record, receipt).map_err(|_| malformed_retirement())?;
+            if let Some((extent, receipt)) = drop {
+                pending.push((candidate, extent, receipt));
             }
         }
         // `terminal_segments` walks newest-first from the final head; delete keys oldest-first so
@@ -2187,6 +2196,13 @@ impl<'a> CollectionRecords<'a> {
             let acknowledgement = log.drop_terminal_segment(inventory.ended(), &candidate, &receipt).await?;
             self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
         }
+        Ok(())
+    }
+
+    async fn settle_terminal_keys(
+        &self, log: &DatabaseLog, inventory: &rtdb_log::JournaledEnd<rtdb_log::database_scope::EndedLog>,
+        end: u64, terminal: Option<Uuid>,
+    ) -> Result<()> {
         // A numeric end cannot distinguish an omitted last empty segment.
         let whole = self.log_keys_retired(log.database()).await?;
         let pending_empty = self.retired_key_leases(log.database()).await?.pending_segments.is_empty();
@@ -2203,61 +2219,77 @@ impl<'a> CollectionRecords<'a> {
             }
         }
         if key_sweep::needs_sweep(whole.is_some(), pending_empty) {
-            let scope = KeySweepScope::Terminal { end };
-            let observed = self.key_sweep_cursor(log.database()).await?;
-            let tag = observed.as_ref().map(|(_, tag)| tag);
-            let saved = observed.as_ref().map(|(cursor, _)| cursor).filter(|cursor| cursor.scope == scope);
-            let after = saved.as_ref().and_then(|cursor| cursor.after).map(|id| SegmentId(id.as_u128()));
-            let prior_work = saved.as_ref().is_some_and(|cursor| cursor.saw_work);
-            let mut attempted = after;
-            let page = log.retire_remaining_keys_page(
-                &inventory,
-                &mut attempted,
-                rtdb_log::MAX_KEY_DISCOVERY_PAGE,
-                rtdb_log::MAX_TERMINAL_KEY_DELETES_PER_PASS,
-            ).await;
-            let page = match page {
-                Ok(page) => page,
-                Err(error) => return Err(self.failed_key_sweep(log.database(), tag, scope, after, attempted, error).await),
-            };
-            self.recover_segment_leases(log).await?;
-            let waiting = if key_sweep::check_leases(page.reconciliation_complete, page.next_after.is_some()) {
-                Some(!self.retired_key_leases(log.database()).await?.pending_segments.is_empty())
-            } else {
-                None
-            };
-            let cursor = |after, saw_work| KeySweepCursor { format: COLLECTION_FORMAT, scope, after, saw_work };
-            let clean = match key_sweep::after_page(
-                page.reconciliation_complete, page.next_after.is_some(), waiting, prior_work, page.saw_work, after.is_none(),
-            ) {
-                Swept::Wait => return Ok(()),
-                Swept::Next { saw_work } => {
-                    let next = page.next_after.map(|id| Uuid::from_u128(id.0));
-                    return self.save_key_sweep_cursor(log.database(), tag, cursor(next, saw_work)).await;
-                }
-                // A missing key is absent from both listings too. Revisit the
-                // namespace until the named obligation settles positively.
-                Swept::Again => return self.clear_key_sweep_cursor(log.database(), tag).await,
-                Swept::Verify => {
-                    let verify = log.retire_remaining_keys_page(
-                        &inventory,
-                        &mut None,
-                        rtdb_log::MAX_KEY_DISCOVERY_PAGE,
-                        0,
-                    ).await?;
-                    key_sweep::clean(verify.reconciliation_complete, verify.next_after.is_some(), verify.saw_work)
-                }
-                Swept::Restart => false,
-                Swept::Clean => true,
-            };
-            if !clean {
-                return self.save_key_sweep_cursor(log.database(), tag, cursor(None, false)).await;
-            }
-            // Read after the clean final listing, so it bounds a lease taken before the listing found it gone.
-            let lease_deadline = log.segment_key_lease_deadline().await?;
-            self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
-            self.clear_key_sweep_cursor(log.database(), tag).await?;
+            self.terminal_sweep(log, inventory, end).await?;
         }
+        Ok(())
+    }
+
+    async fn terminal_sweep(
+        &self, log: &DatabaseLog, inventory: &rtdb_log::JournaledEnd<rtdb_log::database_scope::EndedLog>, end: u64,
+    ) -> Result<()> {
+        let scope = KeySweepScope::Terminal { end };
+        let observed = self.key_sweep_cursor(log.database()).await?;
+        let tag = observed.as_ref().map(|(_, tag)| tag);
+        let saved = observed.as_ref().map(|(cursor, _)| (cursor.scope == scope, cursor.after, cursor.saw_work));
+        let (after, prior_work) = key_step::terminal_cursor_step(saved);
+        let after = after.map(|id| SegmentId(id.as_u128()));
+        let mut attempted = after;
+        let page = log.retire_remaining_keys_page(
+            inventory,
+            &mut attempted,
+            rtdb_log::MAX_KEY_DISCOVERY_PAGE,
+            rtdb_log::MAX_TERMINAL_KEY_DELETES_PER_PASS,
+        ).await;
+        let page = match page {
+            Ok(page) => page,
+            Err(error) => return Err(self.failed_key_sweep(log.database(), tag, scope, after, attempted, error).await),
+        };
+        self.recover_segment_leases(log).await?;
+        let waiting = if key_sweep::check_leases(page.reconciliation_complete, page.next_after.is_some()) {
+            Some(!self.retired_key_leases(log.database()).await?.pending_segments.is_empty())
+        } else {
+            None
+        };
+        let action = key_sweep::after_page(
+            page.reconciliation_complete, page.next_after.is_some(), waiting, prior_work, page.saw_work, after.is_none(),
+        );
+        self.finish_terminal_page(log, inventory, end, tag, page.next_after, action).await
+    }
+
+    async fn finish_terminal_page(
+        &self, log: &DatabaseLog, inventory: &rtdb_log::JournaledEnd<rtdb_log::database_scope::EndedLog>,
+        end: u64, tag: Option<&Tag>, next_after: Option<SegmentId>, action: Swept,
+    ) -> Result<()> {
+        let scope = KeySweepScope::Terminal { end };
+        let cursor = |after, saw_work| KeySweepCursor { format: COLLECTION_FORMAT, scope, after, saw_work };
+        let clean = match action {
+            Swept::Wait => return Ok(()),
+            Swept::Next { saw_work } => {
+                let next = next_after.map(|id| Uuid::from_u128(id.0));
+                return self.save_key_sweep_cursor(log.database(), tag, cursor(next, saw_work)).await;
+            }
+            // A missing key is absent from both listings too. Revisit the
+            // namespace until the named obligation settles positively.
+            Swept::Again => return self.clear_key_sweep_cursor(log.database(), tag).await,
+            Swept::Verify => {
+                let verify = log.retire_remaining_keys_page(
+                    inventory,
+                    &mut None,
+                    rtdb_log::MAX_KEY_DISCOVERY_PAGE,
+                    0,
+                ).await?;
+                key_sweep::clean(verify.reconciliation_complete, verify.next_after.is_some(), verify.saw_work)
+            }
+            Swept::Restart => false,
+            Swept::Clean => true,
+        };
+        if !clean {
+            return self.save_key_sweep_cursor(log.database(), tag, cursor(None, false)).await;
+        }
+        // Read after the clean final listing, so it bounds a lease taken before the listing found it gone.
+        let lease_deadline = log.segment_key_lease_deadline().await?;
+        self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
+        self.clear_key_sweep_cursor(log.database(), tag).await?;
         Ok(())
     }
 

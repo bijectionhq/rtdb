@@ -91657,6 +91657,7 @@
         "rtdb_reclaim_ledger::collection::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+        "rtdb_reclaim_ledger::collection::key_step::terminal_cursor_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::writer_claim_older": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::add": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
@@ -91745,6 +91746,7 @@
         "rtdb_reclaim_ledger::collection::retirement::owes_a_drop": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
         "rtdb_reclaim_ledger::collection::retirement::settles_before_barrier": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
         "rtdb_reclaim_ledger::collection::retirement::sweep_step": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+        "rtdb_reclaim_ledger::collection::retirement::terminal_drop_step": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
         "rtdb_reclaim_ledger::collection::retirement::transition": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
         "rtdb_reclaim_ledger::collection::retirement::valid_extent": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
         "rtdb_reclaim_ledger::collection::retirement::well_formed": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
@@ -92112,6 +92114,34 @@
           "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
           "find": "    found == expected\n}",
           "replace": "    found != expected\n}"
+        },
+        "key_step_cursor_foreign_end": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::terminal_cursor_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "if same_end { return (after, dirty); }",
+          "replace": "if !same_end { return (after, dirty); }",
+          "defect": "Carries the exclusive position of another ending into this scan."
+        },
+        "key_step_cursor_clean_prefix": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::terminal_cursor_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "if same_end { return (after, dirty); }",
+          "replace": "if same_end { return (after, false); }",
+          "defect": "Forgets earlier work when resuming the same ending."
+        },
+        "terminal_drop_missing_receipt": {
+          "function": "rtdb_reclaim_ledger::collection::retirement::terminal_drop_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "None => Err(MissingReceipt),",
+          "replace": "None => Ok(None),",
+          "defect": "Treats an unsettled row without a keeper receipt as settled."
+        },
+        "terminal_drop_settled_again": {
+          "function": "rtdb_reclaim_ledger::collection::retirement::terminal_drop_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "if matches!(row.state, Settled(_)) { return Ok(None); }",
+          "replace": "if matches!(row.state, Pending) { return Ok(None); }",
+          "defect": "Dispatches a second terminal drop for an already settled row."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

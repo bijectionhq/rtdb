@@ -347,6 +347,25 @@ pub(super) fn owes_a_drop(standing: bool, row: Option<bool>) -> bool {
     }
 }
 
+pub(super) struct MissingReceipt;
+
+/// The installed row may retain stronger ancestry than the offered extent.
+/// A settled row needs no further drop, even if a receipt was obtained concurrently.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Ok(None) => row.state is Settled,
+    Ok(Some((extent, kept))) => !(row.state is Settled) && extent == row.extent && receipt == Some(kept),
+    Err(_) => !(row.state is Settled) && receipt is None,
+}))]
+pub(super) fn terminal_drop_step<D, R>(
+    row: Row<D>, receipt: Option<R>,
+) -> Result<Option<(SegmentExtent, R)>, MissingReceipt> {
+    if matches!(row.state, Settled(_)) { return Ok(None); }
+    match receipt {
+        Some(kept) => Ok(Some((row.extent, kept))),
+        None => Err(MissingReceipt),
+    }
+}
+
 /// Recompute both permission and evidence against the row just observed.
 /// A send must supply all known evidence. Terminal work and settlement
 /// may keep stronger ancestry from the row, always on the same span.
@@ -388,4 +407,19 @@ pub(super) fn decide<D: Copy>(
         },
     };
     Ok(Some(Row { format: SEGMENT_RETIREMENT_FORMAT, extent, state }))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_pending_row_with_a_receipt_supplies_a_terminal_drop() {
+        let extent = SegmentExtent { base: 2, end: 4, begins_log: false, predecessor: Some(1) };
+        let row = |state| Row { format: SEGMENT_RETIREMENT_FORMAT, extent, state };
+        assert!(matches!(terminal_drop_step(row(Settled(9)), Some(7)), Ok(None)));
+        assert!(matches!(terminal_drop_step(row(Settled(9)), None::<u8>), Ok(None)));
+        assert!(matches!(terminal_drop_step(row(Terminal), None::<u8>), Err(MissingReceipt)));
+        assert!(matches!(terminal_drop_step(row(Terminal), Some(7)), Ok(Some((span, 7))) if span == extent));
+    }
 }
