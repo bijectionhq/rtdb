@@ -1058,7 +1058,7 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
 
 #[tokio::test]
 async fn a_recorded_write_is_told_from_another_request_under_its_key_without_a_decision() {
-    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_tx_contract::receipt::ReceiptMatch;
     use {rtdb_domain::scope::DecisionScope, rtdb_value::id::Place};
     let cell = Cell::new();
     cell.create(DATABASE).await;

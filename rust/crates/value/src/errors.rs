@@ -152,3 +152,8 @@ pub const INVALID_BASIS: Code = Code::new(
     "rtdb.value/invalid-basis",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A stored format that this reader cannot interpret.
+pub const FORMAT_UNSUPPORTED: Code = Code::new(
+    "rtdb/format-unsupported",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);

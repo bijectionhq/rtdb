@@ -102,8 +102,3 @@ mod tests {
         assert_eq!(FIXED.layout_bytes(&[]).unwrap().pages(), [vec![Chunk { length: 0, of: ChunkOf::Page }]]);
     }
 }
-
-/// Cuts a Parquet file at its header, row group column chunks and footer.
-pub struct ParquetFile;
-
-pub const PARQUET_FILE: ParquetFile = ParquetFile;

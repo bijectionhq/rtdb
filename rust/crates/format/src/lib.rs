@@ -4,6 +4,11 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+/// Cuts a Parquet file at its header, row group column chunks and footer.
+pub struct ParquetFile;
+
+pub const PARQUET_FILE: ParquetFile = ParquetFile;
+
 pub mod alp;
 pub mod dod;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

@@ -3899,7 +3899,7 @@ pub(in crate::persisted) mod zone_map_tests {
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
             metadata::MetadataBuilder,
-            page_layout::PARQUET_FILE,
+            PARQUET_FILE,
             parquet::{ParquetWriteOptions, write_parquet_pages},
             table_keys::TrieKey,
         };

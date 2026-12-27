@@ -30,15 +30,6 @@ pub(super) use retained::{from_read, same_row};
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
 
-/// Selects whether anchored receipt lookup also compares the retained request.
-#[derive(Clone, Copy)]
-pub enum ReceiptMatch {
-    Key,
-    AdapterFingerprint([u8; 32]),
-    /// The request of a keyed native write or session commit ([`GuardedWrite::recorded_fingerprint`]).
-    WriteFingerprint([u8; 32]),
-}
-
 /// A receipt as its row of `rtdb$receipts` stores it: its body is the tx outcome family's `rtdb.tx.StoredReceipt`.
 /// A body always carries its fingerprint: erasure removes a receipt's body whole, leaving [`Retained::Redacted`].
 /// A writer borrows the transaction's answer. A reader owns the decoded answer.

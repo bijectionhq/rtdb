@@ -173,7 +173,7 @@ struct AnchoredReceipt<'a> {
     key: &'a rtdb_domain::retry_identity::RetryIdentity,
     namespace: Option<[u8; 32]>,
     anchor: rtdb_value::id::Place,
-    wanted: rtdb_tx::transact::ReceiptMatch,
+    wanted: rtdb_tx_contract::receipt::ReceiptMatch,
 }
 
 /// Simulation observations of the FIFO head and the first prepared group
@@ -3919,14 +3919,14 @@ impl Writes<'_> {
     }
 
     pub(super) async fn anchored_receipt(
-        &mut self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &mut self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch,
     ) -> Result<Receipt> {
         self.base_anchored_receipt(AnchoredReceipt { key, namespace, anchor, wanted }).await
     }
 
     async fn base_anchored_receipt(&mut self, query: AnchoredReceipt<'_>) -> Result<Receipt> {
         let AnchoredReceipt { key, namespace, anchor, wanted } = query;
-        if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
+        if anchor.is_home() && matches!(wanted, rtdb_tx_contract::receipt::ReceiptMatch::Key) {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
         let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;

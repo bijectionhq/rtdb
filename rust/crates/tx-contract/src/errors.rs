@@ -43,3 +43,7 @@ pub fn overflow() -> Anomaly { Anomaly::from_code(OVERFLOW, "Transaction positio
 pub const ENCODE_ANOMALY: Code = Code::new("rtdb.format/encode-anomaly", Kind::Fault(FaultKind::Internal));
 
 pub const INVALID_ANOMALY: Code = Code::new("rtdb.format/invalid-anomaly", Kind::Incorrect(IncorrectKind::Invalid));
+/// The context entry of a refusal that names the position of the record at which a replay stopped.
+pub const REFUSED_RECORD: &str = "refused_record";
+
+pub const MULTI_REPLAY: Code = Code::new("rtdb/multi-replay", Kind::Fault(FaultKind::Internal));

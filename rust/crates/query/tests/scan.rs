@@ -1436,7 +1436,7 @@ async fn future_system_time_ranges_see_versions_live_at_the_basis() {
 #[tokio::test]
 async fn sql_scans_and_point_reads_serve_offloaded_cold_parquet_manifests_and_prune_at_head() {
     use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, put_cold_manifest};
-    use rtdb_format::page_layout::PARQUET_FILE;
+    use rtdb_format::PARQUET_FILE;
     use rtdb_format::parquet::{ParquetWriteOptions, write_parquet_pages};
     use rtdb_value::calendar::CivilDate;
 

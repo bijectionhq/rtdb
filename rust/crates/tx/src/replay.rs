@@ -160,11 +160,8 @@ impl ReplayError {
     }
 }
 
-/// The context entry of a refusal that names the position of the record at which a replay stopped.
-pub const REFUSED_RECORD: &str = "refused_record";
-
 /// `error`, met by a replay at the record `at`.
-pub fn refused_at(error: Anomaly, at: Lsn) -> Anomaly { error.with_context(REFUSED_RECORD, at.0.into()) }
+pub fn refused_at(error: Anomaly, at: Lsn) -> Anomaly { error.with_context(rtdb_tx_contract::errors::REFUSED_RECORD, at.0.into()) }
 
 fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayError {
     match error {
@@ -2690,7 +2687,7 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
 }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::MULTI_REPLAY, message)
+    Anomaly::from_code(rtdb_tx_contract::errors::MULTI_REPLAY, message)
 }
 
 #[cfg(test)]
@@ -2865,12 +2862,12 @@ mod schema_admission_tests {
         {
             let mut candidate = ApplyCandidate::new(&mut state);
             candidate.charge(6)?;
-            assert_eq!(candidate.charge(2).unwrap_err().code, crate::errors::MULTI_REPLAY);
+            assert_eq!(candidate.charge(2).unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         }
         assert_eq!(state.retained_bytes(), u64::MAX - 7);
         state.apply(Lsn(2), beacon(), 7).await?;
         assert_eq!(state.retained_bytes(), u64::MAX);
-        assert_eq!(state.apply(Lsn(3), beacon(), 1).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.apply(Lsn(3), beacon(), 1).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(2));
         assert_eq!(state.retained_bytes(), u64::MAX);
         assert_eq!(state.retained_below(Lsn(0)), 0);
@@ -3063,7 +3060,7 @@ mod schema_admission_tests {
 
         let edit = SetGlobals(std::collections::BTreeMap::from([(b"release".to_vec(), [3; 32])]));
         let error = state.apply(Lsn(2), beacon(rtdb_history::Entry::single(&edit).unwrap()), 0).await.unwrap_err();
-        assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(error.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(error.message.as_deref(), Some("A transaction owner section requires its batch"));
         assert_eq!(state.head, Lsn(1));
     }
@@ -3131,13 +3128,13 @@ mod schema_admission_tests {
         let window = meta.readable_window();
         let mut state = Committed::over(empty.with_meta(Arc::new(meta)), &catalogs, window, Lsn(2), None).await?;
         assert!(state.chain.is_none());
-        assert_eq!(state.apply(Lsn(2), beacon(publish.clone())?, 17).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.apply(Lsn(2), beacon(publish.clone())?, 17).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         state.chain = Some(published_chain(&publish));
         let before = Arc::clone(state.transactions.head().catalog());
         let mut other = publish.clone();
         other.fold[0] ^= 1;
         let error = state.apply(Lsn(2), beacon(other)?, 17).await.unwrap_err();
-        assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(error.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert!(Arc::ptr_eq(&before, state.transactions.head().catalog()));
         assert_eq!(state.head, Lsn(1));
         assert!(state.newest_root().is_none());
@@ -3227,7 +3224,7 @@ mod schema_admission_tests {
             };
             // The input is in no catalog, so the admitted record fails too, for that and not for its floor.
             let refused = state.apply(Lsn(2), entry, 17).await.err();
-            let for_floor = refused.as_ref().is_some_and(|error| error.code == crate::errors::MULTI_REPLAY
+            let for_floor = refused.as_ref().is_some_and(|error| error.code == rtdb_tx_contract::errors::MULTI_REPLAY
                 && error.message.as_deref().is_some_and(|message| message.contains("above the retry floor")));
             assert_eq!(for_floor, stops, "{floor:?}: {refused:?}");
             if stops { assert_eq!(state.head, Lsn(1)); }
@@ -3342,7 +3339,7 @@ mod schema_admission_tests {
         offset.root_publish.frontier = Version(50);
         let mut mapped = Committed::over(head.clone(), &catalogs, duration, Lsn(4), Some(offset)).await?;
         for (end, coordinates, expected) in [
-            (43, FrameCoordinates::aligned(40), Some(crate::errors::MULTI_REPLAY)),
+            (43, FrameCoordinates::aligned(40), Some(rtdb_tx_contract::errors::MULTI_REPLAY)),
             (3, FrameCoordinates::aligned(41), Some(rtdb_frame_evidence::errors::STREAM_MISALIGNED)),
             (3, FrameCoordinates::aligned(40), None),
         ] {
@@ -3372,7 +3369,7 @@ mod schema_admission_tests {
         assert_eq!(state.check_entry(Lsn(9), &covered, Some(&absent), Some("cell")).err().unwrap().code,
             rtdb_value::errors::BEHIND_SCHEMA);
         assert_eq!(state.check_entry(Lsn(9), &covered, None, Some("cell")).err().unwrap().code,
-            crate::errors::MULTI_REPLAY);
+            rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(8));
 
         let mut history = RetainedAdmissions::new(enrolled.clone(), [4; 32]);
@@ -3480,7 +3477,7 @@ mod schema_admission_tests {
         let sections = crate::transact::trust_only_entry(&edit).unwrap();
         let wrong_cell = state.apply_with_version(Lsn(3), beacon(sections.clone()), 0, Some("other"), Committed::read_stream)
             .await.unwrap_err();
-        assert_eq!(wrong_cell.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(wrong_cell.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(2));
         assert!(state.transactions.head().meta.principal_revocations().is_empty());
 
@@ -3505,7 +3502,7 @@ mod schema_admission_tests {
         };
 
         let error = state.apply_at(Lsn(2), Version(18), entry(), 0).await.unwrap_err();
-        assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(error.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(0));
         assert!(state.apply_at(Lsn(1), Version(17), entry(), 0).await.unwrap().is_none());
         assert_eq!(state.head, Lsn(1));
@@ -3599,7 +3596,7 @@ mod stream_index_tests {
             birth::Image { time: 99, ..image },
             birth::Image { time: 101, ..image },
         ] {
-            assert_eq!(check(wrong).unwrap_err().code, crate::errors::MULTI_REPLAY);
+            assert_eq!(check(wrong).unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         }
         assert!(birth::check(1, None, || Some(image)).is_err());
         assert!(birth::check(1, Some(&origin), || None).is_err());
@@ -3864,13 +3861,13 @@ mod stream_index_tests {
         let mut shifted = entries(parent_version, system_time);
         shifted.coordinates = FrameCoordinates::aligned(41);
         assert_eq!(state.apply(lsn, shifted, 0).await.unwrap_err().code, rtdb_frame_evidence::errors::STREAM_MISALIGNED);
-        assert_eq!(state.apply(lsn, entries(Version(7), system_time), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.apply(lsn, entries(Version(7), system_time), 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         for wrong in [Timestamp::MIN, Timestamp(99), Timestamp(101)] {
-            assert_eq!(state.apply(lsn, entries(parent_version, wrong), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+            assert_eq!(state.apply(lsn, entries(parent_version, wrong), 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         }
         let mut missing = entries(parent_version, system_time);
         missing.fork = None;
-        assert_eq!(state.apply(lsn, missing, 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.apply(lsn, missing, 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         for elsewhere in [Lsn(2), Lsn(8)] {
             assert!(state.apply(elsewhere, entries(parent_version, system_time), 0).await.is_err(), "the parent's position places nothing");
         }
@@ -3908,7 +3905,7 @@ mod stream_index_tests {
         };
 
         let refused = state.apply(marker_lsn, marker(rtdb_value::coord::Lsn(47)), 0).await.err().unwrap();
-        assert_eq!(refused.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(refused.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!((state.head, state.last_masking()), (Lsn(7), Lsn(7)), "nothing shows which record below the opening masks");
         let accepted = marker(rtdb_value::coord::Lsn(7));
         state.prepared_census = Some(PreparedCensus {

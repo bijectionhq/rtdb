@@ -49,7 +49,6 @@ pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupporte
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_WRITE_SCOPES: Code =
     Code::new("rtdb/mixed-write-scopes", Kind::Incorrect(IncorrectKind::Invalid));
-pub const MULTI_REPLAY: Code = Code::new("rtdb/multi-replay", Kind::Fault(FaultKind::Internal));
 pub const NEED_READS: Code = Code::new("rtdb.tx/need-reads", Kind::Busy(BusyKind::NeedReads));
 pub const PLACEMENT_DECLARATION: Code = Code::new("rtdb/placement-declaration", Kind::Fault(FaultKind::Internal));
 pub const RECEIPT_ROW: Code = Code::new("rtdb.tx/receipt-row", Kind::Fault(FaultKind::Internal));

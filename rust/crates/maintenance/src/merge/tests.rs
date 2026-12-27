@@ -2164,7 +2164,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         ARCHIVE_COLD_ROW_GROUP_ROWS, ColdTableProfile, ColdTarget, ColdTierPolicy,
         INDEXED_COLD_ROW_GROUP_ROWS,
     };
-    use rtdb_format::page_layout::PARQUET_FILE;
+    use rtdb_format::PARQUET_FILE;
     use rtdb_format::parquet::write_parquet_file;
     use rtdb_value::coord::Version;
 

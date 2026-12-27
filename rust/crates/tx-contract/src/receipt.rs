@@ -87,3 +87,12 @@ impl Receipt {
         !self.is_request_local() && self.basis.is_at(database, position)
     }
 }
+
+/// Selects whether anchored receipt lookup also compares the retained request.
+#[derive(Clone, Copy)]
+pub enum ReceiptMatch {
+    Key,
+    AdapterFingerprint([u8; 32]),
+    /// The request of a keyed native write or session commit (`GuardedWrite::recorded_fingerprint`).
+    WriteFingerprint([u8; 32]),
+}

@@ -91,7 +91,7 @@ async fn fresh_boundary_validates_the_frozen_time_and_keeps_later_metadata() {
         RootPublish { chain: [2; 32], ..publish.clone() },
         RootPublish { through: RootLsn(9), frontier: Version(9), ..publish.clone() },
     ] {
-        assert_eq!(state.apply(Lsn(10), frame(wrong), 0).await.unwrap_err().code, rtdb_tx::errors::MULTI_REPLAY);
+        assert_eq!(state.apply(Lsn(10), frame(wrong), 0).await.unwrap_err().code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert!(state.cut.is_some());
         assert_eq!(state.head, Lsn(9));
     }
@@ -198,7 +198,7 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
+    assert_eq!(err.code, rtdb_tx_contract::errors::MULTI_REPLAY);
     assert_eq!(
         err.message.as_deref(),
         Some("The publication names a position other than the one its root covers"),
@@ -231,7 +231,7 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
             )
             .await
             .unwrap_err();
-        assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
+        assert_eq!(err.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!(
             err.message.as_deref(),
             Some("The publication changes the facts of an existing root"),
@@ -271,7 +271,7 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, rtdb_tx::errors::MULTI_REPLAY);
+    assert_eq!(err.code, rtdb_tx_contract::errors::MULTI_REPLAY);
     assert_eq!(
         err.message.as_deref(),
         Some("The re-published root is not the applied catalog"),

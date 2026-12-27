@@ -313,7 +313,7 @@ impl<'a> Patcher<'a> {
         let mut data = None;
         let mut next_overlay = site.overlay.clone();
         let rebuilt = if parquet {
-            use rtdb_format::page_layout::PARQUET_FILE;
+            use rtdb_format::PARQUET_FILE;
             use rtdb_file_rewrite::page_values::{RebuiltLeaves, slot_event_page};
             use rtdb_fold_persisted::row_groups::RowGroupRewrite;
             let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)

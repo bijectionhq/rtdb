@@ -85,12 +85,6 @@ pub const INVALID_COLUMN_METADATA: Code = Code::new(
 pub const CORRUPT_SERIES_BLOCK: Damage = Damage::of("rtdb.format/corrupt-series-block");
 /// Stored bytes in a format that this build does not read, whatever crate reads them.
 ///
-/// R87 X.37.1: an `Xact` share whose kind is absent (pre-cutover bytes) or names a role this build does not know. The
-/// refusal's `reason` context says which: `xact-share-kind-absent` or `xact-share-kind-unknown`.
-pub const FORMAT_UNSUPPORTED: Code = Code::new(
-    "rtdb/format-unsupported",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
 /// R87 X.37.1: an `Xact` whose shares break the role table (a broken role, a participant named twice, or no single
 /// Coordinator share naming its coordinator).
 pub const LOG_CORRUPTED: Code = Code::new(

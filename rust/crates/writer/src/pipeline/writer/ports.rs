@@ -49,7 +49,7 @@ pub(super) enum WriterControl {
     Leased(LeasedRead),
     TxStatus { key: rtdb_domain::retry_identity::RetryIdentity, reply: Reply<Receipt> },
     TxStatusAt {
-        key: rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
+        key: rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch, reply: Reply<Receipt>,
     },
         TxStatusScoped { key: rtdb_domain::retry_identity::RetryIdentity, labels: ScopeGrant, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
@@ -940,7 +940,7 @@ impl WriterHandle {
     }
 
     pub async fn anchored_receipt(
-        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch,
     ) -> Result<Receipt> {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await

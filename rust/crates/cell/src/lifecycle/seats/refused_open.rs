@@ -26,8 +26,8 @@ pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultK
 pub const METRICS: [(&str, Code); 13] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
-    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx::errors::MULTI_REPLAY),
-    (OPEN_REFUSED_TOTAL, rtdb_format::errors::FORMAT_UNSUPPORTED),
+    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx_contract::errors::MULTI_REPLAY),
+    (OPEN_REFUSED_TOTAL, rtdb_value::errors::FORMAT_UNSUPPORTED),
     (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
     (OPEN_REFUSED_TOTAL, rtdb_log::errors::REPLICATION_DIFFERS), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
@@ -205,7 +205,7 @@ impl Refusals {
 fn detail(asked: Asked, refused: &Anomaly, minutes: Option<u64>) -> String {
     let mut detail = format!("{refused}. ");
     if asked == Asked::Fork { detail.push_str("A fork of this database was refused. "); }
-    if let Some(at) = refused.context.get(rtdb_tx::replay::REFUSED_RECORD) {
+    if let Some(at) = refused.context.get(rtdb_tx_contract::errors::REFUSED_RECORD) {
         detail.push_str(&format!("The record at position {at} was refused. "));
     }
     if let Some(minutes) = minutes {
@@ -324,9 +324,9 @@ mod tests {
     #[test]
     fn a_refused_record_is_told_with_its_position() {
         let (opens, now) = start();
-        let replay = rtdb_tx::replay::refused_at(refused(rtdb_tx::errors::MULTI_REPLAY), logkeeper_contract::Lsn(4711));
+        let replay = rtdb_tx::replay::refused_at(refused(rtdb_tx_contract::errors::MULTI_REPLAY), logkeeper_contract::Lsn(4711));
         let told = opens.opening(DB, &replay, now).expect("the refusal is told");
-        assert_eq!(told.code, rtdb_tx::errors::MULTI_REPLAY.name);
+        assert_eq!(told.code, rtdb_tx_contract::errors::MULTI_REPLAY.name);
         assert!(told.detail.contains("position 4711") && told.detail.contains("Do not reset"));
     }
 

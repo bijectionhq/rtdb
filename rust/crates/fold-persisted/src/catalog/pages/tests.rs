@@ -1714,7 +1714,7 @@ fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     bincode::serialize_into(&mut bytes, &page.pruning_frontiers).unwrap();
     let anchor = PageRef { name: ObjectName { space: database_id().into(), seq: 5 }, digest: [1; 32] };
     bincode::serialize_into(&mut bytes, &anchor).unwrap();
-    assert_eq!(decode_top(&bytes).err().unwrap().code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&bytes).err().unwrap().code, rtdb_value::errors::FORMAT_UNSUPPORTED);
 }
 
 #[test]
@@ -1861,20 +1861,20 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
     let bytes = &delta.pages.last().unwrap().1;
     let mut detached = decode_top(bytes).unwrap();
     detached.version_line = [8; 32];
-    assert_eq!(decode_top(&encode_top(&detached).unwrap()).err().unwrap().code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&encode_top(&detached).unwrap()).err().unwrap().code, rtdb_value::errors::FORMAT_UNSUPPORTED);
     let mut masked = bytes.to_vec();
     masked[..4].copy_from_slice(&RETIRED_MASKED_FORMAT.to_le_bytes());
-    assert_eq!(decode_top(&masked).err().unwrap().code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&masked).err().unwrap().code, rtdb_value::errors::FORMAT_UNSUPPORTED);
     masked[..4].copy_from_slice(&RETIRED_EXTENSION_FORMAT.to_le_bytes());
-    assert_eq!(decode_top(&masked).err().unwrap().code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&masked).err().unwrap().code, rtdb_value::errors::FORMAT_UNSUPPORTED);
     for legacy_tail_prefix in [[0, 1, 0], [0, 0, 1]] {
         let mut placed = bytes.to_vec();
         placed.extend(legacy_tail_prefix);
-        assert_eq!(decode_top(&placed).err().unwrap().code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(decode_top(&placed).err().unwrap().code, rtdb_value::errors::FORMAT_UNSUPPORTED);
     }
     let mut torn = bytes.to_vec();
     torn.extend([0, 1]);
-    assert_eq!(decode_top(&torn).err().unwrap().code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&torn).err().unwrap().code, rtdb_value::errors::FORMAT_UNSUPPORTED);
 }
 
 

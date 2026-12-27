@@ -21,7 +21,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::page_layout::PARQUET_FILE;
+use crate::PARQUET_FILE;
 use crate::{
     DataFormat,
     EventFile,

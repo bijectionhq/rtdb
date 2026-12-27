@@ -98,7 +98,8 @@ mod publication;
 pub(crate) mod receipts;
 use receipts::{Slot, StoredReceipt, Vacant, unknown_receipt};
 use crate::ledger::admit_key as _;
-pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, read_until, require_retained_staging_release};
+use rtdb_tx_contract::receipt::ReceiptMatch;
+pub use receipts::{Lookup, RetryVerdict, read_until, require_retained_staging_release};
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 #[cfg(test)]
 pub(crate) use adapter_resolve::check_decision;

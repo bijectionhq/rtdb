@@ -370,7 +370,7 @@ mod tests {
         }
         for producers in ["", "typed.another-producer", adoption] {
             let refused = configured(producers).unwrap_err();
-            assert_eq!(refused.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(refused.code, rtdb_value::errors::FORMAT_UNSUPPORTED);
         }
     }
 

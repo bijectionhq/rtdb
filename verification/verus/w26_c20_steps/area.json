@@ -74,7 +74,7 @@
       "defect": "Restarts the cache on a read failure other than a missing file.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "find": "    if missing { Ok(()) } else { Err(error) }\n",
           "replace": "    if missing { Err(error) } else { Ok(()) }\n"
         }
@@ -91,7 +91,7 @@
       "defect": "Discards every successfully parsed UUID.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "find": "    match parsed { Ok(id) => Some(id), Err(_) => None }\n",
           "replace": "    None\n"
         }
@@ -125,7 +125,7 @@
       "defect": "Reports an absent cache file as corrupt.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "find": "    None => Lifetime::Create,\n        Some(None)",
           "replace": "    None => Lifetime::Replace,\n        Some(None)"
         }
@@ -142,7 +142,7 @@
       "defect": "Advertises an identity even after a failed rename.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "find": "    match named { Ok(()) => Ok(id), Err(error) => Err(error) }\n",
           "replace": "    Ok(id)\n"
         }

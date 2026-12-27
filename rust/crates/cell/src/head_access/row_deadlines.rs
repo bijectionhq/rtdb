@@ -811,32 +811,21 @@ async fn row_is_visible(
     row: &RowAddress,
     scope: Option<&ScopeFilter>,
 ) -> Result<bool> {
-    row_event_stands(head, storage, row, |event| {
-        scope.is_none_or(|scope| rtdb_database::scope_filter::readable_row_image(head, &row.table, event, scope))
-            && puts_typed_row(&event.operation)
-    }).await
+    row_event_stands(head, storage, row, RowCheck::Typed(scope)).await
 }
 
-fn puts_typed_row(operation: &rtdb_format::event::StoredOperation) -> bool {
-    use rtdb_format::event::StoredOperation;
-    use rtdb_typed::model::{COUNT, EXPIRES, PLACE};
-    use rtdb_value::value::Value;
-
-    let StoredOperation::Put(cells) = operation else { return false };
-    row_deadlines_step::typed_row(
-        matches!(cells.get(COUNT), Some(Value::I64(_))),
-        matches!(cells.get(PLACE), Some(Value::Binary(_))),
-        matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. })),
-    )
+pub(super) enum RowCheck<'a> {
+    Visible,
+    Typed(Option<&'a ScopeFilter>),
 }
 
-/// Whether the row's current version under this head's masks is one `admits` takes. A row whose version was deleted,
+/// Whether the row's current version under this head's masks is one the requested check admits. A row whose version was deleted,
 /// expired or erased has none.
 pub(super) async fn row_event_stands(
     head: &rtdb_database::read_capture::CapturedHead,
     storage: &rtdb_database::read_files::DatabaseFiles,
     row: &RowAddress,
-    admits: impl Fn(&rtdb_format::event::StoredEvent) -> bool,
+    check: RowCheck<'_>,
 ) -> Result<bool> {
     let current = head.cut();
     head.check_erasure_pending(current, std::slice::from_ref(&row.table)).await?;
@@ -847,7 +836,17 @@ pub(super) async fn row_event_stands(
     let histories = storage.range_histories(head, current, &row.table, &bounds, &mut budget).await?;
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
         if key != &row.row_key { continue; }
-        return Ok(head.visible_event(&row.table, events, current.system_time).is_some_and(&admits));
+        let Some(event) = head.visible_event(&row.table, events, current.system_time) else { return Ok(false) };
+        let RowCheck::Typed(scope) = check else { return Ok(true) };
+        let Some(cells) = event.operation.document() else { return Ok(false) };
+        use rtdb_typed::model::{COUNT, EXPIRES, PLACE};
+        use rtdb_value::value::Value;
+        return Ok(scope.is_none_or(|scope| rtdb_database::scope_filter::readable_row_image(head, &row.table, event, scope))
+            && row_deadlines_step::typed_row(
+                matches!(cells.get(COUNT), Some(Value::I64(_))),
+                matches!(cells.get(PLACE), Some(Value::Binary(_))),
+                matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. })),
+            ));
     }
     Ok(false)
 }
@@ -896,22 +895,14 @@ async fn folded_entries(
     let mut entries = Vec::new();
     for (lo, hi) in &ranges {
         for (_, events) in histories.range(&table, lo, hi)? {
-            entries.extend(folded_entry(head, &table, events)?);
+            use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline};
+            let Some(event) = head.visible_event(&table, events, head.cut().system_time) else { continue };
+            let Some(cells) = event.operation.document() else { continue };
+            let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
+            entries.push((event.header().into(), decode_folded_row_deadline(bytes)?));
         }
     }
     Ok(entries)
-}
-
-/// What the event of one key says at this head. A key without a visible put says nothing.
-fn folded_entry(
-    head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, events: &[rtdb_format::event::StoredEvent],
-) -> Result<Option<FoldedEntry>> {
-    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline};
-
-    let Some(event) = head.visible_event(table, events, head.cut().system_time) else { return Ok(None) };
-    let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
-    let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { return Ok(None) };
-    Ok(Some((event.header().into(), decode_folded_row_deadline(bytes)?)))
 }
 
 /// When the arm that stands for `role` was made, or `None` where none stands.

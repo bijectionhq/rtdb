@@ -23,7 +23,7 @@ use super::{PARQUET_MAGIC, tail::footer_place};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pages_step;
 
-use crate::page_layout::ParquetFile;
+use crate::ParquetFile;
 
 impl Paging for ParquetFile {
     fn layout(&self, reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {

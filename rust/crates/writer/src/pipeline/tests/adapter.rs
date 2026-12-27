@@ -450,7 +450,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     let recover = |request: &GuardedWrite| {
         let (_, submit) = request.adapter_submit().unwrap();
         let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None, None).unwrap();
-        rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint)
+        rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(fingerprint)
     };
     let anchor = rtdb_value::id::Place::Home;
     let retained = writer.writes().anchored_receipt(&original.key, None, anchor, recover(&original_request)).await.unwrap();
@@ -4127,7 +4127,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
         }
         let before = writer.head().cut();
         for (request, recorded) in requests.iter().zip(&receipts).skip(1) {
-            let wanted = rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(
+            let wanted = rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(
                 rtdb_tx::adapter::submit_fingerprint(request, &Default::default(), None, None).unwrap(),
             );
             let masked = writer.writes().anchored_receipt(
@@ -4864,7 +4864,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
 
 #[tokio::test]
 async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered_operations() {
-    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_tx_contract::receipt::ReceiptMatch;
     use rtdb_value::id::Place;
 
     let cell = Cell::new();
@@ -5186,7 +5186,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     assert!(opened.0 >= checkpoint.0);
     if opened.0 == checkpoint.0 { assert_eq!(opened, checkpoint); }
     let before = successor.head().cut();
-    let wanted = rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(
+    let wanted = rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(
         rtdb_tx::adapter::submit_fingerprint(&request, &Default::default(), None, None).unwrap(),
     );
     let recovered = successor.writes().anchored_receipt(
@@ -5516,7 +5516,7 @@ async fn granted_native_writes_replay_after_expiry_and_writer_handoff() {
 
 #[tokio::test]
 async fn successors_read_the_absorbed_original_before_retry() {
-    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_tx_contract::receipt::ReceiptMatch;
     use rtdb_value::id::Place;
 
     let cell = Cell::new();

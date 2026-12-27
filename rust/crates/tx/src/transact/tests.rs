@@ -1568,7 +1568,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
         assert!(state.publication_at(Lsn(1)).is_none());
     }
     let error = replayed.apply(Lsn(4), beacon(publication()?), 0).await.unwrap_err();
-    assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+    assert_eq!(error.code, rtdb_tx_contract::errors::MULTI_REPLAY);
     assert_eq!(error.message.as_deref(), Some("The re-published root is not the applied catalog"));
     assert_eq!(replayed.head, Lsn(3));
     assert!(replayed.publication_at(Lsn(1)).is_none());

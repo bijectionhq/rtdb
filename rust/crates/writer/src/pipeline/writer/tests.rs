@@ -2084,7 +2084,7 @@ async fn maintenance_reopens_after_each_control_and_speculative_write_lands() {
 #[tokio::test]
 async fn every_status_reports_a_key_still_being_decided_as_pending() {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
-    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_tx_contract::receipt::ReceiptMatch;
     use rtdb_value::id::Place;
 
     let cell = Cell::new();

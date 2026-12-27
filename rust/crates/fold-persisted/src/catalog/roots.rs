@@ -138,7 +138,7 @@ fn install_failed(error: Anomaly) -> Anomaly {
     let category = error.category();
     let told = roots_step::is_told(
         category == AnomalyCategory::Unavailable, category == AnomalyCategory::Busy,
-        error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), error.code == rtdb_format::errors::FORMAT_UNSUPPORTED,
+        error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), error.code == rtdb_value::errors::FORMAT_UNSUPPORTED,
     );
     if told { error } else { install_refused(&error) }
 }
@@ -797,7 +797,7 @@ mod tests {
         let mut inventory = codec.inventory()?;
         crate::history::test_admission::register_retired_family(&mut inventory)?;
         let refusal = head.catalog().with_head_image_with(&placed, codec, &inventory).err().unwrap();
-        assert_eq!(refusal.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(refusal.code, rtdb_value::errors::FORMAT_UNSUPPORTED);
         Ok(())
     }
 
@@ -830,7 +830,7 @@ mod tests {
 
         let admitted = crate::history::test_admission::admit_retired_family(&head.meta)?;
         let refusal = catalogs.checkpoint(head.catalog(), &admitted).err().unwrap();
-        assert_eq!(refusal.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(refusal.code, rtdb_value::errors::FORMAT_UNSUPPORTED);
         Ok(())
     }
 

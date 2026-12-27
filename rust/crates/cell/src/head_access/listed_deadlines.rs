@@ -258,7 +258,7 @@ impl HeadAccess {
         head: &CapturedHead, files: &rtdb_database::read_files::DatabaseFiles, slot: &NamedSlot,
         asked: &rtdb_fold_persisted::read::WholeHeads, memory: &std::sync::Arc<MemoryBudget>,
     ) -> Result<bool> {
-        if !row_deadlines::row_event_stands(head, files, &slot.row, |_| true).await? { return Ok(false) }
+        if !row_deadlines::row_event_stands(head, files, &slot.row, row_deadlines::RowCheck::Visible).await? { return Ok(false) }
         if slot.interest { return Ok(true) }
         let seen_at = listed_deadlines_step::seen_at(match &slot.slot {
             Slot::FiredPending(fired) => Some(fired.fired_at_micros),

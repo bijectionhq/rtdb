@@ -925,6 +925,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - build: include restore-plan and trim unused production edges (unverified) — Run `python3 tools/crate-graph/production_features.py`, `cargo test --locked -p rtdb-adapter-api` and `cargo check --locked -p rtdb-tx -p rtdb-typed -p rtdb-plan --all-targets`.
 
+- refactor(cell): consume replay and receipt contracts without production tx or format edges (unverified) — Run `cargo test --locked -p rtdb-cell -p rtdb-tx -p rtdb-writer -p rtdb-database` for receipts, refused opens and deadline visibility. Upstream f4faf192404 removed the family roster cursor entirely.
+
 - refactor(read-tiers): bind placement identity to the locked disk cache (unverified) — Run `cargo test --locked -p rtdb-read-tiers cache_identity`, `cargo test --locked -p rtdb-fold-persisted --test deps` and recheck w26_c20_steps.
 
 - refactor(storage): run cache and spill work through the injected runtime (unverified) — Run `cargo test --locked -p rtdb-read-tiers disk_cache`, `cargo test --locked -p rtdb-query-operators spill` and `cargo test --locked -p rtdb-scratch` under inline and parallel effects.

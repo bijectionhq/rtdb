@@ -146,7 +146,7 @@ impl Seats {
         let seat = self.physical_seat(scope).await?;
         let key = rtdb_typed::submit::receipt_key(&namespace, retry);
         let result = seat.writer().anchored_receipt(
-            &key, None, rtdb_value::id::Place::Home, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint),
+            &key, None, rtdb_value::id::Place::Home, rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(fingerprint),
         ).await;
         self.observed_seat(scope, &seat).await?;
         match rtdb_tx_contract::receipt_status::optional_receipt(result)? {
