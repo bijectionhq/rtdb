@@ -6,7 +6,6 @@ rust/crates/adapter-services/src/protocol/interests/posting_step.rs	*	interest_k
 rust/crates/adapter-services/src/protocol/interests/witness_step.rs	*	write_touch::iids_are_ordered	Iid
 rust/crates/cell/src/maintenance/due_runner/director.rs	*	text_lookup::texts_are_ordered	String
 rust/crates/cell-membership/src/membership/snapshot_step.rs	lookup_by_node	text_lookup::texts_are_ordered	&str
-rust/crates/cell/src/control/balancer/attach_turns.rs	*	text_lookup::texts_are_ordered	String
 rust/crates/adapter-feeds/src/read_progress/watch_step.rs	*	byte_keys::byte_strings_are_ordered, write_touch::iids_are_ordered	Vec<u8>; Iid
 rust/crates/gc/src/catalog_candidates.rs	*	object_key_order::object_keys_are_ordered	ObjectKey
 rust/crates/fold-core/src/each_step.rs	each_entry	lawful_keys::tables_are_ordered	TableRef
