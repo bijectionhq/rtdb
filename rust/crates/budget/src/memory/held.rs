@@ -23,6 +23,9 @@ impl<A> Ledger for A {}
 verus! {
 
 pub trait Ledger {
+    /// Whether all shared counter readings so far agree with the opening balances.
+    spec fn consistent(&self) -> bool;
+
     /// What the holder of this account has taken and not given back. What others took is not in it.
     spec fn taken(&self) -> int;
     spec fn most(&self) -> int;
@@ -41,27 +44,28 @@ impl Held {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Account<R>: Ledger + Sized {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).stands(),
+        requires old(self).consistent() ==> old(self).stands(),
         ensures
-            final(self).stands(),
+            final(self).consistent() ==> old(self).consistent() && final(self).stands(),
             final(self).most() == old(self).most(),
-            out is Ok ==> final(self).taken() == old(self).taken() + bytes && final(self).taken() <= final(self).most(),
-            out is Err ==> final(self).taken() == old(self).taken(),
+            final(self).consistent() && out is Ok ==> final(self).taken() == old(self).taken() + bytes && final(self).taken() <= final(self).most(),
+            final(self).consistent() && out is Err ==> final(self).taken() == old(self).taken(),
     ))]
     fn take(&mut self, bytes: usize) -> Result<(), R>;
 
     /// Nobody gives back more than was taken, and so nothing goes back twice.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires old(self).stands(), bytes <= old(self).taken(),
+        requires old(self).consistent() ==> (old(self).stands() && bytes <= old(self).taken()),
         ensures
-            final(self).stands(),
+            final(self).consistent() ==> old(self).consistent() && final(self).stands(),
             final(self).most() == old(self).most(),
-            final(self).taken() == old(self).taken() - bytes,
+            final(self).consistent() ==> final(self).taken() == old(self).taken() - bytes,
     ))]
     fn give_back(&mut self, bytes: usize);
 
     /// The refusal of a total that no count holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).consistent() == old(self).consistent(),
         final(self).stands() == old(self).stands(),
         final(self).most() == old(self).most(),
         final(self).taken() == old(self).taken(),
@@ -92,11 +96,13 @@ impl Held {
 
     /// Takes `more` beside what is held.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        requires old(account).consistent() ==> (old(account).stands() && old(account).taken() == old(self).spec_bytes()),
         ensures
-            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).consistent() ==> old(account).consistent() && final(account).stands()
+                && final(account).taken() == final(self).spec_bytes(),
             final(account).most() == old(account).most(),
-            out is Ok ==> final(self).spec_bytes() == old(self).spec_bytes() + more && final(account).taken() <= final(account).most(),
+            out is Ok ==> final(self).spec_bytes() == old(self).spec_bytes() + more,
+            final(account).consistent() && out is Ok ==> final(account).taken() <= final(account).most(),
             out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
     ))]
     pub(crate) fn extend<R, A: Account<R>>(&mut self, more: usize, account: &mut A) -> Result<(), R> {
@@ -115,11 +121,12 @@ impl Held {
 
     /// Holds at least `bytes`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        requires old(account).consistent() ==> (old(account).stands() && old(account).taken() == old(self).spec_bytes()),
         ensures
-            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).consistent() ==> old(account).consistent() && final(account).stands()
+                && final(account).taken() == final(self).spec_bytes(),
             final(account).most() == old(account).most(),
-            old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
+            final(account).consistent() && old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
             bytes <= old(self).spec_bytes() ==> out is Ok,
             out is Ok ==> final(self).spec_bytes() == if old(self).spec_bytes() < bytes { bytes } else { old(self).spec_bytes() },
             out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
@@ -130,9 +137,10 @@ impl Held {
 
     /// Holds at most `bytes`, and gives the rest back.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        requires old(account).consistent() ==> (old(account).stands() && old(account).taken() == old(self).spec_bytes()),
         ensures
-            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).consistent() ==> old(account).consistent() && final(account).stands()
+                && final(account).taken() == final(self).spec_bytes(),
             final(account).most() == old(account).most(),
             final(self).spec_bytes() == if bytes < old(self).spec_bytes() { bytes } else { old(self).spec_bytes() },
     ))]
@@ -146,11 +154,12 @@ impl Held {
 
     /// Holds exactly `bytes`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        requires old(account).consistent() ==> (old(account).stands() && old(account).taken() == old(self).spec_bytes()),
         ensures
-            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).consistent() ==> old(account).consistent() && final(account).stands()
+                && final(account).taken() == final(self).spec_bytes(),
             final(account).most() == old(account).most(),
-            old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
+            final(account).consistent() && old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
             bytes <= old(self).spec_bytes() ==> out is Ok,
             out is Ok ==> final(self).spec_bytes() == bytes,
             out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),

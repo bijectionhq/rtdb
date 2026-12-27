@@ -18,7 +18,7 @@ pub enum Use {
 /// it has given back, its account shows nothing. The account is its own: no other holder makes up for a byte that is missing.
 fn every_use_keeps_the_account<R, A: Account<R>>(account: A, uses: &[Use]) -> (out: A)
     requires account.stands(), account.taken() == 0, account.most() >= 0,
-    ensures out.stands(), out.taken() == 0, out.most() == account.most(),
+    ensures out.consistent() ==> account.consistent() && out.stands() && out.taken() == 0, out.most() == account.most(),
 {
     let ghost start = account;
     let mut account = account;
@@ -27,10 +27,10 @@ fn every_use_keeps_the_account<R, A: Account<R>>(account: A, uses: &[Use]) -> (o
     while at < uses.len()
         invariant
             at <= uses@.len(),
-            account.stands(),
+            account.consistent() ==> start.consistent() && account.stands(),
             account.most() == start.most(),
-            account.taken() <= account.most(),
-            account.taken() == one.spec_bytes(),
+            account.consistent() ==> account.taken() <= account.most(),
+            account.consistent() ==> account.taken() == one.spec_bytes(),
         decreases uses@.len() - at,
     {
         match &uses[at] {
@@ -48,7 +48,7 @@ fn every_use_keeps_the_account<R, A: Account<R>>(account: A, uses: &[Use]) -> (o
 /// MEMORY-4: what was taken goes back once. A second return of the same bytes has no account that allows it.
 fn a_claim_goes_back_once<R, A: Account<R>>(account: A, bytes: usize) -> (out: A)
     requires account.stands(), account.taken() == 0,
-    ensures out.stands(), out.taken() == 0,
+    ensures out.consistent() ==> account.consistent() && out.stands() && out.taken() == 0,
 {
     let mut account = account;
     if account.take(bytes).is_ok() {
@@ -104,7 +104,7 @@ fn what_is_held_is_paid_for<R, A: Account<R>>(kind: Kind, count: usize, account:
     while len < count
         invariant
             len <= count, len <= room.spec_entries(), pays(held, kind, room.spec_entries() as int),
-            account.stands(), account.taken() == held.spec_bytes(),
+            account.consistent() ==> account.stands() && account.taken() == held.spec_bytes(),
         decreases count - len,
     {
         if room.make(len + 1, 0, kind, &mut held, &mut account).is_err() { break; }

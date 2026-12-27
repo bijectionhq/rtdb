@@ -36,7 +36,7 @@ mod transfer;
 
 use held::{Account, Held};
 use kinds::{Beyond, Counts, Lease, Paid};
-use levels::{Books, Chain, Denied, Level, Opened, Up};
+use levels::{Chain, CounterIo, Denied, Journal, Level, Opened, Up};
 use memory_step::CauseKind;
 use room::{Kind, Room, Short};
 
@@ -202,7 +202,7 @@ impl MemoryBudget {
         Ok(Self::open(Up::Prepaid(Arc::clone(self), lease), bytes))
     }
 
-    pub fn settle_prepaid(&self) { levels::settle_at(self, &mut Counters); }
+    pub fn settle_prepaid(&self) { levels::settle_at(self, &mut journal()); }
 
     pub fn is_prepaid(&self) -> bool { memory_step::up_is_prepaid(self.up_kind()) }
 
@@ -261,7 +261,7 @@ impl MemoryBudget {
 
     /// The account of a reservation on this budget that holds `held` bytes.
     fn account(&self, held: usize) -> Chain<'_, Counts, TenantShare, Mutex<Beyond>, Lease, Counters> {
-        levels::account(self, Counters, held)
+        levels::account(self, journal(), held)
     }
 
     /// Why this budget's own limit refuses.
@@ -343,29 +343,17 @@ fn into_refusal(denied: Denied<'_, Counts, TenantShare, Mutex<Beyond>, Lease>) -
     }
 }
 
-/// The counters and the locks of the budgets. What the proof believes of them ([`Books`]): an exchange stores the new number
-/// exactly where it answers `Ok`, a subtraction takes off what it is told, and a lock gives its holder the value alone.
+/// Atomic operations and lock acquisition stay here. The journal tracks their results in the chain proof.
 struct Counters;
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-vstd::prelude::verus! {
-    #[verifier::external]
-    impl levels::Shown for Counters {
-        open spec fn sheet(&self) -> levels::Sheet {
-            levels::Sheet {
-                held: vstd::map::Map::empty(),
-                beside: vstd::map::Map::empty(),
-                others: vstd::map::Map::empty(),
-            }
-        }
-
-        open spec fn seen(&self) -> vstd::seq::Seq<levels::Sheet> {
-            vstd::seq::Seq::empty()
-        }
-    }
+/// The opening sheet is a parameter of the walk proof. No facts about the live counters follow from construction.
+fn journal() -> Journal<Counters> {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+    Journal::start(Counters, #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(arbitrary())))
 }
 
-impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
+impl<'a> CounterIo<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
     type Lease = std::sync::MutexGuard<'a, levels::Funding>;
 
     fn shown(&self, level: &MemoryBudget) -> usize { level.state.used_bytes.load(Ordering::Relaxed) }

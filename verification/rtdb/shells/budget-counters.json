@@ -80,10 +80,23 @@
       }
     },
     {
+      "paths": ["rust/crates/budget/src/memory/levels.rs"],
+      "require": {
+        "journal exchange uses the two reported counts": "where B: CounterIo<[^{}]+> \\{\\s*self\\.io\\.raise\\(level, from, to\\)\\?;\\s*#\\[cfg\\(verus_keep_ghost\\)\\]",
+        "journal subtraction reads the full release": "where B: CounterIo<[^{}]+> \\{\\s*let before = self\\.io\\.lower\\(level, bytes\\);\\s*#\\[cfg\\(verus_keep_ghost\\)\\]",
+        "journal tenant admission uses the full charge": "where B: CounterIo<[^{}]+> \\{\\s*let granted = self\\.io\\.grant\\(level, share, bytes\\);\\s*#\\[cfg\\(verus_keep_ghost\\)\\]",
+        "journal tenant release returns the full charge": "where B: CounterIo<[^{}]+> \\{\\s*self\\.io\\.give_share\\(level, share, bytes\\);\\s*#\\[cfg\\(verus_keep_ghost\\)\\]",
+        "journal overdraft admission uses the full charge": "where B: CounterIo<[^{}]+> \\{\\s*self\\.io\\.hold\\(level, excess, bytes\\)\\?;\\s*#\\[cfg\\(verus_keep_ghost\\)\\]",
+        "journal overdraft repayment uses the full release": "where B: CounterIo<[^{}]+> \\{\\s*let paid = self\\.io\\.repay\\(level, excess, bytes\\);\\s*#\\[cfg\\(verus_keep_ghost\\)\\]",
+        "journal lease inspection forwards the settlement request": "where B: CounterIo<[^{}]+> \\{\\s*let opened = self\\.io\\.lease_of\\(level, lease, settle\\);\\s*#\\[cfg\\(verus_keep_ghost\\)\\]",
+        "journal lease update forwards the new funding": "where B: CounterIo<[^{}]+> \\{\\s*self\\.io\\.set_lease\\(level, lease, bytes\\);\\s*#\\[cfg\\(verus_keep_ghost\\)\\]"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/memory.rs"],
       "require": {
         "counter reads start from the requested level's current usage": "fn shown\\(&self, level: &MemoryBudget\\) -> usize \\{ level\\.state\\.used_bytes\\.load\\(Ordering::Relaxed\\) \\}",
-        "each account passes its own balance to the counter chain": "fn account\\(&self, held: usize\\) -> Chain<[^{}]+\\{\\s*levels::account\\(self, Counters, held\\)\\s*\\}",
+        "each account passes its own balance to the counter chain": "fn account\\(&self, held: usize\\) -> Chain<[^{}]+\\{\\s*levels::account\\(self, journal\\(\\), held\\)\\s*\\}",
         "reservation admission starts empty and returns that same charged balance": "fn lease\\(self: &Arc<Self>, bytes: usize\\) -> std::result::Result<MemoryReservation, Refusal> \\{\\s*let mut held = Held::nothing\\(\\);\\s*held\\.extend\\(bytes, &mut self\\.account\\(0\\)\\)\\.map_err\\(into_refusal\\)\\?;\\s*Ok\\(MemoryReservation \\{ budget: Arc::clone\\(self\\), held, backing: Box::default\\(\\) \\}\\)\\s*\\}",
         "reserve reports a failed lease with no prior balance": "pub fn reserve\\(self: &Arc<Self>, bytes: usize\\) -> Result<Arc<MemoryReservation>> \\{\\s*self\\.lease\\(bytes\\)\\.map\\(Arc::new\\)\\.map_err\\(\\|refusal\\| self\\.refused\\(refusal, 0\\)\\)\\s*\\}",
         "optional admission discards only the failure of the requested lease": "pub fn try_reserve\\(self: &Arc<Self>, bytes: usize\\) -> Option<Arc<MemoryReservation>> \\{\\s*self\\.lease\\(bytes\\)\\.map\\(Arc::new\\)\\.ok\\(\\)\\s*\\}",

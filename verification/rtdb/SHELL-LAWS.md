@@ -66,7 +66,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`bound-walk`](shells/bound-walk.json) | 5 | 0 | - | `writer` |
 | [`boundary-basis`](shells/boundary-basis.json) | 14 | 1 | - | `tx`, `writer` |
 | [`bounds-parents-placed-iid`](shells/bounds-parents-placed-iid.json) | 2 | 0 | - | `catalog`, `typed` |
-| [`budget-counters`](shells/budget-counters.json) | 72 | 0 | - | `budget`, `domain` |
+| [`budget-counters`](shells/budget-counters.json) | 80 | 0 | - | `budget`, `domain` |
 | [`canonical-outputs`](shells/canonical-outputs.json) | 12 | 0 | - | `value` |
 | [`capability-use`](shells/capability-use.json) | 2 | 0 | - | `session`, `trust` |
 | [`capacity-refusal`](shells/capacity-refusal.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |

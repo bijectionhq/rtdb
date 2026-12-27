@@ -1,5 +1,5 @@
 {
-  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. The proof constructs a joint sheet at every pair of stopping points of two recorded walks. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. A prepaid claim and return move the payer and its lease by the same amount, preserving the funding of remaining holders. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
+  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. The proof constructs a joint sheet at every pair of stopping points of two recorded walks. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. A prepaid claim and return move the payer and its lease by the same amount, preserving the funding of remaining holders. The journal derives each history step from the physical reply. The accounting laws apply when successful exchanges and subtractions see at least the contribution, excess repayments match the locked balance and lease observations match their funding. The concrete atomics, mutexes and tenant effects remain environmental premises checked for forwarding by budget-counters. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs"
@@ -13,6 +13,15 @@
     "proof::levels::Funding::prepaid": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::Funding::record": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::opened_funding": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::start": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::raise": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::lower": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::grant": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::give_share": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::hold": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::repay": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::lease_of": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Journal::set_lease": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::depth_under": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::level": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::raise_target": "rust/crates/budget/src/memory/levels.rs",
@@ -44,6 +53,51 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_new_walk_rejects_its_opening": {
+      "defect": "Reject the opening sheet before any reading.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "agrees: verus_exec_expr!(Ghost(true))", "replace": "agrees: verus_exec_expr!(Ghost(false))"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "start", "category": "postcondition not satisfied"}]
+    },
+    "an_exchange_adds_the_total": {
+      "defect": "Charge the new total in addition to the prior balance.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "let next = holds_more(self.sheet(), at, to - from);", "replace": "let next = holds_more(self.sheet(), at, to as int);"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "raise", "category": "postcondition not satisfied"}]
+    },
+    "lower_reports_zero": {
+      "defect": "Discard the pre-subtraction reading.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "        before\n    }", "replace": "        0usize\n    }"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "lower", "category": "postcondition not satisfied"}]
+    },
+    "a_refused_grant_is_reported_as_admitted": {
+      "defect": "Report success after the pool refused a grant.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "        granted\n    }", "replace": "        true\n    }"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "grant", "category": "postcondition not satisfied"}]
+    },
+    "a_share_refund_adds_the_charge": {
+      "defect": "Increase the share when returning its bytes.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "let next = has_beside(self.sheet(), at, self.sheet().beside[at] - bytes);", "replace": "let next = has_beside(self.sheet(), at, self.sheet().beside[at] + bytes);"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "give_share", "category": "postcondition not satisfied"}]
+    },
+    "excess_loses_previous_charges": {
+      "defect": "Replace the existing overdraft balance with the new charge.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "let held = self.sheet().beside[at] + bytes;", "replace": "let held = bytes as int;"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "hold", "category": "postcondition not satisfied"}]
+    },
+    "repay_returns_the_whole_release": {
+      "defect": "Report the entire release when only part was repaid.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "        paid\n    }", "replace": "        bytes\n    }"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "repay", "category": "postcondition not satisfied"}]
+    },
+    "a_lease_reports_no_funding": {
+      "defect": "Report zero instead of the observed funding.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "        opened\n    }", "replace": "        (opened.0, 0usize)\n    }"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "lease_of", "category": "postcondition not satisfied"}]
+    },
+    "a_lease_resize_drops_funding": {
+      "defect": "Record a zero grant when asked to resize it.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "let next = has_beside(self.sheet(), level.depth as int, bytes as int);", "replace": "let next = has_beside(self.sheet(), level.depth as int, 0);"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "set_lease", "category": "postcondition not satisfied"}]
+    },
     "a_competing_lease_is_lost": {
       "defect": "The joint account omits the second walk's share, excess or lease while retaining both live charges.",
       "mutate": [{"file": "verification/verus/budget_level/laws.rs", "find": "up.beside.insert(depth, one.beside[depth] + two.beside[depth])", "replace": "up.beside.insert(depth, one.beside[depth])"}],
@@ -205,8 +259,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "let shown = books.shown(level);\n                return Err(Denied::Full { level, bytes, shown });",
-          "replace": "let shown = books.shown(level);\n                return Err(Denied::Full { level, bytes: 0, shown });"
+          "find": "let shown = books.io.shown(level);\n                return Err(Denied::Full { level, bytes, shown });",
+          "replace": "let shown = books.io.shown(level);\n                return Err(Denied::Full { level, bytes: 0, shown });"
         }
       ],
       "expect": [
@@ -385,8 +439,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "proof! { then_watched(*level, start, given, first, second, books.seen(), own); }\n            Err(refusal)",
-          "replace": "proof! { then_watched(*level, start, given, first, second, books.seen(), own); }\n            let _ = refusal;\n            Err(Denied::TooLarge { level, bytes })"
+          "find": "proof! { if books.consistent() { then_watched(*level, start, given, first, second, books.seen(), own); } }\n            Err(refusal)",
+          "replace": "proof! { if books.consistent() { then_watched(*level, start, given, first, second, books.seen(), own); } }\n            let _ = refusal;\n            Err(Denied::TooLarge { level, bytes })"
         }
       ],
       "expect": [
@@ -672,8 +726,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "    give_above(level, books, bytes);\n    #[cfg(verus_keep_ghost)]\n    proof! { then_watched(*level, start, lowered,",
-          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! { then_watched(*level, start, lowered,"
+          "find": "    give_above(level, books, bytes);\n    #[cfg(verus_keep_ghost)]\n    proof! { if books.consistent() { then_watched(*level, start, lowered,",
+          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! { if books.consistent() { then_watched(*level, start, lowered,"
         }
       ],
       "expect": [
@@ -796,8 +850,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            let out = take_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }",
-          "replace": "            let out: Result<(), Denied<'a, C, T, E, L>> = Ok(());\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }"
+          "find": "            let out = take_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { if books.consistent() { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); } }",
+          "replace": "            let out: Result<(), Denied<'a, C, T, E, L>> = Ok(());\n            #[cfg(verus_keep_ghost)]\n            proof! { if books.consistent() { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); } }"
         }
       ],
       "expect": [
@@ -813,8 +867,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            give_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }",
-          "replace": "            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }"
+          "find": "            give_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { if books.consistent() { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); } }",
+          "replace": "            #[cfg(verus_keep_ghost)]\n            proof! { if books.consistent() { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); } }"
         }
       ],
       "expect": [

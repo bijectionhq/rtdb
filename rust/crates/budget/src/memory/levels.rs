@@ -5,8 +5,8 @@
 //! [`take_at`] and [`give_at`] call themselves for the budget above, and no chain has more than [`MOST_LEVELS`].
 //!
 //! `verification/verus/budget_level` proves that over a whole chain what is held is what was taken, after every claim, refusal
-//! and return, and that no budget passes its limit. [`Books`] is the port to what other threads move as well: shared counters,
-//! and two locks.
+//! and return, and that no budget passes its limit, for every walk whose counter observations fit its opening sheet.
+//! [`CounterIo`] performs the operations. [`Journal`] records the replies and the exact conditions on those observations.
 
 #![allow(unexpected_cfgs)]
 
@@ -107,11 +107,6 @@ pub struct Level<C, T, E, L> {
     pub state: C,
 }
 
-#[cfg(not(verus_keep_ghost))]
-pub trait Shown {}
-#[cfg(not(verus_keep_ghost))]
-impl<B> Shown for B {}
-
 /// Why a claim was refused, and which budget refused it.
 pub enum Denied<'a, C, T, E, L> {
     /// The budget itself, or its share, had no room when its count showed `shown`.
@@ -132,13 +127,6 @@ pub ghost struct Sheet {
     pub beside: Map<int, int>,
     /// Of what a budget holds, the part that others took than the one budget below it, or the one reservation on it.
     pub others: Map<int, int>,
-}
-
-pub trait Shown {
-    spec fn sheet(&self) -> Sheet;
-
-    /// The sheet after each single step so far.
-    spec fn seen(&self) -> Seq<Sheet>;
 }
 
 pub open spec fn above<C, T, E, L>(level: Level<C, T, E, L>) -> Option<Level<C, T, E, L>> {
@@ -257,11 +245,11 @@ pub open spec fn has_beside(before: Sheet, at: int, bytes: int) -> Sheet {
 }
 
 /// The step from `before` made `now`, and it was seen.
-pub open spec fn stepped<B: Shown>(before: B, after: B, now: Sheet) -> bool {
+pub open spec fn stepped<B>(before: Journal<B>, after: Journal<B>, now: Sheet) -> bool {
     after.sheet() == now && after.seen() == before.seen().push(now)
 }
 
-pub open spec fn unmoved<B: Shown>(before: B, after: B) -> bool {
+pub open spec fn unmoved<B>(before: Journal<B>, after: Journal<B>) -> bool {
     after.sheet() == before.sheet() && after.seen() == before.seen()
 }
 
@@ -381,7 +369,8 @@ pub proof fn seen_from_below<C, T, E, L>(
     }
 }
 
-impl<'a, C, T, E, L, B: Shown> Ledger for Chain<'a, C, T, E, L, B> {
+impl<'a, C, T, E, L, B> Ledger for Chain<'a, C, T, E, L, B> {
+    open spec fn consistent(&self) -> bool { self.books.consistent() }
     open spec fn taken(&self) -> int { self.books.sheet().held[self.level.depth as int] - self.others@ }
     open spec fn most(&self) -> int { self.level.limit - self.others@ }
     open spec fn stands(&self) -> bool {
@@ -391,76 +380,207 @@ impl<'a, C, T, E, L, B: Shown> Ledger for Chain<'a, C, T, E, L, B> {
 
 }
 
-/// What every budget of a chain holds, where other threads move it too.
+/// The physical counter operations. The chain accepts arbitrary replies from this port.
+/// Only the journal below may change the accounting history.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Books<'a, C, T, E, L>: Shown + Sized {
+pub trait CounterIo<'a, C, T, E, L>: Sized {
     type Lease;
 
-    /// What the count of `level` shows now. It may be another number at once.
     fn shown(&self, level: &Level<C, T, E, L>) -> usize;
-
-    /// Moves the count from `from` to `to`, or says what it shows where that is not `from`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires from <= to,
-        ensures
-            out is Ok ==> old(self).sheet().held[level.depth as int] <= from
-                && stepped(*old(self), *final(self), holds_more(old(self).sheet(), level.depth as int, to - from)),
-            out is Err ==> unmoved(*old(self), *final(self)),
-    ))]
     fn raise(&mut self, level: &Level<C, T, E, L>, from: usize, to: usize) -> Result<(), usize>;
-
-    /// Lowers the count by `bytes`, and gives what it showed before.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires bytes <= old(self).sheet().held[level.depth as int],
-        ensures
-            out >= old(self).sheet().held[level.depth as int],
-            stepped(*old(self), *final(self), holds_more(old(self).sheet(), level.depth as int, -(bytes as int))),
-    ))]
     fn lower(&mut self, level: &Level<C, T, E, L>, bytes: usize) -> usize;
+    fn grant(&mut self, level: &Level<C, T, E, L>, share: &T, bytes: usize) -> bool;
+    fn give_share(&mut self, level: &Level<C, T, E, L>, share: &T, bytes: usize);
+    fn hold(&mut self, level: &'a Level<C, T, E, L>, excess: &E, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>>;
+    fn repay(&mut self, level: &Level<C, T, E, L>, excess: &E, bytes: usize) -> usize;
+    fn lease_of(&mut self, level: &Level<C, T, E, L>, lease: &'a L, settle: bool) -> (Opened<Self::Lease>, usize);
+    fn set_lease(&mut self, level: &Level<C, T, E, L>, lease: &mut Self::Lease, bytes: usize);
+}
 
-    /// Takes `bytes` of what the databases share, or nothing.
+/// A walk records the contribution of its holders to the concurrent counter total.
+/// A successful exchange and a subtraction must see at least that contribution.
+/// Excess repayment and lease inspection must agree with the corresponding locked balance.
+/// Once a reading contradicts the opening sheet, no later reading can repair the history.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Journal<B> {
+    pub io: B,
+    #[cfg(verus_keep_ghost)]
+    pub current: Ghost<Sheet>,
+    #[cfg(verus_keep_ghost)]
+    pub history: Ghost<Seq<Sheet>>,
+    #[cfg(verus_keep_ghost)]
+    pub agrees: Ghost<bool>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<B> Journal<B> {
+    pub open spec fn sheet(&self) -> Sheet { self.current@ }
+    pub open spec fn seen(&self) -> Seq<Sheet> { self.history@ }
+    pub open spec fn consistent(&self) -> bool { self.agrees@ }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<B> Journal<B> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.io == io, out.sheet() == opening@, out.seen().len() == 0, out.consistent(),
+    ))]
+    pub(super) fn start(io: B, #[cfg(verus_keep_ghost)] opening: Ghost<Sheet>) -> Self {
+        Self {
+            io,
+            #[cfg(verus_keep_ghost)]
+            current: opening,
+            #[cfg(verus_keep_ghost)]
+            history: verus_exec_expr!(Ghost(Seq::empty())),
+            #[cfg(verus_keep_ghost)]
+            agrees: verus_exec_expr!(Ghost(true)),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        final(self).consistent() == (old(self).consistent() && (out is Err || old(self).sheet().held[level.depth as int] <= from)),
+        out is Ok ==> stepped(*old(self), *final(self), holds_more(old(self).sheet(), level.depth as int, to - from)),
+        out is Err ==> unmoved(*old(self), *final(self)),
+    ))]
+    fn raise<'a, C, T, E, L>(&mut self, level: &Level<C, T, E, L>, from: usize, to: usize) -> Result<(), usize>
+    where B: CounterIo<'a, C, T, E, L> {
+        self.io.raise(level, from, to)?;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = level.depth as int;
+            self.agrees = Ghost(self.consistent() && self.sheet().held[at] <= from);
+            let next = holds_more(self.sheet(), at, to - from);
+            self.current = Ghost(next);
+            self.history = Ghost(self.seen().push(next));
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        final(self).consistent() == (old(self).consistent() && out >= old(self).sheet().held[level.depth as int]),
+        stepped(*old(self), *final(self), holds_more(old(self).sheet(), level.depth as int, -(bytes as int))),
+    ))]
+    fn lower<'a, C, T, E, L>(&mut self, level: &Level<C, T, E, L>, bytes: usize) -> usize
+    where B: CounterIo<'a, C, T, E, L> {
+        let before = self.io.lower(level, bytes);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = level.depth as int;
+            self.agrees = Ghost(self.consistent() && before >= self.sheet().held[at]);
+            let next = holds_more(self.sheet(), at, -(bytes as int));
+            self.current = Ghost(next);
+            self.history = Ghost(self.seen().push(next));
+        }
+        before
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        final(self).consistent() == old(self).consistent(),
         out ==> stepped(*old(self), *final(self),
             has_beside(old(self).sheet(), level.depth as int, old(self).sheet().beside[level.depth as int] + bytes)),
         !out ==> unmoved(*old(self), *final(self)),
     ))]
-    fn grant(&mut self, level: &Level<C, T, E, L>, share: &T, bytes: usize) -> bool;
+    fn grant<'a, C, T, E, L>(&mut self, level: &Level<C, T, E, L>, share: &T, bytes: usize) -> bool
+    where B: CounterIo<'a, C, T, E, L> {
+        let granted = self.io.grant(level, share, bytes);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if granted {
+                let at = level.depth as int;
+                let next = has_beside(self.sheet(), at, self.sheet().beside[at] + bytes);
+                self.current = Ghost(next);
+                self.history = Ghost(self.seen().push(next));
+            }
+        }
+        granted
+    }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires bytes <= old(self).sheet().beside[level.depth as int],
-        ensures stepped(*old(self), *final(self),
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).consistent() == old(self).consistent(),
+        stepped(*old(self), *final(self),
             has_beside(old(self).sheet(), level.depth as int, old(self).sheet().beside[level.depth as int] - bytes)),
     ))]
-    fn give_share(&mut self, level: &Level<C, T, E, L>, share: &T, bytes: usize);
+    fn give_share<'a, C, T, E, L>(&mut self, level: &Level<C, T, E, L>, share: &T, bytes: usize)
+    where B: CounterIo<'a, C, T, E, L> {
+        self.io.give_share(level, share, bytes);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = level.depth as int;
+            let next = has_beside(self.sheet(), at, self.sheet().beside[at] - bytes);
+            self.current = Ghost(next);
+            self.history = Ghost(self.seen().push(next));
+        }
+    }
 
-    /// Holds `bytes` more beyond the parent if this overdraft has the turn and the excess still fits.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        final(self).consistent() == old(self).consistent(),
         out is Ok ==> stepped(*old(self), *final(self),
             has_beside(old(self).sheet(), level.depth as int, old(self).sheet().beside[level.depth as int] + bytes)),
         out is Err ==> unmoved(*old(self), *final(self)),
     ))]
-    fn hold(&mut self, level: &'a Level<C, T, E, L>, excess: &E, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>>;
+    fn hold<'a, C, T, E, L>(&mut self, level: &'a Level<C, T, E, L>, excess: &E, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>>
+    where B: CounterIo<'a, C, T, E, L> {
+        self.io.hold(level, excess, bytes)?;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = level.depth as int;
+            let held = self.sheet().beside[at] + bytes;
+            let next = has_beside(self.sheet(), at, held);
+            self.current = Ghost(next);
+            self.history = Ghost(self.seen().push(next));
+        }
+        Ok(())
+    }
 
-    /// Of `bytes` that go back, those that were held beyond the parent. The excess ends first.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out <= bytes, out <= old(self).sheet().beside[level.depth as int],
-        out < bytes ==> out == old(self).sheet().beside[level.depth as int],
+        final(self).consistent() == (old(self).consistent() && out <= bytes
+            && out <= old(self).sheet().beside[level.depth as int]
+            && (out == bytes || out == old(self).sheet().beside[level.depth as int])),
         stepped(*old(self), *final(self),
             has_beside(old(self).sheet(), level.depth as int, old(self).sheet().beside[level.depth as int] - out)),
     ))]
-    fn repay(&mut self, level: &Level<C, T, E, L>, excess: &E, bytes: usize) -> usize;
+    fn repay<'a, C, T, E, L>(&mut self, level: &Level<C, T, E, L>, excess: &E, bytes: usize) -> usize
+    where B: CounterIo<'a, C, T, E, L> {
+        let paid = self.io.repay(level, excess, bytes);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = level.depth as int;
+            let balance = self.sheet().beside[at];
+            self.agrees = Ghost(self.consistent() && paid <= bytes && paid <= balance && (paid == bytes || paid == balance));
+            let next = has_beside(self.sheet(), at, balance - paid);
+            self.current = Ghost(next);
+            self.history = Ghost(self.seen().push(next));
+        }
+        paid
+    }
 
-    /// Opens the lease of `level`, which nobody else moves until it is let go. With `settle`, settles it too.
-    /// Only a settled grant supplies the guard used to resize the lease.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        unmoved(*old(self), *final(self)), out.1 == old(self).sheet().beside[level.depth as int],
+        final(self).consistent() == (old(self).consistent() && out.1 == old(self).sheet().beside[level.depth as int]),
+        unmoved(*old(self), *final(self)),
     ))]
-    fn lease_of(&mut self, level: &Level<C, T, E, L>, lease: &'a L, settle: bool) -> (Opened<Self::Lease>, usize);
+    fn lease_of<'a, C, T, E, L>(&mut self, level: &Level<C, T, E, L>, lease: &'a L, settle: bool) -> (Opened<B::Lease>, usize)
+    where B: CounterIo<'a, C, T, E, L> {
+        let opened = self.io.lease_of(level, lease, settle);
+        #[cfg(verus_keep_ghost)]
+        proof! { self.agrees = Ghost(self.consistent() && opened.1 == self.sheet().beside[level.depth as int]); }
+        opened
+    }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).consistent() == old(self).consistent(),
         stepped(*old(self), *final(self), has_beside(old(self).sheet(), level.depth as int, bytes as int)),
     ))]
-    fn set_lease(&mut self, level: &Level<C, T, E, L>, lease: &mut Self::Lease, bytes: usize);
+    fn set_lease<'a, C, T, E, L>(&mut self, level: &Level<C, T, E, L>, lease: &mut B::Lease, bytes: usize)
+    where B: CounterIo<'a, C, T, E, L> {
+        self.io.set_lease(level, lease, bytes);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = has_beside(self.sheet(), level.depth as int, bytes as int);
+            self.current = Ghost(next);
+            self.history = Ghost(self.seen().push(next));
+        }
+    }
 }
 
 /// How many levels stand above a budget under `parent`, or nothing where its chain is full.
@@ -512,18 +632,20 @@ fn raise_target<C, T, E, L>(
 /// Counts `bytes` at `level` itself where its limit has room.
 /// The first observation can already be stale when the exchange starts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit
+    final(books).consistent() ==> old(books).consistent(),
+    final(books).consistent() && out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit
         && stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
     out is Err ==> unmoved(*old(books), *final(books)),
     out matches Err(why) ==> no_room(*level, bytes, why),
     observed + bytes > level.limit ==> out == Err(Denied::Full { level, bytes, shown: observed }),
 ))]
 #[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
-pub(super) fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, books: &mut B, observed: usize, bytes: usize,
+pub(super) fn count<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: &mut Journal<B>, observed: usize, bytes: usize,
 ) -> Result<(), Denied<'a, C, T, E, L>> {
     let mut current = observed;
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        books.consistent() == old(books).consistent(),
         unmoved(*old(books), *books),
         observed + bytes > level.limit ==> current == observed,
     ))]
@@ -541,27 +663,30 @@ pub(super) fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 
 /// Takes `bytes` for `level` from what stands above it, and leaves `level` itself to count them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires stands(*level, old(books).sheet()),
+    requires old(books).consistent() ==> stands(*level, old(books).sheet()),
     ensures
-        only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
-        final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int],
-        watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
-        out is Ok ==> ahead(*level, final(books).sheet(), bytes as int),
-        out is Err ==> stands(*level, final(books).sheet()),
-        above(*level) is None ==> out is Ok && unmoved(*old(books), *final(books)),
-        counters(*level) > 0 ==> match out {
-            Ok(()) => final(books).seen().len() == old(books).seen().len() + counters(*level) - 1,
-            Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
+        final(books).consistent() ==> old(books).consistent(),
+        final(books).consistent() ==> {
+            &&& only_above(level.depth as int, old(books).sheet(), final(books).sheet())
+            &&& final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int]
+            &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
+            &&& out is Ok ==> ahead(*level, final(books).sheet(), bytes as int)
+            &&& out is Err ==> stands(*level, final(books).sheet())
+            &&& above(*level) is None ==> out is Ok && unmoved(*old(books), *final(books))
+            &&& counters(*level) > 0 ==> match out {
+                Ok(()) => final(books).seen().len() == old(books).seen().len() + counters(*level) - 1,
+                Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
+            }
         },
     decreases level.depth, 1nat,
 ))]
-fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
+fn take_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize,
 ) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     #[cfg(verus_keep_ghost)]
-    proof! { at_rest_covers(*level, start); }
+    proof! { if books.consistent() { at_rest_covers(*level, start); } }
     match &level.up {
         Up::Root | Up::TooDeep => Ok(()),
         // Its lease was paid before, and `take_prepaid` moves it.
@@ -570,40 +695,46 @@ fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             let parent = &**parent;
             let out = take_at(parent, books, bytes);
             #[cfg(verus_keep_ghost)]
-            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }
+            proof! { if books.consistent() { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); } }
             out
         }
         Up::Shared(parent, share) => {
             let parent = &**parent;
             if !books.grant(level, share, bytes) {
-                let shown = books.shown(level);
+                let shown = books.io.shown(level);
                 return Err(Denied::Full { level, bytes, shown });
             }
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost granted = books.sheet(); let ghost second = books.seen(); }
             #[cfg(verus_keep_ghost)]
             proof! {
-                same_above(*parent, start, granted);
-                at_rest_covers(*parent, granted);
-                one_step(*level, start, granted, first, own);
+                if books.consistent() {
+                    same_above(*parent, start, granted);
+                    at_rest_covers(*parent, granted);
+                    one_step(*level, start, granted, first, own);
+                }
             }
             let out = take_at(parent, books, bytes);
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost asked = books.sheet(); let ghost third = books.seen(); }
             #[cfg(verus_keep_ghost)]
             proof! {
-                seen_from_below(*level, *parent, granted, second, third, granted.held[parent.depth as int]);
-                then_watched(*level, start, granted, first, second, third, own);
+                if books.consistent() {
+                    seen_from_below(*level, *parent, granted, second, third, granted.held[parent.depth as int]);
+                    then_watched(*level, start, granted, first, second, third, own);
+                }
             }
             if out.is_err() {
                 books.give_share(level, share, bytes);
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    let last = books.sheet();
-                    same_above(*parent, asked, last);
-                    at_rest_covers(*level, last);
-                    one_step(*level, asked, last, third, own);
-                    then_watched(*level, start, asked, first, third, books.seen(), own);
+                    if books.consistent() {
+                        let last = books.sheet();
+                        same_above(*parent, asked, last);
+                        at_rest_covers(*level, last);
+                        one_step(*level, asked, last, third, own);
+                        then_watched(*level, start, asked, first, third, books.seen(), own);
+                    }
                 }
             }
             out
@@ -614,16 +745,18 @@ fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost asked = books.sheet(); let ghost second = books.seen(); }
             #[cfg(verus_keep_ghost)]
-            proof! { seen_from_below(*level, *parent, start, first, second, start.held[parent.depth as int]); }
+            proof! { if books.consistent() { seen_from_below(*level, *parent, start, first, second, start.held[parent.depth as int]); } }
             if out.is_ok() { return Ok(()); }
             if let Err(denied) = books.hold(level, excess, bytes) { return Err(denied); }
             #[cfg(verus_keep_ghost)]
             proof! {
-                let last = books.sheet();
-                same_above(*parent, asked, last);
-                ahead_covers(*level, last, bytes as int);
-                one_step(*level, asked, last, second, own);
-                then_watched(*level, start, asked, first, second, books.seen(), own);
+                if books.consistent() {
+                    let last = books.sheet();
+                    same_above(*parent, asked, last);
+                    ahead_covers(*level, last, bytes as int);
+                    one_step(*level, asked, last, second, own);
+                    then_watched(*level, start, asked, first, second, books.seen(), own);
+                }
             }
             Ok(())
         }
@@ -632,17 +765,20 @@ fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 
 /// Gives back to what stands above `level` the `bytes` that `level` does not count.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires ahead(*level, old(books).sheet(), bytes as int), !(level.up is Prepaid),
+    requires old(books).consistent() ==> ahead(*level, old(books).sheet(), bytes as int), !(level.up is Prepaid),
     ensures
-        above(*level) is None ==> unmoved(*old(books), *final(books)),
-        counters(*level) > 0 ==> final(books).seen().len() == old(books).seen().len() + counters(*level) - 1,
-        only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
-        final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int],
-        watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
-        stands(*level, final(books).sheet()),
+        final(books).consistent() ==> old(books).consistent(),
+        final(books).consistent() ==> {
+            &&& above(*level) is None ==> unmoved(*old(books), *final(books))
+            &&& counters(*level) > 0 ==> final(books).seen().len() == old(books).seen().len() + counters(*level) - 1
+            &&& only_above(level.depth as int, old(books).sheet(), final(books).sheet())
+            &&& final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int]
+            &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
+            &&& stands(*level, final(books).sheet())
+        },
     decreases level.depth, 1nat,
 ))]
-fn give_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize) {
+fn give_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     match &level.up {
@@ -651,7 +787,7 @@ fn give_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E
             let parent = &**parent;
             give_at(parent, books, bytes);
             #[cfg(verus_keep_ghost)]
-            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }
+            proof! { if books.consistent() { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); } }
         }
         Up::Shared(parent, share) => {
             let parent = &**parent;
@@ -661,12 +797,14 @@ fn give_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E
             books.give_share(level, share, bytes);
             #[cfg(verus_keep_ghost)]
             proof! {
-                let last = books.sheet();
-                seen_from_below(*level, *parent, start, first, second, start.held[parent.depth as int] - bytes);
-                same_above(*parent, given, last);
-                at_rest_covers(*level, last);
-                one_step(*level, given, last, second, own);
-                then_watched(*level, start, given, first, second, books.seen(), own);
+                if books.consistent() {
+                    let last = books.sheet();
+                    seen_from_below(*level, *parent, start, first, second, start.held[parent.depth as int] - bytes);
+                    same_above(*parent, given, last);
+                    at_rest_covers(*level, last);
+                    one_step(*level, given, last, second, own);
+                    then_watched(*level, start, given, first, second, books.seen(), own);
+                }
             }
         }
         Up::Beyond(parent, excess) => {
@@ -676,15 +814,19 @@ fn give_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E
             proof_decl! { let ghost ended = books.sheet(); let ghost second = books.seen(); }
             #[cfg(verus_keep_ghost)]
             proof! {
-                same_above(*parent, start, ended);
-                ahead_covers(*level, ended, bytes - repaid);
-                one_step(*level, start, ended, first, own);
+                if books.consistent() {
+                    same_above(*parent, start, ended);
+                    ahead_covers(*level, ended, bytes - repaid);
+                    one_step(*level, start, ended, first, own);
+                }
             }
             give_at(parent, books, remaining(bytes, repaid));
             #[cfg(verus_keep_ghost)]
             proof! {
-                seen_from_below(*level, *parent, ended, second, books.seen(), ended.held[parent.depth as int] - (bytes - repaid));
-                then_watched(*level, start, ended, first, second, books.seen(), own);
+                if books.consistent() {
+                    seen_from_below(*level, *parent, ended, second, books.seen(), ended.held[parent.depth as int] - (bytes - repaid));
+                    then_watched(*level, start, ended, first, second, books.seen(), own);
+                }
             }
         }
     }
@@ -707,50 +849,58 @@ fn grow_lease<C, T, E, L>(
     }
 }
 
-/// A return splits the original balance exactly between the released and retained bytes.
+/// A valid return splits the original balance exactly.
+/// An inconsistent reading has no remainder and cannot wrap to a large charge.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires released <= balance,
-    ensures out + released == balance,
+    ensures
+        released <= balance ==> out + released == balance,
+        released > balance ==> out == 0,
 ))]
 fn remaining(balance: usize, released: usize) -> usize {
+    if released > balance { return 0; }
     balance - released
 }
 
 /// Takes `bytes` of a budget that was paid for before. A settled lease takes them from the payer first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires stands(*level, old(books).sheet()), level.up == Up::Prepaid(*payer, *lease),
+    requires old(books).consistent() ==> stands(*level, old(books).sheet()), level.up == Up::Prepaid(*payer, *lease),
     ensures
-        only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
-        final(books).sheet().held[level.depth as int]
-            == old(books).sheet().held[level.depth as int] + if out is Ok { bytes as int } else { 0 },
-        final(books).sheet().beside[level.depth as int] == old(books).sheet().beside[level.depth as int]
-            || out is Ok && final(books).sheet().beside[level.depth as int] == old(books).sheet().beside[level.depth as int] + bytes,
-        watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
-        stands(*level, final(books).sheet()),
+        final(books).consistent() ==> old(books).consistent(),
+        final(books).consistent() ==> {
+            &&& only_above(level.depth as int, old(books).sheet(), final(books).sheet())
+            &&& final(books).sheet().held[level.depth as int]
+                == old(books).sheet().held[level.depth as int] + if out is Ok { bytes as int } else { 0 }
+            &&& final(books).sheet().beside[level.depth as int] == old(books).sheet().beside[level.depth as int]
+                || out is Ok && final(books).sheet().beside[level.depth as int] == old(books).sheet().beside[level.depth as int] + bytes
+            &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
+            &&& stands(*level, final(books).sheet())
+        },
     decreases level.depth, 1nat,
 ))]
-fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, payer: &'a Arc<Level<C, T, E, L>>, lease: &'a L, books: &mut B, bytes: usize,
+fn take_prepaid<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, payer: &'a Arc<Level<C, T, E, L>>, lease: &'a L, books: &mut Journal<B>, bytes: usize,
 ) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     let payer = &**payer;
     let (opened, before) = books.lease_of(level, lease, false);
     let Opened::Settled(mut paid) = opened else {
-        let observed = books.shown(level);
+        let observed = books.io.shown(level);
         let out = count(level, books, observed, bytes);
         #[cfg(verus_keep_ghost)]
         proof! {
-            if out is Ok {
-                let last = books.sheet();
-                same_above(*payer, start, last);
-                at_rest_covers(*level, last);
-                one_step(*level, start, last, first, own);
+            if books.consistent() {
+                if out is Ok {
+                    let last = books.sheet();
+                    same_above(*payer, start, last);
+                    at_rest_covers(*level, last);
+                    one_step(*level, start, last, first, own);
+                }
             }
         }
         return out;
     };
-    let shown = books.shown(level);
+    let shown = books.io.shown(level);
     let after = match grow_lease(level, shown, before, bytes) {
         Ok(after) => after,
         Err(denied) => return Err(denied),
@@ -759,35 +909,39 @@ fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost asked = books.sheet(); let ghost second = books.seen(); }
     #[cfg(verus_keep_ghost)]
-    proof! { seen_from_below(*level, *payer, start, first, second, start.held[payer.depth as int]); }
+    proof! { if books.consistent() { seen_from_below(*level, *payer, start, first, second, start.held[payer.depth as int]); } }
     match above { Ok(()) => {} Err(refusal) => return Err(refusal) }
     books.set_lease(level, &mut paid, after);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost leased = books.sheet(); let ghost third = books.seen(); }
     #[cfg(verus_keep_ghost)]
     proof! {
-        same_above(*payer, asked, leased);
-        at_rest_covers(*level, leased);
-        one_step(*level, asked, leased, second, own);
-        then_watched(*level, start, asked, first, second, third, own);
+        if books.consistent() {
+            same_above(*payer, asked, leased);
+            at_rest_covers(*level, leased);
+            one_step(*level, asked, leased, second, own);
+            then_watched(*level, start, asked, first, second, third, own);
+        }
     }
-    let observed = books.shown(level);
+    let observed = books.io.shown(level);
     match count(level, books, observed, bytes) {
         Ok(()) => {
             #[cfg(verus_keep_ghost)]
             proof! {
-                let last = books.sheet();
-                same_above(*payer, leased, last);
-                at_rest_covers(*level, last);
-                one_step(*level, leased, last, third, own);
-                then_watched(*level, start, leased, first, third, books.seen(), own);
+                if books.consistent() {
+                    let last = books.sheet();
+                    same_above(*payer, leased, last);
+                    at_rest_covers(*level, last);
+                    one_step(*level, leased, last, third, own);
+                    then_watched(*level, start, leased, first, third, books.seen(), own);
+                }
             }
             Ok(())
         }
         Err(refusal) => {
             shrink(level, payer, books, &mut paid, after, before);
             #[cfg(verus_keep_ghost)]
-            proof! { then_watched(*level, start, leased, first, third, books.seen(), own); }
+            proof! { if books.consistent() { then_watched(*level, start, leased, first, third, books.seen(), own); } }
             Err(refusal)
         }
     }
@@ -796,18 +950,21 @@ fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 /// Lowers the lease of `level` to `bytes`, and then gives the rest back to the payer.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires
-        stands(*level, old(books).sheet()), level.up is Prepaid, above(*level) == Some(*payer),
-        paid_bytes == old(books).sheet().beside[level.depth as int], bytes <= paid_bytes,
+        old(books).consistent() ==> stands(*level, old(books).sheet()), level.up is Prepaid, above(*level) == Some(*payer),
+        old(books).consistent() ==> paid_bytes == old(books).sheet().beside[level.depth as int], bytes <= paid_bytes,
     ensures
-        only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
-        final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int],
-        final(books).sheet().beside[level.depth as int] == bytes,
-        watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
-        stands(*level, final(books).sheet()),
+        final(books).consistent() ==> old(books).consistent(),
+        final(books).consistent() ==> {
+            &&& only_above(level.depth as int, old(books).sheet(), final(books).sheet())
+            &&& final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int]
+            &&& final(books).sheet().beside[level.depth as int] == bytes
+            &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
+            &&& stands(*level, final(books).sheet())
+        },
     decreases level.depth, 0nat,
 ))]
-fn shrink<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, payer: &'a Level<C, T, E, L>, books: &mut B,
+fn shrink<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, payer: &'a Level<C, T, E, L>, books: &mut Journal<B>,
     paid: &mut B::Lease, paid_bytes: usize, bytes: usize,
 ) {
     #[cfg(verus_keep_ghost)]
@@ -818,44 +975,51 @@ fn shrink<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     proof_decl! { let ghost leased = books.sheet(); let ghost second = books.seen(); }
     #[cfg(verus_keep_ghost)]
     proof! {
-        same_above(*payer, start, leased);
-        at_rest_covers(*payer, leased);
-        one_step(*level, start, leased, first, own);
+        if books.consistent() {
+            same_above(*payer, start, leased);
+            at_rest_covers(*payer, leased);
+            one_step(*level, start, leased, first, own);
+        }
     }
     give_at(payer, books, rest);
     #[cfg(verus_keep_ghost)]
     proof! {
-        seen_from_below(*level, *payer, leased, second, books.seen(), leased.held[payer.depth as int] - rest);
-        then_watched(*level, start, leased, first, second, books.seen(), own);
+        if books.consistent() {
+            seen_from_below(*level, *payer, leased, second, books.seen(), leased.held[payer.depth as int] - rest);
+            then_watched(*level, start, leased, first, second, books.seen(), own);
+        }
     }
 }
 
 /// Takes `bytes` of `level` and of every budget above it, or of none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires stands(*level, old(books).sheet()),
+    requires old(books).consistent() ==> stands(*level, old(books).sheet()),
     ensures
-        above(*level) is None ==> match out {
-            Ok(()) => stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
-            Err(why) => unmoved(*old(books), *final(books)) && no_room(*level, bytes, why),
+        final(books).consistent() ==> old(books).consistent(),
+        final(books).consistent() ==> {
+            &&& above(*level) is None ==> match out {
+                Ok(()) => stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
+                Err(why) => unmoved(*old(books), *final(books)) && no_room(*level, bytes, why),
+            }
+            &&& counters(*level) > 0 ==> match out {
+                Ok(()) => final(books).seen().len() == old(books).seen().len() + counters(*level),
+                Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
+            }
+            &&& level.up is Prepaid ==> (
+                final(books).sheet().beside[level.depth as int] == old(books).sheet().beside[level.depth as int]
+                || out is Ok && final(books).sheet().beside[level.depth as int]
+                    == old(books).sheet().beside[level.depth as int] + bytes
+            )
+            &&& only_above(level.depth as int, old(books).sheet(), final(books).sheet())
+            &&& final(books).sheet().held[level.depth as int]
+                == old(books).sheet().held[level.depth as int] + if out is Ok { bytes as int } else { 0 }
+            &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
+            &&& stands(*level, final(books).sheet())
         },
-        counters(*level) > 0 ==> match out {
-            Ok(()) => final(books).seen().len() == old(books).seen().len() + counters(*level),
-            Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
-        },
-        level.up is Prepaid ==> (
-            final(books).sheet().beside[level.depth as int] == old(books).sheet().beside[level.depth as int]
-            || out is Ok && final(books).sheet().beside[level.depth as int]
-                == old(books).sheet().beside[level.depth as int] + bytes
-        ),
-        only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
-        final(books).sheet().held[level.depth as int]
-            == old(books).sheet().held[level.depth as int] + if out is Ok { bytes as int } else { 0 },
-        watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
-        stands(*level, final(books).sheet()),
     decreases level.depth, 2nat,
 ))]
-pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
+pub(super) fn take_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize,
 ) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
@@ -863,7 +1027,7 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         Up::Prepaid(payer, lease) => return take_prepaid(level, payer, lease, books, bytes),
         // Its own limit answers first, so that an erase that is too large never asks for the turn.
         Up::Beyond(_, _) => {
-            let shown = books.shown(level);
+            let shown = books.io.shown(level);
             if let Err(denied) = raise_target(level, shown, bytes) { return Err(denied); }
         }
         _ => {}
@@ -871,24 +1035,26 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     match take_above(level, books, bytes) { Ok(()) => {} Err(refusal) => return Err(refusal) }
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost given = books.sheet(); let ghost second = books.seen(); }
-    let observed = books.shown(level);
+    let observed = books.io.shown(level);
     match count(level, books, observed, bytes) {
         Ok(()) => {
             #[cfg(verus_keep_ghost)]
             proof! {
-                let last = books.sheet();
-                if let Some(parent) = above(*level) { same_above(parent, given, last); }
-                assert(stands(*level, last));
-                at_rest_covers(*level, last);
-                one_step(*level, given, last, second, own);
-                then_watched(*level, start, given, first, second, books.seen(), own);
+                if books.consistent() {
+                    let last = books.sheet();
+                    if let Some(parent) = above(*level) { same_above(parent, given, last); }
+                    assert(stands(*level, last));
+                    at_rest_covers(*level, last);
+                    one_step(*level, given, last, second, own);
+                    then_watched(*level, start, given, first, second, books.seen(), own);
+                }
             }
             Ok(())
         }
         Err(refusal) => {
             give_above(level, books, bytes);
             #[cfg(verus_keep_ghost)]
-            proof! { then_watched(*level, start, given, first, second, books.seen(), own); }
+            proof! { if books.consistent() { then_watched(*level, start, given, first, second, books.seen(), own); } }
             Err(refusal)
         }
     }
@@ -897,26 +1063,29 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
 /// Gives back `bytes` that the holder of `level` took, to `level` and to every budget above it.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires
-        stands(*level, old(books).sheet()),
-        bytes <= old(books).sheet().held[level.depth as int],
+        old(books).consistent() ==> stands(*level, old(books).sheet()),
+        old(books).consistent() ==> bytes <= old(books).sheet().held[level.depth as int],
     ensures
-        above(*level) is None ==> stepped(*old(books), *final(books),
-            holds_more(old(books).sheet(), level.depth as int, -(bytes as int))),
-        level.up is Prepaid ==> {
-            let paid = old(books).sheet().beside[level.depth as int];
-            let left = final(books).sheet().beside[level.depth as int];
-            left == paid || final(books).sheet().held[level.depth as int] <= left < paid
+        final(books).consistent() ==> old(books).consistent(),
+        final(books).consistent() ==> {
+            &&& above(*level) is None ==> stepped(*old(books), *final(books),
+                holds_more(old(books).sheet(), level.depth as int, -(bytes as int)))
+            &&& level.up is Prepaid ==> {
+                let paid = old(books).sheet().beside[level.depth as int];
+                let left = final(books).sheet().beside[level.depth as int];
+                left == paid || final(books).sheet().held[level.depth as int] <= left < paid
+            }
+            &&& counters(*level) > 0 ==> final(books).seen().len() == old(books).seen().len() + counters(*level)
+            &&& only_above(level.depth as int, old(books).sheet(), final(books).sheet())
+            &&& final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int] - bytes
+            &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(),
+                old(books).sheet().held[level.depth as int] - bytes)
+            &&& stands(*level, final(books).sheet())
         },
-        counters(*level) > 0 ==> final(books).seen().len() == old(books).seen().len() + counters(*level),
-        only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
-        final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int] - bytes,
-        watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(),
-            old(books).sheet().held[level.depth as int] - bytes),
-        stands(*level, final(books).sheet()),
     decreases level.depth, 2nat,
 ))]
-pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
+pub(super) fn give_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize,
 ) {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
@@ -928,16 +1097,18 @@ pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         proof_decl! { let ghost lowered = books.sheet(); let ghost second = books.seen(); }
         #[cfg(verus_keep_ghost)]
         proof! {
-            same_above(*payer, start, lowered);
-            at_rest_covers(*level, lowered);
-            one_step(*level, start, lowered, first, own - bytes);
+            if books.consistent() {
+                same_above(*payer, start, lowered);
+                at_rest_covers(*level, lowered);
+                one_step(*level, start, lowered, first, own - bytes);
+            }
         }
         let left = remaining(before, bytes);
         let Opened::Settled(mut paid) = opened else { return; };
         if left < paid_bytes {
             shrink(level, payer, books, &mut paid, paid_bytes, left);
             #[cfg(verus_keep_ghost)]
-            proof! { then_watched(*level, start, lowered, first, second, books.seen(), own - bytes); }
+            proof! { if books.consistent() { then_watched(*level, start, lowered, first, second, books.seen(), own - bytes); } }
         }
         return;
     }
@@ -946,30 +1117,35 @@ pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     proof_decl! { let ghost lowered = books.sheet(); let ghost second = books.seen(); }
     #[cfg(verus_keep_ghost)]
     proof! {
-        if let Some(parent) = above(*level) { same_above(parent, start, lowered); }
-        assert(ahead(*level, lowered, bytes as int));
-        ahead_covers(*level, lowered, bytes as int);
-        one_step(*level, start, lowered, first, own - bytes);
+        if books.consistent() {
+            if let Some(parent) = above(*level) { same_above(parent, start, lowered); }
+            assert(ahead(*level, lowered, bytes as int));
+            ahead_covers(*level, lowered, bytes as int);
+            one_step(*level, start, lowered, first, own - bytes);
+        }
     }
     give_above(level, books, bytes);
     #[cfg(verus_keep_ghost)]
-    proof! { then_watched(*level, start, lowered, first, second, books.seen(), own - bytes); }
+    proof! { if books.consistent() { then_watched(*level, start, lowered, first, second, books.seen(), own - bytes); } }
 }
 
 /// Settles the lease of `level`: what it paid for and `level` does not hold goes back to the payer.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires stands(*level, old(books).sheet()),
+    requires old(books).consistent() ==> stands(*level, old(books).sheet()),
     ensures
-        only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
-        final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int],
-        watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
-        stands(*level, final(books).sheet()),
+        final(books).consistent() ==> old(books).consistent(),
+        final(books).consistent() ==> {
+            &&& only_above(level.depth as int, old(books).sheet(), final(books).sheet())
+            &&& final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int]
+            &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
+            &&& stands(*level, final(books).sheet())
+        },
 ))]
-pub(super) fn settle_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut B) {
+pub(super) fn settle_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut Journal<B>) {
     if let Up::Prepaid(payer, lease) = &level.up {
         let (opened, paid_bytes) = books.lease_of(level, lease, true);
         let Opened::Settled(mut paid) = opened else { return; };
-        let shown = books.shown(level);
+        let shown = books.io.shown(level);
         if shown < paid_bytes { shrink(level, &**payer, books, &mut paid, paid_bytes, shown); }
     }
 }
@@ -977,7 +1153,7 @@ pub(super) fn settle_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Lev
 /// The account of one reservation: its budget, and every budget above it.
 pub struct Chain<'a, C, T, E, L, B> {
     pub level: &'a Level<C, T, E, L>,
-    pub books: B,
+    pub books: Journal<B>,
     #[cfg(verus_keep_ghost)]
     pub others: Ghost<int>,
 }
@@ -986,11 +1162,11 @@ pub struct Chain<'a, C, T, E, L, B> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires stands(*level, books.sheet()), bytes <= books.sheet().held[level.depth as int],
     ensures
-        out.stands(), out.taken() == bytes, *out.level == *level,
+        out.consistent() == books.consistent(), out.stands(), out.taken() == bytes, *out.level == *level,
         out.books.sheet().held == books.sheet().held,
 ))]
-pub(super) fn account<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, books: B, bytes: usize,
+pub(super) fn account<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: Journal<B>, bytes: usize,
 ) -> Chain<'a, C, T, E, L, B> {
     #[cfg(verus_keep_ghost)]
     let others: Ghost<int> = verus_exec_expr!(Ghost(books.sheet().held[level.depth as int] - bytes));
@@ -1020,7 +1196,7 @@ pub proof fn others_below_do_not_matter<C, T, E, L>(level: Level<C, T, E, L>, be
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<'a, C, T, E, L, B: Books<'a, C, T, E, L>> Account<Denied<'a, C, T, E, L>> for Chain<'a, C, T, E, L, B> {
+impl<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>> Account<Denied<'a, C, T, E, L>> for Chain<'a, C, T, E, L, B> {
     fn take(&mut self, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>> { take_at(self.level, &mut self.books, bytes) }
     fn give_back(&mut self, bytes: usize) { give_at::<C, T, E, L, B>(self.level, &mut self.books, bytes); }
     fn refuse(&mut self, bytes: usize) -> Denied<'a, C, T, E, L> { Denied::TooLarge { level: self.level, bytes } }
@@ -1029,7 +1205,7 @@ impl<'a, C, T, E, L, B: Books<'a, C, T, E, L>> Account<Denied<'a, C, T, E, L>> f
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent() {
-    use super::{Counters, MemoryBudget};
+    use super::{journal, MemoryBudget};
 
     let cases: &[(&[usize], &[usize], &[usize])] = &[
         (&[4], &[5], &[5]),
@@ -1042,9 +1218,9 @@ fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent
     for &(drops, claims, cancellations) in cases {
         let node = MemoryBudget::new(8);
         let child = node.overdraft_within(10, Default::default());
-        let mut books = Counters;
+        let mut books = journal();
         for &pending in claims {
-            assert!(admitted(books.shown(&child), pending, child.limit).is_some());
+            assert!(admitted(books.io.shown(&child), pending, child.limit).is_some());
         }
 
         let releasing: Vec<_> = drops.iter().map(|&bytes| child.reserve(bytes).unwrap()).collect();
@@ -1063,7 +1239,7 @@ fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent
         for &pending in cancellations {
             assert_eq!((node.used_bytes(), child.used_bytes()), (8, 6));
             assert!(node.overdraft().try_reserve(9).is_none());
-            let observed = books.shown(&child);
+            let observed = books.io.shown(&child);
             assert!(matches!(count(&child, &mut books, observed, pending),
                 Err(Denied::Full { shown: 6, bytes, .. }) if bytes == pending));
             give_above(&child, &mut books, pending);
@@ -1073,6 +1249,14 @@ fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent
         drop((second, third));
         assert_eq!((node.used_bytes(), child.used_bytes()), (0, 0));
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_release_cannot_wrap_an_inconsistent_reading() {
+    assert_eq!(remaining(0, usize::MAX), 0);
+    assert_eq!(remaining(usize::MAX, usize::MAX), 0);
+    assert_eq!(remaining(usize::MAX, 1), usize::MAX - 1);
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
