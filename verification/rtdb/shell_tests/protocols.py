@@ -2360,6 +2360,10 @@ class ProtocolsShellTests(ShellCase):
 
     def test_hosted_positioned_change_pages_stop_at_the_admitted_owner_frontier(self):
         for law, original, mutant in (
+            ("the positioned feed scans signed Home addresses from its inclusive receipt with bounded work",
+             "let examined = change_policy::scan_count(requested);", "let examined = usize::MAX;"),
+            ("the positioned feed scans signed Home addresses from its inclusive receipt with bounded work",
+             "commit.positioned_writer_rows_from(after).into_iter()", "commit.positioned_writer_rows_from(None).into_iter()"),
             ("an owner page that stops early bounds the positioned feed before image materialization",
              "let frontier = nomination.frontier.into_iter().chain(routed).min();", "let frontier = nomination.frontier;"),
             ("hosted redacted events keep the receipt of the writer event without reading its images",

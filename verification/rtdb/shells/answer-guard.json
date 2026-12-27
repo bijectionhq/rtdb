@@ -189,7 +189,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "hosted count redemption checks erasure before the shared scoped page": "let\\s+observation\\s+=\\s+tokens\\.open_count_answer\\(request,\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+head\\.fold\\(\\)\\.check_answer_erasure\\(observation\\.erasure\\(\\),\\s+observation\\.witness\\(\\)\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\?;\\s+Some\\(Redemption::admit\\(observation,\\s+query,\\s+request,\\s+cut\\.basis,\\s+current_incarnation,\\s+scope\\)\\?\\)[\\s\\S]*?HostedStorage::redeem\\(\\&mut\\s+source,\\s+\\&mut\\s+admission,\\s+\\&batch,\\s+redemption\\)\\.await\\?;"
+        "hosted count redemption checks erasure before the shared scoped page": "let\\s+observation\\s+=\\s+tokens\\.open_count_answer\\(request,\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+head\\.fold\\(\\)\\.check_answer_erasure\\(observation\\.erasure\\(\\),\\s+observation\\.witness\\(\\)\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\?;\\s+Some\\(Redemption::admit\\(observation,\\s+query,\\s+request,\\s+cut\\.basis,\\s+current_incarnation,\\s+scope\\)\\?\\)[\\s\\S]*?evaluate_batch\\(\\s*\\&mut source, \\&mut admission, \\&definitions, current_incarnation, work, options, queries, redemption\\.as_mut\\(\\),\\s*\\)\\.await\\?;[\\s\\S]*?async fn evaluate_batch\\([\\s\\S]*?HostedStorage::redeem\\(source, admission, \\&batch, redemption\\)\\.await\\?;"
       }
     },
     {
@@ -642,7 +642,7 @@
         "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)read::TypedPages::plan\\(queries\\)\\s*\\.with_max_page_bytes\\(max_page_bytes\\)\\s*\\.evaluate\\(\\s*&mut source, &mut admission, &definitions, cut, scope,.*?result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;"
+        "hosted answers gather erase dependencies while the answering cut and scope are held": "engine_read::TypedPages::plan\\(queries\\)\\.with_max_page_bytes\\(max_page_bytes\\)\\.check\\(\\)\\?;[\\s\\S]*?open_typed_sections\\(head, storage, scope, \\&names, \\&mut admission\\)\\.await\\?;[\\s\\S]*?let cut = source\\.cut;\\s*let incarnation = head\\.incarnation_at\\(cut\\.basis\\.position\\(\\)\\);\\s*let Evaluated \\{ mut result, columns: mut columnar_answers \\} = evaluate_batch\\(\\s*\\&mut source, \\&mut admission, \\&definitions, current_incarnation, work, options, queries, redemption\\.as_mut\\(\\),\\s*\\)\\.await\\?;\\s*let queries = read_policy::batch_queries\\(queries, redemption\\.as_ref\\(\\)\\.map\\(Redemption::queries\\)\\);\\s*let records = result\\.record_pages\\(\\s*\\&source, \\&mut admission, \\&definitions, cut, incarnation, scope, queries, read_policy::record_batch\\(record_answers, redemption\\.is_some\\(\\)\\), Ok,\\s*\\)\\.await\\?;[\\s\\S]*?async fn evaluate_batch\\([\\s\\S]*?let cut = source\\.cut;\\s*let scope = source\\.scope;[\\s\\S]*?let batch = TypedBatch \\{\\s*definitions, cut, scope, erasures, incarnation: current_incarnation, clock, report: work,[\\s\\S]*?None => HostedStorage::read\\(source, admission, \\&batch, queries\\)\\.await\\?,"
       }
     },
     {

@@ -265,14 +265,14 @@ class ReadShellTests(ShellCase):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
     def test_scoped_drops_and_masks_do_not_disclose_a_hidden_write(self):
-        mask = "a hidden change closes visible history without its payload or admission"
+        mask = "a hidden change closes visible history without its payload"
         earlier = "the empty follower searches earlier visible writes of the dropped table at their own cuts"
         named = "only a batch named in the current scope can supply a projected drop"
         direction = "only ascending pages consult drops through their projected upper bound"
         for law, original, mutant in (
             (mask, "visible(&written), has_readable_predecessor", "true, has_readable_predecessor"),
             (mask, "written.operation = StoredOperation::DELETE;", ""),
-            (mask, "written.admission = None;", ""),
+            (mask, "Image::Omit => continue,", "Image::Omit => {}"),
             (earlier, "image_step::drop_query(labelled, starts_empty)", "image_step::drop_query(labelled, false)"),
             (earlier, "batch.cut.basis.position() < at", "batch.cut.basis.position() <= at"),
             (earlier, "write.table == *table && event_visible", "event_visible"),
@@ -1517,7 +1517,7 @@ class ReadShellTests(ShellCase):
             ("each page of a feed reads the erased rows that its masks left in the ledger before it opens its window",
              "head.telling(storage, |_| true, start.first()).await?;", "head.telling(storage, |_| true, u64::MAX).await?;"),
             ("a cursor before a retired erase expires",
-             "floor: min_floor, named, shown", "floor: min_floor, named: None, shown"),
+             "floor: min_floor, named,", "floor: min_floor, named: None,"),
             ("erased puts and deletes are masked before projection and paging",
              "Told::ErasedRemoval => AdapterChange::ErasedRemoval,", "Told::ErasedRemoval => AdapterChange::Delete,"),
             ("erased puts and deletes are masked before projection and paging",
@@ -1629,9 +1629,9 @@ class ReadShellTests(ShellCase):
     def test_a_series_feed_does_not_pass_an_erased_sample(self):
         self.check_rejected_replacements(
             "sealed-changes", "the feed of an instant series ends at an erase of a sample the reader may hold",
-            "marks.newest_within(after, request.after_event.is_some(), through)",
-            ("marks.newest_within(after, false, through)",
-             "Some(marks.newest()).filter(|at| (after + 1..=through).contains(at))"),
+            "marks.newest_within(self.after, self.request.after_event.is_some(), self.through)",
+            ("marks.newest_within(self.after, false, self.through)",
+             "Some(marks.newest()).filter(|at| (self.after + 1..=self.through).contains(at))"),
         )
 
     def test_a_reader_of_labels_is_not_told_why_its_feed_ended(self):

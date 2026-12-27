@@ -297,7 +297,7 @@
         "rust/crates/adapter-feeds/src/scope_filter.rs"
       ],
       "require": {
-        "scoped SQL feeds project the written image and keep denied predecessor coverage": "for event in &mut visible_before \\{\\s*has_readable_predecessor = image_step::project_predecessor\\(\\s*has_readable_predecessor, visible\\(event\\), &mut event\\.operation, &mut event\\.admission, StoredOperation::DELETE,\\s*\\);\\s*\\}[\\s\\S]*?project_event_at_cut\\(head, &write\\.table, batch\\.cut\\.basis, &mut written, &scope\\);"
+        "scoped SQL feeds project the written image and keep denied predecessor coverage": "for event in &mut visible_before \\{\\s*has_readable_predecessor = image_step::project_predecessor\\(\\s*has_readable_predecessor, visible\\(event\\), &mut event\\.operation, StoredOperation::DELETE,\\s*\\);\\s*\\}[\\s\\S]*?project_event_at_cut\\(head, &write\\.table, batch\\.cut\\.basis, &mut written, &scope\\);"
       }
     },
     {

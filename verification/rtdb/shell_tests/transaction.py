@@ -3558,7 +3558,7 @@ class TransactionShellTests(ShellCase):
             ("a put that leaves a selection ends a selected image that expired unswept",
              "let ended = !self.before.is_empty();", "let ended = false;"),
             ("a typed read answers only rows live at its evaluation time",
-             "let put = put.filter(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)));\n", ""),
+             "let put = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0)));\n", ""),
             ("a typed read answers only rows live at its evaluation time",
              "timeline.take(timeline_edit(header, put.is_some())).into_iter().peekable()", "timeline.take(timeline_edit(header, true)).into_iter().peekable()"),
         ):
@@ -4712,7 +4712,7 @@ class TransactionShellTests(ShellCase):
     def test_held_answer_erase_premise_uses_admitted_dependencies(self):
         for law, original, replacement in (
             ("hosted answers gather erase dependencies while the answering cut and scope are held",
-             "&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption.is_none(), Ok,", "None;"),
+             "&source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,", "None;"),
             ("the same held erasure premise applies to staged-free recipe registration",
              "check_erasure(&self.erasure, self.witness.cut().basis.version())?;", ""),
             ("the family purge retires held ranges before recording settlement",
@@ -6065,8 +6065,10 @@ class TransactionShellTests(ShellCase):
             ("a write of an arm leaves the parts of each slice that it does not cover, and then its own row",
              "Row { valid, ..slices[slice].clone() }",
              ("slices[slice].clone()",)),
+            ("the typed row seek defaults to the cut's time",
+             "time.live_at(self.cut.system_time), Holds::Rows", ("None, Holds::Rows",)),
             ("a typed read answers only rows live at its evaluation time",
-             "let put = put.filter(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)));",
+             "let put = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0)));",
              ("let put = put.filter(|_| true);",)),
         ):
             self.check_rejected_replacements("row-expiry", law, original, mutants)

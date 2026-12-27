@@ -2153,9 +2153,9 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an expired feed reports the first version at its time floor or the raised version",
-            "storage.first_surviving_version_at_or_after(home, floor_time).await?\n                .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor)",
-            ("Some(storage.batch_written_at(home, floor_time).await?).unwrap_or(min_floor)",
-             "storage.first_surviving_version_at_or_after(home, floor_time).await?.unwrap_or(home.cut().basis.position()).min(seen)"),
+            "let survivor = storage.first_surviving_version_at_or_after(home, floor_time).await?;\n        erase_step::surviving_floor(survivor, home.cut().basis.position(), seen, min_floor)",
+            ("storage.batch_written_at(home, floor_time).await?",
+             "let survivor = storage.first_surviving_version_at_or_after(home, floor_time).await?;\n        erase_step::surviving_floor(survivor, home.cut().basis.position(), seen, 0)"),
         )
         self.check_rejected_replacements(
             shell, "restore time resolves later versions before falling back to an inherited cut",
@@ -2312,13 +2312,13 @@ class HistoryShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("a range repair uses the positioned erase boundary for row and declaration reads",
-             "let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;\n            let position = Some(at);",
-             "let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;\n            let position = None;"),
+             "visible: readable_at(self.head, table, event, end.time, Some(end.at), scope),",
+             "visible: readable_at(self.head, table, event, end.time, None, scope),"),
             ("a range repair uses the positioned erase boundary for row and declaration reads",
-             "erasures.surviving(events, |event| event_at_or_before(event, t_e, position) && of_generation(event, generation))",
-             "erasures.surviving(events, |event| event.system_from <= t_e && of_generation(event, generation))"),
+             "event_at_or_before(event, end.time, Some(end.at)) && of_generation(event, generation)",
+             "event.system_from <= end.time && of_generation(event, generation)"),
             ("a range repair uses the positioned erase boundary for row and declaration reads",
-             "lo, within_one_place, t_e, position)", "lo, within_one_place, t_e, None)"),
+             "lo, one_place, end.time, Some(end.at))", "lo, one_place, end.time, None)"),
             ("both named and unnamed ledger boundaries project the issuer's version onto the receiving history",
              "let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;", "let at = boundary.version;"),
             ("a row erase covers versions by full event precedence",
@@ -2364,15 +2364,15 @@ class HistoryShellTests(ShellCase):
             ("event_visible(head, &write.table, head.cut().basis, event, labels)",),
         )
         law = "a feed window over a version that records its position is a window over positions"
-        window = "rtdb_typed_model::changes::within(position, after, through, request.after_event.is_some());"
+        window = "rtdb_typed_model::changes::within(position, self.after, self.through, self.request.after_event.is_some())"
         self.check_rejected_replacements(shell, law, window, (
-            window.replace("position, after, through", "position, 0, through"),
-            window.replace("position, after, through", "position, after, u64::MAX"),
-            window.replace("request.after_event.is_some()", "false"),
+            window.replace("self.after,", "0,"),
+            window.replace("self.through,", "u64::MAX,"),
+            window.replace("self.request.after_event.is_some()", "false"),
         ))
         self.check_rejected_replacements(
-            shell, law, "Some(position) => includes(position),",
-            ("Some(_) => includes_time(event.system_from),",),
+            shell, law, "recorded.map_or_else(|| includes_time(event.system_from), includes)",
+            ("includes_time(event.system_from)",),
         )
         self.check_rejected_replacements(
             shell, "a scoped feed finds earlier positioned puts by version",
@@ -2382,8 +2382,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a positioned row change selects its visibility declaration by version",
-            "Some(position) => crate::visibility::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position))",
-            ("Some(_) => crate::visibility::scope_column_at(head, table, time)",),
+            "Some(position) => crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position))",
+            ("Some(_) => crate::scope_filter::scope_column_at(head, table, time)",),
         )
         self.check_rejected_replacements(
             shell, "typed exact visibility selects the declaration by version",
