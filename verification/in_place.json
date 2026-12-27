@@ -19,7 +19,7 @@
         "rtdb_adapter_api::evidence::audit::audit_step::stated_time": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::wire_number": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
         "rtdb_adapter_api::evidence::audit::audit_step::written_scale": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
-        "rtdb_adapter_api::evidence::audit::value_step::project": "rust/crates/adapter-api/src/evidence/audit.rs",
+        "rtdb_adapter_api::evidence::audit::value_step::project": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::anchor_matches": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::birth_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::birth_inputs": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
@@ -459,7 +459,7 @@
       "controls": {
         "a_canonical_point_reverses_its_coordinates": {
           "function": "rtdb_adapter_api::evidence::audit::value_step::project",
-          "file": "rust/crates/adapter-api/src/evidence/audit.rs",
+          "file": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
           "find": "Value::Point { lon, lat } => Fixed::Point(lon, lat),",
           "replace": "Value::Point { lon, lat } => Fixed::Point(lat, lon),"
         },

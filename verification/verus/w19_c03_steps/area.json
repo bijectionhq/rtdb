@@ -20,6 +20,7 @@
     "proof::keyed_step::leaves_room": "rust/crates/value/src/keyed_step.rs",
     "proof::keyed_step::lower_edge": "rust/crates/value/src/keyed_step.rs",
     "proof::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
+    "proof::value_step::project": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
     "proof::audit_step::is_tree": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::is_reserved": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::is_written": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
@@ -73,6 +74,23 @@
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
   },
   "controls": {
+    "audit_timestamp_loses_its_tag": {
+      "defect": "The canonical audit writer encodes a timestamp as an integer, losing its type tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
+          "find": "Value::Timestamp(v) => Fixed::Time(*v),",
+          "replace": "Value::Timestamp(v) => Fixed::Int(*v),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "scan_binds_replaced_table": {
       "defect": "A table that changed since the selected cut lends its current identifier to the old scan.",
       "mutate": [
