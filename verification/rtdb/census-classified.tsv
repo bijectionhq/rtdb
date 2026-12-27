@@ -9930,6 +9930,13 @@ rust/crates/columnar/src/values_funded.rs	require_uris	shell	parses each URI wit
 rust/crates/columnar/src/values_funded.rs	take	shell	reads the packed array of a list and checks its decimals
 rust/crates/columnar/src/values_funded.rs	time_overflow	shell	names the overflow error
 rust/crates/columnar/src/values_funded.rs	viewed	shell	maps each list view to its tag for values_funded_w29_step
+rust/crates/conformance/src/adapter/submit.rs	applied_receipt	shell	Uses receipt for publication agreement, saves the original seal prefix and projects the add results.
+rust/crates/conformance/src/adapter/submit.rs	capacity	shell	Checks capacity_payload and reconstructs the table, scope, contributors and crossing from the disclosure.
+rust/crates/conformance/src/adapter/submit.rs	cause	shell	Uses the typed submission decoder with the fixture-specific regression head, capacity and unsupported cases.
+rust/crates/conformance/src/adapter/submit.rs	record_definitions	shell	Applies the definition and drop operations of an accepted batch to the decoding catalogue.
+rust/crates/conformance/src/adapter/submit.rs	refused	shell	Wraps the decoded cause as a refused decision.
+rust/crates/conformance/src/adapter/submit.rs	submit_batch	shell	Encodes the batch with its lineage and retry identity and dispatches the terminal outcome.
+rust/crates/conformance/src/adapter/submit.rs	submit_terminal	shell	Sends Transact, decodes publication metadata and checks the reply database against the fixture.
 rust/crates/conformance/src/lib.rs	admitted	shell	Uses Selection admission and matching for each observed address and image.
 rust/crates/conformance/src/lib.rs	answer	shell	Dispatches the expected answer and compares literal samples or whole typed answers.
 rust/crates/conformance/src/lib.rs	answer_guard	shell	Reads and attaches the held guard after submitting the intervening batch.
@@ -9953,6 +9960,7 @@ rust/crates/conformance/src/lib.rs	run	shell	Submits setup batches and executes 
 rust/crates/conformance/src/lib.rs	seal	shell	Requires the Done expectation and forwards the terminal seal.
 rust/crates/conformance/src/lib.rs	sealed	shell	Compares the sealed page keys and the registry pin resolved from its mark.
 rust/crates/conformance/src/lib.rs	timeline	shell	Dispatches the requested changes, live interest, wait or floor raise.
+rust/crates/conformance/src/refusal.rs	refusal_catalogue	shell	Lists fixed clock, guard, mutation, history and fence samples with independent expected catalogue tags.
 rust/crates/conformance/src/vectors.rs	activation	shell	Supplies a staged text index, its read checks and the coverage wait.
 rust/crates/conformance/src/vectors.rs	add	shell	Copies the requested counter update into the fixed id and bounds fixture.
 rust/crates/conformance/src/vectors.rs	answer_guard	shell	Wires the recorded count, intervening batch and guarded write.

@@ -1,7 +1,7 @@
 use rtdb_adapter_api::{v1::tables as wire, typed};
 use rtdb_typed_model::{
     model::Defined,
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal, Submit, WindowSide},
+    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal, Submit},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -9,7 +9,7 @@ use rtdb_value::{
 };
 use tonic::Status;
 
-use super::{Adapter, Reason, status_reason};
+use super::{Adapter, Reason, rules, status_reason};
 use crate::{Batch, Decision, Receipt, Result};
 
 /// The part of an encoded batch seal that signing it again keeps: everything before its commit and signature.
@@ -63,67 +63,57 @@ impl Adapter {
                 return refused(status_reason(&status)?);
             }
         };
-        Ok(
-            match reply.outcome.ok_or("missing adapter submit outcome")? {
-                Outcome::Applied(applied) => {
-                    let cut = applied.cut.ok_or("applied receipt lacks its cut")?;
-                    let seal = applied
-                        .sealed
-                        .ok_or("applied receipt lacks its exact seal")?;
-                    if applied.frame.is_none()
-                        || decided.is_some_and(|position| Some(position) != cut.position)
-                        || cut.database_id.as_ref() != self.target.id
-                    {
-                        return Err("invalid applied receipt".into());
-                    }
-                    let position = cut.told().map_err(|refused| refused.to_string())?.position;
-                    let time = cut.time_micros.map(Timestamp);
-                    // The writer signs one batch again as its commit advances. The span, chain and root never change.
-                    let [id, genesis, seal_bytes] = seal.batch_fields().ok_or("malformed commit proof")?;
-                    let sealed_batch = seal_bytes.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
-                    let original = wire::SealEvidence {
-                        proof: Some(wire::CommitProof::batch(id, genesis, sealed_batch)), kind: seal.kind,
-                    };
-                    if let Some(previous) =
-                        self.receipts.insert(position, (cut.clone(), original.clone()))
-                    {
-                        assert_eq!(previous, (cut, original), "an exact receipt changed on replay");
-                    }
-                    let ops = &batch.ops;
-                    for op in ops {
-                        match op {
-                            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
-                                self.definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
-                            }
-                            Mutation::DropTable { table, .. } => {
-                                self.definitions.remove(table);
-                            }
-                            _ => {}
-                        }
-                    }
-                    Decision::Applied(Receipt {
-                        position,
-                        digest: applied.batch_digest.as_ref().try_into()?,
-                        time,
-                        adds: applied
-                            .adds
-                            .into_iter()
-                            .map(|add| add.effective_delta)
-                            .collect(),
-                    })
+        match reply.outcome.ok_or("missing adapter submit outcome")? {
+            Outcome::Applied(applied) => self.applied_receipt(applied, decided, batch),
+            Outcome::AnswerErased(answer) => Ok(Decision::Refused(Refusal::RetryUnverifiable {
+                position: Version(answer.cut.and_then(|cut| cut.position).ok_or("an erased answer lacks its position")?),
+            })),
+            Outcome::ErasedLate(_) => Err("the erase was not acknowledged by its in-flight deadline".into()),
+            Outcome::Validated(_) => Ok(Decision::Validated),
+            Outcome::Refusal(refusal) => refused(refusal.reason().ok_or("submit refusal lacks its reason")?),
+        }
+    }
+
+    fn applied_receipt(&mut self, applied: wire::Applied, decided: Option<u64>, batch: &Batch) -> Result<Decision> {
+        let cut = applied.cut.ok_or("applied receipt lacks its cut")?;
+        let seal = applied.sealed.ok_or("applied receipt lacks its exact seal")?;
+        if !rules::receipt(applied.frame.is_some(), cut.database_id.as_ref() == self.target.id, decided, cut.position) {
+            return Err("invalid applied receipt".into());
+        }
+        let position = cut.told().map_err(|refused| refused.to_string())?.position;
+        let time = cut.time_micros.map(Timestamp);
+        // The writer signs one batch again as its commit advances. The span, chain and root never change.
+        let [id, genesis, seal_bytes] = seal.batch_fields().ok_or("malformed commit proof")?;
+        let sealed_batch = seal_bytes.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
+        let original = wire::SealEvidence {
+            proof: Some(wire::CommitProof::batch(id, genesis, sealed_batch)), kind: seal.kind,
+        };
+        if let Some(previous) =
+            self.receipts.insert(position, (cut.clone(), original.clone()))
+        {
+            assert_eq!(previous, (cut, original), "an exact receipt changed on replay");
+        }
+        self.record_definitions(&batch.ops);
+        Ok(Decision::Applied(Receipt {
+            position,
+            digest: applied.batch_digest.as_ref().try_into()?,
+            time,
+            adds: applied.adds.into_iter().map(|add| add.effective_delta).collect(),
+        }))
+    }
+
+    fn record_definitions(&mut self, ops: &[Mutation]) {
+        for op in ops {
+            match op {
+                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
+                    self.definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
                 }
-                // The reference model names this answer by its cause: the key is decided there and its answer is gone.
-                Outcome::AnswerErased(answer) => Decision::Refused(Refusal::RetryUnverifiable {
-                    position: Version(answer.cut.and_then(|cut| cut.position).ok_or("an erased answer lacks its position")?),
-                }),
-                Outcome::ErasedLate(_) => return Err("the erase was not acknowledged by its in-flight deadline".into()),
-                Outcome::Validated(_) => Decision::Validated,
-                Outcome::Refusal(refusal) => {
-                    let reason = refusal.reason().ok_or("submit refusal lacks its reason")?;
-                    refused(reason)?
+                Mutation::DropTable { table, .. } => {
+                    self.definitions.remove(table);
                 }
-            },
-        )
+                _ => {}
+            }
+        }
     }
 }
 
@@ -133,84 +123,12 @@ fn refused(reason: Reason) -> Result<Decision> {
 }
 
 fn cause(reason: Reason) -> Result<Refusal> {
-    let ordinal = |value: Option<u32>| -> Result<usize> {
-        Ok(value.ok_or("missing refusal ordinal")? as usize)
-    };
-    Ok(match reason {
-        Reason::OutsideWindow(window) => Refusal::OutsideWindow(
-            match wire::refusal::outside_window::Side::try_from(window.side)? {
-                wire::refusal::outside_window::Side::Early => WindowSide::Early,
-                wire::refusal::outside_window::Side::Late => WindowSide::Late,
-                wire::refusal::outside_window::Side::Unspecified => {
-                    return Err("missing history window side".into());
-                }
-            },
-        ),
-        Reason::NotAfterPredecessor(reason) => Refusal::NotAfterPredecessor {
-            predecessor: Timestamp(
-                reason
-                    .predecessor_micros
-                    .ok_or("missing predecessor time")?,
-            ),
-        },
-        Reason::LeadsTooFar(_) => Refusal::LeadsTooFar,
-        Reason::ClockExhausted(_) => Refusal::ClockExhausted,
-        Reason::BasisRetired(reason) => Refusal::BasisRetired {
-            guard: ordinal(reason.guard_index)?,
-            floor: Version(reason.floor.ok_or("missing retired floor")?),
-        },
-        Reason::BasisAfterPredecessor(reason) => Refusal::BasisAfterPredecessor {
-            guard: ordinal(reason.guard_index)?,
-            predecessor: Version(reason.predecessor),
-        },
-        Reason::AssertFailed(reason) => Refusal::AssertFailed {
-            guard: ordinal(reason.guard_index)?,
-            competitor: reason.competitor_version,
-        },
-        Reason::CounterBound(reason) => Refusal::CounterBound {
-            mutation: reason.mutation_index as usize,
-        },
-        Reason::CounterType(reason) => Refusal::CounterType {
-            mutation: reason.mutation_index as usize,
-        },
-        Reason::ZeroVector(reason) => Refusal::ZeroVector {
-            mutation: reason.mutation_index as usize,
-        },
-        Reason::Expired(reason) => Refusal::Expired {
-            mutation: ordinal(reason.mutation_index)?,
-        },
-        Reason::UnknownTable(reason) => Refusal::UnknownTable {
-            table: typed::table(reason.table.as_ref())?,
-        },
-        Reason::IndexBuilding(reason) => Refusal::IndexBuilding {
-            mutation: reason.mutation_index as usize,
-            coverage: typed::coverage(
-                reason
-                    .coverage
-                    .as_ref()
-                    .ok_or("index building lacks coverage")?,
-            )?,
-        },
-        Reason::InvalidMutation(reason) => Refusal::InvalidMutation {
-            mutation: reason.mutation_index as usize,
-        },
-        Reason::IncompatibleDefinition(reason) => Refusal::IncompatibleDefinition {
-            mutation: reason.mutation_index as usize,
-            table: typed::table(reason.table.as_ref())?,
-        },
-        Reason::RetryUnverifiable(reason) => Refusal::RetryUnverifiable {
-            position: Version(reason.position),
-        },
-        Reason::KeyConflict(_) => Refusal::KeyConflict,
-        Reason::KeyExpired(_) => Refusal::KeyExpired,
-        Reason::IncarnationChanged(_) => Refusal::IncarnationChanged,
-        Reason::Erased(reason) => Refusal::Erased {
-            mutation: ordinal(reason.mutation_index)?,
-            unit: reason.unit.to_vec(),
-        },
+    match reason {
+        Reason::CapacityExceeded(payload) => capacity(payload),
+        Reason::Unsupported(other) => Err(format!("unexpected submit refusal {other:?}").into()),
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
-            Refusal::HistoryRegressed {
+            Ok(Refusal::HistoryRegressed {
                 head: rtdb_typed_model::submit::Head {
                     cut: LogCut {
                         log: LogId::of(
@@ -221,46 +139,37 @@ fn cause(reason: Reason) -> Result<Refusal> {
                     },
                     time: head.time_micros.map(Timestamp),
                 },
-            }
+            })
         }
-        Reason::ProtectedRowUnreadable(_) => Refusal::ProtectedRowUnreadable,
-        Reason::InvalidReadWitness(reason) => Refusal::InvalidReadWitness {
-            guard: ordinal(reason.guard_index)?, answer_floor: reason.answer_floor.map(Version),
-        },
-        Reason::ErasedAggregateField(_) => Refusal::ErasedAggregateField,
-        Reason::InvalidPredicate(reason) => Refusal::InvalidPredicate { detail: reason.detail },
-        Reason::Duplicate(reason) => Refusal::Duplicate {
+        other => typed::submit_refusal_from_wire(&other)?
+            .ok_or_else(|| format!("unexpected submit refusal {other:?}").into()),
+    }
+}
+
+fn capacity(reason: wire::refusal::CapacityExceeded) -> Result<Refusal> {
+    if !rules::capacity_payload(reason.full.is_some(), reason == wire::refusal::CapacityExceeded::default()) {
+        return Err("invalid capacity disclosure".into());
+    }
+    let disclosure = match reason.full {
+        Some(full) => Some(CapacityDisclosure {
             table: typed::table(reason.table.as_ref())?,
             index: reason.index,
-            mutation: reason.mutation_index.map(|ordinal| ordinal as usize),
-        },
-        Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
-        Reason::Forbidden(_) => Refusal::Unauthorized,
-        Reason::CapacityExceeded(reason) => {
-            let disclosure = match reason.full {
-                Some(full) => Some(CapacityDisclosure {
-                    table: typed::table(reason.table.as_ref())?,
-                    index: reason.index,
-                    scope: reason.scope.iter().map(|value| typed::value(Some(value))).collect::<std::result::Result<_, _>>()?,
-                    full,
-                    exact_bound: reason.exact_bound.ok_or("a disclosure does not say whether its bound is exact")?,
-                    contributors: BoundContributors {
-                        mutations: reason.contributing_mutation_indices.into_iter().collect(),
-                    },
-                    first_crossing: reason.first_crossing.map(|crossing| {
-                        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(BoundCrossing {
-                            mutation_index: crossing.mutation_index.ok_or("a crossing lacks its mutation")?,
-                            headroom: crossing.headroom.ok_or("a crossing lacks its headroom")?,
-                        })
-                    }).transpose()?,
-                }),
-                None if reason == wire::refusal::CapacityExceeded::default() => None,
-                None => return Err("invalid capacity disclosure".into()),
-            };
-            Refusal::CapacityExceeded(Box::new(Capacity { disclosure }))
-        }
-        other => return Err(format!("unexpected submit refusal {other:?}").into()),
-    })
+            scope: reason.scope.iter().map(|value| typed::value(Some(value))).collect::<std::result::Result<_, _>>()?,
+            full,
+            exact_bound: reason.exact_bound.ok_or("a disclosure does not say whether its bound is exact")?,
+            contributors: BoundContributors {
+                mutations: reason.contributing_mutation_indices.into_iter().collect(),
+            },
+            first_crossing: reason.first_crossing.map(|crossing| {
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(BoundCrossing {
+                    mutation_index: crossing.mutation_index.ok_or("a crossing lacks its mutation")?,
+                    headroom: crossing.headroom.ok_or("a crossing lacks its headroom")?,
+                })
+            }).transpose()?,
+        }),
+        None => None,
+    };
+    Ok(Refusal::CapacityExceeded(Box::new(Capacity { disclosure })))
 }
 
 #[cfg(test)]
@@ -270,13 +179,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn missing_full_bit_cannot_hide_a_partial_disclosure() {
+        let partial = wire::refusal::CapacityExceeded { exact_bound: Some(false), ..Default::default() };
+        assert!(cause(Reason::CapacityExceeded(partial)).is_err());
+        assert_eq!(capacity(Default::default()).unwrap(),
+            Refusal::CapacityExceeded(Box::new(Capacity { disclosure: None })));
+    }
+
+    #[test]
     fn server_carries_the_refusal_catalogue_and_its_structured_payloads() {
         let database = DatabaseId([1; 16]);
         for (kind, refusal) in refusal_catalogue() {
             let reason = typed::submit_refusal_to_wire(database, &refusal);
             match kind {
                 RefusalKind::StoredContradiction => assert!(matches!(reason, Reason::UnrecordableDecision(_))),
-                RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable => {
+                RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable
+                | RefusalKind::FenceFenced | RefusalKind::FencesUnconfirmed | RefusalKind::FencesUnenrolled => {
                     assert!(matches!(reason, Reason::IncompleteHistory(_)))
                 }
                 _ => {

@@ -4,7 +4,55 @@
 extern crate self as rtdb_typed_model;
 
 // Only the variant is observed. Uninspected payloads and unrecognised shapes are opaque.
+pub mod fence {
+    pub enum FenceRefusal {
+        Fenced { payload: u64 },
+        FencesUnconfirmed { payload: u64 },
+        FencesUnenrolled { payload: u64 },
+    }
+}
 pub mod submit {
+    pub enum Refusal {
+        OutsideWindow(u64),
+        NotAfterPredecessor { payload: u64 },
+        LeadsTooFar,
+        ClockExhausted,
+        BasisRetired { payload: u64 },
+        BasisAfterPredecessor { payload: u64 },
+        AssertFailed { payload: u64 },
+        CounterBound { payload: u64 },
+        CounterType { payload: u64 },
+        ZeroVector { payload: u64 },
+        Expired { payload: u64 },
+        UnknownTable { payload: u64 },
+        IndexBuilding { payload: u64 },
+        InvalidMutation { payload: u64 },
+        IncompatibleDefinition { payload: u64 },
+        RetryUnverifiable { payload: u64 },
+        KeyConflict,
+        KeyExpired,
+        InvalidKey,
+        Erased { payload: u64 },
+        HistoryRegressed { payload: u64 },
+        EvidenceUnavailable,
+        BoundUnread { payload: u64 },
+        UniqueUnread(u64),
+        StoredContradiction { payload: u64 },
+        ReservationDeferred { payload: u64 },
+        CapacityExceeded(u64),
+        Unauthorized,
+        Unsupported { payload: u64 },
+        Duplicate { payload: u64 },
+        ConstraintAboveWriter,
+        ProtectedRowUnreadable,
+        InvalidReadWitness { payload: u64 },
+        ErasedAggregateField,
+        InvalidPredicate { payload: u64 },
+        Fence(super::fence::FenceRefusal),
+        GlobalChanged,
+        GlobalChangedAt { payload: u64 },
+        IncarnationChanged,
+    }
     pub enum Mutation { Fence(u64), Other(u64) }
 }
 pub mod changes {
@@ -20,5 +68,11 @@ pub enum ReadAnswer { Rows(u64), Ranked(u64), Nearest(u64), Fused(u64), Other(u6
 
 #[path = "../../../rust/crates/conformance/src/checks.rs"]
 mod checks;
+
+#[path = "../../../rust/crates/conformance/src/kind.rs"]
+mod kind;
+
+#[path = "../../../rust/crates/conformance/src/adapter/rules.rs"]
+mod rules;
 
 fn main() {}

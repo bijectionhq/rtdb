@@ -5,100 +5,17 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum RefusalKind {
-    OutsideWindow,
-    NotAfterPredecessor,
-    LeadsTooFar,
-    ClockExhausted,
-    BasisRetired,
-    BasisAfterPredecessor,
-    AssertFailed,
-    CounterBound,
-    CounterType,
-    ZeroVector,
-    Expired,
-    UnknownTable,
-    IndexBuilding,
-    InvalidMutation,
-    IncompatibleDefinition,
-    RetryUnverifiable,
-    KeyConflict,
-    KeyExpired,
-    InvalidKey,
-    Erased,
-    HistoryRegressed,
-    EvidenceUnavailable,
-    StoredContradiction,
-    ReservationDeferred,
-    ProtectedRowUnreadable,
-    InvalidReadWitness,
-    ErasedAggregateField,
-    InvalidPredicate,
-    CapacityExceeded,
-    Unauthorized,
-    Unsupported,
-    Duplicate,
-    ConstraintAboveWriter,
-    FenceFenced,
-    FencesUnconfirmed,
-    FencesUnenrolled,
-    IncarnationChanged,
-    GlobalChanged,
-}
+use crate::RefusalKind;
 
 impl From<&Refusal> for RefusalKind {
     fn from(refusal: &Refusal) -> Self {
-        match refusal {
-            Refusal::OutsideWindow(_) => Self::OutsideWindow,
-            Refusal::NotAfterPredecessor { .. } => Self::NotAfterPredecessor,
-            Refusal::LeadsTooFar => Self::LeadsTooFar,
-            Refusal::ClockExhausted => Self::ClockExhausted,
-            Refusal::BasisRetired { .. } => Self::BasisRetired,
-            Refusal::BasisAfterPredecessor { .. } => Self::BasisAfterPredecessor,
-            Refusal::AssertFailed { .. } => Self::AssertFailed,
-            Refusal::CounterBound { .. } => Self::CounterBound,
-            Refusal::CounterType { .. } => Self::CounterType,
-            Refusal::ZeroVector { .. } => Self::ZeroVector,
-            Refusal::Expired { .. } => Self::Expired,
-            Refusal::UnknownTable { .. } => Self::UnknownTable,
-            Refusal::IndexBuilding { .. } => Self::IndexBuilding,
-            Refusal::InvalidMutation { .. } => Self::InvalidMutation,
-            Refusal::IncompatibleDefinition { .. } => Self::IncompatibleDefinition,
-            Refusal::RetryUnverifiable { .. } => Self::RetryUnverifiable,
-            Refusal::KeyConflict => Self::KeyConflict,
-            Refusal::KeyExpired => Self::KeyExpired,
-            Refusal::InvalidKey => Self::InvalidKey,
-            Refusal::Erased { .. } => Self::Erased,
-            Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
-            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
-            => Self::EvidenceUnavailable,
-            Refusal::StoredContradiction { .. } => Self::StoredContradiction,
-            Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
-            Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
-            Refusal::Unauthorized => Self::Unauthorized,
-            Refusal::Unsupported { .. } => Self::Unsupported,
-            Refusal::Duplicate { .. } => Self::Duplicate,
-            Refusal::ConstraintAboveWriter => Self::ConstraintAboveWriter,
-            Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
-            Refusal::InvalidReadWitness { .. } => Self::InvalidReadWitness,
-            Refusal::ErasedAggregateField => Self::ErasedAggregateField,
-            Refusal::InvalidPredicate { .. } => Self::InvalidPredicate,
-            Refusal::Fence(cause) => match cause {
-                rtdb_typed_model::fence::FenceRefusal::Fenced { .. } => Self::FenceFenced,
-                rtdb_typed_model::fence::FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
-                rtdb_typed_model::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
-            },
-            Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } => Self::GlobalChanged,
-            Refusal::IncarnationChanged => Self::IncarnationChanged,
-        }
+        Self::classify(refusal)
     }
 }
 
 /// C6 fixtures for refusal delivery, including clock, history and receipt states that require fault injection.
 pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
     use rtdb_typed_model::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal};
-    use rtdb_value::coord::DatabaseId;
     use RefusalKind as Kind;
     let table = TableName::new("app", "records").expect("a conformance table name");
     let fence = FenceId {
@@ -110,71 +27,25 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (Kind::FencesUnconfirmed, Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence })),
         (Kind::FencesUnenrolled, Refusal::Fence(FenceRefusal::FencesUnenrolled { fence })),
         (Kind::IncarnationChanged, Refusal::IncarnationChanged),
-        (
-            Kind::OutsideWindow,
-            Refusal::OutsideWindow(WindowSide::Early),
-        ),
-        (
-            Kind::NotAfterPredecessor,
-            Refusal::NotAfterPredecessor {
-                predecessor: Timestamp(10),
-            },
-        ),
+        (Kind::OutsideWindow, Refusal::OutsideWindow(WindowSide::Early)),
+        (Kind::NotAfterPredecessor, Refusal::NotAfterPredecessor { predecessor: Timestamp(10) }),
         (Kind::LeadsTooFar, Refusal::LeadsTooFar),
         (Kind::ClockExhausted, Refusal::ClockExhausted),
-        (
-            Kind::BasisRetired,
-            Refusal::BasisRetired {
-                guard: 1,
-                floor: Version(2),
-            },
-        ),
-        (
-            Kind::BasisAfterPredecessor,
-            Refusal::BasisAfterPredecessor {
-                guard: 1,
-                predecessor: Version(2),
-            },
-        ),
+        (Kind::BasisRetired, Refusal::BasisRetired { guard: 1, floor: Version(2) }),
+        (Kind::BasisAfterPredecessor, Refusal::BasisAfterPredecessor { guard: 1, predecessor: Version(2) }),
         (Kind::AssertFailed, Refusal::AssertFailed { guard: 1, competitor: Some(7) }),
         (Kind::CounterBound, Refusal::CounterBound { mutation: 2 }),
         (Kind::CounterType, Refusal::CounterType { mutation: 2 }),
         (Kind::ZeroVector, Refusal::ZeroVector { mutation: 2 }),
         (Kind::Expired, Refusal::Expired { mutation: 2 }),
-        (
-            Kind::UnknownTable,
-            Refusal::UnknownTable {
-                table: table.clone(),
-            },
-        ),
-        (
-            Kind::IndexBuilding,
-            Refusal::IndexBuilding {
-                mutation: 2,
-                coverage: SectionCoverage {
-                    held: 3,
-                    missing: 1,
-                    owners: 2,
-                },
-            },
-        ),
-        (
-            Kind::InvalidMutation,
-            Refusal::InvalidMutation { mutation: 2 },
-        ),
-        (
-            Kind::IncompatibleDefinition,
-            Refusal::IncompatibleDefinition {
-                mutation: 2,
-                table: table.clone(),
-            },
-        ),
-        (
-            Kind::RetryUnverifiable,
-            Refusal::RetryUnverifiable {
-                position: Version(3),
-            },
-        ),
+        (Kind::UnknownTable, Refusal::UnknownTable { table: table.clone() }),
+        (Kind::IndexBuilding, Refusal::IndexBuilding {
+            mutation: 2,
+            coverage: SectionCoverage { held: 3, missing: 1, owners: 2 },
+        }),
+        (Kind::InvalidMutation, Refusal::InvalidMutation { mutation: 2 }),
+        (Kind::IncompatibleDefinition, Refusal::IncompatibleDefinition { mutation: 2, table: table.clone() }),
+        (Kind::RetryUnverifiable, Refusal::RetryUnverifiable { position: Version(3) }),
         (Kind::KeyConflict, Refusal::KeyConflict),
         (Kind::KeyExpired, Refusal::KeyExpired),
         (Kind::InvalidKey, Refusal::InvalidKey),

@@ -1,7 +1,9 @@
 {
   "summary": "Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts.",
   "caller_sources": [
-    "rust/crates/conformance/src/lib.rs"
+    "rust/crates/conformance/src/lib.rs",
+    "rust/crates/conformance/src/refusal.rs",
+    "rust/crates/conformance/src/adapter/submit.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -16,7 +18,10 @@
     "proof::checks::cell": "rust/crates/conformance/src/checks.rs",
     "proof::checks::transition": "rust/crates/conformance/src/checks.rs",
     "proof::checks::clamp_at": "rust/crates/conformance/src/checks.rs",
-    "proof::checks::EventKind::of": "rust/crates/conformance/src/checks.rs"
+    "proof::checks::EventKind::of": "rust/crates/conformance/src/checks.rs",
+    "proof::kind::RefusalKind::classify": "rust/crates/conformance/src/kind.rs",
+    "proof::rules::receipt": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::capacity_payload": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -185,6 +190,57 @@
         {
           "file": "rust/crates/conformance/src/checks.rs",
           "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_classify": {
+      "defect": "Reports an unresolved read as contradictory stored rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/kind.rs",
+          "find": "=> Self::EvidenceUnavailable,",
+          "replace": "=> Self::StoredContradiction,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/kind.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_receipt": {
+      "defect": "Permits a different decision from the published position.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "position == Some(at)",
+          "replace": "position != Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_capacity_payload": {
+      "defect": "Drops a partial disclosure without a full bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "if present { true } else { empty }",
+          "replace": "if present { true } else { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "capacity_payload",
           "category": "postcondition not satisfied"
         }
       ]

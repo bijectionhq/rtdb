@@ -3,6 +3,7 @@
 mod erased_address;
 mod family;
 mod read_limits;
+mod rules;
 mod work;
 mod submit;
 

@@ -8,6 +8,7 @@
 pub mod adapter;
 mod checks;
 mod hosted;
+mod kind;
 mod refusal;
 mod vectors;
 
@@ -25,7 +26,8 @@ use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 pub use checks::EventKind;
 pub use hosted::HostedCase;
 pub use vectors::bounded_request;
-pub use refusal::{RefusalKind, refusal_catalogue};
+pub use kind::RefusalKind;
+pub use refusal::refusal_catalogue;
 pub use vectors::vectors;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
