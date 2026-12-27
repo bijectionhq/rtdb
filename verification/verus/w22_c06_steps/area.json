@@ -120,12 +120,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "pub(crate) fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {
-    match admission {
-        Admission::Retained => false,",
-          "replace": "pub(crate) fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {
-    match admission {
-        Admission::Retained => true,"
+          "find": "pub(crate) fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {\n    match admission {\n        Admission::Retained => false,",
+          "replace": "pub(crate) fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {\n    match admission {\n        Admission::Retained => true,"
         }
       ],
       "expect": [

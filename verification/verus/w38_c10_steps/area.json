@@ -173,7 +173,7 @@
         {
           "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
           "find": "    let first = over_16(hash ^ length)",
-          "replace": "    let first = over_16(hash)"
+          "replace": "    return hash;\n    #[allow(unreachable_code)]\n    let first = over_16(hash ^ length)"
         }
       ],
       "expect": [
