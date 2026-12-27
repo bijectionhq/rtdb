@@ -7,13 +7,11 @@
 //! names, and each field that it carries has the type of its form. `u8` stands for a field that no reader carries. A field
 //! of bytes is a `Vec<u8>` here, and `Bytes` in some of the generated ones.
 
-pub mod data {
-    pub mod v1 {
+pub mod v1 {
+    pub mod tables {
         #[derive(Clone, Copy)]
         pub struct Empty {}
-        pub struct Lineage { pub generation: Option<u64>, pub lineage: Vec<u8>, pub store_epoch: Option<u64> }
         pub struct NamedCut { pub database_id: Vec<u8>, pub position: Option<u64>, pub time_micros: Option<i64> }
-        pub struct Cut { pub database_id: Vec<u8>, pub position: Option<u64>, pub time_micros: Option<i64> }
         pub struct HistoryWindow { pub start: Option<history_window::Start>, pub end: Option<history_window::End> }
         pub mod history_window {
             use super::Empty;
@@ -29,7 +27,7 @@ pub mod data {
             #[derive(Clone, Copy)]
             pub enum Bound { AtMicros(i64), CommitTimePlusMicros(i64), Unbounded(Empty) }
         }
-        pub struct Retract { pub row: u8, pub from: Option<ValidTimeBound>, pub to: Option<ValidTimeBound>, pub units: u8 }
+        pub struct Retract { pub row: u8, pub from: Option<ValidTimeBound>, pub to: Option<ValidTimeBound>, pub scope_keys: u8 }
         pub struct ChangesOpen {
             pub database_id: u8, pub after: u64, pub limit_groups: u8, pub require_seal_evidence: u8, pub database: u8,
             pub event_pages: u8, pub owner_scope: u8, pub until: Option<changes_open::Until>,
@@ -47,19 +45,13 @@ pub mod data {
             pub enum Until { Through(u64), Terminal(Empty) }
         }
         pub struct AdvanceRetentionFloorRequest { pub database_id: u8, pub database: u8, pub writer_epoch: Option<u64>, pub floor: Option<u64> }
-        pub struct FenceId { pub namespace: Vec<u8>, pub key: Vec<u8> }
-        pub struct SealFenceRange { pub from: Vec<u8>, pub issued_under: u8, pub upper: Option<seal_fence_range::Upper> }
-        pub mod seal_fence_range {
-            use super::Empty;
-            pub enum Upper { To(Vec<u8>), IdEnd(Empty) }
-        }
         pub mod index_def {
             pub struct Total {
                 pub group_by: u8, pub sums: u8, pub keeps_erased: Option<bool>, pub overflow: Option<i32>, pub on_expire: Option<i32>,
                 pub limit: Option<total::Limit>,
             }
             pub mod total {
-                use crate::messages::data::v1::Empty;
+                use super::super::Empty;
                 /// Carried whole.
                 pub struct Bound { pub sum: String, pub max: Option<u64> }
                 pub enum Limit { Bound(Bound), Unbounded(Empty) }
@@ -68,24 +60,10 @@ pub mod data {
         pub mod instant_series_edit {
             pub struct Span { pub from_micros: Option<i64>, pub end: Option<span::End> }
             pub mod span {
-                use crate::messages::data::v1::Empty;
+                use super::super::Empty;
                 #[derive(Clone, Copy)]
                 pub enum End { ToMicros(i64), Unbounded(Empty) }
             }
-        }
-        /// Carried whole. What is in it is the matter of `told/holds.rs`.
-        pub struct Hold { pub id: Vec<u8> }
-        pub struct EraseUnits {
-            pub units: u8, pub permit_digest: u8, pub generation_units: u8, pub requested_micros: u8,
-            pub spared: Option<erase_units::Spared>, pub listed: Option<u64>,
-        }
-        pub mod erase_units {
-            use super::{Empty, Hold};
-            pub enum Spared { Hold(Hold), NoHold(Empty) }
-        }
-        pub struct UnitBindingRef {
-            pub place: u8, pub subject: u8, pub proposed_unit: u8, pub must_exist: Option<bool>, pub descendant: u8,
-            pub attach_only: Option<bool>,
         }
         pub struct AtomicAdd {
             pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
@@ -104,11 +82,10 @@ pub mod data {
             pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub filter: Option<Filter>,
             pub ids_only: bool, pub columns: Option<ChangeColumns>,
         }
-        pub struct EdepEvidence { pub evidence: u8 }
         pub struct ReadFootprint {
             pub table: Option<Table>, pub places: Vec<Vec<u8>>, pub families: Vec<Vec<u8>>, pub text_statistics_partition_limit: Option<bool>,
             pub count_contributor_digest: Option<Vec<u8>>, pub aggregate_contributor_digest: Option<Vec<u8>>,
-            pub edep_evidence: Option<EdepEvidence>, pub text_scores_may_be_sampled: Option<bool>,
+            pub text_scores_may_be_sampled: Option<bool>,
             pub dependency: Option<read_footprint::Dependency>,
         }
         pub mod read_footprint {
@@ -117,50 +94,68 @@ pub mod data {
         }
         pub struct ChangesRestored { pub cap: Option<u64>, pub at: Option<u64>, pub cap_time_micros: Option<i64> }
     }
+
+    /// The generated code represents `google.protobuf.Empty` as `()`.
+    pub mod sql {
+        pub struct Window { pub start: Option<window::Start>, pub end: Option<window::End> }
+        pub mod window {
+            pub enum Start { NotBefore(i64), FromAny(()) }
+            pub enum End { Before(i64), ToAny(()) }
+        }
+        /// These four are carried whole.
+        pub struct Guard { pub guard: u8 }
+        pub struct Op { pub op: u8 }
+        pub struct RetryKey { pub kind: u8 }
+        pub struct Anchor { pub group: u8, pub locality: u8 }
+        pub struct Schema { pub arrow_schema_ipc: Vec<u8> }
+        pub struct Ttl { pub duration_micros: Option<u64> }
+        pub struct Visibility { pub column: String }
+        /// Index and constraint payloads go intact to their own decoders.
+        pub struct Index { pub payload: u8 }
+        pub struct Constraint { pub payload: u8 }
+        pub mod declare {
+            pub enum Change {
+                Schema(super::Schema), Index(super::Index), Ttl(super::Ttl), Constraint(super::Constraint),
+                Drop(()), Visibility(super::Visibility), SingleScopePerTx(()), Erasable(()), History(i32),
+            }
+        }
+        pub struct TransactRequest {
+            pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>, pub ops: Vec<Op>, pub otherwise: Vec<Op>,
+            pub requires: Vec<Guard>, pub anchor: Option<Anchor>, pub database: u8, pub retry_key: Option<RetryKey>,
+            pub conditions: u64,
+        }
+        /// These two are carried whole.
+        pub struct Cell { pub value: u8 }
+        pub struct Basis { pub value: Vec<u8> }
+        pub struct ValidAt { pub at: Option<valid_at::At> }
+        pub mod valid_at { pub enum At { Micros(i64), TransactionTime(()) } }
+        pub struct CountBound { pub bound: Option<count_bound::Bound> }
+        pub mod count_bound { pub enum Bound { Cell(super::Cell), Unbounded(()) } }
+        pub struct GroupWidth { pub width: Option<group_width::Width> }
+        pub mod group_width { pub enum Width { PrefixBytes(u32), WholeValue(()) } }
+        pub struct CountAtMost {
+            pub table: String, pub index: String, pub n: u64, pub when: i32, pub lower: Option<CountBound>,
+            pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
+        }
+        pub struct CountRangeConstraint {
+            pub index: String, pub n: u64, pub lower: Option<CountBound>, pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
+        }
+        pub struct ChangesRestored { pub position: Option<Basis>, pub cap_micros: i64, pub at: Option<Basis> }
+    }
 }
 
-pub mod cell {
-    pub mod v1 {
-        use crate::messages::data::v1::{Cut, Empty, NamedCut};
-        pub struct RestoreRequest {
-            pub scope: u8, pub retry_key: Vec<u8>, pub to: Option<NamedCut>, pub keep_undone: u8, pub custody_edep: u8,
-            pub suspension_retry_key: Vec<u8>, pub fence_cut: Option<NamedCut>, pub mode: u8,
-        }
-        pub struct ForkRequest {
-            pub retry_key: u8, pub mode: u8, pub parent_cut: Option<Cut>, pub parent_seal: u8, pub child_database_id: Vec<u8>,
-            pub feed_key: u8, pub inherits: Option<fork_request::Inherits>, pub custody_edep: u8, pub statement: u8,
-            pub bound_to: Option<fork_request::BoundTo>, pub purpose: u8,
-        }
-        pub mod fork_request {
-            use super::{Empty, ForkFilter};
-            pub enum Inherits { Filter(ForkFilter), EveryRow(Empty) }
-            pub enum BoundTo { Audience(Vec<u8>), ParentsAudience(Empty) }
-        }
-        /// Carried whole. Its entries are read one by one.
-        pub struct ForkFilter { pub entries: Vec<ForkFilterEntry> }
-        pub struct ForkFilterEntry { pub table: u8, pub selector: u8, pub ids: Option<fork_filter_entry::Ids> }
-        pub mod fork_filter_entry {
-            use super::{Empty, IdRange};
-            pub enum Ids { Range(IdRange), EveryId(Empty) }
-        }
-        pub struct IdRange { pub start: Option<Vec<u8>>, pub end: Option<id_range::End> }
-        pub mod id_range {
-            use super::Empty;
-            pub enum End { Before(Vec<u8>), Unbounded(Empty) }
-        }
-        pub struct SealTerminalRequest {
-            pub database_id: Vec<u8>, pub expected_head: u8, pub capture_digest: u8, pub retry_key: u8, pub mode: u8,
-            pub retain_for: u8, pub cause: Option<seal_terminal_request::Cause>,
-        }
-        pub mod seal_terminal_request {
-            pub enum Cause { SuccessorDatabaseId(Vec<u8>), Split(u8) }
-        }
-        pub struct LossNamed {
-            pub cell: String, pub lost_database_id: Vec<u8>, pub successor_database_id: Vec<u8>, pub end_version: Option<u64>,
-        }
-        pub struct RegionLoss {
-            pub operation_id: Vec<u8>, pub source_cell: String, pub replacement_cell: String, pub partner_region: String,
-            pub manifest_digest: Vec<u8>, pub expected_writer_generation: u64,
+pub mod admin {
+    pub mod observation {
+        pub mod v1 {
+            use crate::v1::tables::NamedCut;
+            pub struct RestoreRequest {
+                pub scope: u8, pub retry_key: Vec<u8>, pub to: Option<NamedCut>, pub custody_edep: u8,
+                pub suspension_retry_key: Vec<u8>, pub fence_cut: Option<NamedCut>, pub mode: u8,
+            }
+            pub struct RegionLoss {
+                pub operation_id: Vec<u8>, pub source_cell: String, pub replacement_cell: String, pub partner_region: String,
+                pub manifest_digest: Vec<u8>, pub expected_writer_generation: u64,
+            }
         }
     }
 }
@@ -232,7 +227,7 @@ pub mod kept {
     pub mod mutation {
         use super::RetractBound;
         pub struct Retract {
-            pub table: u8, pub place: u8, pub id: u8, pub from: Option<RetractBound>, pub to: Option<RetractBound>, pub units: u8,
+            pub table: u8, pub place: u8, pub id: u8, pub from: Option<RetractBound>, pub to: Option<RetractBound>, pub scope_keys: u8,
         }
         pub struct BindingRef {
             pub place: u8, pub subject: u8, pub proposed_unit: u8, pub must_exist: Option<bool>, pub descendant: u8,
@@ -240,7 +235,7 @@ pub mod kept {
         }
     }
     pub struct PutRow {
-        pub id: u8, pub place: u8, pub units: u8, pub valid_from: Option<Instant>, pub valid_to: Option<Instant>,
+        pub id: u8, pub place: u8, pub scope_keys: u8, pub valid_from: Option<Instant>, pub valid_to: Option<Instant>,
         pub expires: Option<Instant>, pub columns: u8,
     }
     pub struct AtomicAdd {
@@ -320,7 +315,7 @@ pub mod folded {
     }
     pub struct RestoreEntry {
         pub position: Option<u64>, pub cap: Option<i64>, pub at: Option<u64>, pub through: Option<u64>, pub root:
-        Option<Vec<u8>>, pub kept: Option<Vec<u8>>, pub scope_change: Option<Vec<u8>>, pub previous_marker:
+        Option<Vec<u8>>, pub scope_change: Option<Vec<u8>>, pub previous_marker:
         Option<u64>, pub marker_commit_micros: Option<i64>,
     }
     pub struct RestoreMarkEntry {
@@ -338,12 +333,10 @@ pub mod folded {
         settling_request: Option<Vec<u8>>, pub settles_on: Option<i32>, pub settling_fence: Option<i64>, pub account:
         Option<Vec<u8>>, pub account_quota: Option<u32>,
     }
-    /// Carried whole.
-    pub struct KeptFork { pub child: Option<Vec<u8>>, pub name: Option<String> }
     pub struct RestoreScopeChange {
         pub database: Option<Vec<u8>>, pub retry_digest: Option<Vec<u8>>, pub predecessor_epoch: Option<u64>,
         pub successor_epoch: Option<u64>, pub pool: Option<String>, pub cell: Option<String>, pub cut_time_micros: Option<i64>,
-        pub kept_database: Option<Vec<u8>>, pub proof: Option<restore_scope_change::Proof>,
+        pub proof: Option<restore_scope_change::Proof>,
     }
     pub mod restore_scope_change {
         /// Carried whole.
@@ -351,7 +344,7 @@ pub mod folded {
         pub enum Proof { Genesis(u8), Exact(RestoredCutSeal), ForkBirth(Vec<u8>), DeclaredLoss(u8) }
     }
     pub struct Restored {
-        pub cap: Option<i64>, pub position: Option<u64>, pub at: Option<u64>, pub root: Option<Vec<u8>>, pub kept: Option<KeptFork>,
+        pub cap: Option<i64>, pub position: Option<u64>, pub at: Option<u64>, pub root: Option<Vec<u8>>,
         pub scope_change: Option<RestoreScopeChange>, pub previous_marker: Option<u64>, pub marker_commit_micros: Option<i64>,
     }
     /// Carried whole.
@@ -443,54 +436,6 @@ pub mod folded {
             pub place: Option<Vec<u8>>, pub event: Option<Vec<u8>>, pub time: Option<i64>, pub admitted_version: Option<u64>,
         }
     }
-}
-
-/// `rtdb.v1`. The empty message of Google is `()` in the generated ones.
-pub mod v1 {
-    pub struct Window { pub start: Option<window::Start>, pub end: Option<window::End> }
-    pub mod window {
-        pub enum Start { NotBefore(i64), FromAny(()) }
-        pub enum End { Before(i64), ToAny(()) }
-    }
-    /// These four are carried whole.
-    pub struct Guard { pub guard: u8 }
-    pub struct Op { pub op: u8 }
-    pub struct RetryKey { pub kind: u8 }
-    pub struct Anchor { pub group: u8, pub locality: u8 }
-    pub struct Schema { pub arrow_schema_ipc: Vec<u8> }
-    pub struct Ttl { pub duration_micros: Option<u64> }
-    pub struct Visibility { pub column: String }
-    /// Index and constraint payloads go intact to their own decoders.
-    pub struct Index { pub payload: u8 }
-    pub struct Constraint { pub payload: u8 }
-    pub mod declare {
-        pub enum Change {
-            Schema(super::Schema), Index(super::Index), Ttl(super::Ttl), Constraint(super::Constraint),
-            Drop(()), Visibility(super::Visibility), SingleScopePerTx(()), Erasable(()), History(i32),
-        }
-    }
-    pub struct TransactRequest {
-        pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>, pub ops: Vec<Op>, pub otherwise: Vec<Op>,
-        pub requires: Vec<Guard>, pub anchor: Option<Anchor>, pub database: u8, pub client_admission_tag: u8, pub retry_key: Option<RetryKey>,
-        pub conditions: u64,
-    }
-    /// These two are carried whole.
-    pub struct Cell { pub value: u8 }
-    pub struct Basis { pub value: Vec<u8> }
-    pub struct ValidAt { pub at: Option<valid_at::At> }
-    pub mod valid_at { pub enum At { Micros(i64), TransactionTime(()) } }
-    pub struct CountBound { pub bound: Option<count_bound::Bound> }
-    pub mod count_bound { pub enum Bound { Cell(super::Cell), Unbounded(()) } }
-    pub struct GroupWidth { pub width: Option<group_width::Width> }
-    pub mod group_width { pub enum Width { PrefixBytes(u32), WholeValue(()) } }
-    pub struct CountAtMost {
-        pub table: String, pub index: String, pub n: u64, pub when: i32, pub lower: Option<CountBound>,
-        pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
-    }
-    pub struct CountRangeConstraint {
-        pub index: String, pub n: u64, pub lower: Option<CountBound>, pub upper: Option<CountBound>, pub valid_at: Option<ValidAt>,
-    }
-    pub struct ChangesRestored { pub position: Option<Basis>, pub cap_micros: i64, pub at: Option<Basis> }
 }
 
 /// `rtdb.format.trie`.

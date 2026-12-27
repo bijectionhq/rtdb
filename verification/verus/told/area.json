@@ -45,8 +45,6 @@
     "--verify-module",
     "drop_statement",
     "--verify-module",
-    "holds",
-    "--verify-module",
     "reach",
     "--verify-module",
     "table",

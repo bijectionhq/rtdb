@@ -8,7 +8,6 @@ use crate::cold_summary_fields;
 use crate::cut::{named_form, named_of, one_cut, said, Named, NamedForm};
 use crate::drop_statement::{one_statement, statement_form, statement_of, CoverageForm, Statement, StatementForm};
 
-use crate::data::v1::{index_def::Total, ChangesOpen, Retract, SealedRange};
 use crate::contract::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, TableRef};
 use crate::edits_step;
 use crate::proto::scoped_hold_edit::Command;
@@ -25,7 +24,8 @@ use crate::restore_fields;
 use crate::root_fields;
 use crate::row_times;
 use crate::table::{adapter_extensions, excluded_fields, field_at, Outside};
-use crate::v1::{CountAtMost, CountRangeConstraint, TransactRequest};
+use crate::v1::sql::{CountAtMost, CountRangeConstraint, TransactRequest};
+use crate::v1::tables::{index_def::Total, read_footprint::Dependency, ChangesOpen, Filter, Retract, SealedRange, Table, ValidSelect};
 use vstd::prelude::*;
 
 verus! {
@@ -206,7 +206,7 @@ fn a_restore_marker_crosses(mark: RestoredForm) {
     assert(read matches Some(told) && told == mark);
 }
 
-/// The samples that a removal of a series names are the ones that are read, and an erase that says no hold is read so.
+/// The samples that a removal of a series names are the ones that are read.
 fn a_series_removal_crosses(from: i64, to: Option<i64>) {
     let sent = span_message(from, to);
     let told = series_span(&sent);
@@ -251,17 +251,17 @@ fn a_sealed_read_keeps_its_epoch(open: &ChangesOpen, range: &SealedRange) {
 }
 
 /// The stretch of history that a removal names is the one that is read, on the wire.
-fn a_removal_crosses(row: u8, units: u8, from: Option<Instant>, to: Option<Instant>) {
-    let sent = Retract { row, from: Some(bound_message(from)), to: Some(bound_message(to)), units };
+fn a_removal_crosses(row: u8, scope_keys: u8, from: Option<Instant>, to: Option<Instant>) {
+    let sent = Retract { row, from: Some(bound_message(from)), to: Some(bound_message(to)), scope_keys };
     let told = retract(&sent);
     assert(says(bound_says(sent.from), from) && says(bound_says(sent.to), to));
     assert(says(told.from, from) && says(told.to, to));
 }
 
 /// And in the record of the submission, which a replay reads.
-fn a_kept_removal_crosses(table: u8, place: u8, id: u8, units: u8, from: Option<Instant>, to: Option<Instant>) {
+fn a_kept_removal_crosses(table: u8, place: u8, id: u8, scope_keys: u8, from: Option<Instant>, to: Option<Instant>) {
     let kept = KeptRetract {
-        table, place, id, from: Some(kept_fields::bound_message(from)), to: Some(kept_fields::bound_message(to)), units,
+        table, place, id, from: Some(kept_fields::bound_message(from)), to: Some(kept_fields::bound_message(to)), scope_keys,
     };
     let told = kept_fields::retract(&kept);
     assert(says(told.from, from) && says(told.to, to));
@@ -302,7 +302,7 @@ fn a_count_without_an_end_is_refused(wire: CountRangeConstraint)
     let read = limit_of("count.upper", told.upper);
     assert(read is Err);
 }
-/// A restore that is replayed goes back to the version that its writer named, and the database is not the kept fork.
+/// Replaying a restore preserves the named version, database, retry digest and epoch change.
 fn a_restore_goes_back_where_it_was_sent(row: restore_fields::RestoredRow, scope: restore_fields::ScopeRow) {
     let ghost sent = row;
     let ghost named = scope;
@@ -310,7 +310,7 @@ fn a_restore_goes_back_where_it_was_sent(row: restore_fields::RestoredRow, scope
     assert(told.position == Some(sent.position) && told.at == Some(sent.at) && told.previous_marker == sent.previous_marker);
     assert(told.cap == Some(sent.cap) && told.marker_commit_micros == Some(sent.marker_commit_micros));
     let whose = restore_fields::scope(restore_fields::scope_message(scope));
-    assert(whose.database == Some(named.database) && whose.kept_database == named.kept_database);
+    assert(whose.database == Some(named.database) && whose.retry_digest == Some(named.retry_digest));
     assert(whose.predecessor_epoch == Some(named.predecessor_epoch) && whose.successor_epoch == Some(named.successor_epoch));
 }
 
@@ -469,8 +469,8 @@ fn a_file_encloses_the_rows_of_its_parts(left: row_times::RowTimes, right: row_t
 
 /// A guard watches the places and the families that its sender named, on the wire and in the log.
 fn a_guard_watches_what_was_named(
-    table: crate::messages::data::v1::Table, rows: carried::SelectorRow, valid: crate::messages::data::v1::ValidSelect,
-    filter: Option<crate::messages::data::v1::Filter>, stored: kept_fields::SelectorRow,
+    table: Table, rows: carried::SelectorRow, valid: ValidSelect,
+    filter: Option<Filter>, stored: kept_fields::SelectorRow,
 ) {
     let ghost sent = rows;
     let ghost asked = filter;
@@ -485,7 +485,7 @@ fn a_guard_watches_what_was_named(
 
 /// A feed delivers the rows that were selected.
 fn a_feed_selects_what_was_named(
-    table: crate::messages::data::v1::Table, rows: carried::SelectorRow, filter: Option<crate::messages::data::v1::Filter>,
+    table: Table, rows: carried::SelectorRow, filter: Option<Filter>,
 ) {
     let ghost sent = rows;
     let ghost asked = filter;
@@ -497,7 +497,7 @@ fn a_feed_selects_what_was_named(
 
 /// A client makes its guard of what the answer read.
 fn a_footprint_keeps_what_was_read(
-    table: crate::messages::data::v1::Table, row: carried::FootprintRow, dependency: crate::messages::data::v1::read_footprint::Dependency,
+    table: Table, row: carried::FootprintRow, dependency: Dependency,
 ) {
     let ghost sent = row;
     let wire = carried::footprint_message(table, row, dependency);

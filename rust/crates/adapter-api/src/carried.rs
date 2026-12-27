@@ -4,6 +4,7 @@
 //! each function here takes the whole generated struct apart, without `..`, and builds the form in the same expression. A
 //! field that the message gains does not compile until it is named here. `verification/verus/told` proves each form
 //! against the declarations of these messages.
+//! The byte views in the drop, restore and region loss contracts use the byte vectors declared under `told_messages`.
 
 #![allow(unexpected_cfgs)]
 
@@ -22,7 +23,7 @@ use crate::{
     admin::observation::v1::{RegionLoss, RestoreRequest},
     v1::tables::{
         changes_open, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
-        ChangesOpen, ChangesRestored, Cut, Empty, AtomicAdd, HistoryWindow, NamedCut,
+        ChangesOpen, ChangesRestored, Empty, AtomicAdd, HistoryWindow, NamedCut,
         AdvanceRetentionFloorRequest, ReadFootprint, Retract, SealedRange, ValidTimeBound,
         read_footprint::Dependency, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
@@ -183,7 +184,7 @@ pub open spec fn window_says(window: HistoryWindow) -> Ends<i64> {
 }
 
 /// The statement over a drop. The dropped database and the one that the owner lists are never each other.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.dropped@ == wire.dropped_database_id@, out.listed@ == wire.listed_database_id@,
     match wire.hidden_restore_id { Some(id) => out.restore matches Some(restore) && restore@ == id@, None => out.restore is None },
     out.coverage is None <==> wire.coverage is None,
@@ -212,7 +213,7 @@ pub fn statement(wire: &DropStatement) -> StatementForm<'_> {
 }
 
 /// The cut that a restore goes back to and the cut of the fence of its suspension.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.to is None <==> wire.to is None, out.to matches Some(cut) ==> wire.to == Some(*cut),
     out.fence_cut is None <==> wire.fence_cut is None, out.fence_cut matches Some(cut) ==> wire.fence_cut == Some(*cut),
     out.retry_key@ == wire.retry_key@, out.suspension_retry_key@ == wire.suspension_retry_key@,
@@ -391,7 +392,7 @@ pub fn delta(wire: &AtomicAdd) -> DeltaForm {
     DeltaForm { delta: *delta, min: *min, max: *max }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.operation@ == wire.operation_id@, out.source_cell@ == wire.source_cell@,
     out.replacement_cell@ == wire.replacement_cell@, out.partner_region@ == wire.partner_region@,
     out.manifest_digest@ == wire.manifest_digest@, out.expected_writer_generation == wire.expected_writer_generation,
