@@ -322,8 +322,12 @@ fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
             west: coordinate(b.west)?, south: coordinate(b.south)?, east: coordinate(b.east)?, north: coordinate(b.north)?,
         },
         Area::Near(n) => SpatialArea::Near { lon: coordinate(n.lon)?, lat: coordinate(n.lat)?, radius_m: radius(n.radius_m)? },
-        Area::NearGeometry(n) => SpatialArea::NearGeometry { wkb: n.wkb, radius_m: n.radius_m.map(F64) },
+        Area::NearGeometry(n) => {
+            if n.wkb.len() > rtdb_typed::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial origin WKB")); }
+            SpatialArea::NearGeometry { wkb: n.wkb, radius_m: n.radius_m.map(F64) }
+        }
         Area::Intersects(i) => {
+            if i.wkb.len() > rtdb_typed::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial region WKB")); }
             let relation = spatial_relation_of(i.relation)?;
             let distance_m = i.distance_m.map(F64);
             relation.check_distance(distance_m).map_err(malformed)?;
@@ -1520,6 +1524,19 @@ mod tests {
     use rtdb_typed::{filter::KeysetSide, model::{F32, FieldType}, submit::{Key, RowDeadlineAddress}};
 
     use super::*;
+
+    #[test]
+    fn spatial_filter_wkb_is_bounded_at_decode() {
+        use rtdb_typed::query::{MAX_WKB_BYTES, SpatialArea, SpatialRelation};
+        for len in [MAX_WKB_BYTES, MAX_WKB_BYTES + 1] {
+            for area in [
+                SpatialArea::NearGeometry { wkb: vec![0; len], radius_m: None },
+                SpatialArea::Intersects { wkb: vec![0; len], relation: SpatialRelation::Intersects, distance_m: None },
+            ] {
+                assert_eq!(spatial_filter_of(spatial_filter("geom", &area)).is_ok(), len == MAX_WKB_BYTES);
+            }
+        }
+    }
 
     #[test]
     fn a_number_that_no_word_has_is_refused() {

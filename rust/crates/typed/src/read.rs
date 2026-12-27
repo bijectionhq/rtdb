@@ -669,6 +669,7 @@ async fn unit_page<S: SectionSource>(
     let Shape::UnitRows { project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     let limit = effective_limit(*limit);
     let wanted = read_w29_step::page_lookahead(limit);
+    let tests = crate::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
     let mut ranges = unit_ranges(source, &query.predicate, unit, destinations, budget).await?;
     if let Some(after) = after.as_ref().and_then(crate::query::unit_page_key) {
         let cursor = unit.entry(after);
@@ -691,7 +692,7 @@ async fn unit_page<S: SectionSource>(
             let hydrated = unit_point_rows(source, defined, &query.predicate, keys, destinations, budget).await?;
             let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();
             for (_, (row, origin)) in hydrated {
-                if query.predicate.matches(&row) {
+                if tests.check(&row)? {
                     rows.entry(row.key()).or_default().push((row, origin));
                 }
             }
@@ -1349,11 +1350,13 @@ async fn join_answer<S: SectionSource>(
     let binding = spatial_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
     let column = spatial_column(left_def, index)?;
     let mut parts = Vec::new();
+    let mut bytes = AnswerCharge::new(max_page_bytes);
     let mut answer = join_side(
         captured, admission, definitions, &query.join_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
-        report, max_page_bytes, &mut parts,
+        report, &bytes, max_page_bytes, &mut parts,
     ).await?.ok_or_else(|| invalid_predicate("A spatial join's left side has no answer"))?;
     let mut page = spatial_left_page(&mut answer)?;
+    bytes.ranked_page(&page);
     let cursors = SpatialCursors { binding, identities: left_identities(&page, admission)?, cut };
     let skip = cursors.first_fact(after.as_ref())?;
     let rows = page.rows.split_off(skip);
@@ -1365,12 +1368,16 @@ async fn join_answer<S: SectionSource>(
         let right_page = match query.join_right(&row.0, column, right_after.take(), remaining as u32)? {
             Some(probe) => {
                 let side = join_side(
-                    captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, max_page_bytes, &mut parts,
+                    captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, &bytes, max_page_bytes, &mut parts,
                 ).await?;
                 spatial_right_page(side, &probe, cut, remaining, *limit)?
             }
             None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
         };
+        bytes.ranked_page(&right_page);
+        if !bytes.fits() {
+            return Err(crate::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
+        }
         remaining = select_step::pairs_left(remaining, right_page.rows.len())
             .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))?;
         let dense = right_page.resume.clone();
@@ -1440,16 +1447,19 @@ fn nearest_resume(binding: &Sha256, cut: Cut, left: Option<crate::query::RankedC
 async fn join_side<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
-    max_page_bytes: Option<u64>, parts: &mut Vec<QueryWork>,
+    bytes: &AnswerCharge, max_page_bytes: Option<u64>, parts: &mut Vec<QueryWork>,
 ) -> Result<Option<TypedAnswer>> {
+    let exceeded = || crate::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
+    if bytes.remaining() == Some(0) { return Err(exceeded()); }
     let sub_report = ReadReport::from(clock.is_some());
     let read = match Box::pin(evaluate_pages(
         captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock,
-        &sub_report, max_page_bytes,
+        &sub_report, bytes.remaining(),
     )).await {
         Ok(read) => read,
         Err(error) => {
             record_refused(clock.is_some(), std::mem::take(parts), &sub_report, report);
+            if error.code.is(&crate::errors::READ_PAGE_BYTES) { return Err(exceeded()); }
             return Err(error);
         }
     };
@@ -1497,24 +1507,30 @@ async fn nearest_answer<S: SectionSource>(
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = nearest_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
     let mut parts = Vec::new();
+    let mut bytes = AnswerCharge::new(max_page_bytes);
     let mut answer = join_side(
         captured, admission, definitions, &query.nearest_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
-        report, max_page_bytes, &mut parts,
+        report, &bytes, max_page_bytes, &mut parts,
     ).await?.ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
     let mut page = nearest_left_page(&mut answer)?;
+    bytes.ranked_page(&page);
     let mut pages = Vec::with_capacity(page.rows.len());
     for ((row, _), _) in &page.rows {
-        let Some(probe) = query.nearest_right(row)? else {
-            pages.push(RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None });
-            continue;
+        let side = if let Some(probe) = query.nearest_right(row)? {
+            join_side(
+                captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, &bytes, max_page_bytes, &mut parts,
+            ).await?.map(|answer| answer.answer)
+        } else {
+            Some(Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None }))
         };
-        let side = join_side(
-            captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, max_page_bytes, &mut parts,
-        ).await?;
-        match side.map(|answer| answer.answer) {
+        match side {
             Some(Answer::Ranked(page)) => {
-                // The byte ceiling can end a list before `per` facts, and no page reads the rest of it.
+                // No subsequent page can finish a byte-truncated nearest list.
                 if !crate::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), *per as usize) {
+                    return Err(crate::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
+                }
+                bytes.ranked_page(&page);
+                if !bytes.fits() {
                     return Err(crate::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
                 }
                 pages.push(page);
@@ -1766,10 +1782,10 @@ async fn answer_at<S: SectionSource>(
                 let started = clock.map(|now| now());
                 let destinations = indexed[number].as_ref().map(|(places, _)| places);
                 let places = section_places(&query.predicate, destinations.unwrap_or(&members));
-                let (places, _) = RankedAccess::scope(places, visibility, access);
+                let (places, ranked) = RankedAccess::scope(places, visibility, access);
                 let mut telemetry = work.get_mut(number);
                 let result = spatial_filter::answer(
-                    captured, defined, query, &places, cut.system_time, &staged_additions[number],
+                    captured, defined, query, &places, (ranked, visibility), cut.system_time, &staged_additions[number],
                     admission, telemetry.as_deref_mut(), max_page_bytes,
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
@@ -3797,6 +3813,7 @@ async fn text_page<S: RankedPageSource>(
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis)?,
     }.with_max_page_bytes(max_page_bytes);
     // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
+    let tests = crate::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
     let mut ranked = scored.rank(window.text_after());
     loop {
         let candidates = ranked.next_chunk(&window);
@@ -3823,7 +3840,7 @@ async fn text_page<S: RankedPageSource>(
             for (partition, keys) in keys {
                 let found = ranked_points(captured, defined, &keys, budget).await?;
                 for (version, row) in found.into_iter().flatten() {
-                    if query.predicate.matches(&row.0) && text.matches_row(&row.0, column) {
+                    if text.matches_row(&row.0, column) && tests.check(&row.0)? {
                         passing.entry((partition, version, visible_rank_slice(defined, &row.0))).or_default().push(row);
                     }
                 }
@@ -3838,7 +3855,7 @@ async fn text_page<S: RankedPageSource>(
                             window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
                         }
                     }
-                    Document::Staged(row) if query.predicate.matches(row) => window.add(row, &AdapterOrigin::Staged, hit.score, budget)?,
+                    Document::Staged(row) if tests.check(row)? => window.add(row, &AdapterOrigin::Staged, hit.score, budget)?,
                     Document::Staged(_) => {}
                 }
             }

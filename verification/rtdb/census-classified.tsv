@@ -44493,3 +44493,9 @@ rust/crates/sql-indexes/src/spatial/nearest.rs	expand	shell	expands the SQL kNN 
 rust/crates/sql-indexes/src/spatial/nearest.rs	frontier	shell	emits the certified distance lower bound before expanding to the next ring
 rust/crates/sql-indexes/src/spatial/nearest.rs	prepare	shell	prepares a constant target geometry for SQL expanding-ring kNN
 rust/crates/sql-indexes/src/spatial/nearest.rs	read	shell	streams ordered spatial kNN candidates and frontier bounds from side-index sections
+rust/crates/database/src/feeds/adapter_read/strict_scan.rs	project_matching	shell	evaluates prepared spatial tests on scanned rows and projects matches
+rust/crates/typed/src/filter/leaf.rs	check	shell	checks a prepared spatial leaf scorer against a row and records refusals with row identity
+rust/crates/typed/src/filter/leaf.rs	field	shell	reads a field value without cloning the column name
+rust/crates/typed/src/maintained/ranked_state.rs	ranked_tests	shell	prepares reusable spatial filter tests for a maintained ranked state
+rust/crates/typed/src/read/answer_charge.rs	remaining	verus	returns the remaining byte allowance under a page budget via verified page_bytes
+rust/crates/typed/src/read/spatial_filter.rs	retain_batch	shell	filters a bounded batch of resolved spatial-filter rows by visibility, valid time, and staged edits

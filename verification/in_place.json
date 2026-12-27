@@ -115208,6 +115208,7 @@
         "rtdb_typed::read::page_bytes::AnswerCharge::hold": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::AnswerCharge::limited": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::AnswerCharge::new": "rust/crates/typed/src/read/page_bytes.rs",
+        "rtdb_typed::read::page_bytes::AnswerCharge::remaining": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::cap": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::ends_with": "rust/crates/typed/src/read/page_bytes.rs",
         "rtdb_typed::read::page_bytes::PageBytes::holds": "rust/crates/typed/src/read/page_bytes.rs",
@@ -116576,6 +116577,13 @@
           "file": "rust/crates/typed/src/read/page_bytes.rs",
           "find": "exceeded: cap == 0",
           "replace": "exceeded: false"
+        },
+        "answer_charge_remaining": {
+          "function": "rtdb_typed::read::page_bytes::AnswerCharge::remaining",
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "Some(page.cap - page.kept)",
+          "replace": "Some(page.cap)",
+          "defect": "A later join probe can spend the bytes already occupied by earlier pages."
         },
         "bindings_wait_without_an_alternative": {
           "function": "rtdb_typed::judge::arm::binds_later",

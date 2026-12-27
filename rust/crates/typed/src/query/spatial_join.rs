@@ -22,12 +22,12 @@
 //! of at most [`NEAREST_PER`] facts. Each right read is complete, so a page
 //! always ends after its last left fact and resumes the left ranking alone.
 
-use rtdb_geometry::Coords;
+use rtdb_geometry::GeometryWork;
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::{coord::Cut, error::Result as ReadResult};
 
-use super::spatial::{ground_point, of_row, stored_geometry};
+use super::spatial::{Area, ground_point, of_row, point, prepare_near_geometry, stored_geometry};
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
 use crate::{
     filter::Predicate,
@@ -147,13 +147,15 @@ fn left_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
     Some(LeftRanking { index, project, page: spatial_join_step::nearest_page(rank, *limit, after.is_some()) })
 }
 
-fn geometry_origin(wkb: &[u8], radius_m: F64) -> ReadResult<Option<SpatialArea>> {
-    let shape = stored_geometry(wkb)?;
-    if shape.is_empty() { return Ok(None); }
-    Ok(Some(match shape.coords {
-        Coords::Point([lon, lat]) => SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m },
-        _ => SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m: Some(radius_m) },
-    }))
+fn geometry_origin(wkb: &[u8], radius_m: F64, work: &mut GeometryWork) -> ReadResult<Option<SpatialArea>> {
+    // Use the right probe's work limit here, while we still know the left row.
+    let prepared = prepare_near_geometry(wkb, Some(radius_m), work)
+        .map_err(|detail| rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail))?;
+    if let Area::Distance { origin: None, .. } = prepared { return Ok(None); }
+    if let Area::Distance { centre: Some([lon, lat]), .. } = prepared {
+        return Ok(Some(SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m }));
+    }
+    Ok(Some(SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m: Some(radius_m) }))
 }
 
 impl Query {
@@ -220,8 +222,12 @@ impl Query {
     /// geometry origin uses [`SpatialArea::NearGeometry`], measuring geodesic distance from its nearest part.
     pub fn nearest_right(&self, row: &Row) -> ReadResult<Option<Query>> {
         let Shape::NearestJoin { origin, right, radius_m, per, .. } = &self.shape else { return Err(super::other_shape()) };
+        if !admission::valid_distance(radius_m.0.to_bits()) {
+            return Err(crate::read::invalid_predicate("Invalid nearest radius"));
+        }
         let area = match row.columns.get(origin) {
-            Some(Value::Geometry(wkb)) => geometry_origin(wkb, *radius_m).map_err(|refusal| of_row(refusal, row))?,
+            Some(Value::Geometry(wkb)) => geometry_origin(wkb, *radius_m, &mut GeometryWork::default())
+                .map_err(|refusal| of_row(refusal, row))?,
             other => {
                 let origin = other.map(|value| match value {
                     Value::Null => Origin::Null,
@@ -233,7 +239,13 @@ impl Query {
                     .map(|(lon, lat)| SpatialArea::Near { lon, lat, radius_m: *radius_m })
             }
         };
-        Ok(area.map(|area| right.probe(area, *per, None)))
+        let Some(area) = area else { return Ok(None) };
+        if let SpatialArea::Near { lon, lat, .. } = &area && !point(lon.0, lat.0) {
+            return Err(of_row(rtdb_value::error::Anomaly::from_code(
+                crate::errors::STORED_GEOMETRY, "A stored nearest origin lies outside WGS84",
+            ), row));
+        }
+        Ok(Some(right.probe(area, *per, None)))
     }
 
     /// The correlated nearest read's own bounds and both sides' shapes, against their tables. The left ranking
@@ -318,4 +330,13 @@ fn join_refusal(fault: JoinFault) -> String {
         JoinFault::Membership => "A spatial join reads named places on both sides".into(),
         JoinFault::Cursor => "A spatial join cursor names a left fact past its page".into(),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_stored_origin_that_exhausts_probe_preparation_is_not_a_bad_request() {
+    let wkb = ground_point([1.0, 2.0]).wkb();
+    assert!(stored_geometry(&wkb).is_ok());
+    let refused = geometry_origin(&wkb, F64(10.0), &mut GeometryWork::with_limits(0, 0)).unwrap_err();
+    assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
 }

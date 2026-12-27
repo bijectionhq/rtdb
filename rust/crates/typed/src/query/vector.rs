@@ -150,7 +150,7 @@ impl<'q> VectorCandidates<'q> {
 pub struct VectorRanking<'q, R> {
     pub(super) column: &'q str,
     pub(super) probe: CosineProbe<'q, F32>,
-    pub(super) predicate: &'q Predicate,
+    pub(super) tests: crate::filter::SpatialTests<'q>,
     pub(super) mode: Nearness,
     pub(super) window: RankedWindow<'q, R>,
     pub(super) examined: u64,
@@ -227,7 +227,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     /// The checked distance of a row that the predicate keeps and that has a vector.
     fn distance(&self, row: &Row) -> Result<Option<F64>> {
-        if !self.predicate.matches(row) { return Ok(None); }
+        if !self.tests.check(row)? { return Ok(None); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(None) };
         let components = || stored.iter().map(|value| value.0);
         let distance = self.probe.distance(components()).ok_or_else(|| self.probe.no_distance(components()))?;

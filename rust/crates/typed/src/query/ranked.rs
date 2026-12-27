@@ -480,6 +480,13 @@ impl RankedPageOrder {
                     repeated: Some(hit) == previous,
                     fresh: seen.insert((hit.id, hit.place, hit.valid_from)),
                 }
+            } else if self == Self::SpatialDistance {
+                // Version and ordinal precede valid start, but projected hits omit both.
+                let fresh = seen.insert((hit.id, hit.place, hit.valid_from));
+                let ordered = last.or(previous).is_none_or(|prior| {
+                    !page_order(self).compare_keys(hit.key(), prior.key()).is_lt()
+                });
+                ProjectedStep::Ordered(Some(fresh && Some(hit) != previous && ordered))
             } else {
                 ProjectedStep::Ordered(last.or(previous).map(|prior| {
                     page_order(self).compare_keys(hit.key(), prior.key())
@@ -1102,6 +1109,19 @@ mod tests {
         assert!(!vector.admits_page(None, [earlier], Some(&resume)));
         assert!(!vector.admits_page(None, [], Some(&resume)));
         assert!(!vector.admits_page(None, [last, earlier], None));
+        let distance = RankedPageOrder::SpatialDistance;
+        assert!(distance.admits_page(None, [last, earlier], None));
+        assert!(distance.admits_page(Some(&resume), [earlier], None));
+        assert!(!distance.admits_page(Some(&resume), [earlier, last], None));
+        assert!(!distance.admits_page(None, [last, earlier, last], None));
+        for higher in [
+            RankedHitKey { score: F64(1.0), ..earlier },
+            RankedHitKey { id: &[2], ..earlier },
+            RankedHitKey { place: &[3], ..earlier },
+        ] {
+            assert!(distance.admits_page(None, [last, higher], None));
+            assert!(!distance.admits_page(None, [higher, last], None));
+        }
         let region = RankedPageOrder::SpatialRegion;
         assert!(region.admits_page(None, [earlier], Some(&resume)));
         assert!(region.admits_page(None, [last, earlier], None));
@@ -1142,7 +1162,8 @@ mod tests {
         assert!(RankedPageOrder::Text.admits_page(None, [second, first], None));
         assert!(!RankedPageOrder::Text.admits_page(None, [first, second], None));
         assert!(RankedPageOrder::Vector.admits_page(None, [first, second], None));
-        assert!(RankedPageOrder::SpatialDistance.admits_page(None, [first, second], None));
+        assert!(!RankedPageOrder::SpatialDistance.admits_page(None, [first, second], None));
+        assert!(RankedPageOrder::SpatialDistance.admits_page(None, [first, RankedHitKey { id: b"b", ..second }], None));
         let one = RankedHitKey { table: Some(&table), ..first };
         let two = RankedHitKey { id: b"b", place: b"p", ..one };
         assert!(RankedPageOrder::Fused.admits_page(None, [two, one], None));

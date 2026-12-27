@@ -18,6 +18,12 @@ pub open spec fn spatial_truth(area: u64, value: Value) -> Option<bool> {
     if null(value) { None } else { geometry_truth(area, value) }
 }
 
+pub fn field(column: &u64) -> (out: crate::filter::Column)
+    ensures out == crate::filter::Column::Field(*column),
+{
+    crate::filter::Column::Field(*column)
+}
+
 pub trait Cell: Sized {
     spec fn held(&self) -> Value;
 

@@ -73,7 +73,8 @@ impl AnswerCharge {
         Ok(fields)
     }
 
-    fn ranked_page<D>(&mut self, page: &RankedPage<AdapterRow, D>) {
+    pub(super) fn ranked_page<D>(&mut self, page: &RankedPage<AdapterRow, D>) {
+        if !self.limited() { return; }
         self.ranked(&page.footprint, page.resume.as_ref(), page.meta.as_ref());
         for ((row, _), _) in &page.rows { self.hold(query::checked_row_page_bytes(row)); }
     }
@@ -230,6 +231,24 @@ mod tests {
         let group = query::Group { key: vec![Value::Utf8("West".into())], measures: vec![] };
         let size = query::group_page::checked_group_bytes(&group).unwrap();
         boundary(&A::Groups(vec![group]), size);
+    }
+
+    #[test]
+    fn left_and_right_probes_share_one_ceiling_even_for_empty_lists() {
+        let page: RankedPage<AdapterRow, ()> = RankedPage {
+            rows: Vec::new(), resume: None, footprint: footprint(()), meta: None,
+        };
+        let bytes = query::checked_footprint_bytes(&page.footprint).unwrap();
+        let mut charge = AnswerCharge::new(Some(3 * bytes));
+        for remaining in [2, 1, 0] {
+            charge.ranked_page(&page);
+            assert!(charge.fits());
+            assert_eq!(charge.remaining(), Some(remaining * bytes));
+        }
+        charge.ranked_page(&page);
+        assert!(!charge.fits());
+        assert_eq!(charge.remaining(), Some(0));
+        assert_eq!(AnswerCharge::new(None).remaining(), None);
     }
 
     #[test]

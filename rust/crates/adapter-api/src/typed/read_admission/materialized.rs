@@ -278,3 +278,43 @@ fn ranked_page(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut) ->
     selection.admits(*limit, after.as_ref(), page.rows.iter().map(|(row, score)| key(row, *score, None)), page.resume.as_ref())
         && page.rows.iter().all(|(row, _)| origin(cut, &query.predicate, &query.staged, row) && projected(project, row))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed::{model::ValidTime, query::{ReadFootprint, SpatialArea}};
+
+    #[test]
+    fn spatial_distance_admission_orders_projected_prefixes_and_distinguishes_valid_slices() {
+        let predicate = Predicate {
+            table: TableName::new("app", "places").unwrap(),
+            places: [vec![1], vec![2]].into(), families: Default::default(),
+            valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        };
+        let query = Query {
+            predicate, staged: Staged::default(), section_after: None,
+            shape: Shape::Spatial {
+                index: "geo".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+                project: Projection::All, limit: 4, after: None,
+            },
+        };
+        let hit = |id, place, from, position, score| {
+            let row = Row {
+                id: vec![id], place: vec![place], valid: ValidTime::new(from, Some(from + 10)).unwrap(),
+                units: Default::default(), columns: Default::default(), expires: None,
+            };
+            ((row, AdapterOrigin::Committed { database: None, position }), F64(score))
+        };
+        let admits = |rows| ranked_page(&query, &RankedPage {
+            rows, resume: None, meta: None,
+            footprint: ReadFootprint::from(&query.predicate).carry_derived(|_| Bytes::new()),
+        }, Cut::new([1; 16], 4));
+        let older = hit(2, 2, 30, 2, 1.0);
+        let newer = hit(2, 2, 20, 3, 1.0);
+        assert!(admits(vec![older.clone(), newer.clone()]));
+        assert!(!admits(vec![older.clone(), newer, older.clone()]));
+        for lower in [hit(3, 2, 20, 3, 0.5), hit(1, 2, 20, 3, 1.0), hit(2, 1, 20, 3, 1.0)] {
+            assert!(!admits(vec![older.clone(), lower]));
+        }
+    }
+}

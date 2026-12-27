@@ -84,7 +84,7 @@ pub(crate) use ranked::{check_ranked_cut, checked_row_image_bytes, fused_order};
 pub(crate) use fuse::{meets_ceiling, valid_weights};
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, checked_fused_report_bytes, fusion_score};
-pub(crate) use spatial::{Met, leaf_place};
+pub(crate) use spatial::{Met, leaf_place, of_row};
 pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe, SpatialRelation, SpatialRowScorer};
 pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
@@ -1331,7 +1331,7 @@ mod tests {
             predicate: query(Shape::Count).predicate, index: "by_shape".into(), project: Projection::All, staged: Staged::default(),
         };
         let join = query(Shape::SpatialJoin {
-            index: "by_shape".into(), area: area.clone(), right: right.clone(), distance_m: None,
+            index: "by_shape".into(), area: area.clone(), right: right.clone(), relation: SpatialRelation::Intersects, distance_m: None,
             project: Projection::All, limit: 1, after: None,
         });
         let nearest = query(Shape::NearestJoin {
@@ -1339,6 +1339,13 @@ mod tests {
             origin: "shape".into(), right, radius_m: F64(500.0), per: 1, after: None,
         });
         for refused in [join.join_right(&left, "shape", None, 1).unwrap_err(), nearest.nearest_right(&left).unwrap_err()] {
+            assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+            assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
+            assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
+        }
+        for (lon, lat) in [(f64::NAN, 0.0), (181.0, 0.0), (0.0, -91.0)] {
+            left.columns.insert("shape".into(), Value::Point { lon: F64(lon), lat: F64(lat) });
+            let refused = nearest.nearest_right(&left).unwrap_err();
             assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
             assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
             assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));

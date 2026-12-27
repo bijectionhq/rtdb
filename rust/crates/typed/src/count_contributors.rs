@@ -186,8 +186,9 @@ pub async fn page<S: SectionSource>(
     } else {
         None
     };
+    let tests = crate::filter::SpatialTests::new(&query.predicate).map_err(crate::read::invalid_predicate)?;
     let selection = Selection {
-        query, observation, table: table_ref, visibility, access, after: request.after.as_ref(), order, lower, upper,
+        query, observation, table: table_ref, visibility, access, after: request.after.as_ref(), order, lower, upper, tests,
     };
     let (selected, exhausted) = selection.read(source, defined, budget).await?;
     finish_page(selected, exhausted, count, delivered, visibility, request, budget)
@@ -234,6 +235,7 @@ struct Selection<'a> {
     order: Option<&'a [String]>,
     lower: Option<&'a [u8]>,
     upper: Option<&'a [u8]>,
+    tests: crate::filter::SpatialTests<'a>,
 }
 
 impl Selection<'_> {
@@ -245,21 +247,22 @@ impl Selection<'_> {
         let readable = row.live_at(self.observation.witness().cut().system_time.0)
             && self.access.admits(self.visibility.and_then(|column| row.scope_label(column)));
         cursor::collect(selected, row, readable,
-            |row| step::selected_commit(
-                self.query.predicate.matches(row),
-                !self.query.staged.is_empty() && self.query.staged.edits(&row.key()),
-                self.past(row),
-            ),
+            |row| {
+                let edited = !self.query.staged.is_empty() && self.query.staged.edits(&row.key());
+                let past = self.past(row);
+                step::selected_commit(!edited && past && self.tests.matches(row), edited, past)
+            },
             |row| in_fragment(row, self.order, self.lower, self.upper),
             || committed(self.observation, &self.table, version, origin),
-        )
+        )?;
+        self.tests.finish()
     }
 
     fn staged(&self, budget: &mut impl Admission) -> Result<Vec<Row>> {
         let mut staged = Vec::new();
         let time = self.observation.witness().cut().system_time;
         for row in admitted_staged_rows(&self.query.staged, time, self.access, self.visibility) {
-            if !self.query.predicate.matches(row) || !self.past(row) { continue; }
+            if !self.past(row) || !self.tests.check(row)? { continue; }
             if !in_fragment(row, self.order, self.lower, self.upper)? { continue; }
             budget.charge(row.held_bytes() as u64)?;
             staged.push(row.clone());

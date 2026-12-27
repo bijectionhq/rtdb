@@ -49,7 +49,8 @@ mod unmet;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid;
 
-pub(crate) use {cells::Page, leaf::SpatialTests, mask::masked};
+pub use leaf::SpatialTests;
+pub(crate) use {cells::Page, mask::masked};
 use meaning::{Address, may_hold};
 pub use named::{NamedPlaces, Names};
 pub use shape::Asked;

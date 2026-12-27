@@ -138,6 +138,7 @@ impl<'a> SpatialPremise<'a> {
 /// decides each shape.
 pub struct SpatialProbe<'a> {
     query: &'a Query,
+    tests: crate::filter::SpatialTests<'a>,
     column: &'a str,
     area: Area,
     filter: CoveredFilter<'a>,
@@ -172,23 +173,24 @@ pub(crate) enum Met {
 
 impl<'a> SpatialProbe<'a> {
     pub fn new(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
-        Ok(Self::from_premise(query, SpatialPremise::of(def, query)?))
+        Self::from_premise(query, SpatialPremise::of(def, query)?)
     }
 
     /// A predicate seeks its complete cover, including the outermost radius, in one pass.
     /// No ranking cursor or lookahead can remove a candidate.
     pub(crate) fn for_filter(def: &'a TableDef, query: &'a Query, index: &str, area: &SpatialArea) -> Result<Self, String> {
-        let mut probe = Self::from_premise(query, SpatialPremise::at(def, query, index, area)?);
+        let mut probe = Self::from_premise(query, SpatialPremise::at(def, query, index, area)?)?;
         probe.leaves = probe.area.leaves(None);
         Ok(probe)
     }
 
-    fn from_premise(query: &'a Query, premise: SpatialPremise<'a>) -> Self {
+    fn from_premise(query: &'a Query, premise: SpatialPremise<'a>) -> Result<Self, String> {
         let SpatialPremise { column, area, filter, shapes } = premise;
-        Self {
+        Ok(Self {
+            tests: crate::filter::SpatialTests::new(&query.predicate)?,
             query, column, area, filter, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
-        }
+        })
     }
 
     /// Whether the read is a region, whose hits score zero and rank by leaf cell.
@@ -431,7 +433,7 @@ impl<'a> SpatialProbe<'a> {
     }
 
     fn score_with_bound(&self, row: &Row, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
-        if !self.query.predicate.matches(row) { return Ok(None); }
+        if !self.tests.check(row)? { return Ok(None); }
         let Some(value) = row.columns.get(self.column) else { return Ok(None) };
         score_geometry_value(&self.area, &self.full, value, lookahead).map_err(|refusal| of_row(refusal, row))
     }
@@ -443,7 +445,7 @@ impl<'a> SpatialProbe<'a> {
 pub struct SpatialRowScorer {
     column: String,
     area: Area,
-    full_leaves: Vec<LeafRange>,
+    full_leaves: std::sync::OnceLock<Vec<LeafRange>>,
 }
 
 impl std::fmt::Debug for SpatialRowScorer {
@@ -459,8 +461,7 @@ impl SpatialRowScorer {
     /// Prepare a reusable passive scorer for one [`SpatialArea`] and geometry column.
     pub fn new(area: &SpatialArea, column: impl Into<String>) -> Result<Self, String> {
         let area = area.prepare()?;
-        let full_leaves = if area.is_region() { area.leaves(None) } else { Vec::new() };
-        Ok(Self { column: column.into(), area, full_leaves })
+        Ok(Self { column: column.into(), area, full_leaves: std::sync::OnceLock::new() })
     }
 
     /// True for region queries (hits score `0.0` and order by canonical leaf cell).
@@ -472,7 +473,21 @@ impl SpatialRowScorer {
     /// Score one stored geometry column value (`Value::Point` or `Value::Geometry`)
     /// using RTDB's exact spatial rank order.
     pub fn score_value(&self, value: &Value) -> ReadResult<Option<Rank>> {
-        score_geometry_value(&self.area, &self.full_leaves, value, None)
+        let leaves = if self.area.is_region() && matches!(value, Value::Geometry(_)) {
+            self.full_leaves.get_or_init(|| self.area.leaves(None)).as_slice()
+        } else { &[] };
+        score_geometry_value(&self.area, leaves, value, None)
+    }
+
+    /// Membership needs neither the query cover nor a canonical posting for a stored shape.
+    pub fn matches_value(&self, value: &Value) -> ReadResult<bool> {
+        let mut work = GeometryWork::default();
+        let score = match value {
+            Value::Point { lon, lat } => self.area.score([lon.0, lat.0], None, &mut work),
+            Value::Geometry(wkb) => self.area.shape_score(stored_geometry(wkb)?, &mut work),
+            _ => return Ok(false),
+        };
+        score.map(|score| score.is_some()).map_err(geometry_limit)
     }
 
     /// Score one RTDB [`Row`] by reading `self.column` and delegating to [`Self::score_value`].
@@ -499,7 +514,7 @@ fn cover_cell_in(cover: &[cells::CellId], full: &[LeafRange]) -> Option<u64> {
 
 /// The refusal of a row's geometry names the row, so that whoever may see it can replace or erase it. A read scores only
 /// rows that its access admits.
-pub(super) fn of_row(refusal: Anomaly, row: &Row) -> Anomaly {
+pub(crate) fn of_row(refusal: Anomaly, row: &Row) -> Anomaly {
     if !refusal.code.is(&crate::errors::STORED_GEOMETRY) { return refusal; }
     let hex = |bytes: &[u8]| format!("{:x}", bytes::Bytes::copy_from_slice(bytes));
     refusal.with_context("row-id", hex(&row.id).into()).with_context("row-place", hex(&row.place).into())
@@ -591,12 +606,9 @@ fn prepare_within(west: F64, south: F64, east: F64, north: F64, relation: BoxRel
 impl SpatialArea {
     pub(crate) fn check_predicate(&self) -> Result<(), String> { self.prepare().map(drop) }
 
-    /// Compute a cover for a single image only when its geometry needs one.
     /// A refusal establishes neither truth under negation.
     pub(crate) fn matches_value(&self, value: &Value) -> Option<bool> {
-        let area = self.prepare().ok()?;
-        let cover = if area.is_region() && matches!(value, Value::Geometry(_)) { area.leaves(None) } else { Vec::new() };
-        score_geometry_value(&area, &cover, value, None).ok().map(|rank| rank.is_some())
+        SpatialRowScorer::new(self, "").ok()?.matches_value(value).ok()
     }
 
     pub(super) fn prepare(&self) -> Result<Area, String> {
@@ -606,7 +618,7 @@ impl SpatialArea {
             Self::Near { lon, lat, radius_m } if point(lon.0, lat.0) && distance(*radius_m) => {
                 Area::distance([lon.0, lat.0], radius_m.0)
             }
-            Self::NearGeometry { wkb, radius_m } => prepare_near_geometry(wkb, *radius_m),
+            Self::NearGeometry { wkb, radius_m } => prepare_near_geometry(wkb, *radius_m, &mut GeometryWork::default()),
             Self::Knn { lon, lat } if point(lon.0, lat.0) => Area::distance([lon.0, lat.0], f64::INFINITY),
             Self::Intersects { wkb, relation, distance_m } => prepare_intersects(wkb, *relation, *distance_m),
             _ => Err("Invalid spatial coordinates, distance, or WKB size".into()),
@@ -614,14 +626,13 @@ impl SpatialArea {
     }
 }
 
-fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>) -> Result<Area, String> {
+pub(super) fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>, work: &mut GeometryWork) -> Result<Area, String> {
     if !spatial_step::prepare_intersects_valid(wkb.len(), radius_m.is_some(), radius_m.is_none_or(distance)) {
         return Err("Invalid spatial coordinates, distance, or WKB size".into());
     }
     let radius_m = radius_m.map_or(f64::INFINITY, |radius| radius.0);
     let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
-    let mut work = GeometryWork::default();
-    let origin = decode_with_work(wkb, &declaration.space, &declaration.limits(), &mut work)
+    let origin = decode_with_work(wkb, &declaration.space, &declaration.limits(), work)
         .map_err(|refusal| refusal.to_string())?;
     if origin.is_empty() {
         return Ok(Area::Distance { centre: None, origin: None, radius_m });
@@ -629,7 +640,7 @@ fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>) -> Result<Area, Stri
     if let Coords::Point(position) = origin.coords {
         return Area::distance(position, radius_m);
     }
-    let origin = PreparedGeometry::new(origin, Preparation::Topology, &mut work)
+    let origin = PreparedGeometry::new(origin, Preparation::Topology, work)
         .map_err(|refusal| refusal.to_string())?;
     Ok(Area::Distance { centre: None, origin: Some(origin), radius_m })
 }
@@ -811,7 +822,7 @@ fn point_leaf(position: [f64; 2]) -> Option<u64> {
     point(position[0], position[1]).then(|| cells::leaf_of(position).raw())
 }
 
-fn point(lon: f64, lat: f64) -> bool {
+pub(super) fn point(lon: f64, lat: f64) -> bool {
     (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat)
 }
 
@@ -1134,7 +1145,8 @@ mod tests {
             let area = SpatialArea::Intersects { wkb: wkb.clone(), relation, distance_m: None };
             let scorer = SpatialRowScorer::new(&area, "shape").unwrap();
             assert!(scorer.is_region());
-            assert_eq!(scorer.full_leaves, cover);
+            assert_eq!(scorer.matches_value(&same).unwrap(), matches!(relation, Intersects | Within | CoveredBy | Contains | Covers | Equals));
+            assert!(scorer.full_leaves.get().is_none());
             for (stored, expected) in [
                 (&inside, matches!(relation, Intersects | Within | CoveredBy)),
                 (&edge, matches!(relation, Intersects | CoveredBy | Touches)),
@@ -1143,9 +1155,11 @@ mod tests {
                 (&same, matches!(relation, Intersects | Within | CoveredBy | Contains | Covers | Equals)),
                 (&empty, false),
             ] {
+                assert_eq!(scorer.matches_value(stored).unwrap(), expected);
                 let rank = scorer.score_value(stored).unwrap();
                 assert_eq!(rank.map(|hit| hit.score), expected.then_some(F64(0.0)), "{relation:?} {stored:?}");
             }
+            assert_eq!(scorer.full_leaves.get(), Some(&cover));
             let point = SpatialArea::Intersects { wkb: ground_point([2.0, 12.0]).wkb(), relation, distance_m: None };
             let point = point.prepare().unwrap();
             assert_eq!(score(&point, 2.0, 12.0).is_some(), matches!(relation, Intersects | Within | CoveredBy | Contains | Covers | Equals));
@@ -1155,7 +1169,7 @@ mod tests {
         let Value::Geometry(wkb) = &empty else { unreachable!() };
         let equal_empty = SpatialArea::Intersects { wkb: wkb.clone(), relation: Equals, distance_m: None };
         let scorer = SpatialRowScorer::new(&equal_empty, "shape").unwrap();
-        assert!(scorer.full_leaves.is_empty());
+        assert!(scorer.full_leaves.get().is_none());
         assert_eq!(scorer.score_value(&empty).unwrap(), None);
         assert_eq!(scorer.score_value(&inside).unwrap(), None);
     }

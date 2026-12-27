@@ -172,6 +172,23 @@ impl AnswerCharge {
         }
     }
 
+    /// The ceiling for the next component of a single answer.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match self.ceiling() {
+            None => None,
+            Some(cap) => if self.admitted() && self.used() <= cap {
+                Some((cap - self.used()) as u64)
+            } else { Some(0u64) },
+        },
+    ))]
+    pub(super) fn remaining(&self) -> Option<u64> {
+        match &self.page {
+            None => None,
+            Some(page) if self.exceeded || page.kept > page.cap => Some(0),
+            Some(page) => Some(page.cap - page.kept),
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.admitted()))]
     pub fn fits(&self) -> bool { !self.exceeded }
 

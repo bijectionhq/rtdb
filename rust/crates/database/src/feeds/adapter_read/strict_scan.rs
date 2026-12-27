@@ -43,21 +43,31 @@ async fn matching_rows(
     captured: &OrderedRanges<'_>, cut: Cut, valid_time: bool, query: &Query, project: &Projection,
     histories: Vec<(Iid, Vec<ProjectedEvent<TypedPut>>)>, budget: &mut ReadBudget,
 ) -> Result<Vec<AdapterRow>> {
+    let tests = rtdb_typed::filter::SpatialTests::new(&query.predicate)
+        .map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
     let mut delivered = Vec::new();
     for (_, events) in histories {
         let mut rows = Vec::new();
-        visit_row_versions(captured, cut, Some(cut.system_time), valid_time, events, budget, |version, row| {
-            rows.push((version, row));
+        visit_row_versions(captured, cut, Some(cut.system_time), valid_time, events, budget, |_, row| {
+            rows.push(row);
             Ok(())
         }).await?;
-        rows.sort_unstable_by_key(|(_, (row, _))| row.valid.from);
-        for (_, (row, origin)) in rows {
-            if query.predicate.matches(&row) {
-                delivered.push((project.apply(row), origin));
-            }
-        }
+        project_matching(&tests, project, rows, &mut delivered)?;
     }
     Ok(delivered)
+}
+
+fn project_matching(
+    tests: &rtdb_typed::filter::SpatialTests<'_>, project: &Projection,
+    mut rows: Vec<AdapterRow>, delivered: &mut Vec<AdapterRow>,
+) -> Result<()> {
+    rows.sort_unstable_by_key(|(row, _)| row.valid.from);
+    for (row, origin) in rows {
+        if tests.check(&row)? {
+            delivered.push((project.apply(row), origin));
+        }
+    }
+    Ok(())
 }
 
 fn scan_work(examined: usize, returned: usize, serve_ns: u64) -> QueryWork {
@@ -201,4 +211,29 @@ fn a_replaced_catalog_entry_cannot_certify_an_earlier_scan() {
     assert_eq!(scan_oid(false, Some(17)), Some(17));
     assert_eq!(scan_oid(true, Some(17)), None);
     assert_eq!(scan_oid(false, None), None);
+}
+
+#[cfg(test)]
+#[test]
+fn strict_scan_reports_unreadable_geometry_before_projection() {
+    use rtdb_typed::{filter::{Filter, SpatialTests, ValidSelect}, model::{F64, Value}, query::SpatialArea};
+
+    let predicate = Predicate {
+        table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
+        families: BTreeSet::new(), valid: ValidSelect::All,
+        filter: Some(Filter::Spatial {
+            column: "location".into(),
+            area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(5.0) },
+        }),
+    };
+    let tests = SpatialTests::new(&predicate).unwrap();
+    let row = Row {
+        id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+        columns: [("location".into(), Value::Geometry(vec![0]))].into(),
+    };
+    let mut delivered = Vec::new();
+    let error = project_matching(&tests, &Projection::Columns(BTreeSet::new()), vec![(row, AdapterOrigin::Staged)], &mut delivered).unwrap_err();
+    assert!(error.code.is(&rtdb_typed::errors::STORED_GEOMETRY));
+    assert_eq!(error.context["row-id"], "01");
+    assert!(delivered.is_empty());
 }

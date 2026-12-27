@@ -329,6 +329,7 @@
 -- A time that the writer's clock has not reached, or one past the head of a replica or a cut view, is refused as ahead.
 -- A nearest join lists for each left row its nearest right rows, up to its count or all within the radius. Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
 -- A byte ceiling that would cut such a list short refuses the page, because no page reads the rest of it.
+-- Spatial and nearest joins share one byte ceiling across the left page and all right pages, including the footprints of empty probes.
 -- Before requesting evidence, the validated dependency and barrier graph, disclosure, policy, valid time and staging determine any static order and its exact receipt without probing statistics or sending materialized counts.
 -- A structural decision carries no read authority or cut.
 -- Competing orders require source admission even for materialized inputs whose counts depend on reader scope.
@@ -1158,6 +1159,8 @@ entity TypedRead {
     -- Typed vector serving and replay reuse only the probe length, preserving the original component order, undefined distances, counters and closed ceiling.
     -- Vector orders by ascending cosine distance, then ascending ID, place, valid start, originating version and ordinal.
     -- Spatial distance reads order by ascending geodesic distance in metres on the WGS84 ellipsoid, then ascending ID, place, originating version, ordinal and valid start.
+    -- Projected distance hits preserve nondecreasing distance, ID and place and distinct row, place and valid-start identities.
+    -- Equal prefixes can show valid starts in either order because projection omits originating version and ordinal.
     -- A spatial region, a box or a geometry with an optional distance, scores every hit zero and orders by ascending leaf cell, then ID, place, originating version, ordinal and valid start.
     -- Typed spatial reads stream signed point sections under their area's leaf cover for the selected places and fixed partition prefixes.
     -- A typed distance read widens its leaf cover in rings until its page is settled.

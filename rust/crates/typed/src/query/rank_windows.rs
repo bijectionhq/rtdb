@@ -147,7 +147,9 @@ fn vector_rank_in<'q, R: Clone>(
     };
     let candidates = VectorCandidates::new(&query.predicate, filter_fields, cut.system_time.0, vector.len(), &query.staged);
     Ok((candidates, VectorRanking {
-        column, probe: rtdb_index::router::CosineProbe::new(vector), predicate: &query.predicate, mode, window, examined: 0, within: *within, beyond: 0,
+        column, probe: rtdb_index::router::CosineProbe::new(vector), mode, window, examined: 0,
+        tests: crate::filter::SpatialTests::new(&query.predicate).map_err(crate::read::invalid_predicate)?,
+        within: *within, beyond: 0,
         budget: if mode.requires_exact() { VectorBudget::Exact } else { VectorBudget::Flat },
     }))
 }

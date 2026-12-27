@@ -529,23 +529,29 @@ impl<Image> RowChange<Image> {
     fn matching(
         self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, origin: PutOrigin,
         row: impl Fn(&Image) -> &Row,
-    ) -> Option<Selected<Image>> {
+    ) -> Result<Option<Selected<Image>>> {
         let this = match self.matching_precheck(selection, visible) {
-            MatchingPrecheck::Skip => return None,
-            MatchingPrecheck::Emit(selected) => return Some(selected),
+            MatchingPrecheck::Skip => return Ok(None),
+            MatchingPrecheck::Emit(selected) => return Ok(Some(selected)),
             MatchingPrecheck::Continue(this) => this,
         };
-        this.matching_body(selection, valid, visible, at, origin, row)
-    }
-
-    fn matching_body(
-        mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, origin: PutOrigin,
-        row: impl Fn(&Image) -> &Row,
-    ) -> Option<Selected<Image>> {
+        let predicate = selection.filter.as_ref().is_some_and(crate::filter::Filter::has_spatial)
+            .then(|| selection.predicate());
+        let tests = predicate.as_ref().map(crate::filter::SpatialTests::new).transpose().map_err(crate::read::invalid_predicate)?;
         let selects = |image: &Image| {
             let row = row(image);
-            valid.admits(&row.valid) && selection.matches(row)
+            valid.admits(&row.valid) && tests.as_ref().map_or_else(|| selection.matches(row), |tests| tests.matches(row))
         };
+        let selected = this.matching_body(selection, valid, visible, at, origin, &row, selects);
+        if let Some(tests) = tests { tests.finish()?; }
+        Ok(selected)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn matching_body(
+        mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, origin: PutOrigin,
+        row: impl Fn(&Image) -> &Row, selects: impl Fn(&Image) -> bool + Copy,
+    ) -> Option<Selected<Image>> {
         let held = self.before.len();
         self.before.retain(selects);
         let ended = !self.before.is_empty();
@@ -712,7 +718,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
         mut images: Option<&mut ProjectedImages<'a, Output>>,
     ) -> Result<Option<Selected<Output>>> {
         self.check_select_complete(selection, valid, origin)?;
-        let Some(Selected { change, replaced }) = self.matching(selection, valid, visible, at, origin, |image| image.borrow()) else {
+        let Some(Selected { change, replaced }) = self.matching(selection, valid, visible, at, origin, |image| image.borrow())? else {
             return Ok(None);
         };
         let before = change.before.into_iter()
@@ -999,6 +1005,27 @@ mod tests {
     }
 
     #[test]
+    fn spatial_change_reports_an_unreadable_before_image() {
+        use crate::{model::F64, query::SpatialArea};
+        let table = TableName::new("app", "shops").unwrap();
+        let selection = Selection {
+            table: table.clone(), places: [vec![2]].into(), families: BTreeSet::new(), projection: ChangeProjection::Full,
+            filter: Some(Filter::Spatial {
+                column: "loc".into(),
+                area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(10.0) },
+            }),
+        };
+        let row = Row {
+            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+            columns: [("loc".into(), Value::Geometry(vec![1]))].into(),
+        };
+        let change = RowChange { table, place: row.place.clone(), id: row.id.clone(), before: vec![row], action: ChangeAction::Delete };
+        let refused = change.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).err().unwrap();
+        assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+        assert_eq!(refused.context["row-id"], "01");
+    }
+
+    #[test]
     fn keys_only_deletes_keep_unknown_images_but_skip_disjoint_addresses() {
         let table = TableName::new("app", "offers").unwrap();
         let lower = Filter::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(b"m".to_vec()) };
@@ -1011,16 +1038,16 @@ mod tests {
             table: table.clone(), place: b"shop".to_vec(), id: id.to_vec(),
             before: Vec::new(), action: ChangeAction::Delete,
         };
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_none());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, PutOrigin::Unstated, |row| row).is_none());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().is_some());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, PutOrigin::Unstated, |row| row).unwrap().is_none());
         let erased = RowChange { action: ChangeAction::ErasedAddress, ..delete(b"a") };
-        assert!(erased.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().change.id.is_empty());
+        assert!(erased.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().unwrap().change.id.is_empty());
         selection.filter = Some(Filter::Or(vec![lower, field]));
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().is_some());
         selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_none());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().is_some());
     }
 
     #[test]
@@ -1040,7 +1067,7 @@ mod tests {
         for projection in [ChangeProjection::Full, ChangeProjection::Ids] {
             let left = selection(projection.clone(), Column::Field("title".into()), Value::Utf8("old".into()));
             let select = |change: RowChange, masked| {
-                change.matching(&left, ValidSelect::All, true, 10, PutOrigin::Written { masked }, |row| row).map(|selected| selected.change)
+                change.matching(&left, ValidSelect::All, true, 10, PutOrigin::Written { masked }, |row| row).unwrap().map(|selected| selected.change)
             };
 
             let expired = select(put(vec![row("old", Some(5))]), false).unwrap();
@@ -1053,7 +1080,7 @@ mod tests {
             assert!(select(put(Vec::new()), false).is_none());
 
             let elsewhere = selection(projection, Column::Id, Value::Id(b"a".to_vec()));
-            assert!(put(Vec::new()).matching(&elsewhere, ValidSelect::All, true, 10, PutOrigin::Written { masked: true }, |row| row).is_none());
+            assert!(put(Vec::new()).matching(&elsewhere, ValidSelect::All, true, 10, PutOrigin::Written { masked: true }, |row| row).unwrap().is_none());
         }
     }
 
@@ -1072,7 +1099,7 @@ mod tests {
             table: table.clone(), place: b"shop".to_vec(), id: b"m".to_vec(), before, action: ChangeAction::Put(row("lamp", None)),
         };
         let says = |selection: &Selection, before, origin| {
-            put(before).matching(selection, ValidSelect::All, true, 10, origin, |row| row).unwrap().replaced
+            put(before).matching(selection, ValidSelect::All, true, 10, origin, |row| row).unwrap().unwrap().replaced
         };
         let written = PutOrigin::Written { masked: false };
         let (lamp, late, desk) = (row("lamp", None), row("lamp", Some(5)), row("desk", None));

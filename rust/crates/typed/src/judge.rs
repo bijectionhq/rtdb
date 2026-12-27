@@ -359,12 +359,20 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// a whole place's change history. Only inspect the residual filter after visibility succeeds.
     fn guard_matcher<'a>(&'a self, predicate: &'a Predicate) -> impl Fn(&Row) -> Result<bool, Refusal> + 'a {
         let addresses = predicate.erased_addresses();
+        let tests = crate::filter::SpatialTests::new(predicate);
         move |row| {
             if !addresses.admits_row(row) {
                 return Ok(false);
             }
             self.require_visible(&predicate.table, row)?;
-            Ok(predicate.matches(row))
+            let tests = tests.as_ref().map_err(|detail| Refusal::InvalidPredicate { detail: detail.clone() })?;
+            tests.check(row).map_err(|error| {
+                if error.code.is(&crate::errors::STORED_GEOMETRY) {
+                    Refusal::StoredContradiction { table: predicate.table.clone() }
+                } else {
+                    Refusal::EvidenceUnavailable
+                }
+            })
         }
     }
 

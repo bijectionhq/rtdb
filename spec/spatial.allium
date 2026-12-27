@@ -181,10 +181,17 @@ rule TypedSpatialFiltersPreserveExactSelection {
     -- A spatial predicate accepts a point or geometry column and the same WGS84 area as a typed spatial page.
     -- A null operand is unknown under either polarity and an empty geometry scores no hit.
     -- The unbounded nearest area accepts every position it can score and imposes no order.
-    -- For a count, grouped aggregate or ordered row page, a positive conjunct on an indexed column seeks the full area at each admitted place.
+    -- For a count, grouped aggregate or ordered row page, a positive conjunct on an indexed column seeks the full area at each wholly admitted place.
+    -- When labels can hide individual versions within a place, the reader selects rows through the source's visibility gate before charging their images and never opens mixed-label posting sections.
     -- Include reaching ancestors, seek out to the full distance limit and retain every sought range in the footprint even on a miss.
+    -- Decoding refuses a NearGeometry or Intersects filter operand longer than 1,048,576 WKB bytes.
     -- Covered conjuncts may reject postings before lookup.
-    -- Resolve each nominated key once, keep each visible valid piece of a nominated version and apply staged replacements and erasure at the same cut.
+    -- Scans and replay also test every non-spatial conjunct before spatial terms, preserving disjunctions and negations.
+    -- Resolve distinct nominated keys in batches of at most 128 postings and keep every visible valid piece of a nominated version after staged replacements and erasure at the same cut.
+    -- Hidden versions consume neither retained nomination memory nor candidate work.
+    -- A full-cover index filter refuses after 65,536 admitted candidate versions because it cannot continue a partial selection.
+    -- Boolean membership evaluates the prepared area without computing rank cells.
+    -- A read that encounters unreadable stored geometry identifies the row and place and propagates the refusal even under negation.
     -- Evaluate the entire predicate on each surviving image before grouping, ordering, continuing or projecting.
     -- With no usable conjunct or when reading expired rows, evaluate the predicate on the selected rows directly.
     when: TypedSpatialFilterEvaluated(selected_pieces, exact_visible_matches)
@@ -228,7 +235,7 @@ rule TypedNearestJoinListsEachRankedFactsNearestRightFacts {
     -- A correlated nearest read ranks one left page of 1 to 32 facts by text, exact vector or spatial index, with its own labels, staged edits and continuation, reading every column and returning the caller's projection.
     -- For each left fact, in rank order, the point or geometry in its origin column is the centre of one ordinary right Near or NearGeometry read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
     -- The origin is a point or geometry column; a non-spatial column refuses the read before any fact is read.
-    -- An unreadable stored geometry origin refuses the read with the stored-geometry fault and the left row's ID and place.
+    -- An invalid stored point or a stored geometry that cannot be prepared as an origin refuses the read with the stored-geometry fault and the left row's ID and place.
     -- A left fact whose origin is null or an empty geometry (such as POINT EMPTY) has an empty right page with no cursor: no location is distinct from no neighbour.
     -- A right page's cursor is set exactly when another fact lies within the radius; it is evidence of more, never a continuation.
     -- Every right read completes, so a page ends after its last left fact and its cursor resumes the left ranking alone, with no skip and no right position.

@@ -250,3 +250,189 @@ fn geofenced_interest_delivers_entry_update_and_exit_before_projecting() {
     assert_eq!(exit.before, [updated.clone()]);
     assert_eq!(exit.action, ChangeAction::Delete);
 }
+
+#[test]
+fn mixed_label_postings_cannot_spend_the_readers_budget() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned {
+        def: definition_with_locations(true), visibility: ScopeTagColumn { column: "label".into() },
+    }]);
+    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"visible".to_vec()].into(), ..Default::default() });
+    let count = query(inside(), Shape::Count);
+    let check = |db: &MemoryDatabase| {
+        let read = complete(db.read(std::slice::from_ref(&count), None, &scope, 1 << 16, Timestamp(20), Some(&std::time::Instant::now))).unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Count(1));
+        assert_eq!(read.result.work[0].rows_examined, 1);
+    };
+    apply(&mut db, 2, vec![put_scoped_vector(location(1, 0.0, "fox", 1, b"visible"))]);
+    check(&db);
+    for batch in 0..4u8 {
+        let hidden = (0..128).map(|id| {
+            let mut row = location(id, 0.0, "fox", 1, b"hidden");
+            row.id = vec![batch, id];
+            put_scoped_vector(row)
+        }).collect();
+        apply(&mut db, batch + 3, hidden);
+    }
+    check(&db);
+    let all = read(&db, count, &ScopeFilter::Unrestricted);
+    assert_eq!(all.result.answers[0].answer, Answer::Count(513));
+    assert_eq!(all.result.work[0].access, AccessPath::Spatial);
+}
+
+fn damage_location(db: &mut MemoryDatabase, row: &Row) {
+    let stored = Arc::make_mut(&mut db.state).tables.get_mut(&table()).unwrap();
+    let rows = &mut Arc::make_mut(stored).rows;
+    let key = row.key();
+    let mut history = rows.get(&key).unwrap().clone();
+    let EventOperation::Put(image) = &mut Arc::make_mut(history.slot_mut(0)).operation else { unreachable!() };
+    image.columns.insert("location".into(), Value::Geometry(vec![1, 2, 3]));
+    rows.insert(key, history);
+    Arc::make_mut(db.history.get_mut(&db.head).unwrap()).state = Arc::clone(&db.state);
+}
+
+fn geometry_row() -> Row {
+    let mut row = location(1, 0.0, "fox", 1, b"visible");
+    let point = Geometry::new(Kind::Point, Coords::Point([0.0, 0.0]), GeometrySpace::wgs84_xy());
+    row.columns.insert("location".into(), Value::Geometry(point.wkb()));
+    row
+}
+
+#[test]
+fn covered_rejection_precedes_corrupt_geometry_on_index_scan_and_replay() {
+    for indexed in [false, true] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let mut def = definition_with_locations(indexed);
+        def.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
+        apply(&mut db, 1, vec![Mutation::Define(def.clone())]);
+        let mut row = geometry_row();
+        apply(&mut db, 2, vec![put_scoped_vector(row.clone())]);
+        damage_location(&mut db, &row);
+        let open = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("open".into()) };
+        let count = query(Filter::And(vec![Filter::And(vec![inside()]), open]), Shape::Count);
+        let empty = read(&db, count, &ScopeFilter::Unrestricted);
+        assert_eq!(empty.result.answers[0].answer, Answer::Count(0));
+        let sealed = empty.recorded_answers.into_iter().next().flatten().unwrap();
+        let held = db.open_recorded_answer(&sealed.sealed, &sealed.recipe, &BTreeSet::new()).unwrap();
+        row.columns.insert("location".into(), Value::Geometry(vec![1, 2, 3]));
+        let replay = |row: &Row| held.agrees(&def, std::iter::once((row, (Version(2), 0))), db.cut().system_time, RowAccess::All, None);
+        assert!(replay(&row).unwrap());
+        row.columns.insert("body".into(), Value::Utf8("open".into()));
+        assert!(replay(&row).unwrap_err().code.is(&rtdb_typed::errors::STORED_GEOMETRY));
+    }
+}
+
+#[test]
+fn an_absence_guard_cannot_treat_unreadable_geometry_as_a_miss() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = definition_with_locations(false);
+    def.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let row = geometry_row();
+    apply(&mut db, 2, vec![put_scoped_vector(row.clone())]);
+    damage_location(&mut db, &row);
+    let request = Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
+        guards: vec![Guard::Absent { predicate: query(inside(), Shape::Count).predicate }],
+        ops: Vec::new(), alternative: None, within: None,
+    };
+    let refused = db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3)).unwrap_err();
+    assert_eq!(refused, Refusal::StoredContradiction { table: table() });
+}
+
+#[test]
+fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
+    use rtdb_typed::{model::F32, query::Nearness};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = definition_with_locations(false);
+    def.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
+    def.columns.extend([
+        ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None },
+        ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None },
+    ]);
+    def.expires = true;
+    let Mutation::Define(words) = definition() else { unreachable!() };
+    def.indexes = words.indexes;
+    def.indexes.extend([
+        IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec![] } },
+        IndexDef { name: "by_vector".into(), kind: IndexKind::Vector {
+            column: "vector".into(), filter_fields: vec![], model: None, recall: None, router: Default::default(),
+        } },
+    ]);
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let mut row = geometry_row();
+    row.columns.insert("point".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) });
+    row.columns.insert("vector".into(), Value::Vector(vec![F32(1.0), F32(0.0)]));
+    apply(&mut db, 2, vec![put_scoped_vector(row.clone())]);
+    let mut count = query(inside(), Shape::Count);
+    let at = db.cut().basis.position();
+    let observed = complete(db.read(std::slice::from_ref(&count), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None)).unwrap();
+    let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
+    count.shape = Shape::CountContributors(rtdb_typed::count_contributors::Request {
+        handle: held.sealed, answer_recipe: held.recipe, columns: ["body".into()].into(), after: None,
+    });
+    let unit = Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) };
+    damage_location(&mut db, &row);
+    for request in [
+        query(inside(), Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false }),
+        query(inside(), Shape::Rows { project: Projection::Expiry, order: vec![], limit: 1, after: None }),
+        query(Filter::And(vec![unit, inside()]), Shape::UnitRows { project: Projection::All, limit: 1, after: None }),
+        query(inside(), text().shape),
+        query(inside(), Shape::Vector {
+            index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+            project: Projection::All, limit: 1, after: None, within: None,
+        }),
+        query(inside(), Shape::Spatial {
+            index: "geo".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+            project: Projection::All, limit: 1, after: None,
+        }),
+        query(Filter::Not(Box::new(inside())), Shape::Count),
+        count,
+    ] {
+        let result = complete(db.read(std::slice::from_ref(&request), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None));
+        let Err(refusal) = result else { panic!("missed corrupt row for {:?}", request.shape) };
+        assert!(refusal.reason.code.is(&rtdb_typed::errors::STORED_GEOMETRY), "{:?}: {refusal}", request.shape);
+        assert_eq!(refusal.reason.context["row-id"], "01");
+        assert_eq!(refusal.reason.context["row-place"], "6f6e65");
+    }
+}
+
+#[test]
+fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
+    use rtdb_typed::query::{JoinRight, SpatialRelation};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
+    apply(&mut db, 2, (1..=2).map(|id| put_scoped_vector(location(id, 0.0, "fox", 1, b"a"))).collect());
+    let right = JoinRight { predicate: text().predicate, index: "geo".into(), project: Projection::All, staged: Staged::default() };
+    let area = SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) };
+    for shape in [
+        Shape::SpatialJoin {
+            index: "geo".into(), area: area.clone(), right: right.clone(), relation: SpatialRelation::Intersects,
+            distance_m: None, project: Projection::All, limit: 8, after: None,
+        },
+        Shape::NearestJoin {
+            left: Box::new(Shape::Spatial { index: "geo".into(), area, project: Projection::All, limit: 2, after: None }),
+            origin: "location".into(), right, radius_m: F64(100.0), per: 2, after: None,
+        },
+    ] {
+        let request = Query { shape, ..text() };
+        let bounded = |cap| complete(db.read_bounded(
+            std::slice::from_ref(&request), None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), None,
+        ));
+        let mut wide = bounded(1 << 23).unwrap();
+        let answer = &mut wide.result.answers[0];
+        let Answer::Joined { left, right, .. } = &mut answer.answer else { panic!("joined page") };
+        assert_eq!((left.rows.len(), right.len()), (2, 2));
+        assert!(right.iter().all(|side| side.rows.len() == 2));
+        right.truncate(1);
+        let (mut low, mut high) = (0, 1 << 23);
+        while low + 1 < high {
+            let mid = (low + high) / 2;
+            if answer.check_page_bytes(Some(mid)).is_ok() { high = mid; } else { low = mid; }
+        }
+        let Err(refusal) = bounded(high) else { panic!("the second probe cannot fit") };
+        assert!(refusal.reason.code.is(&rtdb_typed::errors::READ_PAGE_BYTES));
+    }
+}

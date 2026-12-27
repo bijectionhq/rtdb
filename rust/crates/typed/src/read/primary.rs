@@ -1077,6 +1077,7 @@ async fn answer_loop<'a, S: SectionSource>(
     let (query, table, limit, restricted) = (ctx.query, ctx.table.clone(), ctx.limit, ctx.restricted);
     let (mut page, mut page_bytes, mut last, mut erasure, mut expiry) =
         (Vec::new(), max_page_bytes.map(PageBytes::new), None, AnswerErasure::default(), None);
+    let tests = crate::filter::SpatialTests::new(&query.predicate).map_err(super::invalid_predicate)?;
     let (more_keys, frontier) = loop {
         let (returned, mut fetched) = answer_fetch_window(source, ctx, takes, budget, &mut work).await?;
         takes = returned;
@@ -1086,7 +1087,7 @@ async fn answer_loop<'a, S: SectionSource>(
                 Some(version) => erasure.add_version(&table, version, &row.units, budget)?,
                 None => erasure.add_units(&row, budget)?,
             }
-            if !query.predicate.matches(&row) { continue; }
+            if !tests.check(&row)? { continue; }
             if page.len() == limit {
                 let (answer, erasure) = PrimaryProgress::at_last_row(last)?.project(page, erasure);
                 return Ok((answer, expiry, erasure));

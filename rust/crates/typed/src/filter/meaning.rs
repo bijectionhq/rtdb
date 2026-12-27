@@ -662,8 +662,11 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
             is_null(cell.value()) == want
         }
         Filter::Spatial { column, area } => {
-            let cell = shown(read, &Column::Field(column.clone()));
-            !is_null(cell.value()) && cell.spatial(area) == Some(want)
+            let cell = shown(read, &leaf::field(column));
+            !is_null(cell.value()) && match cell.spatial(area) {
+                Some(hit) => hit == want,
+                None => false,
+            }
         }
         Filter::Contains { column, value } => {
             let cell = shown(read, column);

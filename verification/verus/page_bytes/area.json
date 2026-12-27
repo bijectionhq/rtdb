@@ -13,6 +13,7 @@
     "proof::page_bytes::AnswerCharge::limited": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::AnswerCharge::fits": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::AnswerCharge::new": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::AnswerCharge::remaining": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::new": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::cap": "rust/crates/typed/src/read/page_bytes.rs",
     "proof::page_bytes::PageBytes::take": "rust/crates/typed/src/read/page_bytes.rs",
@@ -20,6 +21,23 @@
     "proof::page_bytes::PageBytes::holds": "rust/crates/typed/src/read/page_bytes.rs"
   },
   "controls": {
+    "answer_charge_remaining": {
+      "defect": "A later join probe can spend the bytes already occupied by earlier pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "Some(page.cap - page.kept)",
+          "replace": "Some(page.cap)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "answer_charge_hold": {
       "defect": "A small tail hides an earlier overflow.",
       "mutate": [

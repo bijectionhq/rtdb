@@ -35,7 +35,7 @@ use ranked_state_w31_step::PageEvidence;
 use ranked_change_step::{Cell, Domain, FusedRow, KeyRead, PartnerSeed};
 
 use crate::{
-    filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order, collect_filter_fields},
+    filter::{Column, Filter, Keyset, OrderKey, Predicate, SpatialTests, ValidSelect, check_order, collect_filter_fields},
     index_projection::projection as index_projection_of,
     model::{ColumnType, F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, MAX_KEY_BYTES, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
     query::{
@@ -2345,6 +2345,7 @@ fn spatial_changes<R: Clone + PartialEq>(
     leg: &SpatialLegSpec, scorer: &SpatialRowScorer, operator: &MaintainedTopK<Rank, RankedRowKey, R>,
     events: &[RankedChangeEvent], mut kept: impl FnMut(usize, &RankedEntry<Row>) -> R,
 ) -> Result<Vec<SpatialChange<R>>, RefillReason> {
+    let tests = ranked_tests(&leg.predicate)?;
     let mut changes = Vec::new();
     for (ordinal, event) in events.iter().enumerate() {
         let Some((seen, images)) = seen(&leg.predicate, event)? else { continue };
@@ -2359,7 +2360,7 @@ fn spatial_changes<R: Clone + PartialEq>(
             }
             Told::Put(after, prior) => {
                 let held = operator.contains_key(&(after.row.id.clone(), after.row.place.clone()));
-                changes.extend(spatial_put(leg, scorer, after, prior, held, &images, || kept(ordinal, after))?);
+                changes.extend(spatial_put(&tests, scorer, after, prior, held, &images, || kept(ordinal, after))?);
             }
         }
     }
@@ -2373,7 +2374,7 @@ fn spatial_departures<R>(images: &[&Row]) -> Vec<SpatialChange<R>> {
 
 /// What a covered put does, after the departure of a row that it moved. `held` says that the window has a row at its address.
 fn spatial_put<R>(
-    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, after: &RankedEntry<Row>,
+    tests: &SpatialTests<'_>, scorer: &SpatialRowScorer, after: &RankedEntry<Row>,
     prior: Prior, held: bool, images: &[&Row], kept: impl FnOnce() -> R,
 ) -> Result<Vec<SpatialChange<R>>, RefillReason> {
     // A held row contradicts the event that says no row was there.
@@ -2381,7 +2382,7 @@ fn spatial_put<R>(
         return Err(RefillReason::MissingPriorImage);
     }
     let mut changes = if prior == Prior::Moved { spatial_departures(images) } else { Vec::new() };
-    let rank = if leg.predicate.matches(&after.row) {
+    let rank = if tests.check(&after.row).map_err(|_| RefillReason::InvalidSeed)? {
         scorer.score_row(&after.row).map_err(|_| RefillReason::InvalidSeed)?
     } else {
         None
@@ -2398,8 +2399,9 @@ fn step_vector(
     leg: &VectorLegSpec, query_f32: &[f32], projection: &Projection,
     operator: &mut MaintainedExactVectorTopK<RankedEntry<Row>>, events: &[RankedChangeEvent],
 ) -> Result<bool, RefillReason> {
+    let tests = ranked_tests(&leg.predicate)?;
     let batch = row_changes(
-        &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row), |_, after, _| projected(projection, after),
+        &leg.predicate, events, |row| eval_vector_row(&tests, leg, query_f32, row), |_, after, _| projected(projection, after),
     )?;
     if batch.is_empty() {
         return Ok(false);
@@ -2415,8 +2417,9 @@ fn step_text(
     leg: &TextLegSpec, query: &TextQuery, terms: &[TextTermSpec], projection: &Projection,
     operator: &mut MaintainedExactTextTopK<RankedEntry<Row>>, events: &[RankedChangeEvent],
 ) -> Result<bool, RefillReason> {
+    let tests = ranked_tests(&leg.predicate)?;
     let batch = row_changes(
-        &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)), |_, after, _| projected(projection, after),
+        &leg.predicate, events, |row| eval_text_row(&tests, leg, query, terms, row), |_, after, _| projected(projection, after),
     )?;
     if batch.is_empty() {
         return Ok(false);
@@ -2441,16 +2444,18 @@ fn fused_leg_change(
             Ok((FusedLegChange::Spatial(batch), changes))
         }
         FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
+            let tests = ranked_tests(&leg.predicate)?;
             let batch = row_changes(
-                &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
+                &leg.predicate, events, |row| eval_vector_row(&tests, leg, query_f32, row),
                 |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
             )?;
             let changes = batch.len();
             Ok((FusedLegChange::Vector(batch), changes))
         }
         FusedLegRuntime::Text { leg, query, terms, retained_projection } => {
+            let tests = ranked_tests(&leg.predicate)?;
             let batch = row_changes(
-                &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
+                &leg.predicate, events, |row| eval_text_row(&tests, leg, query, terms, row),
                 |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
             )?;
             let changes = batch.len();
@@ -2996,6 +3001,7 @@ type PartnerRowPlace = (WrittenValue, RankedRowKey, Keyset);
 
 /// Judges the rows of one page of partner rows. `shared` holds the rows that a ranked leg read of the same table.
 struct PartnerReader<'a> {
+    tests: SpatialTests<'a>,
     partner: &'a JoinedPartnerSpec,
     fetch: &'a Projection,
     ranked_fetch: Option<&'a Projection>,
@@ -3023,7 +3029,7 @@ impl PartnerReader<'_> {
     /// The place of a row that the partner side selects, once it agrees with every other read of it.
     fn place(&self, slots: &PartnerSlots<'_>, row: &Row, origin: AdapterOrigin) -> Result<PartnerRowPlace, RefillReason> {
         let partner = self.partner;
-        if !ranked_state_w29_step::partner_row_is_selected(partner.predicate.admits_place(&row.place), partner.predicate.matches(row)) {
+        if !ranked_state_w29_step::partner_row_is_selected(partner.predicate.admits_place(&row.place), self.tests.check(row).map_err(|_| RefillReason::InvalidSeed)?) {
             return Err(RefillReason::InvalidSeed);
         }
         let join_key = partner.right_key(row)?.ok_or(RefillReason::InvalidSeed)?;
@@ -3118,7 +3124,9 @@ fn ingest_partner_rows_inner(
     }
     let table = &partner.predicate.table;
     let (shared, ranked_fetch) = (session.shared_rows.get(table), ranked_fetch_of(preceding, table));
-    let reader = PartnerReader { partner, fetch: fetch_projection, ranked_fetch, shared, max_bytes: session.max_bytes };
+    let reader = PartnerReader {
+        tests: ranked_tests(&partner.predicate)?, partner, fetch: fetch_projection, ranked_fetch, shared, max_bytes: session.max_bytes,
+    };
     let mut slots = PartnerSlots {
         after, cached_keys, prev_keyset, partners_by_key, by_row, partner_retained_bytes, partner_complete, done,
         retained: session.retained_bytes,
@@ -3264,19 +3272,23 @@ fn bind_text_evidence(
     Ok(())
 }
 
-fn spatial_seed_rank(leg: &SpatialLegSpec, scorer: &SpatialRowScorer, row: &Row) -> Result<Rank, RefillReason> {
+fn ranked_tests(predicate: &Predicate) -> Result<SpatialTests<'_>, RefillReason> {
+    SpatialTests::new(predicate).map_err(|_| RefillReason::InvalidSeed)
+}
+
+fn spatial_seed_rank(tests: &SpatialTests<'_>, scorer: &SpatialRowScorer, row: &Row) -> Result<Rank, RefillReason> {
     check_clear_row(row)?;
-    if !leg.predicate.matches(row) {
+    if !tests.check(row).map_err(|_| RefillReason::InvalidSeed)? {
         return Err(RefillReason::InvalidSeed);
     }
     scorer.score_row(row).map_err(|_| RefillReason::InvalidSeed)?.ok_or(RefillReason::InvalidSeed)
 }
 
 fn text_seed_candidate(
-    leg: &TextLegSpec, query: &TextQuery, terms: &[TextTermSpec], row: &Row,
+    tests: &SpatialTests<'_>, leg: &TextLegSpec, query: &TextQuery, terms: &[TextTermSpec], row: &Row,
 ) -> Result<super::text_top_k::TextCandidate, RefillReason> {
     check_clear_row(row)?;
-    let analysis = eval_text_row(leg, query, terms, row);
+    let analysis = eval_text_row(tests, leg, query, terms, row)?;
     if !analysis.matched {
         return Err(RefillReason::InvalidSeed);
     }
@@ -3299,8 +3311,9 @@ fn ingest_spatial_page(
     let mut store = SeedStore { rows: shared_rows, table: &leg.predicate.table, projection, shared: *shared, max_bytes };
     let mut slots = SeedSlots { seen, items, unseen_cutoff, exhausted, done };
     let mut prev = slots.items.last().map(|(key, rank, _)| RankedKey::new(TopKOrder::Ascending, *rank, key.clone()));
+    let tests = ranked_tests(&leg.predicate)?;
     for ((row, origin), page_score) in rows {
-        let rank = spatial_seed_rank(leg, scorer, &row)?;
+        let rank = spatial_seed_rank(&tests, scorer, &row)?;
         let key = (row.id.clone(), row.place.clone());
         let next = RankedKey::new(TopKOrder::Ascending, rank, key.clone());
         if !ranked_state_w31_step::seed_row_fits(rank.score == page_score, prev.as_ref().map(|prev| next > *prev)) {
@@ -3340,9 +3353,10 @@ fn ingest_vector_page(
     let mut store = SeedStore { rows: shared_rows, table: &leg.predicate.table, projection, shared: *shared, max_bytes };
     let mut slots = SeedSlots { seen, items, unseen_cutoff, exhausted, done };
     let mut prev = slots.items.last().map(|(key, score, _)| RankedKey::new(TopKOrder::Ascending, *score, key.clone()));
+    let tests = ranked_tests(&leg.predicate)?;
     for ((row, origin), page_score) in rows {
         check_clear_row(&row)?;
-        let same_score = eval_vector_row(leg, query_f32, &row)? == VectorRowState::Candidate(page_score);
+        let same_score = eval_vector_row(&tests, leg, query_f32, &row)? == VectorRowState::Candidate(page_score);
         let key = (row.id.clone(), row.place.clone());
         let next = RankedKey::new(TopKOrder::Ascending, page_score, key.clone());
         if !ranked_state_w31_step::seed_row_fits(same_score, prev.as_ref().map(|prev| next > *prev)) {
@@ -3383,8 +3397,9 @@ fn ingest_text_page(
     let mut slots = SeedSlots { seen, items, unseen_cutoff, exhausted, done };
     let ranked = |score, key: &RankedRowKey| RankedKey::new(TopKOrder::Descending, score, key.clone());
     let mut prev = slots.items.last().map(|(key, held, _)| ranked(score_text_candidate(corpus, terms, held), key));
+    let tests = ranked_tests(&leg.predicate)?;
     for ((row, origin), page_score) in rows {
-        let candidate = text_seed_candidate(leg, query, terms, &row)?;
+        let candidate = text_seed_candidate(&tests, leg, query, terms, &row)?;
         let same_score = score_text_candidate(corpus, terms, &candidate) == page_score;
         let key = (row.id.clone(), row.place.clone());
         let next = ranked(page_score, &key);
@@ -4055,8 +4070,8 @@ pub fn partner_table_identity(def: &TableDef, right_index: Option<&str>) -> Opti
     partner_schema_identity(&described, right_index)
 }
 
-fn eval_vector_row(leg: &VectorLegSpec, query_f32: &[f32], row: &Row) -> Result<VectorRowState, RefillReason> {
-    let row_matches = leg.predicate.matches(row);
+fn eval_vector_row(tests: &SpatialTests<'_>, leg: &VectorLegSpec, query_f32: &[f32], row: &Row) -> Result<VectorRowState, RefillReason> {
+    let row_matches = tests.check(row).map_err(|_| RefillReason::InvalidSeed)?;
     let stored = match row.columns.get(&leg.column) {
         Some(Value::Vector(stored)) => Some(stored.as_slice()),
         _ => None,
@@ -4065,12 +4080,14 @@ fn eval_vector_row(leg: &VectorLegSpec, query_f32: &[f32], row: &Row) -> Result<
 }
 
 fn eval_text_row(
+    tests: &SpatialTests<'_>,
     leg: &TextLegSpec,
     query: &TextQuery,
     terms: &[TextTermSpec],
     row: &Row,
-) -> TextRowAnalysis {
-    analyze_text_row(query, terms, &leg.column, row, |r| leg.predicate.matches(r))
+) -> Result<TextRowAnalysis, RefillReason> {
+    let matched = tests.check(row).map_err(|_| RefillReason::InvalidSeed)?;
+    Ok(analyze_text_row(query, terms, &leg.column, row, |_| matched))
 }
 
 fn check_fused_ceilings(
@@ -4088,8 +4105,8 @@ fn check_fused_ceilings(
     Ok(true)
 }
 
-fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<WrittenValue>, RefillReason> {
-    if !partner.predicate.matches(row) {
+fn eval_partner_key(tests: &SpatialTests<'_>, partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<WrittenValue>, RefillReason> {
+    if !tests.check(row).map_err(|_| RefillReason::InvalidSeed)? {
         return Ok(None);
     }
     partner.right_key(row)
@@ -4221,7 +4238,8 @@ impl SharedEntries {
 fn partner_row_changes(
     partner: &JoinedPartnerSpec, events: &[RankedChangeEvent],
 ) -> Result<Vec<JoinedPartnerRowChange<Arc<RankedEntry<Row>>>>, RefillReason> {
-    let changes = row_changes(&partner.predicate, events, |row| eval_partner_key(partner, row), |_, after, key| {
+    let tests = ranked_tests(&partner.predicate)?;
+    let changes = row_changes(&partner.predicate, events, |row| eval_partner_key(&tests, partner, row), |_, after, key| {
         key.is_some().then(|| {
             let stored = if shows_right(partner.mode) {
                 PartnerStored::Row(Arc::new(projected(&partner.project, after)))
@@ -4372,6 +4390,20 @@ mod tests {
         let Shape::Text { after, .. } = &mut paged.shape else { unreachable!() };
         *after = Some(cursor_at(F64(1.0), b"x", b"p"));
         assert_eq!(leg(paged), Err(RefillReason::InvalidSeed));
+    }
+
+    #[test]
+    fn a_corrupt_negated_spatial_residual_invalidates_the_seed() {
+        let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(5.0) };
+        let filter = Filter::Spatial { column: "boundary".into(), area: area.clone() };
+        let predicate = pred("shops", &["p"], Some(Filter::Not(Box::new(filter))));
+        let tests = ranked_tests(&predicate).unwrap();
+        let scorer = SpatialRowScorer::new(&area, "loc").unwrap();
+        let row = mk_row("a", "p", [
+            ("loc", Value::Point { lon: F64(0.0), lat: F64(0.0) }),
+            ("boundary", Value::Geometry(vec![1])),
+        ]);
+        assert_eq!(spatial_seed_rank(&tests, &scorer, &row), Err(RefillReason::InvalidSeed));
     }
 
     #[test]
