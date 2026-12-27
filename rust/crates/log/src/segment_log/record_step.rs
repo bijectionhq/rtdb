@@ -61,9 +61,25 @@ pub(super) fn filter_matches(stated: Option<[u8; 32]>, derived: Option<[u8; 32]>
     }
 }
 
+/// A punctured predecessor advances exactly to the successor base, without wrapping.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> end < u64::MAX,
+    out matches Some(base) ==> base == end + 1,
+))]
+pub(super) fn puncture_floor(end: u64) -> Option<u64> {
+    end.checked_add(1)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::filter_matches;
+    use super::{filter_matches, puncture_floor};
+
+    #[test]
+    fn puncture_advances_only_to_a_representable_successor() {
+        assert_eq!(puncture_floor(0), Some(1));
+        assert_eq!(puncture_floor(u64::MAX - 1), Some(u64::MAX));
+        assert_eq!(puncture_floor(u64::MAX), None);
+    }
 
     #[test]
     fn sealing_preserves_filter_presence_and_contents() {

@@ -1072,29 +1072,55 @@ impl SegmentLog {
         let active = sealed_end.is_none();
         let page = match (seat.log.segments().read(segment, from, limit).await, sealed_end) {
             (Ok(page), _) => page,
-            // Only a fenced predecessor has a successor. Its sealed end is the successor's base
-            // minus one, so advancing past it is exact even when the read began earlier in the segment.
-            (Err(Refusal::Punctured), Some(end)) => return Err(SegmentLogError::Trimmed { base: Lsn(end.0 + 1) }),
-            // Trimmed under a covering checkpoint, read by `logkeeper_law::trimmed_read` at the CutView floor
-            // `base - 1`, the segment's committed end. Below it the keepers retain the segment from `base`. At or
-            // above it the active segment has committed nothing at `from` yet: an empty page at that end. A fenced
-            // tail segment bounds `from` below its successor's base, so a trim past `from` there breaks the trim law.
-            (Err(Refusal::Trimmed { base }), end) => match logkeeper_contract::trimmed_read(from.0, base.0) {
-                logkeeper_contract::TrimmedRead::BelowFloor { .. } => return Err(SegmentLogError::Trimmed { base }),
-                logkeeper_contract::TrimmedRead::PastEnd { committed } if end.is_none() && base.0 > 0 => {
-                    return Ok(Page { floor, head: Lsn(committed), active, records: Vec::new(), ends: Vec::new(), tail: stood });
-                }
-                logkeeper_contract::TrimmedRead::PastEnd { .. } => return Err(SegmentLogError::Corrupted),
-            },
+            (Err(Refusal::Punctured), Some(end)) => {
+                let base = record_step::puncture_floor(end.0).ok_or(SegmentLogError::Corrupted)?;
+                return Err(SegmentLogError::Trimmed { base: Lsn(base) });
+            }
+            (Err(Refusal::Trimmed { base }), _) => return Self::trimmed_page(from, base, floor, active, stood),
             (Err(Refusal::Equivocated { sent, .. }), _) => return Err(self.commitment_fault(segment, from, *sent).await),
             (Err(error), _) => return Err(log_error(error)),
         };
-        let mut tail = match stood {
-            Some(stood) if stand.continues_across_empty(stood, &page) => page.opening(),
+        let mut tail = Self::opening_tail(&stand, stood, &page);
+        tail.advance(segment.id, from, &page).map_err(log_error)?;
+        self.release_page(page, segment, floor, active, tail, purpose).await
+    }
+
+    fn opening_tail(stand: &crate::seat::Stand, stood: Option<Tail>, page: &AcceptedPage) -> Tail {
+        match stood {
+            Some(stood) if stand.continues_across_empty(stood, page) => page.opening(),
             Some(stood) => stood,
             None => page.opening(),
-        };
-        tail.advance(segment.id, from, &page).map_err(log_error)?;
+        }
+    }
+
+    /// Only an active segment can be empty past the checkpoint.
+    fn trimmed_page(from: Lsn, base: Lsn, floor: Lsn, active: bool, stood: Option<Tail>) -> SegmentLogResult<Page> {
+        use crate::segment_step::{TrimmedPageStep, trimmed_page_step};
+        use logkeeper_contract::TrimmedRead;
+        let read = logkeeper_contract::trimmed_read(from.0, base.0);
+        let below = matches!(read, TrimmedRead::BelowFloor { .. });
+        match (trimmed_page_step(below, active, base.0), read) {
+            (TrimmedPageStep::BelowFloor, _) => Err(SegmentLogError::Trimmed { base }),
+            (TrimmedPageStep::ActiveEmpty, TrimmedRead::PastEnd { committed }) => {
+                Ok(Page { floor, head: Lsn(committed), active, records: Vec::new(), ends: Vec::new(), tail: stood })
+            }
+            (TrimmedPageStep::Corrupted | TrimmedPageStep::ActiveEmpty, _) => Err(SegmentLogError::Corrupted),
+        }
+    }
+
+    fn page_row(opened: &SegmentLogResult<Option<Bytes>>) -> page_step::Row {
+        match opened {
+            Ok(Some(_)) => page_step::Row::Open,
+            Ok(None) => page_step::Row::Gone,
+            Err(SegmentLogError::Extension { .. } | SegmentLogError::Unavailable) => page_step::Row::Held,
+            Err(_) => page_step::Row::Faulty,
+        }
+    }
+
+    async fn release_page(
+        &self, page: AcceptedPage, segment: &SegmentRef, floor: Lsn, active: bool, tail: Tail,
+        purpose: commitment::OpeningPurpose,
+    ) -> SegmentLogResult<Page> {
         let mut records = Vec::with_capacity(page.records.len());
         let mut ends = Vec::with_capacity(page.records.len());
         // The first position after the rows at the start of the page whose keys are gone.
@@ -1102,12 +1128,7 @@ impl SegmentLog {
         for &(at, ref record) in &page.records {
             let batch = page.packet(at).ok_or(SegmentLogError::Corrupted)?;
             let opened = self.open_frame_for(at, record, segment, batch, purpose).await;
-            let row = match &opened {
-                Ok(Some(_)) => page_step::Row::Open,
-                Ok(None) => page_step::Row::Gone,
-                Err(SegmentLogError::Extension { .. } | SegmentLogError::Unavailable) => page_step::Row::Held,
-                Err(_) => page_step::Row::Faulty,
-            };
+            let row = Self::page_row(&opened);
             match (page_step::release(records.is_empty(), left_from.is_some(), row), opened) {
                 (page_step::Step::Take, Ok(Some(bytes))) => {
                     records.push((at, bytes));
@@ -1115,9 +1136,8 @@ impl SegmentLog {
                 }
                 (page_step::Step::Stop, _) => break,
                 (page_step::Step::Pass, _) => left_from = Some(Lsn(rtdb_value::counter::next_or_last(at.0))),
-                (page_step::Step::Take | page_step::Step::Refuse, opened) => {
-                    return Err(opened.err().unwrap_or(SegmentLogError::Corrupted));
-                }
+                (page_step::Step::Take | page_step::Step::Refuse, Err(error)) => return Err(error),
+                (page_step::Step::Take | page_step::Step::Refuse, Ok(_)) => return Err(SegmentLogError::Corrupted),
             }
         }
         if let Some(base) = left_from { return Err(SegmentLogError::Trimmed { base }); }

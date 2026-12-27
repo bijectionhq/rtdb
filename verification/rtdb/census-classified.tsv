@@ -25158,7 +25158,10 @@ rust/crates/log/src/segment_log.rs	open_protected	shell	names the refusal of the
 rust/crates/log/src/segment_log.rs	open_restore_opening	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	open_restore_row	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	open_verified	shell	refuses a Beacon whose witness does not hold and hands the frame to open_protected
+rust/crates/log/src/segment_log.rs	opening_tail	shell	Uses the page opening for an initial read or a bridge validated by continues_across_empty and otherwise keeps the supplied tail.
 rust/crates/log/src/segment_log.rs	owned_head	shell	head_epoch decides; judged_head records its answer; open callees: head_epoch (this file)
+rust/crates/log/src/segment_log.rs	page	shell	Reads the selected segment, hands off trim and puncture handling, then advances the checked tail before opening rows.
+rust/crates/log/src/segment_log.rs	page_row	shell	Projects the frame result into the four input variants of page_step::release.
 rust/crates/log/src/segment_log.rs	payload_size	shell	groups::split, refusal::proves, refusal::may_tell decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	policy_floor	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	prepare_plain	shell	thin structural dispatch over log state and verified helpers
@@ -25172,6 +25175,7 @@ rust/crates/log/src/segment_log.rs	quiet_micros	shell	thin adapter delegating to
 rust/crates/log/src/segment_log.rs	ready	shell	waits for the writer of the seat, if there is a seat; open callees: ready (log/src/append_capacity.rs)
 rust/crates/log/src/segment_log.rs	record_excess	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log.rs	record_send_error	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	release_page	shell	Drives page_step::release over authenticated rows, carries each packet end and publishes only a complete_tail.
 rust/crates/log/src/segment_log.rs	remaining	shell	cover::remaining, authority::goes_on, prepared::bind decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	replication	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	reply	shell	authority::answered decides; thin structural adapter
@@ -25205,6 +25209,7 @@ rust/crates/log/src/segment_log.rs	signed_bounds	shell	thin adapter delegating t
 rust/crates/log/src/segment_log.rs	split_history	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	step	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	take	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	trimmed_page	shell	Combines Logkeeper trimmed_read with trimmed_page_step to return the floor, an active empty page or corruption.
 rust/crates/log/src/segment_log.rs	unanswered_head	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	unchanged_tail	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	unframe	shell	thin adapter delegating to log contract or runtime primitives

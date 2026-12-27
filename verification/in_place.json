@@ -71278,6 +71278,7 @@
         "rtdb_log::segment_log::record_step::needs_page": "rust/crates/log/src/segment_log/record_step.rs",
         "rtdb_log::segment_log::record_step::over_limit": "rust/crates/log/src/segment_log/record_step.rs",
         "rtdb_log::segment_log::record_step::poll_complete": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::puncture_floor": "rust/crates/log/src/segment_log/record_step.rs",
         "rtdb_log::segment_log::record_step::remaining_bytes": "rust/crates/log/src/segment_log/record_step.rs",
         "rtdb_log::segment_log::record_step::single_reply": "rust/crates/log/src/segment_log/record_step.rs",
         "rtdb_log::segment_log::record_step::stop_sending": "rust/crates/log/src/segment_log/record_step.rs",
