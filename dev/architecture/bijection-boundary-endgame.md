@@ -17,6 +17,9 @@ The second test is why the cut is not a deletion.
 A caller outside the log cannot arm a wake in the commit that caused it, nor keep a row that an erase passes over.
 RTDB keeps those two mechanisms and stops naming what they are for.
 
+The same rule holds for authority and keys, and their records state what is cut and what is left:
+[what Trust does not interpret](trust.md#what-trust-does-not-interpret) and [the keystore port](storage.md#the-keystore-port).
+
 ## What is there today
 
 The six gRPC services declare 112 RPCs in `rust/proto/`, counted on 2026-12-27.
