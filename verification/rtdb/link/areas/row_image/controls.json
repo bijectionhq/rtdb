@@ -23,8 +23,8 @@
   {
     "name": "a_dropped_declaration_authorizes_images",
     "file": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-    "find": "built_in || dropped == Some(false)",
-    "replace": "built_in || dropped == Some(true)",
+    "find": "dropped == Some(false)",
+    "replace": "dropped == Some(true)",
     "theorem": "link_row_rule_spec"
   },
   {

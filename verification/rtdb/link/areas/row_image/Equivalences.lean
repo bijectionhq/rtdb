@@ -27,8 +27,8 @@ theorem link_masks_change (ordinary visible predecessor : Bool) :
 #print axioms link_drop_query_spec
 #print axioms link_masks_change
 
-theorem link_row_rule_spec (builtIn : Bool) (dropped : Option Bool) :
-    row_rule_spec builtIn dropped ↔ Visibility.hasDeclaration builtIn dropped = true := by
+theorem link_row_rule_spec (dropped : Option Bool) :
+    row_rule_spec dropped ↔ Visibility.hasDeclaration dropped = true := by
   cases dropped with
   | none => simp [row_rule_spec, Visibility.hasDeclaration]
   | some value => cases value <;> simp [row_rule_spec, Visibility.hasDeclaration]

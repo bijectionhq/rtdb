@@ -2564,7 +2564,7 @@ class ProtocolsShellTests(ShellCase):
 
     def test_row_image_scope_mutants(self):
         for law, original, replacement in (
-            ("the point column lookup uses the admitted version only when no builtin governs",
+            ("the point column lookup uses the admitted catalog version",
              "definition_at_version(table, basis.version())", "definition_at_version(table, head.cut().basis.version())"),
             ("the projected floor and hold bind the reply to its captured raw read",
              "refuse_before_floor(basis, at.floor)?", "refuse_before_floor(raw.basis, at.floor)?"),
@@ -2579,12 +2579,12 @@ class ProtocolsShellTests(ShellCase):
             ("the image declaration uses the version at the admitted head",
              "(definition.dropped, definition.visibility.as_ref())", "(false, definition.visibility.as_ref())"),
             ("only put cells and the declared column reach the image check",
-             "visibility_step::image_candidate(rule, put) else { return false }",
-             "visibility_step::image_candidate(rule, put) else { return true }"),
+             "scope_filter_step::image_candidate(rule, put) else { return false }",
+             "scope_filter_step::image_candidate(rule, put) else { return true }"),
             ("only put cells and the declared column reach the image check",
              "readable_cells(cells, scope, visibility)", "readable_cells(cells, scope, None)"),
             ("a scoped image requires a column and the reader must admit its label",
-             "visibility_step::hides_unlabelled(visibility.is_some(),", "visibility_step::hides_unlabelled(true,"),
+             "scope_filter_step::hides_unlabelled(visibility.is_some(),", "scope_filter_step::hides_unlabelled(true,"),
             ("a scoped image requires a column and the reader must admit its label",
              "scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))", "true"),
         ):

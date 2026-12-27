@@ -107,13 +107,15 @@ theorem protected_winner_requires_label (reader : ReadScope) (restricted : reade
 /-- A winning image needs both a live declaration and cells from a put. -/
 def imageCandidate (declared put : Bool) : Bool := declared && put
 
-def hasDeclaration (builtIn : Bool) : Option Bool → Bool
+def hasDeclaration : Option Bool → Bool
   | some false => true
-  | some true | none => builtIn
+  | some true | none => false
 
-theorem a_dropped_table_has_only_builtin_images (builtIn put : Bool) :
-    imageCandidate (hasDeclaration builtIn (some true)) put = (builtIn && put) := by
-  rfl
+theorem an_image_requires_a_live_declaration (dropped : Option Bool) (put : Bool) :
+    imageCandidate (hasDeclaration dropped) put = true ↔ dropped = some false ∧ put = true := by
+  cases dropped with
+  | none => simp [imageCandidate, hasDeclaration]
+  | some value => cases value <;> simp [imageCandidate, hasDeclaration]
 
 def missesFloor (position least : Nat) : Prop := ¬ least ≤ position
 
