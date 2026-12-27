@@ -160,7 +160,9 @@ impl RegisterInput {
         }
     }
 
-    fn consumes(&self, control: &Control) -> bool { matches!(self, Self::Move(digest) if *digest == control.digest()) }
+    fn consumes(&self, control: &Control) -> bool {
+        matches!(self, Self::Move(digest) if seal_preparations::same_bytes(digest, &control.digest()))
+    }
 }
 
 impl RestoreTurn {
@@ -537,7 +539,7 @@ impl HeadObservation {
     }
 
     fn require_database(&self, db: &LogRef) -> ReadResult<()> {
-        if self.register.as_ref().is_some_and(|r| !r.db.same_log(db)) {
+        if !scoped_head_w32_step::same_database(self.register.as_ref().map(|r| r.db.same_log(db))) {
             return Err(Refusal::InvalidBasis);
         }
         Ok(())
@@ -2218,13 +2220,17 @@ fn selected_move(head: &HeadRecord) -> Result<Control, RegisterError> {
 /// fences the live writer for good, so the seal is judged when it reads the head. Logkeeper itself answers for a head at
 /// another version and for one that ended.
 fn admit_move(head: &HeadRecord, envelope: &SealEnvelope, input: Option<&RegisterInput>) -> Result<(), RegisterError> {
-    if !scoped_head_w32_step::judges_move(matches!(envelope.next(), Next::Move { .. }), head.version.0, envelope.expected().0) {
-        return Ok(());
-    }
-    match &head.head {
-        Head::Ended { .. } => Ok(()),
-        Head::Open { .. } => Err(judge_refusal("A Move cannot adopt a head with a live writer")),
-        Head::Sealed { .. } => {
+    use scoped_head_w32_step::{MoveCheck, Posture, move_check};
+
+    let posture = match &head.head {
+        Head::Ended { .. } => Posture::Ended,
+        Head::Open { .. } => Posture::Open,
+        Head::Sealed { .. } => Posture::Sealed,
+    };
+    match move_check(matches!(envelope.next(), Next::Move { .. }), head.version.0, envelope.expected().0, posture) {
+        MoveCheck::Defer => Ok(()),
+        MoveCheck::LiveWriter => Err(judge_refusal("A Move cannot adopt a head with a live writer")),
+        MoveCheck::Selected => {
             let selected = selected_move(head)?;
             if input.is_some_and(|input| input.consumes(&selected)) { return Ok(()); }
             Err(judge_refusal("The Move seal does not name the selected Move"))

@@ -71701,9 +71701,11 @@
         "rtdb_log::scoped_head::scoped_head_w32_step::judges_move": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::keeps_floor": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::may_be_marked": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w32_step::move_check": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::moves_from": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::origin_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::rewind_cut": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w32_step::same_database": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::serves_scope": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::source_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
         "rtdb_log::scoped_head::scoped_head_w32_step::turn_length": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
@@ -75048,6 +75050,18 @@
           "find": "    } else if splits {\n",
           "replace": "    } else if !splits {\n",
           "defect": "Takes the memo of a decision for that of a split."
+        },
+        "w42_a04_move_check": {
+          "function": "rtdb_log::scoped_head::scoped_head_w32_step::move_check",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "Posture::Open => MoveCheck::LiveWriter,",
+          "replace": "Posture::Open => MoveCheck::Selected,"
+        },
+        "w42_a04_same_database": {
+          "function": "rtdb_log::scoped_head::scoped_head_w32_step::same_database",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "!matches!(held, Some(false))",
+          "replace": "held.is_some()"
         },
         "w43-a13-refusal-definite": {
           "function": "rtdb_log::refusal::refusal_w43_step::definite",

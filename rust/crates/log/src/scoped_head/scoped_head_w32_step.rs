@@ -154,3 +154,39 @@ pub(super) fn origin_matches(expected: Option<Parent>, proven: Option<Parent>, o
         _ => false,
     }
 }
+
+/// An unregistered observation carries no database constraint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held != Some(false))))]
+pub(super) fn same_database(held: Option<bool>) -> bool {
+    !matches!(held, Some(false))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Posture {
+    Open,
+    Sealed,
+    Ended,
+}
+
+pub(super) enum MoveCheck {
+    Defer,
+    LiveWriter,
+    Selected,
+}
+
+/// Logkeeper judges a different predecessor or an ended head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Selected <==> moving && held == expected && head is Sealed,
+    out is LiveWriter <==> moving && held == expected && head is Open,
+    out is Defer <==> !moving || held != expected || head is Ended,
+))]
+pub(super) fn move_check(moving: bool, held: u64, expected: u64, head: Posture) -> MoveCheck {
+    if !judges_move(moving, held, expected) {
+        return MoveCheck::Defer;
+    }
+    match head {
+        Posture::Ended => MoveCheck::Defer,
+        Posture::Open => MoveCheck::LiveWriter,
+        Posture::Sealed => MoveCheck::Selected,
+    }
+}

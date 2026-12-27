@@ -15,10 +15,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::scoped_head_w42_step::same_database": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
     "proof::scoped_head_w32_step::source_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-    "proof::scoped_head_w42_step::move_check": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
-    "proof::scoped_head_w42_step::same_control": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
     "proof::ended_w42_step::dropped_child": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
     "proof::ended_w42_step::hidden_birth": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
     "proof::archive_w42_step::archive_error": "rust/crates/client-api/src/archive/archive_w42_step.rs",
@@ -31,7 +28,11 @@
     "proof::laws::siblings_survive_pruning": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::archive_errors_distinguish_refusals": "verification/verus/w42_a04_steps/laws.rs",
     "proof::seat_w42_step::settle_suffix": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
-    "proof::laws::only_fences_defer_replay": "verification/verus/w42_a04_steps/laws.rs"
+    "proof::laws::only_fences_defer_replay": "verification/verus/w42_a04_steps/laws.rs",
+    "proof::scoped_head_w32_step::same_database": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::judges_move": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::move_check": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::seal_preparations_step::same_bytes": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs"
   },
   "controls": {
     "w42-a04-ended-dropped-child": {
@@ -132,6 +133,57 @@
         {
           "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
           "function": "source_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-same-database": {
+      "defect": "Allows a stored observation from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "!matches!(held, Some(false))",
+          "replace": "held.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-move-check": {
+      "defect": "Lets a Move adopt a head whose writer is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "Posture::Open => MoveCheck::LiveWriter,",
+          "replace": "Posture::Open => MoveCheck::Selected,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "move_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w42-a04-same-bytes": {
+      "defect": "A mismatched control digest consumes the selected Move.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
+          "find": "if stored[left] != wanted[left] {\n            return false;",
+          "replace": "if stored[left] != wanted[left] {\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs",
+          "function": "same_bytes",
           "category": "postcondition not satisfied"
         }
       ]

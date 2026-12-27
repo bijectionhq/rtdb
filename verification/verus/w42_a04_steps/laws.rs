@@ -3,19 +3,18 @@
 use crate::{
     ArchiveError, archive::Refusal, archive_w42_step, ended_w42_step, seat_w42_step,
     address_history_w42_step::{pruning, Prune},
-    scoped_head_w32_step::source_matches,
-    scoped_head_w42_step::{check_for, consumes, database_matches, Posture},
+    scoped_head_w32_step::{Posture, move_check, same_database, source_matches},
+    seal_preparations_step::same_bytes,
 };
 use vstd::prelude::*;
 
 verus! {
 
 /// When a stored observation passes both checks, it has the right database, register and key.
-fn stored_observation_is_bound(same_log: bool, scoped: bool, owner: bool, same_key: bool)
-    requires database_matches(Some(same_log)),
-{
+fn stored_observation_is_bound(same_log: bool, scoped: bool, owner: bool, same_key: bool) {
+    let database = same_database(Some(same_log));
     let accepted = source_matches(true, scoped, owner, same_key);
-    assert(accepted ==> same_log && scoped && owner && same_key);
+    assert(database && accepted ==> same_log && scoped && owner && same_key);
 }
 
 /// A register cannot supply the source of an unregistered observation.
@@ -25,26 +24,17 @@ fn no_register_for_a_local_head(scoped: bool, owner: bool, key: bool) {
 }
 
 /// Only a parked head at the exact predecessor can ask for its selected control.
-proof fn control_requires_parked_predecessor(moving: bool, current: u64, expected: u64, head: Posture)
-    requires check_for(moving, current, expected, head) is Selected,
-    ensures
-        moving,
-        current == expected,
-        head is Sealed,
-        check_for(moving, current, expected, Posture::Open) is LiveWriter,
-{
+fn control_requires_parked_predecessor(moving: bool, current: u64, expected: u64, head: Posture) {
+    let check = move_check(moving, current, expected, head);
+    let open = move_check(moving, current, expected, Posture::Open);
+    assert(check is Selected ==> moving && current == expected && head is Sealed && open is LiveWriter);
 }
 
-/// At a parked predecessor, a single input cannot consume two different controls.
-proof fn selected_control_is_unique(current: u64, expected: u64, input: Seq<u8>, first: Seq<u8>, second: Seq<u8>)
-    requires
-        check_for(true, current, expected, Posture::Sealed) is Selected,
-        consumes(input, first),
-        consumes(input, second),
-    ensures
-        current == expected,
-        first == second,
-{
+/// A single Move input cannot consume two different control digests.
+fn selected_control_is_unique(input: &[u8], first: &[u8], second: &[u8]) {
+    let consumes_first = same_bytes(input, first);
+    let consumes_second = same_bytes(input, second);
+    assert(consumes_first && consumes_second ==> first@ == second@);
 }
 
 /// No other incarnation or audience can corroborate disposal of the hidden child.
