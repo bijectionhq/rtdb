@@ -5016,7 +5016,7 @@ rust/crates/cell-registers/src/records/names.rs	unserved	shell	thin names wrappe
 rust/crates/cell-registers/src/records/ordering.rs	dedicated	shell	projects the reservation limits carried only by the dedicated ordering variant
 rust/crates/cell-registers/src/records/pool_hold.rs	held_pool_segments	shell	Scans one page and pairs canonical database keys with their listing tags, leaving malformed holds in force.
 rust/crates/cell-registers/src/records/pool_hold.rs	hold_pool_segments	shell	Writes a fresh hold through the bounded register exchange and propagates contention.
-rust/crates/cell-registers/src/records/pool_hold.rs	pool_holds_segments	shell	Checks the continuation and asks holds_any whether the page contains a hold.
+rust/crates/cell-registers/src/records/pool_hold.rs	pool_holds_segments	shell	Passes the raw tag count and continuation presence from the first page to hold_step::holds_any.
 rust/crates/cell-registers/src/records/pool_hold.rs	pool_segment_hold_key	shell	Asks the hold family for the key of this pool and database.
 rust/crates/cell-registers/src/records/pool_hold.rs	pool_segment_holds	shell	Opens the removable register declared for pool segment holds.
 rust/crates/cell-registers/src/records/pool_hold.rs	release_pool_segments	shell	Deletes only the listed tag and reports whether the hold is absent.

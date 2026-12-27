@@ -1636,7 +1636,7 @@ The table says what is registered. A run record says what passed.
 | [`root_run`](../verus/root_run/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/flush/root_run.rs` |
 | [`root_step`](../verus/root_step/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
 | [`root_watch`](../verus/root_watch/area.json) | 11 | 12 | `rust/crates/trust/src/root_watch.rs` |
-| [`route_phase`](../verus/route_phase/area.json) | 15 | 17 | `rust/crates/cell-registers/src/records/routes/phase_step.rs` |
+| [`route_phase`](../verus/route_phase/area.json) | 16 | 19 | `rust/crates/cell-registers/src/records/pool_hold/hold_step.rs`, `rust/crates/cell-registers/src/records/routes/phase_step.rs` |
 | [`router_rules`](../verus/router_rules/area.json) | 15 | 12 | `rust/crates/index/src/router_rules.rs` |
 | [`row_at_cut`](../verus/row_at_cut/area.json) | 5 | 8 | `rust/crates/fold-persisted/src/persisted/row_at_cut.rs` |
 | [`row_batch_policy`](../verus/row_batch_policy/area.json) | 8 | 8 | `rust/crates/query-operators/src/row_batch_policy/demand.rs` |

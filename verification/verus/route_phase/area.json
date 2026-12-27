@@ -1,6 +1,7 @@
 {
-  "summary": "What one journalled change makes of the route of a database, and which change a pool that closed or retired still takes.",
+  "summary": "Which route changes a closed pool accepts and when a complete listing rules out segment holds before retirement.",
   "caller_sources": [
+    "rust/crates/cell-registers/src/records/pool_hold.rs",
     "rust/crates/cell-registers/src/records/routes/feed.rs",
     "rust/crates/cell-registers/src/records/routes/transition.rs",
     "rust/crates/cell-registers/src/records/routes.rs"
@@ -8,11 +9,14 @@
   "flags": [
     "--no-external-by-default",
     "--verify-module",
+    "hold_step",
+    "--verify-module",
     "phase_step",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::hold_step::holds_any": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
     "proof::phase_step::resume": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "proof::phase_step::cursor_expired": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "proof::phase_step::take_entry": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
@@ -30,6 +34,40 @@
     "proof::phase_step::page_position": "rust/crates/cell-registers/src/records/routes/phase_step.rs"
   },
   "controls": {
+    "pool_ignores_a_continuation": {
+      "defect": "An empty first page clears the pool even when the listing continues.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
+          "find": "has_more || listed > 0",
+          "replace": "listed > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
+          "function": "holds_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_releases_the_last_segment": {
+      "defect": "A complete page with one hold allows retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
+          "find": "has_more || listed > 0",
+          "replace": "has_more || listed > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
+          "function": "holds_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "route_ignores_expiry_at_zero_limit": {
       "defect": "A zero limit masks an expired cursor and the reader misses the required snapshot.",
       "mutate": [

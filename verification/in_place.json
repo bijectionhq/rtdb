@@ -123639,11 +123639,17 @@
           "find": "| Event::PoolMove { next_head_version } =>\n            (Act::Move,",
           "replace": "| Event::PoolMove { next_head_version } =>\n            (Act::Restore,"
         },
+        "pool_ignores_a_continuation": {
+          "function": "rtdb_cell_registers::records::pool_hold::hold_step::holds_any",
+          "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
+          "find": "has_more || listed > 0",
+          "replace": "listed > 0"
+        },
         "pool_releases_the_last_segment": {
           "function": "rtdb_cell_registers::records::pool_hold::hold_step::holds_any",
           "file": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
-          "find": "    listed > 0\n}",
-          "replace": "    listed > 1\n}"
+          "find": "has_more || listed > 0",
+          "replace": "has_more || listed > 1"
         },
         "pool_rotation_overwrites_a_confirmation": {
           "function": "rtdb_cell_registers::records::kek_order_step::telling",

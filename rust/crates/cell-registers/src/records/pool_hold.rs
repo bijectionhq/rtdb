@@ -79,7 +79,7 @@ impl ControlRecords {
     pub async fn pool_holds_segments(&self, pool: &Pool) -> Result<bool> {
         let prefix = ControlFamily::PoolSegmentHold.prefix(pool.as_str(), &[])?;
         let (tags, next) = self.store.scan_page(prefix.as_str(), None, 1).await?;
-        Ok(next.is_some() || hold_step::holds_any(tags.len()))
+        Ok(hold_step::holds_any(tags.len(), next.is_some()))
     }
 
     /// Ends the hold that `held` read, once no segment that its database left in the pool is on record any more. The caller
