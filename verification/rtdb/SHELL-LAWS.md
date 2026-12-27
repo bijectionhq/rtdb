@@ -99,7 +99,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`database-runtime`](shells/database-runtime.json) | 13 | 8 | - | `adapter-feeds`, `cell`, `database`, `writer` |
 | [`dated-unit-frame`](shells/dated-unit-frame.json) | 5 | 0 | - | `tx` |
 | [`dated-work-admission`](shells/dated-work-admission.json) | 6 | 0 | - | `tx`, `typed-engine` |
-| [`decimal-spelling`](shells/decimal-spelling.json) | 8 | 0 | - | `tx`, `value` |
+| [`decimal-spelling`](shells/decimal-spelling.json) | 9 | 0 | - | `tx`, `value` |
 | [`decision-lookup`](shells/decision-lookup.json) | 18 | 8 | - | `fold-persisted`, `restore-plan`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-services`, `domain`, `query`, `resolve`, `session`, `tx`, `typed-engine`, `typed-model` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
