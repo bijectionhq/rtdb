@@ -98,7 +98,8 @@
     "proof::laws::peer_witness_delivery": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::due_step::may_publish_minimum": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::current_deadline": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::advances_archive_turn": "rust/crates/cell-due/src/due_queue/due_step.rs"
+    "proof::due_step::advances_archive_turn": "rust/crates/cell-due/src/due_queue/due_step.rs",
+    "proof::service_step::stream_witness": "rust/crates/adapter-services/src/data/service/service_step.rs"
   },
   "controls": {
     "section_step_add_expiry_ignores_width": {
@@ -1423,6 +1424,23 @@
         {
           "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
           "function": "advances_archive_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_installed_witness": {
+      "defect": "Drops a witness installed on a routed stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "if relay_witness_forwards(routed, installed.is_some()) { installed } else { None }",
+          "replace": "if relay_witness_forwards(routed, installed.is_none()) { installed } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "function": "stream_witness",
           "category": "postcondition not satisfied"
         }
       ]

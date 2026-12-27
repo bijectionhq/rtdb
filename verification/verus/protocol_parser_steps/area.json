@@ -163,7 +163,8 @@
     "proof::laws::xtql_surrogate_decimal_and_iso_bounds_hold": "verification/verus/protocol_parser_steps/laws.rs",
     "proof::laws::pg_codec_roundtrip_and_bounds_hold": "verification/verus/protocol_parser_steps/laws.rs",
     "proof::laws::flight_sql_ticket_and_slice_guards_hold": "verification/verus/protocol_parser_steps/laws.rs",
-    "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs"
+    "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs",
+    "proof::sql_step::type_name_step": "rust/crates/sql/src/sql_step.rs"
   },
   "controls": {
     "sql_minimum_off_by_one": {
@@ -2477,6 +2478,23 @@
           "file": "verification/verus/protocol_parser_steps/laws.rs",
           "function": "sql_planner_type_and_window_guards_hold",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "require_qualified_scalar": {
+      "defect": "Requires two name components and discards the second component.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if parts.len() == 1 { Some(&parts[0]) } else { None }",
+          "replace": "if parts.len() == 2 { Some(&parts[0]) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "type_name_step",
+          "category": "postcondition not satisfied"
         }
       ]
     }

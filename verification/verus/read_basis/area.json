@@ -26,7 +26,8 @@
     "proof::laws::no_certificate_is_made_up": "verification/verus/read_basis/laws.rs",
     "proof::read_step::relayed_cut": "rust/crates/adapter-services/src/protocol/read_step.rs",
     "proof::laws::a_peer_never_shows_less_than_the_certificate": "verification/verus/read_basis/laws.rs",
-    "proof::laws::a_certificate_only_narrows": "verification/verus/read_basis/laws.rs"
+    "proof::laws::a_certificate_only_narrows": "verification/verus/read_basis/laws.rs",
+    "proof::read_step::reader_bounds": "rust/crates/adapter-services/src/protocol/read_step.rs"
   },
   "controls": {
     "a_head_read_gets_speculation": {
@@ -178,6 +179,23 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "relayed_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "weaken_exact_read": {
+      "defect": "Treats an exact read position as a lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "find": "ReadCut::Exact(position) => (Some(position), None),",
+          "replace": "ReadCut::Exact(position) => (None, Some(position)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
+          "function": "reader_bounds",
           "category": "postcondition not satisfied"
         }
       ]

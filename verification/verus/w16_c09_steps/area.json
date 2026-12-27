@@ -103,7 +103,8 @@
     "proof::laws::a_shorter_source_has_an_allowance_too": "verification/verus/w16_c09_steps/laws.rs",
     "proof::laws::options_name_the_kind_of_an_index": "verification/verus/w16_c09_steps/laws.rs",
     "proof::laws::mirroring_twice_changes_nothing": "verification/verus/w16_c09_steps/laws.rs",
-    "proof::disposal_evidence_step::inventory_empty": "rust/crates/gc/src/disposal_evidence_step.rs"
+    "proof::disposal_evidence_step::inventory_empty": "rust/crates/gc/src/disposal_evidence_step.rs",
+    "proof::control_step::show_step": "rust/crates/sql/src/control_step.rs"
   },
   "controls": {
     "session_promotes_read_only": {
@@ -1441,6 +1442,23 @@
         {
           "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "inventory_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_show_name": {
+      "defect": "Discards a supplied identifier on an ordinary SHOW request.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "Some(name) => ShowName::Named(name),\n        None => ShowName::Missing,",
+          "replace": "Some(_) => ShowName::Missing,\n        None => ShowName::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/control_step.rs",
+          "function": "show_step",
           "category": "postcondition not satisfied"
         }
       ]
