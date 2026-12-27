@@ -63,22 +63,35 @@ impl InstantSeriesManifest {
             }
         }
         for store in next.series.values_mut() {
-            let mut projected = PersistedTimeSeriesStore {
-                retained_floor: store.retained_floor, value_through: through.0, ..Default::default()
-            };
-            for block in &store.blocks {
-                let mut samples = Vec::with_capacity(block.row_count);
-                let mut origins = Vec::with_capacity(block.row_count);
-                for (origin, mut row) in block.versioned_samples(held_by_the_head)? {
-                    self.project(origin, &mut row, &mut values)?;
-                    origins.push(origin.0 as i64);
-                    samples.push(row);
+            if store.inline.len() != store.blocks.len() { return Err(invalid("Missing inline block extent")); }
+            let split = store.blocks.partition_point(|block| block.created_at.0 <= self.value_through);
+            // Erasure, packing and rewind can drop references even in the stable prefix.
+            // Trace the retained extents, never the entire previous directory.
+            for extent in store.inline.iter().take(split) {
+                for image in extent.slots.iter() {
+                    let (id, len) = image.value.ok_or_else(|| invalid("Missing checkpoint commitment"))?;
+                    if !self.pages.contains(&id, len) { return Err(invalid("Missing series value extent")); }
+                    values.entry(id).or_insert((len, None));
                 }
-                let mut indexed = PersistedTimeSeriesBlock::from_versioned_samples(block.created_at, &samples, origins)?;
-                indexed.retractions = block.retractions.clone();
-                projected.append_entry(indexed)?;
             }
-            *store = projected;
+            for (block, extent) in store.blocks.iter_mut().zip(&mut store.inline).skip(split) {
+                let (_, _, origins, mut samples) = PersistedTimeSeriesStore::decode_block_samples(block)?;
+                let mut slots = Vec::with_capacity(samples.len());
+                for (&origin, row) in origins.iter().zip(&mut samples) {
+                    self.project(origin, row, &mut values)?;
+                    slots.push(SlotImage::new(origin, row, through.0)?);
+                }
+                let columns = PersistedTimeSeriesBlock::sample_columns(&samples, origins.iter().map(|v| v.0 as i64).collect())?;
+                let bytes = columns.encode()?;
+                let payload = TimeSeriesExtents::read(&bytes)?.payload_bytes();
+                let mut indexed = PersistedTimeSeriesBlock::describe_samples(block.created_at, &samples, &columns, bytes.into());
+                indexed.retractions = block.retractions.clone();
+                *block = indexed;
+                // Starts, logical packing sizes and range commitments are invariant under projection.
+                extent.decode_bytes = PersistedTimeSeriesStore::estimate_inline_decode_bytes(payload, &columns, &samples);
+                extent.slots = slots.into();
+            }
+            store.value_through = through.0;
         }
         Ok((next, values))
     }
@@ -88,17 +101,18 @@ impl InstantSeriesManifest {
             return Err(invalid("Series value directory at a different cut"));
         }
         let mut ids = std::collections::BTreeSet::new();
-        let mut check = |sample: &Sample| -> Result<()> {
-            let (id, len) = reference(&sample.value)?;
+        let mut check = |(id, len)| -> Result<()> {
             if !pages.contains(&id, len) { return Err(invalid("Series index names an absent value")); }
             ids.insert(id);
             Ok(())
         };
         for (_, edit) in self.events.values().flatten() {
-            if let Op::Put(sample) = &edit.op { check(sample)?; }
+            if let Op::Put(sample) = &edit.op { check(reference(&sample.value)?)?; }
         }
-        for block in self.series.values().flat_map(|store| store.blocks()) {
-            for (_, sample) in block.versioned_samples(held_by_the_head)? { check(&sample)?; }
+        for extent in self.series.values().flat_map(|store| &store.inline) {
+            for image in extent.slots.iter() {
+                check(image.value.ok_or_else(|| invalid("Unprojected checkpoint sample"))?)?;
+            }
         }
         if ids.len() != pages.len() { return Err(invalid("Unreachable series value in checkpoint")); }
         self.pages = pages;

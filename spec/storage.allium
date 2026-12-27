@@ -1159,6 +1159,9 @@ invariant ReadVerifiesDigestAndKey {
 -- Coalescing earlier masks must never enlarge the current operation's extent over staged samples.
 -- The transaction version identifies each appended block and each newly retracted slot.
 -- A checkpoint binds each sample and retained put to its payload digest and length.
+-- Reuse checkpointed blocks through the previous value cut and project only the newer suffix, preserving masks and slot origins.
+-- Trace surviving references from admitted slots and feed edits after packing, rewind or erase.
+-- One block decode supplies history evidence and directory membership checks at install.
 -- A cut identifies which slots carry commitments, including packed slots whose original commit precedes the cut.
 -- Keep labels, erasure membership, deadlines, acceptance time, signed starts and retraction masks in the visibility index.
 -- Every value extent is a direct authenticated child of the root and contains at most 256 KiB.

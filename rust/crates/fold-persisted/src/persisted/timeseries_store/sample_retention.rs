@@ -145,7 +145,7 @@ fn ended_slots<'a>(
     let ended = block.retractions.deltas().iter().find(|(version, _)| *version == at).map(|(_, mask)| (mask, true));
     let hidden = folded.then(|| (block.retractions.base(), false));
     ended.into_iter().chain(hidden).flat_map(|(mask, surely)| mask.iter().map(move |slot| (slot, surely)))
-        .filter(move |(slot, _)| extent.starts.get(*slot as usize).is_some_and(|start| sample_retention_step::in_extent(first, last, *start)))
+        .filter(move |(slot, _)| extent.slots.get(*slot as usize).is_some_and(|image| sample_retention_step::in_extent(first, last, image.start)))
 }
 
 /// What a closure took from readers. The places go to the wakeups that follow them and are not kept in the history.

@@ -575,6 +575,10 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     rewritten.prepare_series_delta(&empty).await?;
     assert_eq!(rewritten.write_delta(&empty, Lsn(1))?.objects()?, delta.objects()?);
     let loaded = installed(root, &store).await.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
+    let (unchanged, carried) = loaded.instant_series().checkpoint_values(Version(2))?;
+    assert!(carried.values().all(|(_, payload)| payload.is_none()));
+    let block = &loaded.instant_series().series.values().next().unwrap().blocks()[0];
+    assert!(Arc::ptr_eq(&block.bytes, &unchanged.series.values().next().unwrap().blocks()[0].bytes));
     let mut feed = loaded.instant_series().events[&Version(1)][0].1.clone();
     let Op::Put(row) = &mut feed.op else { panic!() };
     loaded.instant_series().materialize(Version(1), row, |bytes| {

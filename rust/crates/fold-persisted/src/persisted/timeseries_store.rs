@@ -195,7 +195,29 @@ impl PersistedTimeSeriesBlock {
 struct InlineExtent {
     decode_bytes: u64,
     packing_bytes: u64,
-    starts: Arc<[i64]>,
+    slots: Arc<[SlotImage]>,
+}
+
+/// Derived during the one authenticated decode. History validation and page binding
+/// can then check even masked slots without decompressing the columns again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SlotImage {
+    start: i64,
+    origin: Version,
+    sample: [u8; 32],
+    value: Option<([u8; 32], u64)>,
+}
+
+impl SlotImage {
+    fn digest(sample: &Sample) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(encode_sample(sample).encode_to_vec()).into()
+    }
+
+    fn new(origin: Version, row: &Sample, through: u64) -> Result<Self> {
+        let value = (origin.0 != 0 && origin.0 <= through).then(|| values::reference(&row.value)).transpose()?;
+        Ok(Self { start: row.at_micros, origin, sample: Self::digest(row), value })
+    }
 }
 
 /// Collection of persisted `RTDBTS04` [`TimeSeriesBlock`] pages with O(1) zone-map pruning
@@ -348,12 +370,11 @@ impl PersistedTimeSeriesStore {
         let held = Self::estimate_inline_decode_bytes(payload_bytes, &block, &samples);
         // Packing boundaries must agree between log replay and an installed checkpoint.
         let mut packing_bytes = 1024u64;
-        for (origin, sample) in origins.iter().zip(&samples) {
-            let length = if origin.0 != 0 && origin.0 <= self.value_through {
-                values::reference(&sample.value)?.1
-            } else {
-                sample.value.len() as u64
-            };
+        let mut slots = Vec::with_capacity(samples.len());
+        for (&origin, sample) in origins.iter().zip(&samples) {
+            let image = SlotImage::new(origin, sample, self.value_through)?;
+            let length = image.value.map_or(sample.value.len() as u64, |(_, len)| len);
+            slots.push(image);
             let units = sample.units.iter().map(|unit| 512 + unit.len() as u64).sum::<u64>();
             packing_bytes = packing_bytes.saturating_add(512 + sample.label.len() as u64 + units)
                 .saturating_add(length.saturating_mul(3));
@@ -364,7 +385,7 @@ impl PersistedTimeSeriesStore {
         if let Some(evidence) = &mut self.evidence { evidence.append(self.value_through, &entry, origins.into_iter().zip(&samples))?; }
         self.inline.push(InlineExtent {
             decode_bytes: held, packing_bytes,
-            starts: samples.iter().map(|sample| sample.at_micros).collect(),
+            slots: slots.into(),
         });
         for (slot, sample) in samples.iter().enumerate() {
             self.slots.entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
@@ -498,45 +519,25 @@ impl PersistedTimeSeriesStore {
         &self, floor: Version, mut history: BTreeMap<Version, Vec<&Op>>,
         outside: &impl Fn(Version) -> bool, undone: &UndoneVersions,
     ) -> Result<()> {
+        if self.inline.len() != self.blocks.len() { return Err(invalid("Missing inline block extent")); }
         let anchor = match history.remove(&floor) {
             Some(ops) => reduce_ops(ops),
             None => Reduction::default(),
         };
         let count = self.blocks.iter().take_while(|block| block.created_at <= floor).count();
         let mut live = self.settled_ends(floor, count, anchor, outside, undone)?;
-        let mut blocks = self.blocks.iter().skip(count);
+        let mut blocks = self.blocks.iter().zip(&self.inline).skip(count);
         for (at, ops) in history {
             let change = reduce_ops(ops);
             Self::retire_displaced_ends(&mut live, &change, at)?;
             if change.append.is_empty() { continue; }
-            let block = blocks.next().ok_or_else(|| invalid("Missing transaction block"))?;
-            live.extend(block.created_ends(at, floor, change.append)?);
+            let (block, extent) = blocks.next().ok_or_else(|| invalid("Missing transaction block"))?;
+            live.extend(block.created_ends(at, floor, change.append, extent)?);
         }
         if blocks.next().is_some() || live.values().any(|end| !end.is_live()) {
             return Err(invalid("Transaction block or mask has no retained edit"));
         }
         Ok(())
-    }
-
-    fn settle_block_sample(
-        decoded: Option<&TimeSeriesBlock>,
-        slot: usize,
-        start: i64,
-        created_at: Version,
-        floor: Version,
-        anchor: &mut Reduction,
-        outside: &impl Fn(Version) -> bool,
-    ) -> Result<Settled> {
-        if let Some(columns) = decoded {
-            let (origin, row) = PersistedTimeSeriesBlock::versioned_at(columns, slot, created_at)?;
-            if outside(origin) {
-                return Err(invalid("Packed transaction sample belongs to an undone version"));
-            }
-            if origin == floor {
-                return Ok(Settled::AtFloor { written: anchor.append.remove(&start).as_ref() == Some(&row) });
-            }
-        }
-        Ok(Settled::Older { displaced: anchor.masks(start) })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -556,11 +557,18 @@ impl PersistedTimeSeriesStore {
         }
         let ends = block.inline_mask_positions(floor)?;
         let crossing = undone.reach(block.created_at.0, prior.saturating_add(1));
-        let decode = store_step::settled_sample_decode_needed(crossing, block.created_at.0, floor.0);
-        let decoded = decode.then(|| block.sample_block(held_by_the_head)).transpose()?;
+        let inspect = store_step::settled_sample_decode_needed(crossing, block.created_at.0, floor.0);
         let extent = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
-        for (slot, &start) in extent.starts.iter().enumerate() {
-            let sample = Self::settle_block_sample(decoded.as_ref(), slot, start, block.created_at, floor, anchor, outside)?;
+        for (slot, image) in extent.slots.iter().enumerate() {
+            let start = image.start;
+            if inspect && outside(image.origin) {
+                return Err(invalid("Packed transaction sample belongs to an undone version"));
+            }
+            let sample = if image.origin == floor {
+                Settled::AtFloor { written: anchor.append.remove(&start).is_some_and(|row| SlotImage::digest(&row) == image.sample) }
+            } else {
+                Settled::Older { displaced: anchor.masks(start) }
+            };
             let owed = settled(live.remove(&start), sample, ends.of(slot)).map_err(|unsettled| invalid(match unsettled {
                 Unsettled::NotWritten => "Packed floor sample differs from its creating edit",
                 Unsettled::NotSealed => "Missing sealed displacement of a retained start",
@@ -592,14 +600,13 @@ impl PersistedTimeSeriesStore {
 
 impl PersistedTimeSeriesBlock {
     /// The end of each start of this block, which holds exactly what the edits at `at` put.
-    fn created_ends(&self, at: Version, floor: Version, put: BTreeMap<i64, Sample>) -> Result<Vec<(i64, SlotEnd)>> {
+    fn created_ends(&self, at: Version, floor: Version, put: BTreeMap<i64, Sample>, extent: &InlineExtent) -> Result<Vec<(i64, SlotEnd)>> {
         if self.created_at != at || self.row_count != put.len() {
             return Err(invalid("Transaction block differs from the creation sequence"));
         }
         let ends = self.inline_mask_positions(floor)?;
-        let decoded = self.sample_block(held_by_the_head)?;
         put.into_iter().enumerate().map(|(slot, (start, row))| {
-            if Self::sample_at(&decoded, slot)? != row {
+            if !extent.slots.get(slot).is_some_and(|image| image.sample == SlotImage::digest(&row)) {
                 return Err(invalid("Transaction sample differs from its creating edit"));
             }
             Ok((start, ends.of(slot)))
