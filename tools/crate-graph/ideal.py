@@ -21,7 +21,7 @@ BANDS = {
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof telemetry trust',
     'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
-    'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
+    'Index': 'catalog erase-ledger file-rewrite fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
@@ -87,6 +87,7 @@ LOWER_LAYERS = {
 USES = {
     'catalog': 'fold-core',
     'erase-ledger': 'fold-core',
+    'file-rewrite': 'catalog fold-core',
     'fold-persisted': 'catalog fold-core erase-ledger row-deadlines',
     'row-deadlines': 'fold-core',
     'identity': 'net store',
@@ -113,7 +114,6 @@ USES = {
     'store-fs': 'blob',
     'maintenance': 'tx',  # It derives the sections of the typed tables with the derivation of the write path.
     'writer': 'maintenance recovery-proof tx',
-    'erasure': 'maintenance',
     'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',

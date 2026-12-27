@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_catalog::proto::publication;
-use rtdb_maintenance::{EvidenceRewrite, HeldUnits, page_values::{patch_basis, patch_block_slots, patch_metadata}};
+use rtdb_file_rewrite::{HeldUnits, findings::{self, EvidenceRewrite}, page_values::{patch_basis, patch_block_slots, patch_metadata}};
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
@@ -314,7 +314,7 @@ impl<'a> Patcher<'a> {
         let mut next_overlay = site.overlay.clone();
         let rebuilt = if parquet {
             use rtdb_format::parquet::PARQUET_FILE;
-            use rtdb_maintenance::{page_values::{RebuiltLeaves, slot_event_page}, row_groups::RowGroupRewrite};
+            use rtdb_file_rewrite::{page_values::{RebuiltLeaves, slot_event_page}, row_groups::RowGroupRewrite};
             let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
                 .ok_or_else(|| corrupt("Missing Parquet metadata seal"))?;
             if !patch_step::replaces_at_once(site.overlay.len(), metadata_seal.ring() == site.seal.ring()) {
@@ -336,7 +336,7 @@ impl<'a> Patcher<'a> {
                 let outside = basis.passed_over(index, batch)?;
                 if patch_step::passes_bounds(outside) {
                     // The database is the one whose erase rewrites the file, which a descendant can hold too.
-                    let found = rtdb_maintenance::OutsideBounds {
+                    let found = findings::OutsideBounds {
                         database: issuer, table: named.table.clone(), file: original.clone(), page: index, rows: outside,
                     };
                     incidents.record(found.incident());
@@ -362,7 +362,7 @@ impl<'a> Patcher<'a> {
                 sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
                 name: Some(name.history_name().into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
             });
-            rtdb_maintenance::page_values::rewrite_parquet_metadata(metadata_bytes, &changed, memory)?
+            rtdb_file_rewrite::page_values::rewrite_parquet_metadata(metadata_bytes, &changed, memory)?
         } else {
             let (directory, decoder) = basis.pages(length)?;
             let blooming = &basis.blooming;
@@ -396,7 +396,7 @@ impl<'a> Patcher<'a> {
                     site.seed, memory,
                 ).inspect_err(|error| {
                     if error.code != rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN { return; }
-                    let outgrown = rtdb_maintenance::OutgrownPatch {
+                    let outgrown = findings::OutgrownPatch {
                         database: issuer, table: site.table.clone(), file: site.original.to_string(), block,
                     };
                     self.storage.incidents().record(outgrown.incident());

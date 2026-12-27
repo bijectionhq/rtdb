@@ -15,7 +15,7 @@ use rtdb_erasure::{ByReachability, Collected, DisposalStep, ErasureOptions, Eras
 use rtdb_catalog::Successors;
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
-use rtdb_maintenance::jobs::SuccessorSource;
+use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_log::{ended::LogEnded, terminal_register::Registers};
 use rtdb_store::{fork_upload::staging::ForkStaging, register::Db};

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/cell-records/src/records/routes/phase_step.rs"]
 mod phase_step;
-#[path = "../../../rust/crates/maintenance/src/row_groups_step.rs"]
+#[path = "../../../rust/crates/file-rewrite/src/row_groups_step.rs"]
 mod row_groups_step;
 #[path = "../../../rust/crates/typed/src/query/aggregate_step.rs"]
 mod aggregate_step;

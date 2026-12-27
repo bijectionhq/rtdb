@@ -8,19 +8,12 @@ pub const CAPTURED: Code = Code::new("rtdb.jobs/captured", Kind::Interrupted(Int
 pub const CONNECTION_LOST: Code =
     Code::new("rtdb.jobs/connection-lost", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const MALFORMED: Code = Code::new("rtdb.jobs/malformed", Kind::Incorrect(IncorrectKind::Invalid));
-pub const PAGE_PATCH: Code = Code::new("rtdb.format/page-patch", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PUBLICATION_TABLE: Code = Code::new("rtdb.maintenance/publication-table", Kind::Fault(FaultKind::Internal));
 pub const ROOT: Code = Code::new("rtdb.jobs/root", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_META: Code = Code::new("rtdb.jobs/root-meta", Kind::Fault(FaultKind::Internal));
 /// A rewrite cannot say what became of a row it read, so it publishes nothing and its inputs stay live.
 /// The anomaly carries the files it refuses ([`crate::UnaccountedFile`]).
 pub const UNACCOUNTED: Code = Code::new("rtdb.maintenance/unaccounted-row", Kind::Fault(FaultKind::Internal));
-/// A rewrite read rows outside the time bounds that their file records. Reads may have left them out. The rewrite goes on and
-/// writes bounds that hold them.
-pub const OUTSIDE_BOUNDS: Code = Code::new("rtdb.maintenance/rows-outside-bounds", Kind::Fault(FaultKind::Internal));
-/// A rewrite read rows with a unit that their file's unit filter or unit set leaves out, so an erase of the unit may have passed
-/// the file over. The rewrite goes on and writes evidence that names every unit of its rows.
-pub const UNITS_MISSED: Code = Code::new("rtdb.maintenance/units-missed", Kind::Fault(FaultKind::Internal));
 /// A rewrite read a cell that no reader decodes. It copies the cell as it is stored and goes on.
 pub const UNREAD_CELL: Code = Code::new("rtdb.maintenance/unread-cell", Kind::Fault(FaultKind::Internal));
 /// A worker's reply that is no publication of the job it was asked for: its record does not decode, or its counts do not

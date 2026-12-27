@@ -21,7 +21,7 @@ pub mod erasure {
     pub use crate::mask_step::Slot;
 }
 
-#[path = "../../../rust/crates/maintenance/src/compact/slot_step.rs"]
+#[path = "../../../rust/crates/file-rewrite/src/page_values/slot_step.rs"]
 mod slot_step;
 
 mod laws;

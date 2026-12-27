@@ -8,20 +8,20 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Due {
-    pub(crate) unit: [u8; 32],
-    pub(crate) erase_by: i64,
+pub struct Due {
+    pub unit: [u8; 32],
+    pub erase_by: i64,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) open spec fn can_answer<F: Fn(&[u8; 32]) -> bool>(asked: F) -> bool {
+pub open spec fn can_answer<F: Fn(&[u8; 32]) -> bool>(asked: F) -> bool {
     forall|unit: &[u8; 32]| #[trigger] call_requires(asked, (unit,))
 }
 
 /// The evidence can answer `may` when it is asked whether the file may hold `unit`.
-pub(crate) open spec fn answered<F: Fn(&[u8; 32]) -> bool>(asked: F, unit: [u8; 32], may: bool) -> bool {
+pub open spec fn answered<F: Fn(&[u8; 32]) -> bool>(asked: F, unit: [u8; 32], may: bool) -> bool {
     call_ensures(asked, (&unit,), may)
 }
 
@@ -38,7 +38,7 @@ pub(crate) open spec fn answered<F: Fn(&[u8; 32]) -> bool>(asked: F, unit: [u8; 
             &&& exists|i: int| 0 <= i < due@.len() && answered(asked, (#[trigger] due@[i]).unit, true) && by == due@[i].erase_by
         },
 ))]
-pub(crate) fn earliest_due<F: Fn(&[u8; 32]) -> bool>(due: &[Due], asked: F) -> Option<i64> {
+pub fn earliest_due<F: Fn(&[u8; 32]) -> bool>(due: &[Due], asked: F) -> Option<i64> {
     let mut earliest: Option<i64> = None;
     let mut read: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

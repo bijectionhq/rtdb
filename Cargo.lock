@@ -4545,6 +4545,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
+ "rtdb-file-rewrite",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -4555,7 +4556,6 @@ dependencies = [
  "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-maintenance",
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
@@ -4630,6 +4630,35 @@ dependencies = [
  "tokio",
  "tokio-util",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-file-rewrite"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "bijection-effects",
+ "bytes",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-catalog",
+ "rtdb-columnar",
+ "rtdb-effects",
+ "rtdb-fold-core",
+ "rtdb-format",
+ "rtdb-ipc",
+ "rtdb-keys",
+ "rtdb-observe",
+ "rtdb-scratch",
+ "rtdb-store",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "sha2",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -5329,7 +5358,6 @@ name = "rtdb-maintenance"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
- "arrow-buffer",
  "arrow-schema",
  "async-trait",
  "bijection-effects",
@@ -5343,6 +5371,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
+ "rtdb-file-rewrite",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",

@@ -95,6 +95,16 @@ pub trait FollowedSuccessors: Send + Sync {
     fn of(&self, meta: &DbHead) -> Arc<dyn Successors>;
 }
 
+/// The successors a database's files are read through, as its erase jobs recorded them: the port the domain's
+/// collection serves and a job's reads of a root follow, as that database's writer's head does.
+pub trait SuccessorSource: Send + Sync {
+    /// The successors `database`'s heads read its files through, whichever fold metadata they are at.
+    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors>;
+
+    /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
+    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
+}
+
 /// A fork's basis, pinned by content: the catalog root published at `root_lsn` and its top-page digest, read as of the
 /// parent's system time `cap` when the fork is at a cut below the root.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -8,7 +8,7 @@ mod parking_step;
 mod verified_step;
 #[path = "../../../rust/crates/recovery-proof/src/cell/cell_step.rs"]
 mod cell_step;
-#[path = "../../../rust/crates/maintenance/src/held_units_step.rs"]
+#[path = "../../../rust/crates/file-rewrite/src/held_units_step.rs"]
 mod held_units_step;
 #[path = "../../../rust/crates/writer/src/pipeline/admission_step.rs"]
 mod admission_step;

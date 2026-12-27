@@ -83,13 +83,6 @@ pub(super) const fn file_evidence(unjudged: bool) -> FileEvidence {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (closed > 0, open > 0),
-))]
-pub(super) fn unit_details(closed: usize, open: usize) -> (bool, bool) {
-    (closed != 0, open != 0)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (unread || tables_refused),
 ))]
 pub(super) fn unjudged_removal(unread: bool, tables_refused: bool) -> bool {

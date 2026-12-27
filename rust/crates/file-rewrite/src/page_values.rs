@@ -13,7 +13,6 @@ use arrow_schema::{DataType, SchemaRef, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bytes::Bytes;
 use rtdb_fold_core::erasure::Slot;
-use crate::compact::slot_step::slot_for;
 use {
     rtdb_value::{error::{Anomaly, Result}, time::Interval, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value},
     rtdb_columnar::frame_digest::frame_digest,
@@ -24,6 +23,9 @@ use rtdb_format::{LeafTimes, event::{ENTITY_KEY_FIELD, EVIDENCE_FIELDS}, batch::
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 use page_step::Patched;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod slot_step;
+use slot_step::slot_for;
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_PATCH, message.to_string())

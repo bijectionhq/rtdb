@@ -2,17 +2,19 @@
 
 use std::sync::Arc;
 
+use rtdb_file_rewrite::findings::{MissedUnits, OutsideBounds, PATCH_OUTGROWN_TOTAL, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
-use crate::{
-    CompactionFailure, CompactionObserver, LoggingCompactionObserver, MissedUnits, OutgrownPatch, OutsideBounds, PATCH_OUTGROWN_TOTAL,
-    ROWS_OUTSIDE_BOUNDS_TOTAL, Refused, RefusedFile, RemovalBehind, RemovalState, UNITS_MISSED_TOTAL, UNREAD_CELL_TOTAL,
-};
+use crate::failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused, RefusedFile, RemovalBehind, RemovalState};
 
 /// Reports of a live file no rewrite could account for: one when it is refused, then one a minute while the file is live
 /// and its database is planned here. The alert clears when the count stops rising.
 pub const REWRITE_UNACCOUNTED_TOTAL: &str = "rtdb_rewrite_unaccounted_total";
+
+/// Reports of a file with a cell that no reader decodes and that a rewrite copied as it was stored, one for each file that a
+/// rewrite reads. The copy has the cell too, so a file is reported again with each rewrite until the row is erased.
+pub const UNREAD_CELL_TOTAL: &str = "rtdb_unread_cell_total";
 
 /// Reports of a job, no compaction, to which no worker gave a usable reply: one when it is refused, then one a minute while a
 /// plan wants the job. The alert clears when the count stops rising.
@@ -44,8 +46,8 @@ pub const ERASURE_THROTTLE_TOTAL: &str = "rtdb_erasure_throttle_total";
 
 /// Metric name and anomaly code of each series that a rewrite raises, on a node and on a compaction worker.
 pub const REWRITE_METRICS: [(&str, Code); 3] = [
-    (ROWS_OUTSIDE_BOUNDS_TOTAL, crate::errors::OUTSIDE_BOUNDS),
-    (UNITS_MISSED_TOTAL, crate::errors::UNITS_MISSED),
+    (ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_file_rewrite::errors::OUTSIDE_BOUNDS),
+    (UNITS_MISSED_TOTAL, rtdb_file_rewrite::errors::UNITS_MISSED),
     (UNREAD_CELL_TOTAL, crate::errors::UNREAD_CELL),
 ];
 
@@ -61,25 +63,6 @@ pub const PLANNING_METRICS: [(&str, Code); 9] = [
     (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASURE_THROTTLE_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
 ];
-
-impl OutsideBounds {
-    pub fn incident(&self) -> Incident {
-        Incident::new(ROWS_OUTSIDE_BOUNDS_TOTAL, crate::errors::OUTSIDE_BOUNDS.name, self.to_string()).with_database(self.database.to_string())
-    }
-}
-
-impl MissedUnits {
-    pub fn incident(&self) -> Incident {
-        Incident::new(UNITS_MISSED_TOTAL, crate::errors::UNITS_MISSED.name, self.to_string()).with_database(self.database.to_string())
-    }
-}
-
-impl OutgrownPatch {
-    pub fn incident(&self) -> Incident {
-        Incident::new(PATCH_OUTGROWN_TOTAL, rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN.name, self.to_string())
-            .with_database(self.database.to_string())
-    }
-}
 
 /// Passive: raises an incident for each file a rewrite refuses, each page with rows outside its recorded time bounds, each run that cannot move to the cold tier, each job without a
 /// usable reply, refused for memory or too late, each table whose index sections stay unbuilt and each removal that is behind,

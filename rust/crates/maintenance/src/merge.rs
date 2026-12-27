@@ -31,7 +31,8 @@ use crate::failure::UnjudgedRow;
 use logkeeper_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
-use crate::{CompactionJob, EvidenceRewrite, HeldUnits, RecencyMode, SnapshotSource, UnaccountedFile};
+use rtdb_file_rewrite::{HeldUnits, findings::EvidenceRewrite};
+use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
 use rtdb_catalog::account::{Accounted, Grants, Tally};
 use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
@@ -618,7 +619,7 @@ impl SegmentCompactor {
         // The output gets bounds of its own, so the rewrite repairs what it tells here, and it goes on.
         let passed_over = place.passed_over(&events);
         if merge_w35_step::tells_outside_bounds(passed_over) {
-            self.observer.outside_bounds(&crate::OutsideBounds {
+            self.observer.outside_bounds(&rtdb_file_rewrite::findings::OutsideBounds {
                 database: self.database.uuid(), table: job.table.clone(), file: rtdb_value::object::published_object_key(input.name)?,
                 page, rows: passed_over,
             });

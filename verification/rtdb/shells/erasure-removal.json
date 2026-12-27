@@ -19,7 +19,9 @@
       }
     },
     {
-      "paths": ["rust/crates/unit-store/src/unit_store.rs"],
+      "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
       "require": {
         "the only local source of a stored unit is a sealed scratch file": "impl SealedFile \\{[\\s\\S]*?fn seal\\(\\s*file: &rtdb_scratch::ScratchFile, name: &ObjectKey,"
       }
@@ -100,7 +102,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/erasure/event_step.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/erasure/event_step.rs"
+      ],
       "require": {
         "either a receipt or a closed unit requires attachment columns": "fn needs_columns\\(receipt: bool, closures: bool\\) -> bool \\{\\s*receipt \\|\\| closures\\s*\\}"
       }
@@ -118,13 +122,20 @@
         "rust/crates/maintenance/src/unit_purge.rs"
       ],
       "require": {
-        "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if held_by\\(file, None, due\\)\\.is_none\\(\\) \\{ return Ok\\(None\\); \\}",
-        "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "&& set\\.is_none_or\\(\\|set\\| set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\)",
-        "a file with no set is a candidate for every unit the filter hit (K11)": "earliest_due\\(due, \\|unit: &\\[u8; 32\\]\\| admitted_by_filter\\(file, unit\\) && set\\.is_none_or\\(",
-        "a file whose Bloom filter is absent rules out no unit (K11)": "\\{ file\\.may_contain_units\\(\\[KeyId\\(\\*unit\\)\\]\\)\\.unwrap_or\\(true\\) \\}",
         "only the erases whose rewrite deadline falls in the window are collected (K11)": "\\.filter\\(\\|due\\| now\\.is_none_or\\(\\|now\\| self\\.policy\\.collected_in_window\\(Timestamp\\(due\\.erase_by\\), now\\)\\)\\)\\.collect\\(\\);",
         "the projection runs rewrites earliest deadline first (K11)": "order\\.sort_by_key\\(\\|hit\\|\\ \\(hit\\.rewrite_deadline,\\ hit\\.erase_by\\)\\);",
         "the projection judges each rewrite against its file's legal deadline (K11)": "Owed\\ \\{\\ bytes:\\ hit\\.bytes,\\ erase_by:\\ hit\\.erase_by\\.0\\ \\}\\)\\.collect\\(\\);\\s*all_in_time\\(&order,\\ now\\.0,\\ policy\\.rewrite_throughput\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/file-rewrite/src/unit_search.rs"
+      ],
+      "require": {
+        "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if held_by\\(file, None, due\\)\\.is_none\\(\\) \\{ return Ok\\(None\\); \\}",
+        "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "&& set\\.is_none_or\\(\\|set\\| set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\)",
+        "a file with no set is a candidate for every unit the filter hit (K11)": "earliest_due\\(due, \\|unit: &\\[u8; 32\\]\\| admitted_by_filter\\(file, unit\\) && set\\.is_none_or\\(",
+        "a file whose Bloom filter is absent rules out no unit (K11)": "\\{ file\\.may_contain_units\\(\\[KeyId\\(\\*unit\\)\\]\\)\\.unwrap_or\\(true\\) \\}"
       }
     },
     {

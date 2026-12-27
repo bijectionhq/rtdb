@@ -4,7 +4,7 @@
 mod text_step;
 #[path = "../../../rust/crates/domain/src/principal_revocation/revocation_step.rs"]
 mod revocation_step;
-#[path = "../../../rust/crates/maintenance/src/page_values/page_step.rs"]
+#[path = "../../../rust/crates/file-rewrite/src/page_values/page_step.rs"]
 mod page_step;
 #[path = "../../../rust/crates/value/src/error/facts/facts_step.rs"]
 mod facts_step;

@@ -24,7 +24,7 @@ use rtdb_keys::{KeyService, lineage::LineageSecrets, names::LineageId};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_lineage::birth_records;
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
-use rtdb_maintenance::jobs::SuccessorSource;
+use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_unit_store::cache_budget::CacheBudget;
 use rtdb_tx::replay::Committed;

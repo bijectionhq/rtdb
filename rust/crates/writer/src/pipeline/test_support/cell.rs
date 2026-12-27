@@ -576,7 +576,7 @@ fn disposal_progress(step: rtdb_erasure::DisposalStep) -> crate::reclaim::Dispos
     }
 }
 
-impl rtdb_maintenance::jobs::SuccessorSource for DomainCollection {
+impl rtdb_fold_persisted::catalog::roots::SuccessorSource for DomainCollection {
     fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.reach.followed_successors(store, units, db)
     }
@@ -632,7 +632,7 @@ impl DomainReclaim for FixtureCollection {
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 }
 
-impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {
+impl rtdb_fold_persisted::catalog::roots::SuccessorSource for FixtureCollection {
     fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.reach.followed_successors(store, units, db)
     }

@@ -12,7 +12,7 @@ use rtdb_catalog::RecordedUnits;
 use rtdb_format::batch::EventBatch;
 use rtdb_value::{id::TableRef, key_id::KeyId};
 
-use crate::{EvidenceRewrite, MissedUnits};
+use crate::findings::{EvidenceRewrite, MissedUnits};
 
 /// The unit evidence of a file, and what the rows read so far carry that it leaves out.
 #[derive(Default)]
@@ -27,12 +27,12 @@ impl HeldUnits {
     pub fn of(recorded: RecordedUnits) -> Self { Self { recorded, ..Self::default() } }
 
     /// Forgets what an earlier attempt read, which the next one reads again.
-    pub(crate) fn restart(&mut self) { *self = Self::of(std::mem::take(&mut self.recorded)); }
+    pub fn restart(&mut self) { *self = Self::of(std::mem::take(&mut self.recorded)); }
 
-    pub(crate) fn is_recorded(&self) -> bool { held_units_step::has_evidence(self.recorded.is_empty()) }
+    fn is_recorded(&self) -> bool { held_units_step::has_evidence(self.recorded.is_empty()) }
 
     /// Holds the evidence to one row of the file, which carries `units`.
-    pub(crate) fn hold_to(&mut self, units: impl IntoIterator<Item = KeyId>, closes: impl Fn(&KeyId) -> bool) {
+    pub fn hold_to(&mut self, units: impl IntoIterator<Item = KeyId>, closes: impl Fn(&KeyId) -> bool) {
         let mut missed = false;
         for unit in units {
             let missing = self.recorded.misses(unit);

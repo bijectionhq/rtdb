@@ -700,7 +700,7 @@ impl MemberPurge {
     }
 }
 
-/// The erase job's coverage as cold erase settlement reads it (`rtdb_maintenance::jobs::ErasureCoverage`): each line is
+/// The erase job's coverage as cold erase settlement reads it (`rtdb_erase_ledger::coverage::ErasureCoverage`): each line is
 /// the erase's `Settled` progress, the keeper-witnessed upper bound read after an audit that walked every retained root
 /// of the subtree, cold archives included, through the issuer's successors, together with a `Covered` record for the
 /// settling database. An audit that never covered the database, or one that a later audit
@@ -720,7 +720,7 @@ fn coverage_proof(evidence: &EraseEvidence, database: Uuid) -> Option<Timestamp>
 }
 
 #[async_trait::async_trait]
-impl rtdb_maintenance::jobs::ErasureCoverage for ProgressCoverage {
+impl rtdb_erase_ledger::coverage::ErasureCoverage for ProgressCoverage {
     async fn lines(
         &self, store: &UnitStore, domain: &str, database: Uuid, table: &rtdb_value::id::TableRef, after: Version,
         through: Version,

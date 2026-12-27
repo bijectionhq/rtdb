@@ -1152,7 +1152,7 @@ Production adoption of these transitions waits for the E4 cutover and the joint 
 No production code calls the inventory of `rtdb-reclaim::cold_erasure` or its loader in `writer/src/reclaim.rs`: the collector reads the archives itself, as described below.
 An erase reaches a cold run where it lies, through the issuer's lineage successors, and never edits its manifest.
 Once the erase job's audit settled every erase of a database's ledger after a manifest's settlement, the maintenance job `JobKind::ColdErasure` publishes the manifest's successor settling its runs through the table's latest erase (`spec/erasure.allium` `SettleColdErasure`).
-It reads its evidence through `rtdb_maintenance::jobs::ErasureCoverage`, which `rtdb_erasure::ProgressCoverage` serves from the erase progress records, and decides once, in `rtdb_catalog::ColdEraseSettlement::settle`.
+It reads its evidence through `rtdb_erase_ledger::coverage::ErasureCoverage`, which `rtdb_erasure::ProgressCoverage` serves from the erase progress records, and decides once, in `rtdb_catalog::ColdEraseSettlement::settle`.
 A line is proved only where no root of the database owes the erase a job that no audit judged. A file that was only in the log when the pass ran is named first by such a root (`asked_step.rs`, Verus area `cold_line`). The line has the date of the last audit that it rests on, never an earlier one.
 Production collection walks the archives of retained roots and birth heads in `erasure/src/passes/collection.rs`.
 It compares each loaded manifest with the entire committed summary, visits its data, metadata, patches and auxiliary objects, and follows scoped successors.

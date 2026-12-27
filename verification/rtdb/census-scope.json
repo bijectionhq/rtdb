@@ -1470,7 +1470,7 @@
     },
     "rust/crates/maintenance/src/merge/input_io.rs::window_at": {
       "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/maintenance/src/row_groups.rs::a_rewrite_runs_beside_the_thread_of_its_caller_and_ends_once_nobody_waits"
+      "test": "rust/crates/file-rewrite/src/row_groups.rs::a_rewrite_runs_beside_the_thread_of_its_caller_and_ends_once_nobody_waits"
     },
     "rust/crates/native-api/src/grpc/session_service.rs::poll_ready": {
       "model": "NetAndGrpcConcurrency",

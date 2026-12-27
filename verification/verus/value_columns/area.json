@@ -8,7 +8,7 @@
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/documents/union.rs",
     "rust/crates/format/src/batch/selected.rs",
-    "rust/crates/maintenance/src/page_values.rs"
+    "rust/crates/file-rewrite/src/page_values.rs"
   ],
   "flags": [
     "--no-external-by-default"

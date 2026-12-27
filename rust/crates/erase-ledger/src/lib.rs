@@ -6,6 +6,7 @@
 
 pub mod carried;
 pub mod closed_units;
+pub mod coverage;
 pub mod erase_ledger;
 pub mod errors;
 pub mod failed_read;

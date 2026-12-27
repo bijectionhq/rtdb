@@ -144,7 +144,7 @@ pub struct WriterOptions {
     /// The catalog page cache the domain's databases share on this node.
     pub page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     /// The successors the domain's erase jobs recorded, which the database's heads read its files through.
-    pub successors: Arc<dyn rtdb_maintenance::jobs::SuccessorSource>,
+    pub successors: Arc<dyn rtdb_fold_persisted::catalog::roots::SuccessorSource>,
     /// Where the writer advances the database's masking mark, which its descendants read in place of its ledgers;
     /// with `None` no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,

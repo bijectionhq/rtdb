@@ -1,7 +1,7 @@
 {
   "summary": "Row digest order, aggregate charges, route actions, restore evidence, shipped cut invariants and Arrow traversal.",
   "caller_sources": [
-    "rust/crates/maintenance/src/row_groups.rs",
+    "rust/crates/file-rewrite/src/row_groups.rs",
     "rust/crates/typed/src/query/aggregate.rs",
     "rust/crates/cell-records/src/records/routes/transition.rs",
     "rust/crates/fold-persisted/src/history/lineage.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::row_groups_step::page_bytes": "rust/crates/maintenance/src/row_groups_step.rs",
-    "proof::row_groups_step::has_row": "rust/crates/maintenance/src/row_groups_step.rs",
-    "proof::row_groups_step::next_row": "rust/crates/maintenance/src/row_groups_step.rs",
-    "proof::row_groups_step::time_word": "rust/crates/maintenance/src/row_groups_step.rs",
-    "proof::row_groups_step::pair": "rust/crates/maintenance/src/row_groups_step.rs",
-    "proof::row_groups_step::valid_window": "rust/crates/maintenance/src/row_groups_step.rs",
-    "proof::row_groups_step::time_fields": "rust/crates/maintenance/src/row_groups_step.rs",
-    "proof::row_groups_step::coordinates": "rust/crates/maintenance/src/row_groups_step.rs",
+    "proof::row_groups_step::page_bytes": "rust/crates/file-rewrite/src/row_groups_step.rs",
+    "proof::row_groups_step::has_row": "rust/crates/file-rewrite/src/row_groups_step.rs",
+    "proof::row_groups_step::next_row": "rust/crates/file-rewrite/src/row_groups_step.rs",
+    "proof::row_groups_step::time_word": "rust/crates/file-rewrite/src/row_groups_step.rs",
+    "proof::row_groups_step::pair": "rust/crates/file-rewrite/src/row_groups_step.rs",
+    "proof::row_groups_step::valid_window": "rust/crates/file-rewrite/src/row_groups_step.rs",
+    "proof::row_groups_step::time_fields": "rust/crates/file-rewrite/src/row_groups_step.rs",
+    "proof::row_groups_step::coordinates": "rust/crates/file-rewrite/src/row_groups_step.rs",
     "proof::aggregate_step::release_page": "rust/crates/typed/src/query/aggregate_step.rs",
     "proof::aggregate_step::pending_bytes": "rust/crates/typed/src/query/aggregate_step.rs",
     "proof::aggregate_step::within_limit": "rust/crates/typed/src/query/aggregate_step.rs",
@@ -83,14 +83,14 @@
       "defect": "Retains the larger of the reservation and the decoded size.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "if decoded <= reserved",
           "replace": "if decoded >= reserved"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "page_bytes",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Reads a row beyond the page.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "    row < count\n",
           "replace": "    row <= count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "has_row",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Repeats a row in the digest.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "    row + 1\n",
           "replace": "    row\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "next_row",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "Drops the timestamp bits.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "    time as u64\n",
           "replace": "    0u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "time_word",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Repeats the high word in the low half.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "<< 64) | (second as u128)",
           "replace": "<< 64) | (first as u128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "pair",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Reverses the valid-time bounds.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "pair(time_word(lower), time_word(upper))",
           "replace": "pair(time_word(upper), time_word(lower))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "valid_window",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "Substitutes valid time for system time.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "(time_word(system), valid_window",
           "replace": "(time_word(lower), valid_window"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "time_fields",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "Hashes the ordinal before the transaction version.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "find": "pair(version, ordinal)",
           "replace": "pair(ordinal, version)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/row_groups_step.rs",
+          "file": "rust/crates/file-rewrite/src/row_groups_step.rs",
           "function": "coordinates",
           "category": "postcondition not satisfied"
         }

@@ -2950,14 +2950,14 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
 
 /// Keeps the reports of units that a file's evidence leaves out, and of files with a cell that no reader decodes.
 #[derive(Default)]
-struct Missed(std::sync::Mutex<Vec<crate::MissedUnits>>, std::sync::Mutex<Vec<crate::RefusedFile>>);
+struct Missed(std::sync::Mutex<Vec<rtdb_file_rewrite::findings::MissedUnits>>, std::sync::Mutex<Vec<crate::RefusedFile>>);
 
 impl crate::CompactionObserver for Missed {
     fn failed(&self, _: &crate::CompactionFailure) {}
     fn refused(&self, _: &crate::Refused) {}
     fn removal_behind(&self, _: &crate::RemovalBehind) {}
-    fn outside_bounds(&self, _: &crate::OutsideBounds) {}
-    fn units_missed(&self, missed: &crate::MissedUnits) { self.0.lock().unwrap().push(missed.clone()); }
+    fn outside_bounds(&self, _: &rtdb_file_rewrite::findings::OutsideBounds) {}
+    fn units_missed(&self, missed: &rtdb_file_rewrite::findings::MissedUnits) { self.0.lock().unwrap().push(missed.clone()); }
     fn unread_cell(&self, held: &crate::RefusedFile) { self.1.lock().unwrap().push(held.clone()); }
 }
 
@@ -3010,9 +3010,9 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
             unit_filter: Some(evidence(filter)?.filter), unit_count: Some(set.len() as u64),
             unit_set: put_unit_set(&store, PhysicalObjectName { database_id: database, sequence }, &set).await?, ..stored.clone()
         };
-        let searched = crate::unit_purge::may_hold_units(&file, &[closed.0], &store, &memory).await?;
+        let searched = rtdb_file_rewrite::unit_search::may_hold_units(&file, &[closed.0], &store, &memory).await?;
         assert_eq!(searched, left_closed.is_empty(), "an erase of the unit passes the file over exactly where its evidence leaves it out");
-        let mut patched = crate::HeldUnits::of(rtdb_catalog::RecordedUnits::filter_of(&table, &CatalogTrie::published(&file)?, &memory)?);
+        let mut patched = rtdb_file_rewrite::HeldUnits::of(rtdb_catalog::RecordedUnits::filter_of(&table, &CatalogTrie::published(&file)?, &memory)?);
         patched.hold_to_page(&table, &stored_page(&rows, None)?, |unit| *unit == closed, &memory);
         let told = patched.missed(database, &table, &input_key_of(database, 1), EvidenceRewrite::Erase);
         assert_eq!(told.map(|told| (told.rows, told.closed, told.open)),
@@ -3035,7 +3035,7 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
         }
         let [output] = record.wire().outputs.as_slice() else { panic!("expected one output") };
         assert!(!output.may_contain_units([closed])? && output.may_contain_units([open])?);
-        assert!(!crate::unit_purge::may_hold_units(output, &[closed.0], &store, &memory).await?);
+        assert!(!rtdb_file_rewrite::unit_search::may_hold_units(output, &[closed.0], &store, &memory).await?);
         let bytes = store.read_object(&CatalogTrie::published(output)?.data_key(), rtdb_store::ObjectRead::Whole).await.map_err(crate::invalid)?;
         let mut data = ArrowFile::open(bytes.to_vec().into(), None)?;
         let mut operations = Vec::new();

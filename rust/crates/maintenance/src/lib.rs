@@ -15,11 +15,7 @@ pub mod derived_lane;
 mod driver;
 pub mod errors;
 mod failure;
-mod held_units;
 pub mod incidents;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod held_step;
 mod job;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod job_plan_step;
@@ -29,8 +25,6 @@ mod job_step;
 pub mod jobs;
 mod key_tables;
 mod merge;
-pub mod page_values;
-pub mod row_groups;
 pub mod typed_projections;
 pub mod unit_purge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -47,8 +41,7 @@ pub use compact::cold_tier::{
 
 pub use derived_lane::{DerivedJob, build_derived_job, plan_derived_jobs, uncovered_records};
 pub use driver::{CycleDriver, CycleHandle, CycleWorker};
-pub use failure::{CompactionFailure, CompactionObserver, EvidenceRewrite, LoggingCompactionObserver, MissedUnits, OutgrownPatch, OutsideBounds, PATCH_OUTGROWN_TOTAL, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, UNREAD_CELL_TOTAL, LateJob, late_publication, Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, UnbuiltSection, RemovalBehind, RemovalState, StarvedJob, UnaccountedFile};
-pub use held_units::HeldUnits;
+pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, LateJob, late_publication, Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, UnbuiltSection, RemovalBehind, RemovalState, StarvedJob, UnaccountedFile};
 pub use job::{
     CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank,
     RECEIPT_RECLAMATION_REWRITES_PER_PLAN, RecencyMode, available_jobs, available_jobs_erasing, available_jobs_purging,

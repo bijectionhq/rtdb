@@ -133,7 +133,7 @@ impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
     }
 }
 
-impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
+impl rtdb_fold_persisted::catalog::roots::SuccessorSource for TestCollection {
     fn followed_successors(
         &self,
         store: std::sync::Arc<UnitStore>,

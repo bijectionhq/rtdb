@@ -15,8 +15,9 @@ use futures::TryStreamExt;
 use logkeeper_effects::{Monotonic, Tick};
 use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, PageCache, roots::FollowedSuccessors};
-use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep, Successors};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, PageCache, roots::SuccessorSource};
+use rtdb_erase_ledger::coverage::ErasureCoverage;
+use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 use rtdb_fold_persisted::derived_kinds::DerivedKinds;
 use rtdb_catalog::derived::DerivedPublisher;
 use rtdb_erase_ledger::erase_ledger;
@@ -49,7 +50,6 @@ mod domain_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod domain_w29_step;
 mod index_planning;
-pub use cold_erasure::ErasureCoverage;
 use domain_step::{
     CapturedOutcome, ColdOffloadGate, ExecuteFinalize, RefusalAction, RemovalReportKind,
     RemovalStageKind, captured_take_outcome, classify_job_refusal, classify_removal_report,
@@ -70,16 +70,6 @@ use crate::unit_purge::{Scan, UnitHits, UnitPurge};
 use crate::walk::{Answers, each, unless_failed};
 use crate::{MergeConfig, SegmentCompactor, SnapshotSource, build_derived_job,
     plan_derived_jobs, uncovered_records};
-
-/// The successors a database's files are read through, as its erase jobs recorded them: the port the domain's
-/// collection serves and a job's reads of a root follow, as that database's writer's head does.
-pub trait SuccessorSource: Send + Sync {
-    /// The successors `database`'s heads read its files through, whichever fold metadata they are at.
-    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors>;
-
-    /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
-    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
-}
 
 /// The writer of one database, as its job loop reaches it: the roots it plans at, and the publication of each result.
 #[async_trait::async_trait]
@@ -1507,7 +1497,8 @@ mod tests {
     use std::time::Duration;
 
     use rtdb_fold_core::erasure::EraseInflight;
-    use rtdb_catalog::ErasureStage;
+    use rtdb_catalog::{ErasureStage, Successors};
+    use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
     use rtdb_fold_persisted::durable_roots::publication::{FileRecords, InStore};
     use rtdb_value::timestamp::Timestamp;
 

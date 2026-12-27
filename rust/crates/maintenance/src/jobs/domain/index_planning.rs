@@ -20,7 +20,9 @@ use rtdb_value::{coord::Version, error::Result, id::TableRef};
 
 use uuid::Uuid;
 
-use super::{DomainJobs, ErasureCoverage, JobRequest, JobRoot, JobWriter, JobPlan, Removal, SuccessorSource};
+use rtdb_erase_ledger::coverage::ErasureCoverage;
+use rtdb_fold_persisted::catalog::roots::SuccessorSource;
+use super::{DomainJobs, JobRequest, JobRoot, JobWriter, JobPlan, Removal};
 use crate::{MergeConfig, unit_purge::UnitPurge, walk::each};
 
 impl DomainJobs {

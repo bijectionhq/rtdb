@@ -347,7 +347,7 @@ impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
     }
 }
 
-impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
+impl rtdb_fold_persisted::catalog::roots::SuccessorSource for NoopCollection {
     fn followed_successors(
         &self, _: Arc<UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid,
     ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {

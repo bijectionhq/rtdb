@@ -5,6 +5,7 @@
     "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/log/src/segment_log/commitment.rs",
     "rust/crates/log/src/signed_time.rs",
+    "rust/crates/file-rewrite/src/findings.rs",
     "rust/crates/maintenance/src/failure.rs",
     "rust/crates/maintenance/src/jobs.rs"
   ],
@@ -55,7 +56,7 @@
     "proof::failure_step::can_blame": "rust/crates/maintenance/src/failure/failure_step.rs",
     "proof::failure_step::specific_refusal": "rust/crates/maintenance/src/failure/failure_step.rs",
     "proof::failure_step::file_evidence": "rust/crates/maintenance/src/failure/failure_step.rs",
-    "proof::failure_step::unit_details": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::findings_step::unit_details": "rust/crates/file-rewrite/src/findings/findings_step.rs",
     "proof::failure_step::unjudged_removal": "rust/crates/maintenance/src/failure/failure_step.rs",
     "proof::failure_step::unread_details": "rust/crates/maintenance/src/failure/failure_step.rs",
     "proof::failure_step::report_refusals": "rust/crates/maintenance/src/failure/failure_step.rs",
@@ -744,14 +745,14 @@
       "defect": "Suppresses open units unless closed units exist.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "file": "rust/crates/file-rewrite/src/findings/findings_step.rs",
           "find": "    (closed != 0, open != 0)",
           "replace": "    (closed != 0, closed != 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "file": "rust/crates/file-rewrite/src/findings/findings_step.rs",
           "function": "unit_details",
           "category": "postcondition not satisfied"
         }

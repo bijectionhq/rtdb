@@ -570,7 +570,7 @@ impl ByReachability {
 }
 
 /// The successors the domain's erase jobs recorded, which a worker's jobs and every database's heads read files through.
-impl rtdb_maintenance::jobs::SuccessorSource for ByReachability {
+impl rtdb_fold_persisted::catalog::roots::SuccessorSource for ByReachability {
     fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         ByReachability::followed_successors(self, store, units, database)
     }

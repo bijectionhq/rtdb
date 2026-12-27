@@ -4,7 +4,7 @@
     "rust/crates/adapter-server/src/protocol/continuation.rs",
     "rust/crates/cell/src/lifecycle/acts/parking.rs",
     "rust/crates/recovery-proof/src/verified.rs",
-    "rust/crates/maintenance/src/held_units.rs",
+    "rust/crates/file-rewrite/src/held_units.rs",
     "rust/crates/writer/src/pipeline/admission.rs",
     "rust/crates/adapter-api/src/pool_relay.rs"
   ],
@@ -40,14 +40,14 @@
     "proof::cell_step::opening": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::verified_step::manifest_position": "rust/crates/recovery-proof/src/verified_step.rs",
     "proof::verified_step::suffix_gap": "rust/crates/recovery-proof/src/verified_step.rs",
-    "proof::held_units_step::has_evidence": "rust/crates/maintenance/src/held_units_step.rs",
-    "proof::held_units_step::sample_open": "rust/crates/maintenance/src/held_units_step.rs",
-    "proof::held_units_step::keep_closed": "rust/crates/maintenance/src/held_units_step.rs",
-    "proof::held_units_step::row_missed": "rust/crates/maintenance/src/held_units_step.rs",
-    "proof::held_units_step::row_charge": "rust/crates/maintenance/src/held_units_step.rs",
-    "proof::held_units_step::finish_row": "rust/crates/maintenance/src/held_units_step.rs",
-    "proof::held_units_step::readable_units": "rust/crates/maintenance/src/held_units_step.rs",
-    "proof::held_units_step::has_misses": "rust/crates/maintenance/src/held_units_step.rs",
+    "proof::held_units_step::has_evidence": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::sample_open": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::keep_closed": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::row_missed": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::row_charge": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::finish_row": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::readable_units": "rust/crates/file-rewrite/src/held_units_step.rs",
+    "proof::held_units_step::has_misses": "rust/crates/file-rewrite/src/held_units_step.rs",
     "proof::admission_step::initial_retirement": "rust/crates/writer/src/pipeline/admission_step.rs",
     "proof::admission_step::initial_quarantine": "rust/crates/writer/src/pipeline/admission_step.rs",
     "proof::admission_step::initial_state": "rust/crates/writer/src/pipeline/admission_step.rs",
@@ -478,14 +478,14 @@
       "defect": "Reads pages only without evidence.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    !empty\n",
           "replace": "    empty\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "has_evidence",
           "category": "postcondition not satisfied"
         }
@@ -495,14 +495,14 @@
       "defect": "Takes one open digest beyond the sample limit.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    count < limit\n",
           "replace": "    count <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "sample_open",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "Places a closing unit in the bounded open sample.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    if closes { Some(true) }\n",
           "replace": "    if closes { Some(false) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "keep_closed",
           "category": "postcondition not satisfied"
         }
@@ -529,14 +529,14 @@
       "defect": "Forgets the first miss in a row.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    previous || missing\n",
           "replace": "    previous && missing\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "row_missed",
           "category": "postcondition not satisfied"
         }
@@ -546,14 +546,14 @@
       "defect": "Never counts affected rows.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    if missed { 1 } else { 0 }\n",
           "replace": "    if missed { 0 } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "row_charge",
           "category": "postcondition not satisfied"
         }
@@ -563,14 +563,14 @@
       "defect": "Leaves the count unchanged on a miss.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    rows + row_charge(missed)\n",
           "replace": "    rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "finish_row",
           "category": "postcondition not satisfied"
         }
@@ -580,14 +580,14 @@
       "defect": "Skips every readable row.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    match answer { Ok(units) => Some(units), Err(_) => None }\n",
           "replace": "    match answer { Ok(units) => None, Err(_) => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "readable_units",
           "category": "postcondition not satisfied"
         }
@@ -597,14 +597,14 @@
       "defect": "Reports only files without misses.",
       "mutate": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    rows != 0\n",
           "replace": "    rows == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/maintenance/src/held_units_step.rs",
+          "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "function": "has_misses",
           "category": "postcondition not satisfied"
         }

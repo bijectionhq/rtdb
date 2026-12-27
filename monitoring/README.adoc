@@ -323,6 +323,7 @@ Three kinds never count as `overdue` for another reason:
 == Writer incidents
 
 The writer counts each of these incidents, listed in `rust/crates/writer/src/incidents.rs`.
+Those of its merges and of its other maintenance jobs are listed in `rust/crates/maintenance/src/incidents.rs` and `rust/crates/file-rewrite/src/findings.rs`.
 "None" means that nothing alerts on the series today.
 
 A new incident metric needs its alert rule in link:rtdb-alerts.yml[the RTDB rules] and its row here, in the same commit.

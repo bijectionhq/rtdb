@@ -19,6 +19,4 @@ pub(super) mod route;
 pub(crate) mod row_fate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod same_time_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod slot_step;
 pub(super) mod step;

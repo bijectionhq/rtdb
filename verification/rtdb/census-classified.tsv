@@ -24781,15 +24781,15 @@ rust/crates/maintenance/src/failure.rs	refused_by	shell	reads typed refusal cont
 rust/crates/maintenance/src/failure.rs	stopped	shell	selects the diagnostic text for the job variant
 rust/crates/maintenance/src/failure.rs	unjudged	shell	constructs the refusal of a held row
 rust/crates/maintenance/src/failure.rs	write_json_line	shell	serializes the event and writes a newline
-rust/crates/maintenance/src/held_units.rs	hold_to	shell	Applies the row fold and inserts missed digests in the selected sets.
-rust/crates/maintenance/src/held_units.rs	hold_to_page	shell	Decodes a recorded page and passes the readable rows to the evidence fold.
-rust/crates/maintenance/src/held_units.rs	missed	shell	Copies the evidence into the file report when the row count requires one.
-rust/crates/maintenance/src/incidents.rs	incident	shell	names the metric, the code and the database of a finding
+rust/crates/file-rewrite/src/held_units.rs	hold_to	shell	Applies the row fold and inserts missed digests in the selected sets.
+rust/crates/file-rewrite/src/held_units.rs	hold_to_page	shell	Decodes a recorded page and passes the readable rows to the evidence fold.
+rust/crates/file-rewrite/src/held_units.rs	missed	shell	Copies the evidence into the file report when the row count requires one.
 rust/crates/maintenance/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
 rust/crates/maintenance/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
 rust/crates/maintenance/src/incidents.rs	removal_behind	shell	the state of the removal names its metric
 rust/crates/maintenance/src/incidents.rs	units_missed	shell	Records an already detected unit omission with the UNITS_MISSED metric and code
 rust/crates/maintenance/src/incidents.rs	unread_cell	shell	Reports the carried file and database under the fixed UNREAD_CELL metric and code
+rust/crates/file-rewrite/src/findings.rs	incident	shell	names the metric, the code and the database of a finding
 rust/crates/maintenance/src/job.rs	attach_purge_deadlines	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	attach_table_job_context	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	available_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
@@ -25213,33 +25213,33 @@ rust/crates/maintenance/src/merge/schema.rs	schema	shell	appends the selected me
 rust/crates/maintenance/src/merge/schema.rs	supports_retention	shell	checks each field through retainable and combines the optional put result
 rust/crates/maintenance/src/merge/schema.rs	with_recency_layout	shell	installs the partition encoding returned by recency_layout
 rust/crates/maintenance/src/merge/schema.rs	with_unit_redaction	shell	checks the mask against present put fields and updates the locked origin layout
-rust/crates/maintenance/src/page_values.rs	insert	shell	charge_with and spare_places of the verified page_step give the charge, which is held before the leaf is kept
-rust/crates/maintenance/src/page_values.rs	invalid	shell	formats one anomaly
-rust/crates/maintenance/src/page_values.rs	kept_children	shell	gathers the kept rows of each leg, and a null leg has only a length
-rust/crates/maintenance/src/page_values.rs	named_slots	shell	slot_for decides each row; collects the slots and their kinds
-rust/crates/maintenance/src/page_values.rs	new	shell	reserves nothing yet and holds no leaf
-rust/crates/maintenance/src/page_values.rs	pages	shell	is_recorded_length of the verified page_step decides
-rust/crates/maintenance/src/page_values.rs	passed_over	shell	LeafTimes::hold decides each row, and outside_after of the verified page_step counts
-rust/crates/maintenance/src/page_values.rs	patch_basis	shell	reads the blooms and the times of each leaf, and the page directory of the file
-rust/crates/maintenance/src/page_values.rs	patch_block	shell	passes an erased slot for each hidden row to patch_block_slots
-rust/crates/maintenance/src/page_values.rs	patch_block_slots	shell	is_whole_block of the verified page_step decides; decodes, patches and pads one block
-rust/crates/maintenance/src/page_values.rs	patch_metadata	shell	lacks_leaf of the verified page_step decides; replaces the patched leaves and writes the directory
-rust/crates/maintenance/src/page_values.rs	placed_rows	shell	gives each row the leg of its slot or its own; UnionPlaces counts the places
-rust/crates/maintenance/src/page_values.rs	redact_event_page	shell	passes an erased slot for each hidden row to slot_event_page
-rust/crates/maintenance/src/page_values.rs	replace	shell	sets one column to what the given function makes of it
-rust/crates/maintenance/src/page_values.rs	rewrite_parquet_metadata	shell	lacks_leaf and columns_charge of the verified page_step decide; replaces the rebuilt leaves
-rust/crates/maintenance/src/page_values.rs	same_rows	shell	patched_as of the verified page_step decides
-rust/crates/maintenance/src/page_values.rs	slot_event_page	shell	replaces each column that a slot changes, checks the batch as events, and builds its leaf again
-rust/crates/maintenance/src/page_values.rs	slotted_operations	shell	checks the union and its legs, then builds it from placed_rows and kept_children
-rust/crates/maintenance/src/page_values.rs	with_slot_time	shell	valid_time of the verified page_step gives each value
-rust/crates/maintenance/src/page_values.rs	without_entity_keys	shell	an empty key for each slotted row, and its own for each other
-rust/crates/maintenance/src/page_values.rs	without_evidence	shell	kept_evidence of the verified page_step gives each value
-rust/crates/maintenance/src/row_groups.rs	of	shell	Opens the scratch region and downloads the published object under the memory budget.
-rust/crates/maintenance/src/row_groups.rs	open	shell	Opens the scratch file as a budgeted Parquet event input.
-rust/crates/maintenance/src/row_groups.rs	read	shell	Reserves decoder memory and settles the unique hold to the verified retained size.
-rust/crates/maintenance/src/row_groups.rs	rewrite_beside	shell	Keeps the cancellation guard alive while the blocking worker rewrites the file.
-rust/crates/maintenance/src/row_groups.rs	rows_of	shell	Feeds the event identifiers and ordered coordinate words to the digest in row order.
-rust/crates/maintenance/src/row_groups.rs	unlike_written	shell	Builds the typed readback mismatch anomaly.
+rust/crates/file-rewrite/src/page_values.rs	insert	shell	charge_with and spare_places of the verified page_step give the charge, which is held before the leaf is kept
+rust/crates/file-rewrite/src/page_values.rs	invalid	shell	formats one anomaly
+rust/crates/file-rewrite/src/page_values.rs	kept_children	shell	gathers the kept rows of each leg, and a null leg has only a length
+rust/crates/file-rewrite/src/page_values.rs	named_slots	shell	slot_for decides each row; collects the slots and their kinds
+rust/crates/file-rewrite/src/page_values.rs	new	shell	reserves nothing yet and holds no leaf
+rust/crates/file-rewrite/src/page_values.rs	pages	shell	is_recorded_length of the verified page_step decides
+rust/crates/file-rewrite/src/page_values.rs	passed_over	shell	LeafTimes::hold decides each row, and outside_after of the verified page_step counts
+rust/crates/file-rewrite/src/page_values.rs	patch_basis	shell	reads the blooms and the times of each leaf, and the page directory of the file
+rust/crates/file-rewrite/src/page_values.rs	patch_block	shell	passes an erased slot for each hidden row to patch_block_slots
+rust/crates/file-rewrite/src/page_values.rs	patch_block_slots	shell	is_whole_block of the verified page_step decides; decodes, patches and pads one block
+rust/crates/file-rewrite/src/page_values.rs	patch_metadata	shell	lacks_leaf of the verified page_step decides; replaces the patched leaves and writes the directory
+rust/crates/file-rewrite/src/page_values.rs	placed_rows	shell	gives each row the leg of its slot or its own; UnionPlaces counts the places
+rust/crates/file-rewrite/src/page_values.rs	redact_event_page	shell	passes an erased slot for each hidden row to slot_event_page
+rust/crates/file-rewrite/src/page_values.rs	replace	shell	sets one column to what the given function makes of it
+rust/crates/file-rewrite/src/page_values.rs	rewrite_parquet_metadata	shell	lacks_leaf and columns_charge of the verified page_step decide; replaces the rebuilt leaves
+rust/crates/file-rewrite/src/page_values.rs	same_rows	shell	patched_as of the verified page_step decides
+rust/crates/file-rewrite/src/page_values.rs	slot_event_page	shell	replaces each column that a slot changes, checks the batch as events, and builds its leaf again
+rust/crates/file-rewrite/src/page_values.rs	slotted_operations	shell	checks the union and its legs, then builds it from placed_rows and kept_children
+rust/crates/file-rewrite/src/page_values.rs	with_slot_time	shell	valid_time of the verified page_step gives each value
+rust/crates/file-rewrite/src/page_values.rs	without_entity_keys	shell	an empty key for each slotted row, and its own for each other
+rust/crates/file-rewrite/src/page_values.rs	without_evidence	shell	kept_evidence of the verified page_step gives each value
+rust/crates/file-rewrite/src/row_groups.rs	of	shell	Opens the scratch region and downloads the published object under the memory budget.
+rust/crates/file-rewrite/src/row_groups.rs	open	shell	Opens the scratch file as a budgeted Parquet event input.
+rust/crates/file-rewrite/src/row_groups.rs	read	shell	Reserves decoder memory and settles the unique hold to the verified retained size.
+rust/crates/file-rewrite/src/row_groups.rs	rewrite_beside	shell	Keeps the cancellation guard alive while the blocking worker rewrites the file.
+rust/crates/file-rewrite/src/row_groups.rs	rows_of	shell	Feeds the event identifiers and ordered coordinate words to the digest in row order.
+rust/crates/file-rewrite/src/row_groups.rs	unlike_written	shell	Builds the typed readback mismatch anomaly.
 rust/crates/maintenance/src/typed_projections.rs	check_backfill_maintained	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	check_section_publication	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step
 rust/crates/maintenance/src/typed_projections.rs	collect_maintained_section_keys	shell	thin typed index derivation and replay shell delegating pure event, witness, and section decisions to verified typed_projections_step

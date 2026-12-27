@@ -1773,13 +1773,13 @@ impl Collector {
     }
 
     /// Whether a live file of `catalog`'s root may hold one of `units`, by the removal pass's verdict
-    /// ([`rtdb_maintenance::unit_purge::may_hold_units`]); every root that holds a file may, for an erase that closes no unit.
+    /// ([`rtdb_file_rewrite::unit_search::may_hold_units`]); every root that holds a file may, for an erase that closes no unit.
     async fn may_hold_units(&self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, units: &[[u8; 32]]) -> Result<bool> {
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
             for file in tries.files().iter().map(|entry| &entry.descriptor) {
                 file.require_held_unit_evidence(table)?;
-                if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
+                if units.is_empty() || rtdb_file_rewrite::unit_search::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
                 {
                     return Ok(true);
                 }

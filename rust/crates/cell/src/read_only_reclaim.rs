@@ -7,7 +7,7 @@ use rtdb_catalog::Successors;
 use rtdb_erasure::ByReachability;
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, ended::LogEnded};
-use rtdb_maintenance::jobs::SuccessorSource;
+use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_writer::{ParkedFloor, reclaim::DomainReclaim};

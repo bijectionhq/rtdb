@@ -1,6 +1,6 @@
 //! Passive storage context consumed by the erasure, collection, and disposal executors.
 //!
-//! `rtdb-erasure` depends only on storage, index, maintenance, and `rtdb-reclaim`, never on
+//! `rtdb-erasure` depends only on storage, index and `rtdb-reclaim`, never on `rtdb-maintenance`,
 //! `rtdb-writer` or `rtdb-tx` (Pass D §1.2, §3.1, §3.2).
 
 #[path = "storage_step.rs"]

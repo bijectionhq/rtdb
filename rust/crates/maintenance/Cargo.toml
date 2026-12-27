@@ -18,6 +18,7 @@ verus = [
     "rtdb-columnar/verus",
     "rtdb-domain/verus",
     "rtdb-erase-ledger/verus",
+    "rtdb-file-rewrite/verus",
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format/verus",
@@ -53,6 +54,7 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-scratch.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
+rtdb-file-rewrite.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
@@ -62,7 +64,6 @@ rtdb-format.workspace = true
 rtdb-ipc.workspace = true
 rtdb-keys.workspace = true
 arrow-array.workspace = true
-arrow-buffer.workspace = true
 arrow-schema.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

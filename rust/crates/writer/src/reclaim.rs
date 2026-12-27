@@ -1,10 +1,10 @@
 //! Writer access to the domain's collection and erasure passes, and the cold-manifest inventory collection reads.
 //! A cold run's erasure is the erase job's lineage successors; its settlement is the maintenance producer's
-//! (`rtdb_maintenance::jobs::ErasureCoverage`, `spec/erasure.allium` `SettleColdErasure`).
+//! (`rtdb_erase_ledger::coverage::ErasureCoverage`, `spec/erasure.allium` `SettleColdErasure`).
 
 use std::{collections::BTreeSet, sync::Arc};
 
-pub use rtdb_maintenance::jobs::SuccessorSource;
+pub use rtdb_fold_persisted::catalog::roots::SuccessorSource;
 
 use rtdb_blob::{Dated, Listing, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
