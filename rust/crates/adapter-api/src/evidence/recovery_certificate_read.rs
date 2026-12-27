@@ -94,6 +94,101 @@ pub fn verify(read: &proto::RecoveryCertificateRead, context: ReadContext<'_>, s
     Ok(())
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod surviving_step;
+
+/// The two kinds of admission cannot stand in for one another.
+pub enum LiveWriter {}
+pub enum SurvivingRegion {}
+
+/// Coordinates of a verified admission. Only the authenticated read and
+/// manifest reopening paths below can produce this witness.
+pub struct RecoveryProjection<Source> {
+    certified: Certified,
+    witnessed: i64,
+    digest: [u8; 32],
+    source: std::marker::PhantomData<Source>,
+}
+
+impl<S> RecoveryProjection<S> {
+    pub fn database(&self) -> [u8; 16] { self.certified.database }
+    pub fn position(&self) -> u64 { self.certified.version }
+    pub fn cut_time(&self) -> i64 { self.certified.cut_time }
+    pub fn bucket_time(&self) -> i64 { self.certified.bucket_time }
+    pub fn writer_epoch(&self) -> u64 { self.certified.writer_epoch }
+    pub fn regional_keys(&self) -> impl Iterator<Item = (&str, u64)> {
+        self.certified.regional_keys.iter().map(|key| (key.region.as_str(), key.generation))
+    }
+    pub fn window(&self) -> (i64, i64, i64) {
+        (self.certified.start, self.certified.end, self.certified.expires_at)
+    }
+    pub fn witnessed(&self) -> i64 { self.witnessed }
+    pub fn digest(&self) -> [u8; 32] { self.digest }
+}
+
+/// Authenticate the outstanding challenge before disclosing its projection.
+pub fn live_coverage(
+    read: &proto::RecoveryCertificateRead, context: ReadContext<'_>, slot: &PoolSignerSlot, region: &str,
+) -> Result<RecoveryProjection<LiveWriter>> {
+    verify(read, context, slot)?;
+    let certified = Certified::from_head(read.certified_head.as_ref().ok_or_else(invalid)?).ok_or_else(invalid)?;
+    if !certified.regional_keys.iter().any(|key| key.region == region) { return Err(invalid()); }
+    Ok(RecoveryProjection {
+        certified, witnessed: read.witnessed_now_micros,
+        digest: Sha256::digest(&read.sealed_certificate).into(), source: std::marker::PhantomData,
+    })
+}
+
+/// Reopen all signed coordinates, including the logical version, physical
+/// log position, ordered keys and family continuity, against this Cell cut.
+pub fn surviving_coverage(
+    cut: &super::recovery_certificate::VerifiedCellCut<'_>, database: uuid::Uuid,
+    reply: &crate::operator::v1::SurvivingRecoveryCertificate,
+) -> Result<RecoveryProjection<SurvivingRegion>> {
+    use surviving_step::{CertifiedCut, FamilyHead, family_continues, same_cut};
+    let selected = cut.certified(database)?;
+    let expected = selected.cut();
+    let bucket = &expected.bucket;
+    let head = reply.certified_head.as_ref().ok_or_else(invalid)?;
+    let logical = head.cut.as_ref().ok_or_else(invalid)?;
+    let position = logical.position.ok_or_else(invalid)?;
+    let digest: [u8; 32] = Sha256::digest(&reply.sealed_certificate).into();
+
+    let certified = CertifiedCut {
+        certificate: &expected.certificate_digest, database: database.as_bytes(),
+        version: expected.covered_version, log_position: expected.covered_position,
+        time: expected.covered_time.0, writer_epoch: expected.writer_epoch.get(),
+        domain: bucket.domain.as_bytes(), founder: bucket.founder.as_bytes(), class: bucket.class.as_bytes(),
+        format_epoch: bucket.epoch.get(), bucket_time: expected.bucket_time.0, bucket_start: bucket.start.0,
+        bucket_end: selected.bucket_end().0, bucket_expires: bucket.expires_at.0, escrow: bucket.escrow.number,
+        keys: bucket.regional_keys.iter().map(|key| (key.region.as_bytes(), key.generation.number)).collect(),
+    };
+    let reopened = CertifiedCut {
+        certificate: &digest, database: logical.database_id.as_ref(),
+        version: position, log_position: head.covered_log_position,
+        time: logical.time_micros.ok_or_else(invalid)?, writer_epoch: head.writer_epoch,
+        domain: head.storage_domain.as_bytes(), founder: head.founder_id.as_ref(), class: head.retention_class.as_bytes(),
+        format_epoch: head.format_epoch, bucket_time: head.bucket_time_micros, bucket_start: head.bucket_start_micros,
+        bucket_end: head.bucket_end_micros, bucket_expires: head.bucket_expires_at_micros, escrow: head.escrow_generation,
+        keys: head.regional_keys.iter().map(|key| (key.region.as_bytes(), key.generation)).collect(),
+    };
+    if reply.sealed_certificate.is_empty() || !same_cut(&certified, &reopened) { return Err(invalid()); }
+    let certified = head.certified_family_head.as_ref().ok_or_else(invalid)?;
+    let checked = reply.checked_family_head.as_ref().ok_or_else(invalid)?;
+    if !(certified.digest.len() == 32 && checked.digest.len() == 32
+        && family_continues(
+            &FamilyHead { revision: certified.revision, digest: certified.digest.as_ref() },
+            &FamilyHead { revision: checked.revision, digest: checked.digest.as_ref() },
+        )) { return Err(invalid()); }
+    let certified = Certified::from_head(head).ok_or_else(invalid)?;
+    if !certificate_step::is_witnessed(selected.witnessed_now().0, certified.bucket_time, certified.expires_at) {
+        return Err(invalid());
+    }
+    Ok(RecoveryProjection {
+        certified, witnessed: selected.witnessed_now().0, digest, source: std::marker::PhantomData,
+    })
+}
+
 fn invalid() -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid recovery certificate read attestation")
 }

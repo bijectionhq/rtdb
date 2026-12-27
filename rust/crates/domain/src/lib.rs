@@ -13,6 +13,7 @@ pub mod cell_account;
 pub mod claim;
 pub mod key_home;
 pub mod names;
+pub mod pool;
 pub mod principal_revocation;
 pub mod publication;
 pub mod rendezvous;

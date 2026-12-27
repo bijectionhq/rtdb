@@ -54,7 +54,7 @@ pub(super) struct Family<'a> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (left@ == right@)))]
-fn same_bytes(left: &[u8], right: &[u8]) -> bool {
+pub(super) fn same_bytes(left: &[u8], right: &[u8]) -> bool {
     let same = left == right;
     #[cfg(verus_keep_ghost)]
     proof! { if same { assert(left@ =~= right@); } }
