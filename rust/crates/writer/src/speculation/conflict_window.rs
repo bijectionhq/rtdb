@@ -17,7 +17,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::persisted::{FootprintIndex, ReadFootprint, ReadSet};
-use rtdb_tx::ledger::TxKey;
+use rtdb_tx_contract::identity::TxKey;
 use rtdb_value::coord::{SpeculativeGeneration, TimedCut as Cut};
 use rtdb_value::error::Result;
 use rtdb_value::id::{Iid, Place, TableRef};

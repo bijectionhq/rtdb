@@ -23,7 +23,8 @@ use super::{
 use crate::adapter::{arm_commitment, commitments};
 use crate::errors::invalid_record;
 use crate::family::{array, fences, proto, required, typed};
-use crate::model::{FencePremises, GuardedWrite};
+use rtdb_tx_contract::premises::FencePremises;
+use crate::model::GuardedWrite;
 
 pub use super::canonical::RecordedRequest;
 

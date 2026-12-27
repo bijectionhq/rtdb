@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_domain::claim::evidence::Claim;
 use rtdb_typed::{
-    fence::{FenceClaim, FenceId, FenceIncarnation, FenceNamespace, LineageStamp},
+    fence::{FenceId, FenceIncarnation, FenceNamespace, LineageStamp},
     filter::WitnessSelection,
     summary_witness::SummaryWitness,
 };
@@ -29,10 +29,8 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 
-use crate::{
-    errors::invalid_record,
-    valid_time::ValidTime,
-};
+use crate::errors::invalid_record;
+use rtdb_tx_contract::valid_time::ValidTime;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effects;
@@ -45,17 +43,6 @@ pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, HeldCopie
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect_use;
 pub use effect_use::{Does, EffectUse};
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod identity;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod slot_order;
-pub use identity::TxKey;
-pub(crate) use identity::matches_cut;
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod receipt;
-pub use receipt::Receipt;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod model_step;
@@ -145,18 +132,6 @@ pub(crate) fn order_error(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FencePremises {
-    pub claims: Vec<FenceClaim>,
-    pub expected_incarnation: Option<FenceIncarnation>,
-}
-
-impl FencePremises {
-    pub fn is_empty(&self) -> bool {
-        model_step::fence_premises_empty(self.claims.len(), self.expected_incarnation.is_some())
-    }
-}
-
 /// The owner's application of the home enrollment gate at the ordered predecessor.
 #[derive(Clone, Copy, Debug)]
 pub struct FenceGate {
@@ -180,12 +155,6 @@ pub struct FenceAdmission {
     pub namespace: FenceNamespace,
     pub enrolled: BTreeSet<DatabaseId>,
     pub current_lineage: LineageStamp,
-}
-
-pub enum LiveWitness {
-    Stable { expiry: Option<Timestamp> },
-    /// `at` is the commit that invalidated the witness, or the judged cut where only the clock did.
-    Invalidated { at: LogVersion },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -237,106 +206,6 @@ pub(crate) type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<Wit
 pub struct BindingRetirement {
     pub windows: rtdb_erase_ledger::retirement::RetirementWindows,
     pub retired_through: Option<Timestamp>,
-}
-
-fn reservation_refusal_tag(refusal: &rtdb_typed::reservation::Refusal) -> u8 {
-    use rtdb_typed::reservation::Refusal;
-    match refusal {
-        Refusal::Disabled
-        | Refusal::EmptyFootprint
-        | Refusal::InvalidFootprint
-        | Refusal::SequenceExhausted
-        | Refusal::InvalidTicket
-        | Refusal::Expired => 0,
-        Refusal::StockExhausted(_) => 5,
-        Refusal::Restored { .. } => 6,
-        Refusal::Succeeded(_) => 7,
-    }
-}
-
-fn static_reservation_refusal(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
-    use rtdb_typed::reservation::Refusal;
-    match refusal {
-        Refusal::Disabled => Anomaly::from_code(crate::errors::RESERVATION_DISABLED, "The ordering owner takes no reservation"),
-        Refusal::EmptyFootprint | Refusal::InvalidFootprint =>
-            Anomaly::from_code(crate::errors::RESERVATION_FOOTPRINT, "The reservation's footprint cannot be held"),
-        Refusal::SequenceExhausted => Anomaly::from_code(
-            rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal).code(),
-            "The reservation sequence is exhausted",
-        ),
-        Refusal::InvalidTicket => Anomaly::from_code(crate::errors::RESERVATION_INVALID, "The ordering owner holds no live turn for the ticket"),
-        Refusal::Expired => Anomaly::from_code(crate::errors::RESERVATION_EXPIRED, "The reserved turn lapsed before its decision"),
-        _ => Anomaly::from_code(crate::errors::RESERVATION_INVALID, "The ordering owner holds no live turn for the ticket"),
-    }
-}
-
-fn reservation_stock_exhausted(exhaustion: rtdb_value::error::ReservationStockExhaustion) -> Anomaly {
-    use rtdb_value::error::{ConflictKind, Kind, ReservationStock};
-    let stock = if model_step::stock_exhausted_is_count(matches!(exhaustion.stock, ReservationStock::Count)) {
-        "count"
-    } else {
-        "lease time"
-    };
-    Anomaly::from_code(
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)).code(),
-        format!("The dedicated turn exceeds the database {stock} limit"),
-    )
-}
-
-/// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
-/// `Expired` with no effect, and a full book reports the exhausted reservation stock.
-pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
-    use rtdb_typed::reservation::Refusal;
-    match model_step::reservation_refusal_form(reservation_refusal_tag(&refusal)) {
-        model_step::ReservationRefusalForm::StaticCode => static_reservation_refusal(refusal),
-        model_step::ReservationRefusalForm::StockExhausted => match refusal {
-            Refusal::StockExhausted(exhaustion) => reservation_stock_exhausted(exhaustion),
-            other => static_reservation_refusal(other),
-        },
-        model_step::ReservationRefusalForm::Restored => match refusal {
-            Refusal::Restored { database, fence } => reservation_restored(database, fence.marker, fence.cap, fence.cap_time),
-            other => static_reservation_refusal(other),
-        },
-        model_step::ReservationRefusalForm::Succeeded => match refusal {
-            Refusal::Succeeded(succession) => reservation_succeeded(succession),
-            other => static_reservation_refusal(other),
-        },
-    }
-}
-
-/// A stale reservation cannot order a fresh keyed write and leaves the key's prior use unknown.
-pub fn reservation_order_refusal(error: Anomaly) -> Anomaly {
-    if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)) {
-        error.with_prior_use_unknown()
-    } else {
-        error
-    }
-}
-
-/// The refusal of a reservation ticket, turn or deciding conflict of `database` from an incarnation the in-place restore whose
-/// marker is `marker`, at the cut `cap` (time `cap_time`), ended (SHARD-v2 R60 §3).
-pub fn reservation_restored(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Anomaly {
-    Anomaly::undone_by(
-        crate::errors::RESERVATION_RESTORED, "The reservation belongs to an incarnation an in-place restore ended",
-        database, marker, cap, cap_time,
-    )
-}
-
-/// The refusal at the successor of a reservation ticket or deciding conflict of the database it succeeded (SHARD-v2 R60 §3).
-pub fn reservation_succeeded(succession: rtdb_typed::reservation::Succession) -> Anomaly {
-    let predecessor: String = succession.predecessor.iter().map(|byte| format!("{byte:02x}")).collect();
-    Anomaly::undone_by(
-        crate::errors::RESERVATION_SUCCEEDED, "The reservation belongs to a database a new database succeeded",
-        succession.successor, succession.cut, succession.cut, succession.cut_time,
-    )
-    .with_context("predecessor", predecessor.into())
-}
-
-/// The answer to a submission deferred behind an earlier live reservation it yields to (SHARD-v2 R40): no effect is held, and
-/// the submission is ordered again once that turn ends or at `until`, when it lapses.
-pub fn reservation_deferred(until: Timestamp) -> Anomaly {
-    Anomaly::from_code(crate::errors::RESERVATION_DEFERRED, "The submission yields to an earlier reservation's turn")
-        .with_context("until-micros", until.0.into())
 }
 
 impl ClientAdmission {

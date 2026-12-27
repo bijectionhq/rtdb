@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::Array;
 use rtdb_query::QueryCursor;
-use rtdb_tx::{ArrowDocumentWrite, TxOp};
+use rtdb_tx_contract::values::{ArrowDocumentWrite, TxOp};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp};
 
 use super::{

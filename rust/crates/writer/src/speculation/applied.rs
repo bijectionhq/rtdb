@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::order::{self, Pending, prefix};
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::{
     coord::{TimedCut, Version},
     position::{TransactionKey, same_tx_basis},

@@ -495,7 +495,7 @@ pub struct DecodedRead {
     /// The join that a read asks for in place of queries.
     pub join: std::result::Result<Option<rtdb_typed::query::join_read::JoinQuery>, proto::refusal::Reason>,
     /// The versions the read requires at the cut it answers at.
-    pub versions: Option<rtdb_tx::adapter::VersionExpectation>,
+    pub versions: Option<rtdb_value::table_versions::VersionExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
     pub max_page_bytes: Option<u64>,
     /// What the caller presents of the answers later. Only the answers of a transactional read are recorded and held.

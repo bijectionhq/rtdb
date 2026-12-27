@@ -1,6 +1,6 @@
 //! Consequences of composing the field, queue, interval and retention decisions.
 
-use crate::{appender_step, fingerprint_step, key_step, resolution_step, scoped_hold_step, unread_step};
+use crate::{appender_step, fingerprint_step, key_step, write_intent_step, scoped_hold_step, unread_step};
 use vstd::prelude::*;
 
 verus! {
@@ -16,11 +16,11 @@ fn a_new_owner_needs_a_fresh_fence(held: Option<u128>, first: u128, next: u128, 
 }
 
 proof fn decoded_singleton_preserves_the_document_count(
-    verb: resolution_step::IntentVerb, from: Option<i64>, to: Option<i64>, count: usize,
+    verb: write_intent_step::IntentVerb, from: Option<i64>, to: Option<i64>, count: usize,
 )
-    requires resolution_step::single(count as int),
-    ensures resolution_step::fields(verb, from, to, count)
-        == resolution_step::fields(verb, from, to, 1),
+    requires write_intent_step::single(count as int),
+    ensures write_intent_step::fields(verb, from, to, count)
+        == write_intent_step::fields(verb, from, to, 1),
 {
 }
 

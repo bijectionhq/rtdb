@@ -202,7 +202,7 @@ impl ArgumentChunk {
 
     fn row(&self, index: usize, memory: &Arc<MemoryBudget>) -> Result<ArgumentRow<'_>> {
         match self {
-            Self::Rows { rows, .. } => Ok(ArgumentRow::borrowed(rows.get(index).ok_or_else(crate::overflow)?)),
+            Self::Rows { rows, .. } => Ok(ArgumentRow::borrowed(rows.get(index).ok_or_else(crate::errors::overflow)?)),
             Self::Arrow { batch, types, .. } => {
                 let batch = batch.as_record_batch();
                 let schema = batch.schema_ref();
@@ -226,7 +226,7 @@ impl ArgumentChunk {
     fn bound_row<'a>(&'a self, index: usize, shared: Option<&'a [LogicalType]>, memory: &Arc<MemoryBudget>) -> Result<BoundArgumentRow<'a>> {
         match self {
             Self::Rows { rows, types, .. } => Ok(BoundArgumentRow::Values {
-                values: rows.get(index).ok_or_else(crate::overflow)?, types: Some(shared.unwrap_or(types.as_slice())),
+                values: rows.get(index).ok_or_else(crate::errors::overflow)?, types: Some(shared.unwrap_or(types.as_slice())),
             }),
             Self::Arrow { batch, types, .. } => {
                 let page = batch.as_record_batch();

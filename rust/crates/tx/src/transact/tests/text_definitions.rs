@@ -65,7 +65,7 @@ impl Docs {
         let mut budget = read_admission(64 << 20)?;
         let append = loop {
             let now = Timestamp(20 * at as i64);
-            match state.resolve(&request, &reads, at, now, &[crate::transaction_api::RANKED_INDEX_DECLARATIONS], &claims)? {
+            match state.resolve(&request, &reads, at, now, &[rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS], &claims)? {
                 Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &self.seats.buffers, &keys, state.cut(), &mut budget).await?)?,
                 Resolved::Decided(append) => break append,
                 Resolved::Answered(_) | Resolved::NotYet { .. } => panic!("a new request with no lower time bound is decided"),

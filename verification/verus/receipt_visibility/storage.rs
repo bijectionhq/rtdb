@@ -61,7 +61,7 @@ pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) 
 fn stored<A: Nested, R: Nested, C: Nested>(
     origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R, C>,
 ) -> (out: Option<Vec<u8>>)
-    requires value.outcome.measured(),
+    requires crate::answer_writer::decision_measured(value.outcome),
     ensures
         out.is_some() == ((fields.intent is Some ==> value.adapter is Some) &&
             answer::declared(value.fields().outcome) && fits(origin.stamp(), answer::bytes(value.fields()), fields)),
@@ -94,7 +94,7 @@ fn stored<A: Nested, R: Nested, C: Nested>(
 fn logged<A: Nested, R: Nested, C: Nested>(
     origin: recorded::Origin<'_>, fields: Fields, value: &Writer<'_, A, R, C>, suffix: &[u8],
 ) -> (out: Option<Vec<u8>>)
-    requires value.outcome.measured(),
+    requires crate::answer_writer::decision_measured(value.outcome),
     ensures
         out.is_some() == (answer::declared(value.fields().outcome) &&
             value.payload(origin.stamp()).len() <= usize::MAX &&

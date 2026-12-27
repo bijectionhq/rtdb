@@ -13,7 +13,7 @@ use rtdb_session::session::Session;
 use rtdb_session::session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_tx::{TxOp};
+use rtdb_tx_contract::values::TxOp;
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_value::object::ObjectName};
 use uuid::Uuid;
 

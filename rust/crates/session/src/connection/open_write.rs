@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use rtdb_tx::{resolution::ReturnedRows, values::TxOp};
+use rtdb_tx_contract::{returned_rows::ReturnedRows, values::TxOp};
 use rtdb_value::error::Result;
 
 use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis, txn::basis::{record_returning, settled}};

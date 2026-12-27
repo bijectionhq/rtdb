@@ -23,7 +23,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/receipts.rs", "rust/crates/tx/src/transact/entry.rs"],
+      "paths": ["rust/crates/tx/src/transact/receipts.rs", "rust/crates/tx/src/transact/entry.rs", "rust/crates/tx-contract/src/receipt_status.rs"],
       "require": {
         "disclosure joins the original outcome and exact adapter evidence": "(?s)fn same_recorded_decision\\(.*?self\\.key == other\\.key && self\\.basis == other\\.basis && self\\.system_time == other\\.system_time.*?self\\.outcome == other\\.outcome && self\\.adapter == other\\.adapter",
         "an entry's receipt carries exactly the admission its owner section commits": "(?s)fn check_write_admission\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.receipt\\.admission != self\\.write_admission \\{ return Err\\(invalid_record\\(\\)\\); \\}",

@@ -2651,7 +2651,7 @@ fn written_row_read_key(
     table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>,
 ) -> Option<ReadKey> {
     let rows = rtdb_value::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
-    rows.of(id, locality).map(|iid| row_read(table, iid, crate::valid_time::least_start(valid, head_time).min(head_time)))
+    rows.of(id, locality).map(|iid| row_read(table, iid, rtdb_tx_contract::valid_time::least_start(valid, head_time).min(head_time)))
 }
 
 fn erased_row_read_keys(

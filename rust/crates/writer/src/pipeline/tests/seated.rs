@@ -3963,7 +3963,7 @@ async fn witness_straddling_not_before_returns_window_pending_without_receipt_an
     // Once lo reaches 1_200, the same key commits with t >= hi >= lo >= N.
     log.set_time(1_200 + CLOCK_BOUND);
     let applied = writer.apply_transaction(&request).await.unwrap();
-    assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(matches!(&applied.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
     assert!(applied.system_time >= Timestamp(1_700 + CLOCK_BOUND));
     assert!(applied.system_time >= Timestamp(1_200));
 
@@ -4046,7 +4046,7 @@ async fn a_before_t_write_is_applied_and_replays_when_the_keeper_allows_one_appe
     log.set_time(5_000);
     let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
     let replayed = second.apply_transaction(&request).await.unwrap();
-    assert_eq!(replayed, rtdb_tx::transact::Receipt { replayed: true, ..committed });
+    assert_eq!(replayed, rtdb_tx_contract::receipt::Receipt { replayed: true, ..committed });
     assert_eq!(super::visible_docs(&second).await, 1);
 }
 
@@ -5705,7 +5705,7 @@ fn boundary_of(segment: &SegmentRef) -> rtdb_value::coord::Lsn {
 #[tokio::test]
 async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication() {
     use rtdb_fold_persisted::sections::{FlushCut, RootPublish};
-    use rtdb_tx::transaction_api::settlement::Outcome;
+    use rtdb_tx_contract::transaction_api::settlement::Outcome;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -7932,7 +7932,7 @@ async fn retried(writer: &mut WriterCore, requests: &[GuardedWrite]) -> Vec<rtdb
 /// another body holds and a key never used.
 #[tokio::test]
 async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced() {
-    use rtdb_tx::transaction_api::settlement::Outcome;
+    use rtdb_tx_contract::transaction_api::settlement::Outcome;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -7964,7 +7964,7 @@ async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_a
     assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
     let never_used = put(9, 9, "never sent").key;
     let unknown = writer.writes().tx_status(&never_used).await.unwrap_err();
-    assert_eq!(unknown.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(unknown.code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
 
     let recorded_on = segment(&handle).await;
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();

@@ -6,7 +6,8 @@ use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_keys::keyrings::UnitKeyrings;
-use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::{error::AnomalyCategory, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
@@ -35,7 +36,7 @@ pub(super) async fn end_idle_hold(writer: &WriterCore) {
 
 async fn stage_local(writer: &mut WriterCore, request: GuardedWrite) -> writer::Append {
     let claims = rtdb_token_issuer::VerifiedClaims::default();
-    let planned = writer.writes().decide_one(&request, writer::TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+    let planned = writer.writes().decide_one(&request, writer::TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap();
     let writer::Planned::Append(mut write) = planned else { panic!("expected a fresh decision") };
     write.materialize_entry().unwrap();
     write
@@ -395,7 +396,7 @@ async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
 
     cell.at(2_000 + CLOCK_BOUND);
     let applied = writer.apply_transaction(&request).await.unwrap();
-    assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(matches!(&applied.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
     let retry = writer.apply_transaction(&request).await.unwrap();
     assert_eq!(retry, Receipt { replayed: true, ..applied });
 }
@@ -422,7 +423,7 @@ async fn decide_group_respects_witnessed_not_before_without_taking_a_position() 
 
     cell.at(2_500 + CLOCK_BOUND);
     let applied = writer.transact(request.clone()).await.unwrap();
-    assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(matches!(&applied.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
     assert!(applied.system_time >= Timestamp(2_500));
     let replayed = writer.transact(request).await.unwrap();
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
@@ -1045,7 +1046,7 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
     assert!(before.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().is_none());
     let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
-    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt();
     let after = cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap();
     assert!(after.position() > before.position());
     let replay = after.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().unwrap();
@@ -1065,16 +1066,16 @@ async fn a_recorded_write_is_told_from_another_request_under_its_key_without_a_d
     let namespace = [4; 32];
     let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
-    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt();
     let before = writer.head().cut();
     let asked = |request: &GuardedWrite| ReceiptMatch::WriteFingerprint(request.recorded_fingerprint(Place::Home).unwrap());
     let (same, other) = (put(1, 1, "original"), put(1, 1, "changed"));
     let answer = writer.writes().anchored_receipt(&same.key, Some(namespace), Place::Home, asked(&same)).await.unwrap();
     assert_eq!(answer.basis, written.basis);
     assert_eq!(writer.writes().anchored_receipt(&other.key, Some(namespace), Place::Home, asked(&other)).await.unwrap_err().code, rtdb_tx::errors::IDEMPOTENCY_KEY);
-    assert_eq!(writer.writes().anchored_receipt(&same.key, Some([5; 32]), Place::Home, asked(&same)).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(writer.writes().anchored_receipt(&same.key, Some([5; 32]), Place::Home, asked(&same)).await.unwrap_err().code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
     let unused = put(2, 1, "original");
-    assert_eq!(writer.writes().anchored_receipt(&unused.key, Some(namespace), Place::Home, asked(&unused)).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(writer.writes().anchored_receipt(&unused.key, Some(namespace), Place::Home, asked(&unused)).await.unwrap_err().code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
     assert_eq!(writer.head().cut(), before);
 }
 
@@ -1087,7 +1088,7 @@ async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
     let namespace = [4; 32];
     let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
-    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt();
     assert!(cell.storage.ended_receipt_directory(cell.logs.observer(DATABASE)).await.unwrap().is_none(), "a live log can still take a first send");
     assert!(!cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap().ended());
     drop(writer);
@@ -1149,7 +1150,7 @@ async fn a_warm_receipt_route_skips_new_keys_but_still_reads_retries_and_newer_f
     let cold = budget.record_batch_requests();
     assert!(cold > before);
     for key in 2..16 {
-        assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+        assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap_err().code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
     }
     assert_eq!(budget.record_batch_requests(), cold);
     let replay = writer.apply_transaction(&original).await.unwrap();
@@ -1658,7 +1659,8 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
 #[tokio::test]
 async fn a_claim_after_a_restore_fails_on_a_kept_write_and_holds_over_an_undone_one() {
     use rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier};
-    use rtdb_tx::{transact::Guard, transaction_api::settlement::Outcome};
+    use rtdb_tx::transact::Guard;
+    use rtdb_tx_contract::transaction_api::settlement::Outcome;
     use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, coord::Cut as Basis};
 
     struct Read(Basis, ClaimRegion);
@@ -1688,7 +1690,7 @@ async fn a_claim_after_a_restore_fails_on_a_kept_write_and_holds_over_an_undone_
         write.guards.push(Guard::Unchanged(Claim::from_bytes(vec![1])));
         let read = Read(basis, ClaimRegion::Row { table: table(), iid, standing });
         let planned = writer.writes()
-            .decide_one(&write, writer::TransactionOrder::Local, &read, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+            .decide_one(&write, writer::TransactionOrder::Local, &read, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap();
         let receipt = match planned {
             writer::Planned::Append(mut append) => {
                 append.materialize_entry().unwrap();
@@ -2929,7 +2931,7 @@ async fn a_follower_opened_from_the_root_cut_after_a_definition_folds_it_once() 
     writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let declared = writer.apply_transaction(&ttl(2, 1_000_000)).await.unwrap();
-    assert!(matches!(declared.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{declared:?}");
+    assert!(matches!(declared.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "{declared:?}");
     assert!(!writer.head().live().last_writes().is_empty(), "the definition writes its receipt and catalog rows");
     let (at, _) = writer.forks().retained_root(None).await.unwrap();
     let (_, newest) = writer.state().root_publishes.clone().unwrap();
@@ -3400,7 +3402,7 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
     let labels = rtdb_value::scope::ScopeGrant { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let receipt = pipeline.transact_scoped(request, labels.clone(), [7; 32], rtdb_value::scope::ScopeFilter::scoped(labels).for_decision()).await.unwrap();
-    assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+    assert_eq!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
     assert_eq!(log.head().await.unwrap(), before);
 }
 
@@ -3614,7 +3616,7 @@ async fn a_write_refused_over_a_row_that_the_parent_erased_by_name_has_the_fork_
         table: table(), id: EntityId::Integer(1), valid_at: None, expect: rtdb_tx::transact::Version::Present,
     });
     let refused = child.transact(guarded).await.unwrap();
-    assert!(!matches!(refused.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "the row is gone: {refused:?}");
+    assert!(!matches!(refused.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "the row is gone: {refused:?}");
     assert!(recorded().await.is_some(), "no maintenance ran");
 }
 
@@ -4179,7 +4181,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let CatalogEffect::Declare { change: Declaration::SideIndex(side), .. } = &mut prepare.then.catalog[0] else { panic!("index") };
     side.prepare = Some(rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
     let stage = writer.apply_transaction(&prepare).await.unwrap();
-    assert_eq!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+    assert_eq!(stage.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
     let head = writer.head();
     let definition = head.meta.table(&table()).unwrap();
     assert!(definition.side_indexes.is_empty());
@@ -4207,7 +4209,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     assert_eq!(backfilled.len(), 3, "by_tag, by_tag_extra and body_search");
 
     let activated = writer.apply_transaction(&create).await.unwrap();
-    assert_eq!(activated.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+    assert_eq!(activated.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
     assert!(writer.apply_transaction(&create).await.unwrap().replayed);
     let head = writer.head();
     let definition = head.meta.table(&table()).unwrap();
@@ -4580,7 +4582,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     let narrow = writer.history_floor().unwrap();
     assert!(narrow > wide, "narrowing the window raises the floor");
     let evicting = writer.apply_transaction(&ttl(4, 4_000_000)).await.unwrap();
-    assert!(matches!(evicting.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{evicting:?}");
+    assert!(matches!(evicting.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "{evicting:?}");
     assert_eq!(writer.head().meta.definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
@@ -5065,9 +5067,9 @@ async fn a_successor_answers_only_the_receipts_that_survived_the_declared_loss()
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;
-    let kept = lost.apply_serial_transaction(&put(1, 1, "survived"), order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    let kept = lost.apply_serial_transaction(&put(1, 1, "survived"), order(), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt();
     let at = bear_loss_successor(&cell, &mut lost).await;
-    lost.apply_serial_transaction(&put(2, 2, "lost"), order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+    lost.apply_serial_transaction(&put(2, 2, "lost"), order(), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap();
     let pool = cell.logs.pool_log(Arc::new(cell.logs.handle(1)));
     assert!(pool.loss_chain(DATABASE).await.unwrap().is_none(), "no loss is declared yet");
     let unknown = pool.lost_end(uuid::Uuid::from_u128(0xabad)).await.unwrap_err();
@@ -5082,7 +5084,7 @@ async fn a_successor_answers_only_the_receipts_that_survived_the_declared_loss()
     assert!(directory.inherited(&chain, &key(2), namespace, Place::Home, None).await.unwrap().is_none());
 
     let mut successor = cell.writer(CHILD, 1).await;
-    successor.apply_serial_transaction(&put(2, 2, "the successor's own"), order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+    successor.apply_serial_transaction(&put(2, 2, "the successor's own"), order(), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap();
     let directory = cell.storage.receipt_directory(cell.logs.observer(CHILD)).await.unwrap();
     assert!(directory.inherited(&chain, &key(2), namespace, Place::Home, None).await.is_err(),
         "the successor's own decision is not the lost database's");
@@ -5502,7 +5504,7 @@ async fn ttl_put_to_placed_table(column: Option<&str>) -> (crate::test_support::
     writer.apply_transaction(&ttl(2, 1_000_000)).await.unwrap();
     cell.at(1_000);
     let put = writer.apply_transaction(&put(3, 1, "customer")).await.unwrap();
-    assert!(matches!(put.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "the put commits: {put:?}");
+    assert!(matches!(put.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "the put commits: {put:?}");
     (cell, writer)
 }
 
@@ -5529,7 +5531,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     for round in 1..=5u64 {
         key += 1;
         let declared = writer.apply_transaction(&ttl(key, round * 1_000_000)).await.unwrap();
-        assert!(matches!(declared.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{declared:?}");
+        assert!(matches!(declared.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "{declared:?}");
         // The roots after each definition raise the folded floor past it, so the next definition may evict its predecessor.
         for _ in 0..2 {
             key += 1;
@@ -5548,7 +5550,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
         "a follower opened from the newest root folds the same image and the same definitions");
 
     let evicting = writer.apply_transaction(&ttl(key + 1, 6_000_000)).await.unwrap();
-    assert!(matches!(evicting.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{evicting:?}");
+    assert!(matches!(evicting.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "{evicting:?}");
     cell.at(1_000_000_000_000);
     let error = writer.apply_transaction(&ttl(key + 2, 7_000_000)).await.unwrap_err();
     assert_eq!((error.category(), error.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
@@ -6145,15 +6147,15 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
     for id in 1..=10 {
         cell.reach(100 + id);
         let receipt = writer.apply_transaction(&put(id as u8, id, "persisted")).await.unwrap();
-        assert!(matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{receipt:?}");
+        assert!(matches!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "{receipt:?}");
     }
     writer.flush_writer().flush().await.unwrap().expect("the first versions are persisted");
     cell.reach(111);
     let updated = writer.apply_transaction(&put(11, 1, "updated")).await.unwrap();
-    assert!(matches!(updated.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{updated:?}");
+    assert!(matches!(updated.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "{updated:?}");
     cell.reach(112);
     let inserted = writer.apply_transaction(&put(12, 11, "live")).await.unwrap();
-    assert!(matches!(inserted.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{inserted:?}");
+    assert!(matches!(inserted.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then), "{inserted:?}");
 
     let table = table();
     let head = writer.head();
@@ -6459,7 +6461,8 @@ fn until(mut write: GuardedWrite, horizon: i64) -> GuardedWrite {
 
 #[tokio::test]
 async fn a_bounded_key_refuses_a_window_too_long_without_clamping_and_a_horizon_already_reached() {
-    use rtdb_tx::errors::{KEY_EXPIRED, KEY_WINDOW_TOO_LONG};
+    use rtdb_tx_contract::errors::KEY_EXPIRED;
+    use rtdb_tx::errors::KEY_WINDOW_TOO_LONG;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6486,7 +6489,8 @@ async fn a_bounded_key_refuses_a_window_too_long_without_clamping_and_a_horizon_
 
 #[tokio::test]
 async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it() {
-    use rtdb_tx::errors::{IDEMPOTENCY_KEY, KEY_EXPIRED};
+    use rtdb_tx::errors::IDEMPOTENCY_KEY;
+    use rtdb_tx_contract::errors::KEY_EXPIRED;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6537,7 +6541,7 @@ async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it()
 
 #[tokio::test]
 async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_fork_and_restore() {
-    use rtdb_tx::errors::KEY_EXPIRED;
+    use rtdb_tx_contract::errors::KEY_EXPIRED;
 
     async fn refused(writer: &mut WriterCore, retry: &GuardedWrite) {
         let head = writer.db_log.head().await.unwrap();
@@ -6581,8 +6585,9 @@ async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_for
 
 #[tokio::test]
 async fn a_closed_native_key_never_takes_its_original_even_after_the_closing_receipt_is_dropped() {
-    use rtdb_tx::errors::{IDEMPOTENCY_KEY, KEY_EXPIRED};
-    use rtdb_tx::transaction_api::settlement::Outcome;
+    use rtdb_tx::errors::IDEMPOTENCY_KEY;
+    use rtdb_tx_contract::errors::KEY_EXPIRED;
+    use rtdb_tx_contract::transaction_api::settlement::Outcome;
 
     let closing = |original: &GuardedWrite| {
         let mut request = original.clone();
@@ -6620,7 +6625,7 @@ async fn a_closed_native_key_never_takes_its_original_even_after_the_closing_rec
 
 #[tokio::test]
 async fn timed_write_deadline_is_judged_at_ordering_in_one_record_without_terminal_slot() {
-    use rtdb_tx::transaction_api::settlement::Outcome;
+    use rtdb_tx_contract::transaction_api::settlement::Outcome;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

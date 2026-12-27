@@ -26,7 +26,8 @@ use logkeeper_effects::{WallClock, WallTime};
 mod fixtures;
 
 use fixtures::hosted_cell::{DEFAULT_MEMORY_BYTES, HostedCell};
-use rtdb_tx::{transact::{Cell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window}, valid_time::ValidTime};
+use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
+use rtdb_tx_contract::{receipt::Receipt, valid_time::ValidTime};
 use rtdb_value::{id::{EntityId, TableRef}, error::{Anomaly, Kind, Result}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;

@@ -15,10 +15,8 @@ use rtdb_value::{
 use prost::Message as _;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    ledger::TxKey,
-    model::GuardedWrite,
-};
+use rtdb_tx_contract::identity::TxKey;
+use crate::model::GuardedWrite;
 
 /// The admission kind of a request, for writer admission checks: each [`Request`] family's own kind, and
 /// [`RequestKind::Erasure`] for a typed submit whose every operation is an erase (the writer's `transact_kind`).

@@ -11,7 +11,8 @@ use rtdb_log::write_anomaly;
 use logkeeper_contract::{Lsn, Refusal, SegmentRef};
 use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_history::commit_proof::CommitRequirement;
-use rtdb_tx::transact::{Receipt, GuardedWrite};
+use rtdb_tx_contract::receipt::Receipt;
+use rtdb_tx::transact::GuardedWrite;
 use rtdb_typed::submit::AdapterHandoff;
 use rtdb_typed::submit::{self as adapter, AdapterWriter};
 use rtdb_value::{
@@ -29,7 +30,7 @@ impl super::WriterCore {
     /// Requires the fresh premises before deciding fresh work, after settling the authenticated key: a live basis
     /// generation, and the expected versions at the head the next decision is made over. A mismatch is refused
     /// `VersionMismatch`. It takes no position and records no receipt.
-    pub(super) fn require_fresh_premises(&self, premises: rtdb_tx::adapter::FreshPremises<'_>) -> Result<()> {
+    pub(super) fn require_fresh_premises(&self, premises: rtdb_tx_contract::premises::FreshPremises<'_>) -> Result<()> {
         if let Some(basis) = premises.generation
             && submit_step::generation_ended(told(basis), self.seat.phase.serving().map(|writer| told(writer.pipeline.generation())))
         {
@@ -152,7 +153,7 @@ impl Writes<'_> {
         visibility: rtdb_value::scope::DecisionScope,
     ) -> Result<Receipt> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_fence_actor(fence_actor);
-        self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE)
+        self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
             .await.map(|resolved| resolved.into_receipt())
     }
 }

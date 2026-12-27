@@ -32,7 +32,8 @@ use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::walks;
-use crate::transact::{EntryBatch, PreparedAppend, Receipt, ResolvedTransact, TransactState, TransactionRecord};
+use crate::transact::{EntryBatch, PreparedAppend, ResolvedTransact, TransactState, TransactionRecord};
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_fold_persisted::live::{StagedWrite, coverage::{Cover, Covered}};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},

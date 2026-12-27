@@ -2,7 +2,8 @@ use arrow_array::ArrayRef;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_query::{PreparedQuery, QueryCursor, QueryOptions};
 use rtdb_fold_persisted::read::over_bare_snapshot;
-use {rtdb_value::{id::EntityId, position::{TransactionKey, TxId}}, rtdb_tx::transaction_api::submission::SubmitOptions};
+use rtdb_value::{id::EntityId, position::{TransactionKey, TxId}};
+use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use tokio_util::sync::CancellationToken;
 
 use super::*;

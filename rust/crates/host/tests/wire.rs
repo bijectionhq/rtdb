@@ -3495,10 +3495,8 @@ async fn a_chain_from_a_registered_root_logs_in_on_a_node_with_no_authn_rules() 
 
 #[tokio::test]
 async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omits_read_protected() {
-    use rtdb_tx::{
-        transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect},
-        transaction_api::settlement::Outcome,
-    };
+    use rtdb_tx::transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect};
+    use rtdb_tx_contract::transaction_api::settlement::Outcome;
     use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 
     let issuer = PoolSigner::new(1, &[0x31; 32]);
@@ -3866,8 +3864,8 @@ fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
     use rtdb_columnar::FundedBatch;
     use rtdb_pg_codec::Format;
     use rtdb_value::pg_type::PgType;
-    use rtdb_tx::{resolution::WriteIntent, SqlArguments, TxOp};
-    use rtdb_tx::transaction_api::submission::SubmitOptions;
+    use rtdb_tx_contract::{write_intent::WriteIntent, values::{SqlArguments, TxOp}};
+    use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 
     let memory = MemoryBudget::new(16 << 20);
     let nan = 0x7fa0_0001u32.to_be_bytes();

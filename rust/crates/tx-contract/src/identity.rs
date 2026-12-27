@@ -65,7 +65,7 @@ impl Receipt {
             Some(self.basis.version)
         } else { None },
     ))]
-    pub(crate) fn promotion_version(
+    pub fn promotion_version(
         &self, staged: TimedCut, previous: Option<TransactionKey>, expected: Option<TransactionKey>,
     ) -> Option<Version> {
         if !same_tx_basis(previous, expected) || !same_cut(staged, self.timed_cut()) { return None; }
@@ -79,7 +79,7 @@ impl Receipt {
     (out == Some(true)) == agrees(cut, receipt, write),
     out.is_none() == (cut == receipt && cut.basis.version.0 > i64::MAX),
 ))]
-pub(crate) fn matches_cut(cut: TimedCut, receipt: TimedCut, write: TransactionKey) -> Option<bool> {
+pub fn matches_cut(cut: TimedCut, receipt: TimedCut, write: TransactionKey) -> Option<bool> {
     if !same_cut(cut, receipt) { return Some(false); }
     let expected = cut.basis.version().transaction_key(cut.system_time)?;
     Some(expected.tx_id.0 == write.tx_id.0 && expected.system_time.0 == write.system_time.0)

@@ -10,7 +10,7 @@ mod store_admission_step;
 mod stamp_step;
 #[path = "../../../rust/crates/host/src/providers_step.rs"]
 mod providers_step;
-#[path = "../../../rust/crates/tx/src/model/slot_order_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/slot_order_step.rs"]
 mod slot_order_step;
 
 mod laws;

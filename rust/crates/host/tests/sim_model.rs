@@ -59,7 +59,7 @@ use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::Buggi
 use rtdb_log::memory::SimDiskFaults;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::{node_runtime::NodeServices, session::AutonomousTxOptions};
-use rtdb_tx::TxOp;
+use rtdb_tx_contract::values::TxOp;
 use rtdb_value::{
     error::{Anomaly, OutcomeEffect, Result},
     timestamp::Timestamp,
@@ -252,7 +252,7 @@ enum Op {
 impl Op {
     /// Fixed parameterized SQL templates so the resolver's `MutationPlans` cache hits across every step.
     fn tx_ops(&self, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Vec<TxOp> {
-        use rtdb_tx::SqlArguments;
+        use rtdb_tx_contract::values::SqlArguments;
         use rtdb_value::logical::{LogicalType, ScalarType};
         let i64_ty = || LogicalType::Scalar(ScalarType::I64);
         let str_ty = || LogicalType::Scalar(ScalarType::Utf8);
@@ -1980,7 +1980,7 @@ async fn typed_batches(world: &World) {
             let handle = Arc::clone(world.placed.seat(DB).handle());
             let answer = async {
                 let epoch = handle.adapter_writer().await?.epoch;
-                let options = rtdb_tx::adapter::AdapterSubmitOptions { fence_actor: Some(ACTOR), ..Default::default() };
+                let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(ACTOR), ..Default::default() };
                 handle.adapter_submit_ordered(
                     epoch, [7; 32], submit.clone(), None, DecisionScope::unrestricted(), Default::default(), None, options,
                     Default::default(), None, None, None,

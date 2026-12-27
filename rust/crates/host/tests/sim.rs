@@ -47,7 +47,7 @@ use rtdb_session::{
     txn::ClientKey,
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
-use rtdb_tx::TxOp;
+use rtdb_tx_contract::values::TxOp;
 use rtdb_value::{
     error::{Anomaly, Code, Kind, OutcomeEffect, UnavailableKind},
     timestamp::Timestamp,

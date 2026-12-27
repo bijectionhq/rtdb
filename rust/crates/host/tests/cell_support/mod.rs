@@ -92,13 +92,12 @@ use rtdb_net::Network as _;
 use rtdb_host::{HostedOptions, ServerDriver, ServerHandle};
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_schema_vocab::index_declaration::KindId;
-use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
+use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Row, RowEffect, GuardedWrite, Window};
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_database::feeds::AdapterReadEvidence;
-use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_database::read_selector::ReadSelector,
-    rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS,
-};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_database::read_selector::ReadSelector;
+use rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS;
 use logkeeper::PortError;
 use logkeeper_contract::Clock as _;
 use tokio::sync::watch;
@@ -1689,7 +1688,7 @@ impl Node {
             })],
             alternative: None, within: None,
         };
-        let options = rtdb_tx::adapter::AdapterSubmitOptions { fence_actor: Some(FenceActor::new([7; 32])), ..Default::default() };
+        let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(FenceActor::new([7; 32])), ..Default::default() };
         let receipt = handle.adapter_submit_ordered(
             handle.adapter_writer().await?.epoch, [7; 32], submit, None, rtdb_value::scope::DecisionScope::unrestricted(),
             Default::default(), None, options, Default::default(), None, None, None,

@@ -10,7 +10,7 @@ mod id_step;
 mod submit_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit_stream_step.rs"]
 mod submit_stream_step;
-#[path = "../../../rust/crates/tx/src/values/values_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/values/values_step.rs"]
 mod values_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/stats/stats_step.rs"]
 mod stats_step;

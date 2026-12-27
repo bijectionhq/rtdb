@@ -19,8 +19,8 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow};
+use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
+use rtdb_tx_contract::{values::{ArrowDocumentWrite, TxOp}, errors::overflow};
 
 #[path = "resolver_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,7 +99,7 @@ async fn open_read_query(
     query.execute(context, arguments).await
 }
 
-/// The transaction write resolver implementing [`rtdb_tx::resolution::Resolver`].
+/// The transaction write resolver implementing [`rtdb_database::resolution::Resolver`].
 pub struct SqlResolve {
     context: ResolveContext,
     plans: Arc<MutationPlans>,
@@ -178,7 +178,7 @@ impl<'a> OpenTransaction<'a> {
         }
     }
 
-    async fn apply_sql(&mut self, sql: &str, arguments: Option<&rtdb_tx::SqlArguments>, binding: Option<&Arc<rtdb_tx::SqlBinding>>) -> Result<()> {
+    async fn apply_sql(&mut self, sql: &str, arguments: Option<&rtdb_tx_contract::values::SqlArguments>, binding: Option<&Arc<rtdb_tx_contract::values::SqlBinding>>) -> Result<()> {
         // A statement without a binding is refused as it stands: only the failure of a run names its text.
         let bound = transaction_sql::BoundSql::of(sql, binding)?;
         let ran = match arguments {
@@ -446,13 +446,13 @@ mod tests {
             let documents = StructArray::new(fields.clone(), columns, None);
             let schema = Arc::new(Schema::new(vec![Field::new("record", DataType::Struct(fields), false)]));
             let batch = RecordBatch::try_new(schema, vec![Arc::new(documents)]).unwrap();
-            rtdb_tx::SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory)
+            rtdb_tx_contract::values::SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory)
         };
         let patch = "PATCH INTO docs RECORDS ?";
         let stored = "SELECT a, b FROM docs ORDER BY _id";
         tx.sql().execute_sql("INSERT INTO docs RECORDS {_id: 1, a: 1, b: 1}, {_id: 2, a: 2, b: 2}", None).await?;
 
-        let rows = rtdb_tx::SqlArguments::from_rows(vec![
+        let rows = rtdb_tx_contract::values::SqlArguments::from_rows(vec![
             record(&[("_id", Value::I64(1)), ("a", Value::I64(10))]),
             record(&[("_id", Value::I64(2)), ("b", Value::Null)]),
         ], &memory)?;
@@ -497,7 +497,7 @@ mod tests {
             let schema = Schema::new(vec![Field::new("record", DataType::Struct(fields.clone()), false)])
                 .with_metadata([("rtdb.record_nulls".to_owned(), nulls.to_owned())].into());
             let batch = RecordBatch::try_new(Arc::new(schema), vec![Arc::new(StructArray::new(fields, columns, None))]).unwrap();
-            rtdb_tx::SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory)
+            rtdb_tx_contract::values::SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory)
         };
         let patch = "PATCH INTO docs RECORDS ?";
         let stored = "SELECT a FROM docs ORDER BY _id";
@@ -528,7 +528,7 @@ mod tests {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
-        let row = |id: i64, day: Value| rtdb_tx::SqlArguments::from_rows(vec![vec![Value::I64(id), day]], &memory);
+        let row = |id: i64, day: Value| rtdb_tx_contract::values::SqlArguments::from_rows(vec![vec![Value::I64(id), day]], &memory);
         let mut executions = row(1, Value::DateDay(18_262))?;
         executions.append(row(2, Value::Utf8("2020-01-01".into()))?)?;
         tx.sql().execute_public_rows("INSERT INTO docs RECORDS {_id: ?, same: ? = '2020-01-01'}", &executions).await?;
@@ -552,7 +552,7 @@ mod tests {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
-        let returned = tx.sql().execute_returning(transaction_sql::BoundSql { text: "INSERT INTO docs (_id, v) VALUES (1, 1), (1, 2) RETURNING v", binding: &rtdb_tx::SqlBinding::in_public() }, None).await?;
+        let returned = tx.sql().execute_returning(transaction_sql::BoundSql { text: "INSERT INTO docs (_id, v) VALUES (1, 1), (1, 2) RETURNING v", binding: &rtdb_tx_contract::values::SqlBinding::in_public() }, None).await?;
         assert_eq!(returned.batches().iter().map(|batch| batch.as_record_batch().num_rows()).sum::<usize>(), 2);
         assert_eq!(query_rows(&tx, "SELECT v FROM docs").await?, [vec![Value::I64(2)]]);
         Ok(())
@@ -578,8 +578,8 @@ mod tests {
             Value::F64(value) => value.to_bits(),
             other => panic!("a double: {other:?}"),
         }).collect::<Vec<_>>();
-        let negative = rtdb_tx::SqlArguments::from_rows(vec![vec![Value::F64(-0.0)]], &memory)?;
-        let zero = rtdb_tx::SqlArguments::from_rows(vec![vec![Value::F64(0.0)]], &memory)?;
+        let negative = rtdb_tx_contract::values::SqlArguments::from_rows(vec![vec![Value::F64(-0.0)]], &memory)?;
+        let zero = rtdb_tx_contract::values::SqlArguments::from_rows(vec![vec![Value::F64(0.0)]], &memory)?;
         tx.sql().execute_public_rows("INSERT INTO docs (_id, x) VALUES (1, ?)", &zero).await?;
         tx.sql().execute_public_rows("UPDATE docs SET x = ? WHERE _id = 1", &negative).await?;
         assert_eq!(bits(query_rows(&tx, "SELECT x FROM docs").await?), [0.0f64.to_bits()]);

@@ -21,8 +21,10 @@ verus = [
     "rtdb-keys/verus",
     "rtdb-plan/verus",
     "rtdb-query/verus",
+    "rtdb-database/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-tx/verus",
+    "rtdb-tx-contract/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
 ]
@@ -44,7 +46,9 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-eval.workspace = true
 rtdb-sql.workspace = true
+rtdb-database.workspace = true
 rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

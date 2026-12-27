@@ -16,9 +16,8 @@ use rtdb_value::{
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::model::{
-    AnswerFloor, BindingRetirement, FenceAdmission, FenceGate, FencePremises, Guard, OpenedWitness, Window, effects::Effects,
-};
+use crate::model::{AnswerFloor, BindingRetirement, FenceAdmission, FenceGate, Guard, OpenedWitness, Window, effects::Effects};
+use rtdb_tx_contract::premises::FencePremises;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -51,7 +50,7 @@ pub struct AdapterSubmission {
     /// It travels in the canonical request beside the name, never in the submitted message.
     pub(crate) fence_actor: Option<rtdb_typed::fence::FenceActor>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
-    pub(crate) append: crate::adapter::AppendMark,
+    pub(crate) append: rtdb_tx_contract::adapter::AppendMark,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
     /// The caller's exact terminal operation, comparable after the staged bytes are released.
@@ -171,7 +170,7 @@ impl AdapterSubmission {
 
     pub closed spec fn worked(self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self { Self { work, ..self } }
 
-    pub closed spec fn marked(self, append: crate::adapter::AppendMark) -> Self { Self { append, ..self } }
+    pub closed spec fn marked(self, append: rtdb_tx_contract::adapter::AppendMark) -> Self { Self { append, ..self } }
 
     pub closed spec fn covered(self, cover: Option<u64>) -> Self { Self { custody_edep: cover, ..self } }
 
@@ -394,7 +393,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.marked(append)), None => None }),
     ))]
-    pub fn with_append_mark(mut self, append: crate::adapter::AppendMark) -> Self {
+    pub fn with_append_mark(mut self, append: rtdb_tx_contract::adapter::AppendMark) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { append, ..held }),
             None => None,

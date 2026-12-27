@@ -263,7 +263,7 @@ async fn project_change_window<A>(
                 rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
             };
             let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
-                rtdb_tx::typed::cells::projected_row(def.ok_or_else(incomplete)?, &touch.key, valid, cells, columns.as_ref(), |bytes| budget.charge(bytes))
+                touch.row(def.ok_or_else(incomplete)?, valid, cells, columns.as_ref(), budget)
                     .map(Arc::new).map_err(|error| {
                         if error.is_memory_exhausted() {
                             crate::protocol::lifecycle::refusal(&error)

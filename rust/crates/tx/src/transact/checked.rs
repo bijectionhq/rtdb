@@ -25,7 +25,8 @@ use rtdb_typed::{client_write::posts_units, model::TableName};
 use rtdb_value::{coord::{Cut as Basis, DatabaseId}, error::{Anomaly, FaultKind, Kind, Result}};
 
 use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::{Occasion, Piece}, held::Records, record_shape};
-use crate::{errors::{EVIDENCE_NOT_READ, STORED_CONTRADICTION, UNRECORDABLE_DECISION, invalid_record}, record_effect::Effect};
+use crate::{errors::{EVIDENCE_NOT_READ, invalid_record}, record_effect::Effect};
+use rtdb_tx_contract::errors::{STORED_CONTRADICTION, UNRECORDABLE_DECISION};
 
 /// The proof that the record of a decision was checked before its append, over the head it follows.
 pub(super) struct Appendable(());

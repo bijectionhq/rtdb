@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

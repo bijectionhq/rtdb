@@ -50,7 +50,7 @@ mod statement_read;
 mod statement_time;
 pub use statement_time::StatementTime;
 pub use statement_read::{MaterializedDelivery, ReadCpuAllowance, ResultCursor, Schema, StatementAdmission, StatementBinding, StatementPreparation, StatementRead};
-pub use rtdb_tx::resolution::ReturnedRows;
+pub use rtdb_tx_contract::returned_rows::ReturnedRows;
 pub use rtdb_query::{ExternalComparison, ExternalFilter, ExternalPartition, ExternalScan, ExternalTableName, ExternalTableSource, ExternalTables, HeldJudgement};
 pub use shared_plans::{CachedSqlRead, SharedPlans};
 pub use rtdb_sql::written_schema;

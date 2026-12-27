@@ -195,6 +195,7 @@ rtdb-index-witness = { path = "rust/crates/index-witness" }
 rtdb-text-epochs = { path = "rust/crates/text-epochs" }
 rtdb-typed = { path = "rust/crates/typed" }
 rtdb-tx = { path = "rust/crates/tx" }
+rtdb-tx-contract = { path = "rust/crates/tx-contract" }
 rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }

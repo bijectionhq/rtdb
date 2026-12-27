@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/transaction_api/request.rs"],
+      "paths": ["rust/crates/tx-contract/src/transaction_api/request.rs"],
       "require": {
         "a declaration checks every earlier row for the same schema and table before appending": "let written = self\\.rows\\.iter\\(\\)\\.any\\(\\|row\\| \\{\\s*let other = row\\.table\\(\\);\\s*request_step::same_table\\(&table\\.schema, &table\\.table, &other\\.schema, &other\\.table\\)\\s*\\}\\);\\s*let \\(table, change\\) = request_step::declaration\\(table, change, written\\)\\.map_err\\(\\|table\\| \\{\\s*Anomaly::from_code\\(DEFINITION_AFTER_ROWS, format!\\(\"[^\"]+\"\\)\\)\\s*\\}\\)\\?;\\s*request_step::append_declaration\\(&mut self\\.declarations, Declare \\{ table, change \\}\\);",
         "puts deletes and erases identify their own written table": "fn table\\(&self\\) -> &TableRef \\{\\s*match self \\{ Self::Put \\{ table, \\.\\. \\} \\| Self::Delete \\{ table, \\.\\. \\} \\| Self::Erase \\{ table, \\.\\. \\} => table \\}"
@@ -35,7 +35,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/resolution.rs"],
+      "paths": ["rust/crates/tx-contract/src/write_intent.rs"],
       "require": {
         "a delete carries both valid times and an erase carries only the table and ids": "TxOp::DeleteDocs \\{ table, ids, valid_from, valid_to \\} =>\\s*self\\.put\\(&step::delete_fields\\(table, \\*valid_from, \\*valid_to, ids\\.ids\\(\\)\\)\\),\\s*TxOp::EraseDocs \\{ table, ids \\} => self\\.put\\(&step::erase_fields\\(table, ids\\.ids\\(\\)\\)\\),",
         "each Arrow row must decode to one document under its original header": "self\\.put\\(&step::document_header\\(verb, table, valid_from, valid_to, documents\\.row_count\\(\\)\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*\\(0\\.\\.documents\\.row_count\\(\\)\\)\\.try_for_each\\(\\|row\\| match step::one_document\\(documents\\.document_at\\(row, memory\\)\\?\\.rows\\(\\)\\) \\{\\s*Some\\(document\\) => self\\.put\\(document\\),\\s*None => Err\\(Anomaly::from_code\\(crate::errors::WRITE_INTENT_DIGEST,",

@@ -12,7 +12,7 @@ The deciding reader merges the first retained put for each place across its runs
 At most 256 places in the interval occupied the page's cut, so the first 257 distinct places at the predecessor suffice to detect a newly occupied place.
 The caller can take the existing reservation after a conflict on a passed range.
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 ## Durable retry evidence
 
@@ -1079,11 +1079,12 @@ The commit's footprint does not grow, so Bijection should read this row with `re
 
 ## Internal layering of `rtdb-tx`
 
+`rtdb-tx-contract` holds what crosses to a caller: requests, valid time, premises, retry keys, write intents, receipts and refusals.
 `rtdb-tx` separates leaf transaction values, canonical request and refusal codecs, typed and SQL index settlement, and ordered decision and replay into an acyclic module graph aligned with `Resolve -> Log -> Apply`.
 
-- `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, retry keys and receipts, fence premises and admissions, window grants, guarded writes, and client-admission and custody-edep fingerprint bindings.
+- `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, admissions, window grants, guarded writes, and client-admission and custody-edep fingerprint bindings.
 - `family` owns canonical and recorded request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
-- `ledger`, `time_window`, `resolution`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`.
+- `ledger`, `time_window`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`.
 - `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.
 - `publication`, `request`, `founder_authority`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.
 - `transact`, `decide`, `log_entry`, `replay`, and `follower` sit at the top of the crate, calling downward into `model`, `family`, `ledger`, `time_window`, `adapter`, and `index_settlement` for conflict resolution, log-record emission, and replay application.

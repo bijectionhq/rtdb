@@ -189,7 +189,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let founder = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())
         .founder_authority(&Cell::new(MEMORY_CELL), root_id).await.unwrap();
     assert_eq!(founder.founder(), *root_id.0.as_bytes());
-    assert_eq!(founder.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
+    assert_eq!(founder.stale_work_bound(), rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared);
     nodes[0].1.node_agent().seats().held(root_id).unwrap().maintenance().retained_root(None).await.unwrap();
     let local_id = Db(uuid::Uuid::new_v4());
     let local_name = rtdb_cell_records::name::DatabaseName::parse("family-local").unwrap();

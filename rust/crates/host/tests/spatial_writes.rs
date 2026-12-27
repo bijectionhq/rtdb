@@ -8,7 +8,8 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_session::session::{AccessSettings, AutonomousTxOptions, ReadWriteSettings, Session, TransactionSettings};
-use rtdb_tx::{SqlArguments, TxOp, transact::{CatalogEffect, Declaration, SideIndexDeclaration}};
+use rtdb_tx_contract::values::{SqlArguments, TxOp};
+use rtdb_tx::transact::{CatalogEffect, Declaration, SideIndexDeclaration};
 use rtdb_value::{error::Result, id::TableRef, ordered::StructFields, value::Value};
 
 #[path = "support/placed.rs"]
@@ -83,7 +84,7 @@ async fn indexed_areas() -> (Placed, Session) {
             partition_columns: Vec::new(), spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
         }),
     }]).await;
-    assert!(matches!(declared.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(matches!(declared.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
     let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
@@ -153,7 +154,7 @@ async fn spatial_reads_seek_compacted_and_live_postings_with_any_subset_of_decla
             spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
         }),
     }]).await;
-    assert!(matches!(declared.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(matches!(declared.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
     let area = |id, district: &str, band, shape| StructFields::from([
         ("_id".into(), Value::I64(id)), ("district".into(), Value::Utf8(district.into())),
         ("band".into(), Value::I64(band)), ("shape".into(), shape),

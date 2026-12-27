@@ -9,10 +9,10 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::diagnostic::RetainedAnomaly;
 use rtdb_domain::admission::PermitProvenance;
-use rtdb_tx::transaction_result::TransactionResult;
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::transaction_result::TransactionResult;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
-use rtdb_tx::transaction_api::settlement::Outcome;
+use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use logkeeper_effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
@@ -196,7 +196,7 @@ async fn decide(
                 rtdb_effects::yield_now().await;
             }
             let status = writer.tx_status_at(&key, *namespace, anchor, cancellation).await;
-            match rtdb_tx::transact::optional_receipt(status) {
+            match rtdb_tx_contract::receipt_status::optional_receipt(status) {
                 Ok(Some(receipt)) if receipt.key != key => return Err(wrong_receipt()),
                 Ok(Some(_)) => { submitting.unasked(); }
                 Ok(None) => submitting.missed(before),
@@ -250,7 +250,7 @@ pub(super) async fn failed_unsent(
         return WriteEnd::before(error, absent);
     }
     let reply = writer.tx_status_at(&key.ledger_key(), *namespace, Place::Home, cancellation).await;
-    let status = step::lookup_status(rtdb_tx::transact::optional_receipt(reply));
+    let status = step::lookup_status(rtdb_tx_contract::receipt_status::optional_receipt(reply));
     WriteEnd::before(error, step::comparison(status, Key::Compared, Key::Uncompared))
 }
 
@@ -449,7 +449,7 @@ mod tests {
                 replay.replayed = true;
                 replay
             })
-                .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION, "No outcome is recorded"))
+                .ok_or_else(|| Anomaly::from_code(rtdb_tx_contract::errors::UNKNOWN_TRANSACTION, "No outcome is recorded"))
         }
 
     }
@@ -516,7 +516,7 @@ mod tests {
             Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::LogUnavailable).code(), "no quorum"),
             Anomaly::from_code(Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy)), "in flight"),
             Anomaly::from_code(Code::new("rtdb/missing-route", Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound)), "route"),
-            Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION, "incomplete").with_prior_use_unknown(),
+            Anomaly::from_code(rtdb_tx_contract::errors::UNKNOWN_TRANSACTION, "incomplete").with_prior_use_unknown(),
         ] {
             let writer = FakeWriter::default();
             let code = failure.code.clone();

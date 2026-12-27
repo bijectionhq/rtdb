@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the chain of an archived extent of decisions and for the SQL statements that join as one.",
   "caller_sources": [
     "rust/crates/derivation/src/decisions.rs",
-    "rust/crates/tx/src/scheduled_operation.rs"
+    "rust/crates/tx-contract/src/scheduled_operation.rs"
   ],
   "flags": [
     "--edition",
@@ -16,7 +16,7 @@
     "proof::decisions_step::holds_frame": "rust/crates/derivation/src/decisions/decisions_step.rs",
     "proof::decisions_step::link": "rust/crates/derivation/src/decisions/decisions_step.rs",
     "proof::decisions_step::left_behind": "rust/crates/derivation/src/decisions/decisions_step.rs",
-    "proof::scheduled_operation_step::joins": "rust/crates/tx/src/scheduled_operation/scheduled_operation_step.rs",
+    "proof::scheduled_operation_step::joins": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs",
     "proof::laws::a_position_is_never_given_again": "verification/verus/w36_c02_steps/laws.rs",
     "proof::laws::two_positions_have_two_successors": "verification/verus/w36_c02_steps/laws.rs",
     "proof::laws::a_repeated_frame_does_not_follow": "verification/verus/w36_c02_steps/laws.rs",
@@ -98,14 +98,14 @@
       "defect": "Runs a statement under the binding of another session state.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/scheduled_operation/scheduled_operation_step.rs",
+          "file": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs",
           "find": "    same_text && same_binding\n",
           "replace": "    same_text\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/scheduled_operation/scheduled_operation_step.rs",
+          "file": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs",
           "function": "joins",
           "category": "postcondition not satisfied"
         }

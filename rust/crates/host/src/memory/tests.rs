@@ -311,7 +311,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     use rtdb_cell_records::{grant_roots::GrantRoots, records::ControlRecords};
     use rtdb_crypto::signed::Signed;
     use rtdb_store::register::Db;
-    use rtdb_tx::founder_authority::StaleWorkBound;
+    use rtdb_tx_contract::stale_work::StaleWorkBound;
     use rtdb_trust::{
         access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
         capability::{Chain, Coverage, Delegation, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootTransition},
@@ -1218,7 +1218,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!((route.database, &route.pool), (id, &pool));
     let declaration = records.founder_authority(&cell, id).await.unwrap();
     assert_eq!(declaration.founder(), *id.0.as_bytes());
-    assert_eq!(declaration.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Declared(initial_bound));
+    assert_eq!(declaration.stale_work_bound(), rtdb_tx_contract::stale_work::StaleWorkBound::Declared(initial_bound));
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
     let binding = records.binding(&cell, id).await.unwrap().unwrap();

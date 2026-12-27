@@ -6,10 +6,11 @@ use async_trait::async_trait;
 use rtdb_database::{read_capture::DatabaseCapture, read_progress::InflightBasis};
 use rtdb_query::HeldJudgement;
 use rtdb_database::transaction::ResolvedEffects;
-use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent, intent_fingerprint};
-use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::transaction_result::TransactionResult;
-use rtdb_tx::values::TxOp;
+use rtdb_database::resolution::ResolutionBatch;
+use rtdb_tx_contract::{returned_rows::ReturnedRows, write_intent::{WriteIntent, intent_fingerprint}};
+use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
+use rtdb_tx_contract::transaction_result::TransactionResult;
+use rtdb_tx_contract::values::TxOp;
 use rtdb_value::{error::{Anomaly, Result, WriteEnd}, scope::DecisionScope, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -143,7 +144,7 @@ fn fingerprinted(options: SubmitOptions) -> SubmitOptions { SubmitOptions { user
 pub(crate) async fn recorded_commit(
     database: &Arc<Database>, operations: &[TxOp], options: &SubmitOptions, key: &rtdb_value::retry_identity::RetryIdentity,
     namespace: [u8; 32], cancellation: &CancellationToken,
-) -> Result<rtdb_tx::transact::Receipt> {
+) -> Result<rtdb_tx_contract::receipt::Receipt> {
     let fingerprint = intent_fingerprint(operations, &fingerprinted(options.clone()), &database.memory)?;
     let writer = database.serving().write();
     writer.require_recorded(key, namespace, rtdb_value::id::Place::Home, fingerprint, cancellation).await?;
@@ -274,7 +275,6 @@ async fn finish(database: &Database, staged: Staged, cancellation: &Cancellation
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use rtdb_domain::claim::evidence::Claim;
-    use rtdb_tx::transact::RowEffect;
     use rtdb_value::id::{EntityId, TableRef};
     use super::*;
 
@@ -288,11 +288,7 @@ mod tests {
 
     fn non_empty_write() -> ClaimedWrite {
         ClaimedWrite {
-            ops: ResolvedEffects::from((Vec::new(), vec![RowEffect::Erase {
-                table: TableRef::new("public", "docs"),
-                ids: vec![EntityId::Integer(1)],
-                permit_digest: None,
-            }])),
+            ops: ResolvedEffects::erasing(TableRef::new("public", "docs"), vec![EntityId::Integer(1)]),
             claim: Claim::from_bytes(vec![1]),
             visibility: DecisionScope::unrestricted(),
         }

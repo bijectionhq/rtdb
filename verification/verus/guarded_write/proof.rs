@@ -4,6 +4,7 @@ extern crate self as rtdb_budget;
 extern crate self as rtdb_erase_ledger;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_format;
+extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
 extern crate self as rtdb_value;
 
@@ -40,6 +41,7 @@ pub mod memory { pub type MemoryReservation = crate::Payload<18>; }
 pub mod event { pub type EventAdmission = crate::Payload<19>; }
 pub mod looked_up { pub type OwnAnswers = crate::Payload<33>; }
 pub mod adapter { pub type AppendMark = crate::Payload<20>; }
+pub mod premises { pub type FencePremises = crate::Payload<27>; }
 pub mod valid_time { pub type ValidTime = crate::Payload<21>; }
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -58,7 +60,6 @@ pub mod model {
     pub type Declaration = crate::Payload<24>;
     pub type FenceAdmission = crate::Payload<25>;
     pub type FenceGate = crate::Payload<26>;
-    pub type FencePremises = crate::Payload<27>;
     pub type Guard = crate::Payload<28>;
     pub type OpenedWitness = crate::Payload<29>;
     pub type PlacedEntity = crate::Payload<30>;

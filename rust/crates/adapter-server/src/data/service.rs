@@ -1949,7 +1949,7 @@ impl DataService {
                 call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, deadline, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
-                let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided));
+                let submitted = session.submit(request, |writer, order| call.submit(writer, order, Box::new(move |place| drop(decided.send(place)))));
                 let submitted = run_until(&admitted, service.0.monotonic.as_ref(), deadline, submitted, relay_effect(Verb::Submit));
                 tokio::pin!(submitted);
                 let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {

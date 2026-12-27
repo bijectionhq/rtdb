@@ -6,7 +6,7 @@ use prost::Message as _;
 use super::db_writer::{ReceiptRow, Version, visible};
 use crate::family::request::{ANCHOR_CANONICAL, FENCE_LINEAGE_CANONICAL};
 use crate::typed::derive::RowHistories;
-use crate::valid_time::ValidTimeBound;
+use rtdb_tx_contract::{receipt_status::optional_receipt, reservation::reservation_refused, valid_time::ValidTimeBound};
 
 use super::*;
 
@@ -2036,7 +2036,7 @@ fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
     use rtdb_value::error::{Kind, OutcomeEffect, Retry, UnsupportedKind};
 
     let refused = reservation_refused(Refusal::Disabled);
-    assert_eq!(refused.code, crate::errors::RESERVATION_DISABLED);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_DISABLED);
     assert_eq!(refused.kind, Kind::Unsupported(UnsupportedKind::ReservationDisabled));
     assert_eq!(refused.effect(), OutcomeEffect::NotApplied);
     assert_eq!(refused.kind.retry(), Retry::Never);
@@ -2052,14 +2052,14 @@ fn a_restored_or_succeeded_reservation_refusal_names_its_marker_or_successor() {
 
     let fence = RestoreFence { through: 9, marker: 40, cap: 30, cap_time: Some(300) };
     let restored = reservation_refused(Refusal::Restored { database: [1; 16], fence });
-    assert_eq!(restored.code, crate::errors::RESERVATION_RESTORED);
+    assert_eq!(restored.code, rtdb_tx_contract::errors::RESERVATION_RESTORED);
     assert!(restored.is(&Kind::Conflict(ConflictKind::CutUndone)));
     assert_eq!(restored.context.get("restored-marker").and_then(|marker| marker.as_u64()), Some(40));
     assert_eq!(restored.context.get("cap-position").and_then(|cap| cap.as_u64()), Some(30));
     assert_eq!(restored.context.get("cap-time").and_then(|time| time.as_i64()), Some(300));
 
     let succeeded = reservation_refused(Refusal::Succeeded(Succession { predecessor: [1; 16], successor: [2; 16], cut: 7, cut_time: Some(70) }));
-    assert_eq!(succeeded.code, crate::errors::RESERVATION_SUCCEEDED);
+    assert_eq!(succeeded.code, rtdb_tx_contract::errors::RESERVATION_SUCCEEDED);
     assert!(succeeded.is(&Kind::Conflict(ConflictKind::CutUndone)));
     assert_eq!(succeeded.context.get("database").and_then(|database| database.as_str()), Some("02".repeat(16).as_str()), "it names the successor");
     assert_eq!(succeeded.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(7), "and the cut");
@@ -3207,7 +3207,7 @@ async fn a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_fro
     cells.insert(rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
     super::checked::Checked::after(seats.follower.head(), 2, &attached)?;
     let refused = super::checked::Appendable::after(seats.follower.head(), &attached).err().unwrap();
-    assert_eq!(refused.code, crate::errors::UNRECORDABLE_DECISION);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::UNRECORDABLE_DECISION);
     assert_eq!(refused.fate(), rtdb_value::outcome::Fate::Refused);
     Ok(())
 }
@@ -3217,7 +3217,7 @@ async fn a_stored_contradiction_names_its_table_and_no_retry_helps() -> Result<(
     let seats = BoundedSeats::new().await?;
     let table = rtdb_typed::bound::bounds_table().table;
     let refused = super::checked::stored_contradiction(seats.author.cut().basis, &table);
-    assert_eq!(refused.code, crate::errors::STORED_CONTRADICTION);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::STORED_CONTRADICTION);
     assert_eq!(refused.fate(), rtdb_value::outcome::Fate::Refused);
     let message = refused.message.unwrap();
     assert!(message.contains("rtdb.bounds") && message.contains("does not help"));
@@ -3684,7 +3684,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert!(reads.contains(&absent) && reads.bytes() > held);
     let retry = |key| rollback.anchored_tx_status(&reads, key, None, Place::Home, ReceiptMatch::AdapterFingerprint(fingerprint));
     assert_eq!(retry(&undone_key).err().unwrap().code, crate::ledger::retry_unverifiable(2).code);
-    assert_eq!(retry(&absent_key).err().unwrap().code, crate::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(retry(&absent_key).err().unwrap().code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
 
     let meta = Arc::new(restored_meta.witnessed(Timestamp(1_000_000)));
     head = HeadState::from_parts((**head.catalog()).clone(), meta, head.live().clone(), head.snapshot().lineage_keys().clone())?;
@@ -3704,11 +3704,11 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert_eq!(state.tx_status(&reads, &undone_key, None).err().unwrap().code, crate::ledger::retry_unverifiable(2).code);
     for expired_key in [&live_key, &undone_key] {
         let error = state.anchored_tx_status(&reads, expired_key, None, Place::Home, wanted).err().unwrap();
-        assert_eq!(error.code, crate::errors::KEY_EXPIRED, "expired receipt must never masquerade as absence");
+        assert_eq!(error.code, rtdb_tx_contract::errors::KEY_EXPIRED, "expired receipt must never masquerade as absence");
         assert!(error.prior_use_unknown(), "expired receipt must preserve prior_use_unknown");
     }
     let missing = state.anchored_tx_status(&reads, &absent_key, None, Place::Home, wanted).err().unwrap();
-    assert_eq!(missing.code, crate::errors::UNKNOWN_TRANSACTION, "non-expired absent key stays UNKNOWN_TRANSACTION");
+    assert_eq!(missing.code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION, "non-expired absent key stays UNKNOWN_TRANSACTION");
 
     // The horizon needs only the head. A perpetual key's lapse needs its row, which a foreign cut cannot supply.
     assert_ne!(stale.cut(), state.cut());
@@ -3716,7 +3716,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     let ahead = RetryIdentity::bounded(Timestamp(1_000_001), [14; 16]).unwrap();
     for query in [ReceiptMatch::Key, wanted] {
         for (key, code) in [
-            (&reached, crate::errors::KEY_EXPIRED),
+            (&reached, rtdb_tx_contract::errors::KEY_EXPIRED),
             (&ahead, rtdb_fold_persisted::errors::READ_SET_CUT),
             (&live_key, rtdb_fold_persisted::errors::READ_SET_CUT),
             (&absent_key, rtdb_fold_persisted::errors::READ_SET_CUT),
@@ -3810,7 +3810,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
             expired_state.anchored_tx_status(set, &key, None, Place::Home, query)
         }).await.err().unwrap();
         assert_eq!(rounds, 1);
-        assert_eq!(err.code, crate::errors::KEY_EXPIRED);
+        assert_eq!(err.code, rtdb_tx_contract::errors::KEY_EXPIRED);
         assert!(err.prior_use_unknown());
     }
     Ok(())

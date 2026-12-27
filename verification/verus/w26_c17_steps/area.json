@@ -5,7 +5,7 @@
     "rust/crates/database/src/delivery/cleared.rs",
     "rust/crates/host/src/assemble.rs",
     "rust/crates/identity/src/port.rs",
-    "rust/crates/tx/src/transaction_api/request.rs",
+    "rust/crates/tx-contract/src/transaction_api/request.rs",
     "rust/crates/typed/src/judge/replaced.rs"
   ],
   "flags": [
@@ -48,14 +48,14 @@
     "proof::port_step::dispatch": "rust/crates/identity/src/port_step.rs",
     "proof::port_step::presented": "rust/crates/identity/src/port_step.rs",
     "proof::port_step::verification": "rust/crates/identity/src/port_step.rs",
-    "proof::request_step::same_table": "rust/crates/tx/src/transaction_api/request_step.rs",
-    "proof::request_step::declaration": "rust/crates/tx/src/transaction_api/request_step.rs",
-    "proof::request_step::has_rows": "rust/crates/tx/src/transaction_api/request_step.rs",
-    "proof::request_step::has_declarations": "rust/crates/tx/src/transaction_api/request_step.rs",
-    "proof::request_step::empty": "rust/crates/tx/src/transaction_api/request_step.rs",
-    "proof::request_step::append_declaration": "rust/crates/tx/src/transaction_api/request_step.rs",
-    "proof::request_step::append_write": "rust/crates/tx/src/transaction_api/request_step.rs",
-    "proof::request_step::parts": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::same_table": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+    "proof::request_step::declaration": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+    "proof::request_step::has_rows": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+    "proof::request_step::has_declarations": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+    "proof::request_step::empty": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+    "proof::request_step::append_declaration": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+    "proof::request_step::append_write": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+    "proof::request_step::parts": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
     "proof::replaced_step::before_limit": "rust/crates/typed/src/judge/replaced_step.rs",
     "proof::replaced_step::before_end": "rust/crates/typed/src/judge/replaced_step.rs",
     "proof::replaced_step::delete_overlaps": "rust/crates/typed/src/judge/replaced_step.rs",
@@ -639,14 +639,14 @@
       "defect": "Confuses equally named tables across schemas.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "    schema == other_schema && table == other_table",
           "replace": "    table == other_table"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "same_table",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "Allows a declaration to move ahead of its own rows.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "if written { Err(table) }",
           "replace": "if !written { Err(table) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "declaration",
           "category": "postcondition not satisfied"
         }
@@ -673,14 +673,14 @@
       "defect": "Ignores a lone row write.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "    rows != 0\n",
           "replace": "    rows > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "has_rows",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "Ignores a lone declaration.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "    declarations != 0\n",
           "replace": "    declarations > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "has_declarations",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "Treats a declaration-only branch as empty.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "!has_declarations(declarations) && !has_rows(rows)",
           "replace": "!has_declarations(declarations) || !has_rows(rows)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "empty",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "Clears earlier declarations instead of appending.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "    declarations.push(item);",
           "replace": "    declarations.clear();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "append_declaration",
           "category": "postcondition not satisfied"
         }
@@ -741,14 +741,14 @@
       "defect": "Clears earlier writes instead of appending.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "    rows.push(write);",
           "replace": "    rows.clear();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "append_write",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "Drops writes when consuming a branch.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "find": "    (declarations, rows)\n",
           "replace": "    (declarations, Vec::new())\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
           "function": "parts",
           "category": "postcondition not satisfied"
         }

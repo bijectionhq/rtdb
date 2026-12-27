@@ -2,6 +2,8 @@
   "summary": "Pure Verus-verified state machines and decision steps carved out of tx (model) and adapter-server (cell/service, protocol/seal_evidence).",
   "caller_sources": [
     "rust/crates/tx/src/model.rs",
+    "rust/crates/tx-contract/src/premises.rs",
+    "rust/crates/tx-contract/src/reservation.rs",
     "rust/crates/adapter-server/src/cell/service.rs",
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
     "rust/crates/adapter-server/src/cell/heads.rs",
@@ -15,10 +17,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::model_step::fence_premises_empty": "rust/crates/tx/src/model/model_step.rs",
+    "proof::premises_step::fence_premises_empty": "rust/crates/tx-contract/src/premises/premises_step.rs",
     "proof::model_step::answer_floor_passed": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::reservation_refusal_form": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::stock_exhausted_is_count": "rust/crates/tx/src/model/model_step.rs",
+    "proof::reservation_step::reservation_refusal_form": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
+    "proof::reservation_step::stock_exhausted_is_count": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
     "proof::model_step::should_bind_fingerprint": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::retain_fence_actor": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::planned_copies_clear_append": "rust/crates/tx/src/model/model_step.rs",
@@ -68,14 +70,14 @@
       "defect": "fence_premises_empty ignores expected_incarnation.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
           "find": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0 && !has_expected_incarnation\n}",
           "replace": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
           "function": "fence_premises_empty",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +104,14 @@
       "defect": "reservation_refusal_form treats tag 4 as non-static.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
           "find": "    if tag <= 4 {\n        ReservationRefusalForm::StaticCode",
           "replace": "    if tag <= 3 {\n        ReservationRefusalForm::StaticCode"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
           "function": "reservation_refusal_form",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +121,14 @@
       "defect": "stock_exhausted_is_count inverts Count vs LeaseTime.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
           "find": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    is_count\n}",
           "replace": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    !is_count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/model/model_step.rs",
+          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
           "function": "stock_exhausted_is_count",
           "category": "postcondition not satisfied"
         }

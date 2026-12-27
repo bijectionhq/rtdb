@@ -244,7 +244,7 @@ impl FeedCatalog<'_> {
 
 /// A live witness judged at one observation time: the version at which it was first invalidated, or the first instant at
 /// which time alone can invalidate it with no commit (`recheck_at`), the embedded twin of the hosted
-/// `rtdb_tx::transact::LiveWitness`. A live feed with no commit wakes at the earliest `recheck_at` of its interests.
+/// `rtdb_tx_contract::premises::LiveWitness`. A live feed with no commit wakes at the earliest `recheck_at` of its interests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WitnessVerdict {
     Invalidated(Version),

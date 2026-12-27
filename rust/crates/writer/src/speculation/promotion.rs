@@ -6,7 +6,13 @@ use super::{Append, InFlight, PendingQueue, StagedFrame, applied};
 use crate::acknowledged::Frame;
 
 #[cfg(verus_keep_ghost)]
-use {super::order, rtdb_tx::transact::Receipt, rtdb_value::position::TransactionKey, vstd::prelude::*};
+use super::order;
+#[cfg(verus_keep_ghost)]
+use rtdb_tx_contract::receipt::Receipt;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::position::TransactionKey;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {

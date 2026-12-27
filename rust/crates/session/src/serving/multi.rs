@@ -9,7 +9,7 @@ use rtdb_database::{
     serving::HostedDatabase,
     transaction::OrderedTransaction,
 };
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::{
     error::{Anomaly, Key, Result},
     scope::ScopeFilter, timestamp::Timestamp,
@@ -183,7 +183,7 @@ impl WritePort<'_> {
     /// The receipt under `key` its request anchored at the place a client's `anchor` names (SHARD-v1 §7, native
     /// `TxStatus`): the place is keyed by the database's lineage, then read as [`Self::tx_status_at`].
     pub(crate) async fn native_tx_status(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: Option<&rtdb_tx::transaction_api::request::Anchor>, cancellation: &CancellationToken,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         cancellation.run_until_cancelled(async {
             match anchor {
@@ -193,7 +193,7 @@ impl WritePort<'_> {
         }).await.ok_or_else(interrupted)?
     }
 
-    pub(crate) fn place_of(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> rtdb_value::id::Place {
+    pub(crate) fn place_of(&self, anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> rtdb_value::id::Place {
         self.0.placed.handle().place_of(anchor)
     }
 

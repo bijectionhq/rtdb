@@ -48,7 +48,7 @@ rtdb-net.workspace = true
 rtdb-observe.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-trust = { workspace = true, features = ["relay"] }
-rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-typed.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }

@@ -25,6 +25,7 @@ verus = [
     "rtdb-keys/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-trust/verus",
+    "rtdb-tx-contract/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
 ]
@@ -64,6 +65,7 @@ rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-trust.workspace = true
 rtdb-typed.workspace = true
 rtdb-unit-store.workspace = true

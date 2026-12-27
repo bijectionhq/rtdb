@@ -18,7 +18,7 @@ use rtdb_session::session::{AccessSettings, AutonomousTxOptions, OptionUpdate, R
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_columnar::documents::Documents;
-use rtdb_tx::{SqlArguments, TxOp};
+use rtdb_tx_contract::values::{SqlArguments, TxOp};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, position::{TxBasis, TxId}, value::Value};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -655,7 +655,8 @@ async fn local_recovery_reads_flushed_and_unflushed_transactions_and_retained_ba
 
 #[tokio::test]
 async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_restart() {
-    use rtdb_tx::{transact::RowEffect, valid_time::{ValidTime, ValidTimeBound}};
+    use rtdb_tx::transact::RowEffect;
+    use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
     #[derive(Clone, Copy)]
     enum Mutation { Put(i64), Delete, Erase }
@@ -1341,7 +1342,7 @@ async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_r
     };
     async fn commit(
         session: &mut Session, settings: TransactionSettings, operation: TxOp,
-    ) -> rtdb_tx::transaction_result::TransactionResult {
+    ) -> rtdb_tx_contract::transaction_result::TransactionResult {
         let state = session.state_mut();
         state.begin_with(settings).unwrap();
         state.execute_operation(operation).await.unwrap();
@@ -2001,7 +2002,7 @@ async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
 
 #[tokio::test]
 async fn cosine_distance_ranks_the_versions_that_pass_the_filter_at_each_valid_point() {
-    use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
+    use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
     let placed = placed().await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
@@ -2031,7 +2032,7 @@ async fn cosine_distance_ranks_the_versions_that_pass_the_filter_at_each_valid_p
 
 #[tokio::test]
 async fn guarded_cosine_leaves_disabled_zero_norm_vectors_unread() {
-    use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
+    use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
     let placed = placed().await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();

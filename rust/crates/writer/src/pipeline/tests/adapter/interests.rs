@@ -473,7 +473,7 @@ async fn a_write_admitted_under_stale_roots_is_refused_and_applies_nothing() {
     writer.options.admission_roots = Some(Arc::new(StaleRoots(stale.clone())));
 
     let before = writer.head().cut();
-    let refused = writer.apply_serial_transaction(&request, order(), rtdb_tx::adapter::FreshPremises::NONE).await.err()
+    let refused = writer.apply_serial_transaction(&request, order(), rtdb_tx_contract::premises::FreshPremises::NONE).await.err()
         .expect("the roots that admitted the write do not stand");
     assert_eq!(refused.code, stale.code);
     assert!(refused.prior_use_unknown(), "an earlier send of the key can have applied");
@@ -481,6 +481,6 @@ async fn a_write_admitted_under_stale_roots_is_refused_and_applies_nothing() {
     assert!(adapter_rows(&writer).await.is_empty());
 
     writer.options.admission_roots = None;
-    let applied = writer.apply_serial_transaction(&request, order(), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    let applied = writer.apply_serial_transaction(&request, order(), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
 }

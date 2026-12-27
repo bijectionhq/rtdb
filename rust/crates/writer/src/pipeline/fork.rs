@@ -800,7 +800,7 @@ mod bitemporal_o1_tests {
     use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom};
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_tx::valid_time::ValidTime;
+    use rtdb_tx_contract::valid_time::ValidTime;
     use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, time::Interval, value::Value};
     use std::collections::BTreeSet;
 

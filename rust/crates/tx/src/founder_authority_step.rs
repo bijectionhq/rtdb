@@ -3,15 +3,8 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_tx_contract::stale_work::StaleWorkBound;
 use rtdb_value::big_endian;
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum StaleWorkBound {
-    Undeclared,
-    Declared(u64),
-}
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

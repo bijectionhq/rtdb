@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{QueryCapture, node_runtime::Database, statement_settings::token_step::{Asks, Stands, at_admission}};
 use rtdb_value::instant_text::Instant;
-use rtdb_tx::transaction_api::submission::UserMetadata;
+use rtdb_tx_contract::transaction_api::submission::UserMetadata;
 use rtdb_value::timestamp::Timestamp;
 use crate::connection::SessionPlacement;
 

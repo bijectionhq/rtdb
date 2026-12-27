@@ -144,14 +144,14 @@ impl Seats {
     /// Read the adapter's existing Home receipt. Unknown is not proof of non-execution.
     pub async fn simulated_receipt(
         &self, scope: &ServingScope, namespace: [u8; 32], retry: &RetryIdentity, fingerprint: [u8; 32],
-    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+    ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let seat = self.physical_seat(scope).await?;
         let key = rtdb_typed::submit::receipt_key(&namespace, retry);
         let result = seat.writer().anchored_receipt(
             &key, None, rtdb_value::id::Place::Home, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint),
         ).await;
         self.observed_seat(scope, &seat).await?;
-        match rtdb_tx::transact::optional_receipt(result)? {
+        match rtdb_tx_contract::receipt_status::optional_receipt(result)? {
             Some(receipt) if receipt.key != key =>
                 Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT, "Receipt identity changed")),
             answer => Ok(answer),
@@ -232,7 +232,7 @@ impl Seats {
     /// The caller checks actual batching from the two returned exact openings.
     pub async fn simulated_instants(
         &self, scope: &ServingScope, id: &[u8],
-    ) -> Result<[(Submit, rtdb_tx::transact::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
+    ) -> Result<[(Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
         let seat = self.physical_seat(scope).await?;
         let define = Mutation::Define(TableDef {
             table: history_table(), valid_mode: ValidMode::Instant, indexes: Vec::new(),

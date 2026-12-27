@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_columnar::{ColumnReader, FundedBatch, documents::{ArrowDocuments, DocumentBuilder, Documents}};
-use rtdb_tx::{SqlArguments, SqlBinding, resolution::ReturnedRows, values::BoundArgumentRow};
+use rtdb_tx_contract::{values::{SqlArguments, SqlBinding, BoundArgumentRow}, returned_rows::ReturnedRows};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};

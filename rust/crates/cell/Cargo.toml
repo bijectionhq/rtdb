@@ -31,6 +31,7 @@ verus = [
     "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
+    "rtdb-tx-contract/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
@@ -77,6 +78,7 @@ rtdb-collection.workspace = true
 rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-store.workspace = true
 rtdb-identity.workspace = true
 rtdb-history.workspace = true

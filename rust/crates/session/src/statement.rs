@@ -9,7 +9,7 @@ use rtdb_query_operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor, StatementSettings};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
-use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
+use rtdb_tx_contract::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 use join_step::joins;
 use prepared_result::PreparedResult;

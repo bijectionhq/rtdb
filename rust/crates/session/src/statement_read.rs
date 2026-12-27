@@ -302,7 +302,7 @@ impl Session {
         statement: &crate::PreparedSql,
         arguments: Option<crate::BoundSqlArguments>,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_tx::resolution::ReturnedRows, StatementRead)> {
+    ) -> Result<(rtdb_tx_contract::returned_rows::ReturnedRows, StatementRead)> {
         let autocommit = statement_read_step::autocommit_idle(
             self.state.auto_commit(),
             self.state.status() == crate::session::TransactionStatus::Idle,

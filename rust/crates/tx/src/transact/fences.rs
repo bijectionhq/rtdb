@@ -16,7 +16,7 @@ use rtdb_value::{
 
 use super::{fence_gate::{Readiness, Register, readiness, same_incarnation}, fence_premise::{FencePremise, fence_premise}};
 
-pub use crate::model::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
+pub use crate::model::{FenceAdmission, FenceEnrollment, FenceGate};
 
 #[path = "fences_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

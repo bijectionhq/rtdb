@@ -10,8 +10,8 @@ use rtdb_value::{submessage, varint};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) use crate::transaction_api::settlement::Adapter;
-pub(super) type Decision<B, G> = crate::transaction_api::settlement::Ordered<G, (i32, B)>;
+pub(super) use rtdb_tx_contract::transaction_api::settlement::Adapter;
+pub(super) type Decision<B, G> = rtdb_tx_contract::transaction_api::settlement::Ordered<G, (i32, B)>;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -44,13 +44,11 @@ proof fn no_second_field(tag: u8, body: Seq<u8>, tail: Seq<u8>)
     submessage::appended(tag, body, tail);
 }
 
-impl<'a> Decision<&'a [u8], Vec<usize>> {
-    pub(super) open spec fn fields(self) -> Decision<Seq<u8>, Seq<usize>> {
-        match self {
-            Decision::Then => Decision::Then,
-            Decision::Otherwise { failed } => Decision::Otherwise { failed: failed@ },
-            Decision::Refused { error: (code, details) } => Decision::Refused { error: (code, details@) },
-        }
+pub(super) open spec fn decision_fields(d: Decision<&[u8], Vec<usize>>) -> Decision<Seq<u8>, Seq<usize>> {
+    match d {
+        Decision::Then => Decision::Then,
+        Decision::Otherwise { failed } => Decision::Otherwise { failed: failed@ },
+        Decision::Refused { error: (code, details) } => Decision::Refused { error: (code, details@) },
     }
 }
 
@@ -123,12 +121,10 @@ pub(super) proof fn recover_decision(d: Decision<Seq<u8>, Seq<usize>>)
     }
 }
 
-impl<'a> Adapter<&'a [u8]> {
-    pub(super) open spec fn fields(self) -> Adapter<Seq<u8>> {
-        match self {
-            Adapter::Applied(body) => Adapter::Applied(body@),
-            Adapter::Refused(body) => Adapter::Refused(body@),
-        }
+pub(super) open spec fn adapter_fields(a: Adapter<&[u8]>) -> Adapter<Seq<u8>> {
+    match a {
+        Adapter::Applied(body) => Adapter::Applied(body@),
+        Adapter::Refused(body) => Adapter::Refused(body@),
     }
 }
 
@@ -175,8 +171,8 @@ fn single(input: &[u8]) -> Option<(u8, &[u8])> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == decision(input@).is_none(),
-    out matches Some(d) ==> decision(input@) == Some(d.fields()) &&
-        input@ == decision_bytes(d.fields()) && declared(d.fields()),
+    out matches Some(d) ==> decision(input@) == Some(decision_fields(d)) &&
+        input@ == decision_bytes(decision_fields(d)) && declared(decision_fields(d)),
 ))]
 pub(super) fn outcome(input: &[u8]) -> Option<Decision<&[u8], Vec<usize>>> {
     match single(input)? {
@@ -201,8 +197,8 @@ pub(super) fn outcome(input: &[u8]) -> Option<Decision<&[u8], Vec<usize>>> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == evidence(input@).is_none(),
-    out matches Some(a) ==> evidence(input@) == Some(a.fields()) &&
-        input@ == adapter_bytes(a.fields()),
+    out matches Some(a) ==> evidence(input@) == Some(adapter_fields(a)) &&
+        input@ == adapter_bytes(adapter_fields(a)),
 ))]
 fn adapter(input: &[u8]) -> Option<Adapter<&[u8]>> {
     match single(input)? {
@@ -236,7 +232,7 @@ impl Fields {
 
 pub(super) open spec fn optional_adapter(answer: Option<Adapter<&[u8]>>) -> Option<Adapter<Seq<u8>>> {
     match answer {
-        Some(a) => Some(a.fields()),
+        Some(a) => Some(adapter_fields(a)),
         None => None,
     }
 }
@@ -244,7 +240,7 @@ pub(super) open spec fn optional_adapter(answer: Option<Adapter<&[u8]>>) -> Opti
 impl<'a> Answer<'a> {
     pub(super) open spec fn fields(self) -> Fields {
         Fields {
-            outcome: self.outcome.fields(), erasure: self.erasure,
+            outcome: decision_fields(self.outcome), erasure: self.erasure,
             adapter: optional_adapter(self.adapter),
             cancelled_deadlines: submessage::borrowed(self.cancelled_deadlines@),
         }
@@ -363,8 +359,8 @@ pub(super) proof fn marker_cost(f: Fields, marker: u8)
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == first(input@).is_none(),
-    out matches Some((d, rest)) ==> first(input@) == Some((d.fields(), rest@)) &&
-        input@ == submessage::bytes(34, decision_bytes(d.fields())) + rest@ && declared(d.fields()),
+    out matches Some((d, rest)) ==> first(input@) == Some((decision_fields(d), rest@)) &&
+        input@ == submessage::bytes(34, decision_bytes(decision_fields(d))) + rest@ && declared(decision_fields(d)),
 ))]
 fn open_decision(input: &[u8]) -> Option<(Decision<&[u8], Vec<usize>>, &[u8])> {
     let (branch, next) = submessage::split(input, 34)?;

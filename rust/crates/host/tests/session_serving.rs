@@ -26,10 +26,10 @@ use tokio_util::sync::CancellationToken;
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use rtdb_tx::transaction_api::TRANSACT_REQUIRES;
+use rtdb_tx_contract::transaction_api::TRANSACT_REQUIRES;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_tx::transact::{CatalogEffect, Cell, Effects, Row, RowEffect, GuardedWrite, Window};
-use rtdb_tx::transaction_api::settlement::Outcome;
+use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
 use uuid::Uuid;
 
@@ -663,7 +663,7 @@ async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_labe
 #[tokio::test]
 async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place() {
     use rtdb_database::transaction::OrderedTransaction;
-    use rtdb_tx::transaction_api::request::Anchor;
+    use rtdb_tx_contract::transaction_api::request::Anchor;
     use rtdb_value::id::Place;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -689,7 +689,7 @@ async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place()
         assert_eq!(handle.tx_status_at(&key, namespace, place).await.unwrap().basis, written.basis);
         assert_eq!(handle.tx_status_anchored(&key, namespace, &anchor).await.unwrap().basis, written.basis);
         let elsewhere = handle.tx_status_at(&key, namespace, Place::Home).await.unwrap_err();
-        assert_eq!(elsewhere.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+        assert_eq!(elsewhere.code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
     }
 }
 
@@ -7308,7 +7308,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         submit.guards.push(held.clone().guard());
         driver.adapter_submit_ordered(epoch, [4; 32], submit, None,
             DecisionScope::unrestricted(), None,
-            rtdb_tx::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
+            rtdb_tx_contract::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
             Default::default(), None, None, None, &cancel)
     };
     let (unbound, _) = check(2, false).await.unwrap();

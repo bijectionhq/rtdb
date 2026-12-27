@@ -15,11 +15,12 @@ use rtdb_value::{
 
 use super::{OpenTransaction, SqlResolve};
 use crate::lower::{put_localities, session_ops, unnamed_entities};
-use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver, ReturnedRows};
+use rtdb_database::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
+use rtdb_tx_contract::returned_rows::ReturnedRows;
 use rtdb_tx::transact::RecordRoom;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::TxOp;
+use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
+use rtdb_tx_contract::values::TxOp;
 
 #[path = "writer_batch_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -95,7 +96,7 @@ impl ResolutionBatch for WriterBatch {
         answer
     }
 
-    async fn apply_returning(&mut self, sql: &str, binding: &rtdb_tx::SqlBinding, arguments: Option<&rtdb_tx::SqlArguments>) -> Result<ReturnedRows> {
+    async fn apply_returning(&mut self, sql: &str, binding: &rtdb_tx_contract::values::SqlBinding, arguments: Option<&rtdb_tx_contract::values::SqlArguments>) -> Result<ReturnedRows> {
         let mut tx = self.operation()?;
         if rtdb_effects::buggify!("resolve::delay_returning") {
             rtdb_effects::yield_now().await;

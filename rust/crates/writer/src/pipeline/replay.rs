@@ -195,7 +195,7 @@ impl WriterCore {
     /// the key's absence from the prefix, so it needs the same evidence: a writer behind the log would otherwise tell a
     /// retry of an applied write that nothing was applied. A key the burst holds is pending before it is judged. The
     /// refusal then waits for the version it was judged at ([`Unsent::Waiting`]).
-    pub(super) async fn open_judged(&self, receipt: rtdb_tx::transact::Receipt) -> Result<Unsent> {
+    pub(super) async fn open_judged(&self, receipt: rtdb_tx_contract::receipt::Receipt) -> Result<Unsent> {
         let current = self.current_receipts().await?;
         let acknowledged = if receipt.replayed { Some(AcknowledgedEnd::of(self)?.holds(receipt.basis)) } else { None };
         match evidence_step::judged(acknowledged) {

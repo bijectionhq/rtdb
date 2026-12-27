@@ -8,7 +8,7 @@ mod cleared_step;
 mod assemble_step;
 #[path = "../../../rust/crates/identity/src/port_step.rs"]
 mod port_step;
-#[path = "../../../rust/crates/tx/src/transaction_api/request_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/transaction_api/request_step.rs"]
 mod request_step;
 #[path = "../../../rust/crates/typed/src/judge/replaced_step.rs"]
 mod replaced_step;

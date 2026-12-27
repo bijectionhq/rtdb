@@ -181,8 +181,8 @@
     "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
     "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
     "proof::cut::Cut::version": "rust/crates/value/src/coord/cut.rs",
-    "proof::identity::matches_cut": "rust/crates/tx/src/model/identity.rs",
-    "proof::identity::TxKey::matches_staged": "rust/crates/tx/src/model/identity.rs",
+    "proof::identity::matches_cut": "rust/crates/tx-contract/src/identity.rs",
+    "proof::identity::TxKey::matches_staged": "rust/crates/tx-contract/src/identity.rs",
     "proof::cut::TimedCut::follows": "rust/crates/value/src/coord/cut.rs",
     "proof::order::candidate_position": "rust/crates/writer/src/speculation/order.rs",
     "proof::staged_origin": "verification/verus/retained_watch_ack/proof.rs",
@@ -201,11 +201,11 @@
     "proof::order::subrange_order": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::withdraw_from": "rust/crates/writer/src/speculation/order.rs",
     "proof::pending_history": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
-    "proof::receipt::Receipt::original_at": "rust/crates/tx/src/model/receipt.rs",
-    "proof::receipt::Receipt::is_request_local": "rust/crates/tx/src/model/receipt.rs",
-    "proof::receipt::Receipt::timed_cut": "rust/crates/tx/src/model/receipt.rs",
-    "proof::receipt::Receipt::into_replay": "rust/crates/tx/src/model/receipt.rs",
+    "proof::settlement::request_only": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+    "proof::receipt::Receipt::original_at": "rust/crates/tx-contract/src/receipt.rs",
+    "proof::receipt::Receipt::is_request_local": "rust/crates/tx-contract/src/receipt.rs",
+    "proof::receipt::Receipt::timed_cut": "rust/crates/tx-contract/src/receipt.rs",
+    "proof::receipt::Receipt::into_replay": "rust/crates/tx-contract/src/receipt.rs",
     "proof::replay_observation": "verification/verus/retained_watch_ack/proof.rs",
     "proof::dispatch_agreement": "verification/verus/retained_watch_ack/proof.rs",
     "proof::delay::step": "verification/verus/retained_watch_ack/delay.rs",
@@ -220,15 +220,15 @@
     "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
     "proof::lex::order": "rust/crates/scalar/src/lex.rs",
     "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
-    "proof::slot_order::scope": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::slot_order::scope_injective": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::slot_order::trichotomy": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::slot_order::transitive": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::identity::TxKey::eq": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::identity::TxKey::partial_cmp": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::identity::TxKey::cmp": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::identity::TxKey::ordered_slots": "rust/crates/tx/src/model/slot_order.rs",
-    "proof::identity::TxKey::clone": "rust/crates/tx/src/model/identity.rs",
+    "proof::slot_order::scope": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::slot_order::scope_injective": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::slot_order::trichotomy": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::slot_order::transitive": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::identity::TxKey::eq": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::identity::TxKey::partial_cmp": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::identity::TxKey::cmp": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::identity::TxKey::ordered_slots": "rust/crates/tx-contract/src/slot_order.rs",
+    "proof::identity::TxKey::clone": "rust/crates/tx-contract/src/identity.rs",
     "proof::ledger::RetryIdentity::clone": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::order::Queue::new": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::Queue::entries": "rust/crates/writer/src/speculation/order.rs",
@@ -243,8 +243,8 @@
     "proof::apply::empty_probe": "verification/verus/retained_watch_ack/apply.rs",
     "proof::apply::quiet_iff": "verification/verus/retained_watch_ack/apply.rs",
     "proof::apply::anchored": "verification/verus/retained_watch_ack/apply.rs",
-    "proof::identity::same_cut": "rust/crates/tx/src/model/identity.rs",
-    "proof::receipt::Receipt::promotion_version": "rust/crates/tx/src/model/identity.rs",
+    "proof::identity::same_cut": "rust/crates/tx-contract/src/identity.rs",
+    "proof::receipt::Receipt::promotion_version": "rust/crates/tx-contract/src/identity.rs",
     "proof::promotion::pair": "rust/crates/writer/src/speculation/promotion.rs",
     "proof::order::Pending::contents": "rust/crates/writer/src/speculation/order.rs",
     "proof::pipeline::Append::promotion_entry": "rust/crates/writer/src/pipeline/writer/submitted.rs",
@@ -1334,24 +1334,24 @@
     },
     "ignore_original_database": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.basis.is_at(database, position)",
         "replace": "self.basis.position() == position"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "original_at",
         "category": "postcondition not satisfied"
       }]
     },
     "ignore_original_version": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.basis.is_at(database, position)",
         "replace": "self.basis.database_id() == database"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "original_at",
         "category": "postcondition not satisfied"
       }]
@@ -1603,11 +1603,11 @@
         "replace": "out ==> (key@ == recorded@ && namespace == owner)"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_staged",
         "category": "postcondition not satisfied"
       }, {
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "function": "eq",
         "category": "postcondition not satisfied"
       }, {
@@ -1638,108 +1638,108 @@
     },
     "staged_ignore_database": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "is_at(cut.basis.database_id(), cut.basis.position())",
         "replace": "is_at(receipt.basis.database_id(), cut.basis.position())"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "same_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_ignore_receipt_position": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "is_at(cut.basis.database_id(), cut.basis.position())",
         "replace": "is_at(cut.basis.database_id(), receipt.basis.position())"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "same_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_ignore_receipt_time": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "&& cut.system_time.0 == receipt.system_time.0",
         "replace": ""
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "same_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_lose_overflow_precedence": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "return Some(false);",
         "replace": "return None;"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_ignore_write_order": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "expected.tx_id.0 == write.tx_id.0 && ",
         "replace": ""
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_ignore_write_time": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": " && expected.system_time.0 == write.system_time.0",
         "replace": ""
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_accept_replay": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "!receipt.is_request_local() && matches_cut(cut, receipt.timed_cut(), write)",
         "replace": "matches_cut(cut, receipt.timed_cut(), write)"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_staged",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_accept_overflow": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "matches_cut(cut, receipt.timed_cut(), write) == Some(true)",
         "replace": "matches_cut(cut, receipt.timed_cut(), write) != Some(false)"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_staged",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_ignore_slot": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "same_slot(self.key.as_bytes(), self.namespace, receipt.key.as_bytes(), namespace)",
         "replace": "true"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_staged",
         "category": "postcondition not satisfied"
       }]
@@ -2011,156 +2011,156 @@
     },
     "response_replay": {
       "mutate": [{
-        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "find": "replayed || guard.is_some() || transient",
         "replace": "guard.is_some() || transient"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "function": "request_only",
         "category": "postcondition not satisfied"
       }]
     },
     "response_guard": {
       "mutate": [{
-        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "find": "replayed || guard.is_some() || transient",
         "replace": "replayed || transient"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "function": "request_only",
         "category": "postcondition not satisfied"
       }]
     },
     "response_ephemeral": {
       "mutate": [{
-        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "find": "replayed || guard.is_some() || transient",
         "replace": "replayed || guard.is_some()"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+        "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
         "function": "request_only",
         "category": "postcondition not satisfied"
       }]
     },
     "ignore_local_guard": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "request_only(self.replayed, &self.reservation_guard, transient)",
         "replace": "request_only(self.replayed, &None::<rtdb_typed::submit::Guard>, transient)"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "is_request_local",
         "category": "postcondition not satisfied"
       }]
     },
     "ignore_response_replay": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "request_only(self.replayed, &self.reservation_guard, transient)",
         "replace": "request_only(false, &self.reservation_guard, transient)"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "is_request_local",
         "category": "postcondition not satisfied"
       }]
     },
     "validation_is_recorded": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "Some(Evidence::Validated { .. } | Evidence::Unrecorded(_))",
         "replace": "Some(Evidence::Unrecorded(_))"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "is_request_local",
         "category": "postcondition not satisfied"
       }]
     },
     "transient_is_recorded": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "Some(Evidence::Validated { .. } | Evidence::Unrecorded(_))",
         "replace": "Some(Evidence::Validated { .. })"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "is_request_local",
         "category": "postcondition not satisfied"
       }]
     },
     "fresh_cut_time": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "Cut { basis: self.basis, system_time: self.system_time }",
         "replace": "Cut { basis: self.basis, system_time: Timestamp(0) }"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "timed_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "fresh_again": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.replayed = true;",
         "replace": "self.replayed = false;"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "into_replay",
         "category": "postcondition not satisfied"
       }]
     },
     "second_basis": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.replayed = true;",
         "replace": "self.replayed = true;\n        self.basis = Basis::new([0; 16], 0);"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "into_replay",
         "category": "postcondition not satisfied"
       }]
     },
     "erase_retained_admission": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.replayed = true;",
         "replace": "self.replayed = true;\n        self.admission = None;"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "into_replay",
         "category": "postcondition not satisfied"
       }]
     },
     "drop_typed_evidence": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.replayed = true;",
         "replace": "self.replayed = true;\n        self.adapter = None;"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "into_replay",
         "category": "postcondition not satisfied"
       }]
     },
     "clear_critical_extension": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.replayed = true;",
         "replace": "self.replayed = true;\n        self.decision = None;"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/receipt.rs",
+        "file": "rust/crates/tx-contract/src/receipt.rs",
         "function": "into_replay",
         "category": "postcondition not satisfied"
       }]
@@ -2383,31 +2383,31 @@
     },
     "staged_only_replay": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "!receipt.is_request_local() && matches_cut(cut, receipt.timed_cut(), write)",
         "replace": "!receipt.replayed && matches_cut(cut, receipt.timed_cut(), write)"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_staged",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_loses_read_cut": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "matches_cut(cut, receipt.timed_cut(), write)",
         "replace": "matches_cut(cut, cut, write)"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "matches_staged",
         "category": "postcondition not satisfied"
       }]
     },
     "origin_missing_ownership": {
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "out == self.owns(cut, write, *receipt, namespace)",
         "replace": "out ==> self.owns(cut, write, *receipt, namespace)"
       }],
@@ -2819,12 +2819,12 @@
     "slot_eq_unscoped": {
       "defect": "Ignore the caller's namespace during retry equality.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "find": "self.namespace, other.key.as_bytes(), other.namespace",
         "replace": "None, other.key.as_bytes(), None"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "function": "eq",
         "category": "postcondition not satisfied"
       }]
@@ -2832,12 +2832,12 @@
     "slot_partial_reverse": {
       "defect": "Reverse the ordering only in a partial comparison.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "find": "Some(self.cmp(other))",
         "replace": "Some(other.cmp(self))"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "function": "partial_cmp",
         "category": "postcondition not satisfied"
       }]
@@ -2845,12 +2845,12 @@
     "slot_reverse_scope": {
       "defect": "Reverse the namespace order.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "find": "lex::compare(scope(self), scope(other))",
         "replace": "lex::compare(scope(other), scope(self))"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "function": "cmp",
         "category": "postcondition not satisfied"
       }]
@@ -2858,12 +2858,12 @@
     "slot_zero_scope": {
       "defect": "Identify an unnamed slot with an all-zero namespace.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "find": "None => &[],",
         "replace": "None => &[0u8; 32],"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "function": "scope",
         "category": "postcondition not satisfied"
       }]
@@ -2871,12 +2871,12 @@
     "slot_omit_word": {
       "defect": "Treat distinct ledger words within a namespace as equal.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "find": "lex::compare(self.key.as_bytes(), other.key.as_bytes())",
         "replace": "Ordering::Equal"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "file": "rust/crates/tx-contract/src/slot_order.rs",
         "function": "cmp",
         "category": "postcondition not satisfied"
       }]
@@ -2884,12 +2884,12 @@
     "clone_drops_namespace": {
       "defect": "Forget the namespace in the index copy of a retry slot.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "Self { namespace: self.namespace, key: self.key.clone() }",
         "replace": "Self { namespace: None, key: self.key.clone() }"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "clone",
         "category": "postcondition not satisfied"
       }]
@@ -3334,12 +3334,12 @@
     "promotion_predecessor": {
       "defect": "Retain a decision following an unrelated predecessor.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "!same_tx_basis(previous, expected) || ",
         "replace": ""
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "promotion_version",
         "category": "postcondition not satisfied"
       }]
@@ -3347,12 +3347,12 @@
     "promotion_metadata": {
       "defect": "Use the receipt's own cut instead of the staged metadata.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "!same_cut(staged, self.timed_cut())",
         "replace": "!same_cut(self.timed_cut(), self.timed_cut())"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "promotion_version",
         "category": "postcondition not satisfied"
       }]
@@ -3360,12 +3360,12 @@
     "promotion_version": {
       "defect": "Promote the last position in place of the receipt position.",
       "mutate": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "find": "Some(self.basis.version())",
         "replace": "Some(Version(u64::MAX))"
       }],
       "expect": [{
-        "file": "rust/crates/tx/src/model/identity.rs",
+        "file": "rust/crates/tx-contract/src/identity.rs",
         "function": "promotion_version",
         "category": "postcondition not satisfied"
       }]

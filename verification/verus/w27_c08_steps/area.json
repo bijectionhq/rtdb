@@ -4,7 +4,7 @@
     "rust/crates/value/src/index_key/ranges.rs",
     "rust/crates/cell-due/src/due_runner/tenure.rs",
     "rust/crates/fold-persisted/src/typed_cell.rs",
-    "rust/crates/tx/src/transaction_api/submission.rs"
+    "rust/crates/tx-contract/src/transaction_api/submission.rs"
   ],
   "flags": [
     "--edition",
@@ -26,7 +26,7 @@
     "proof::tenure_step::after_listing": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
     "proof::typed_cell_step::ticks": "rust/crates/fold-persisted/src/typed_cell_step.rs",
     "proof::typed_cell_step::told_end": "rust/crates/fold-persisted/src/typed_cell_step.rs",
-    "proof::submission_step::metadata_charge": "rust/crates/tx/src/transaction_api/submission_step.rs",
+    "proof::submission_step::metadata_charge": "rust/crates/tx-contract/src/transaction_api/submission_step.rs",
     "proof::laws::a_joined_range_holds_what_the_two_held": "verification/verus/w27_c08_steps/laws.rs",
     "proof::laws::ranges_that_do_not_meet_leave_a_gap": "verification/verus/w27_c08_steps/laws.rs",
     "proof::laws::a_failed_fire_owes_a_page": "verification/verus/w27_c08_steps/laws.rs",
@@ -245,14 +245,14 @@
       "defect": "Leaves out what holds the document.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/submission_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/submission_step.rs",
           "find": "{ Some(retained + 128) }",
           "replace": "{ Some(retained) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/submission_step.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/submission_step.rs",
           "function": "metadata_charge",
           "category": "postcondition not satisfied"
         }

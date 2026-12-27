@@ -188,7 +188,7 @@ fn require_features(request: &GuardedWrite, features: &[&str]) -> Result<()> {
     if guard_step::lacks_feature(!request.requires.is_empty(), features.contains(&TRANSACT_REQUIRES)) {
         return Err(feature_required(TRANSACT_REQUIRES));
     }
-    let ranked_index = crate::transaction_api::RANKED_INDEX_DECLARATIONS;
+    let ranked_index = rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS;
     let declares_index = request.then.catalog.iter().chain(&request.otherwise.catalog)
         .any(|effect| matches!(effect, CatalogEffect::Declare { change: Declaration::SideIndex(_), .. }));
     if guard_step::lacks_feature(declares_index, features.contains(&ranked_index)) {

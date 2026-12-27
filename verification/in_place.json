@@ -104469,7 +104469,6 @@
         "rtdb_tx::ledger::binding_horizon::is_within": "rust/crates/tx/src/ledger/binding_horizon.rs",
         "rtdb_tx::ledger::key_admission::judge_key": "rust/crates/tx/src/ledger/key_admission.rs",
         "rtdb_tx::ledger::ledger_step::conflict_details": "rust/crates/tx/src/ledger_step.rs",
-        "rtdb_tx::ledger::ledger_step::decoded": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::outcome_label": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::receipt_basis": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::refusal_code": "rust/crates/tx/src/ledger_step.rs",
@@ -104513,46 +104512,18 @@
         "rtdb_tx::model::granted::RecordOrder::check": "rust/crates/tx/src/model/granted.rs",
         "rtdb_tx::model::granted::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs",
         "rtdb_tx::model::granted::RecordOrder::head": "rust/crates/tx/src/model/granted.rs",
-        "rtdb_tx::model::identity::TxKey::clone": "rust/crates/tx/src/model/identity.rs",
-        "rtdb_tx::model::identity::TxKey::cmp": "rust/crates/tx/src/model/slot_order.rs",
-        "rtdb_tx::model::identity::TxKey::eq": "rust/crates/tx/src/model/slot_order.rs",
-        "rtdb_tx::model::identity::TxKey::matches_staged": "rust/crates/tx/src/model/identity.rs",
-        "rtdb_tx::model::identity::TxKey::ordered_slots": "rust/crates/tx/src/model/slot_order.rs",
-        "rtdb_tx::model::identity::TxKey::partial_cmp": "rust/crates/tx/src/model/slot_order.rs",
-        "rtdb_tx::model::identity::matches_cut": "rust/crates/tx/src/model/identity.rs",
-        "rtdb_tx::model::identity::same_cut": "rust/crates/tx/src/model/identity.rs",
         "rtdb_tx::model::model_step::adapter_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::answer_floor_passed": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::client_admission_payload_len": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::copy_presence_promoted": "rust/crates/tx/src/model/model_step.rs",
-        "rtdb_tx::model::model_step::fence_premises_empty": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::fence_writes_admitted": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::guards_held_copies_decision": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::planned_copies_clear_append": "rust/crates/tx/src/model/model_step.rs",
-        "rtdb_tx::model::model_step::reservation_refusal_form": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::retain_fence_actor": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::should_bind_fingerprint": "rust/crates/tx/src/model/model_step.rs",
-        "rtdb_tx::model::model_step::stock_exhausted_is_count": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
         "rtdb_tx::model::model_step::write_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
-        "rtdb_tx::model::receipt::Receipt::into_replay": "rust/crates/tx/src/model/receipt.rs",
-        "rtdb_tx::model::receipt::Receipt::is_request_local": "rust/crates/tx/src/model/receipt.rs",
-        "rtdb_tx::model::receipt::Receipt::original_at": "rust/crates/tx/src/model/receipt.rs",
-        "rtdb_tx::model::receipt::Receipt::promotion_version": "rust/crates/tx/src/model/identity.rs",
-        "rtdb_tx::model::receipt::Receipt::timed_cut": "rust/crates/tx/src/model/receipt.rs",
-        "rtdb_tx::model::slot_order::scope": "rust/crates/tx/src/model/slot_order.rs",
-        "rtdb_tx::model::slot_order::scope_injective": "rust/crates/tx/src/model/slot_order.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::may_match": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::named_bytes": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::named_left": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::needs_word": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::same_scope_kind": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::same_width": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::scope_order": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::slot_order_step::unnamed_left": "rust/crates/tx/src/model/slot_order_step.rs",
-        "rtdb_tx::model::slot_order::transitive": "rust/crates/tx/src/model/slot_order.rs",
-        "rtdb_tx::model::slot_order::trichotomy": "rust/crates/tx/src/model/slot_order.rs",
         "rtdb_tx::model::submission::GuardedWrite::adapter_submit": "rust/crates/tx/src/model/submission.rs",
         "rtdb_tx::model::submission::GuardedWrite::custody_edep": "rust/crates/tx/src/model/submission.rs",
         "rtdb_tx::model::submission::GuardedWrite::fence_premises": "rust/crates/tx/src/model/submission.rs",
@@ -104781,18 +104752,9 @@
         "rtdb_tx::request::request_step::resolution_part": "rust/crates/tx/src/request_step.rs",
         "rtdb_tx::request::request_step::resolution_payload": "rust/crates/tx/src/request_step.rs",
         "rtdb_tx::request::request_step::resolution_suffix": "rust/crates/tx/src/request_step.rs",
-        "rtdb_tx::resolution::resolution_step::argument_header": "rust/crates/tx/src/resolution_step.rs",
-        "rtdb_tx::resolution::resolution_step::binding_fields": "rust/crates/tx/src/resolution_step.rs",
-        "rtdb_tx::resolution::resolution_step::delete_fields": "rust/crates/tx/src/resolution_step.rs",
-        "rtdb_tx::resolution::resolution_step::document_header": "rust/crates/tx/src/resolution_step.rs",
-        "rtdb_tx::resolution::resolution_step::erase_fields": "rust/crates/tx/src/resolution_step.rs",
-        "rtdb_tx::resolution::resolution_step::one_document": "rust/crates/tx/src/resolution_step.rs",
-        "rtdb_tx::resolution::resolution_step::option_fields": "rust/crates/tx/src/resolution_step.rs",
-        "rtdb_tx::resolution::resolution_step::sql_header": "rust/crates/tx/src/resolution_step.rs",
         "rtdb_tx::restore_proof::authentic_step::is_empty_cut": "rust/crates/tx/src/restore_proof/authentic_step.rs",
         "rtdb_tx::restore_proof::authentic_step::may_have_frame": "rust/crates/tx/src/restore_proof/authentic_step.rs",
         "rtdb_tx::restore_proof::basis::agrees": "rust/crates/tx/src/restore_proof/basis.rs",
-        "rtdb_tx::scheduled_operation::scheduled_operation_step::joins": "rust/crates/tx/src/scheduled_operation/scheduled_operation_step.rs",
         "rtdb_tx::system_time::assign": "rust/crates/tx/src/system_time.rs",
         "rtdb_tx::system_time::earliest": "rust/crates/tx/src/system_time.rs",
         "rtdb_tx::system_time::finish_assignment": "rust/crates/tx/src/system_time.rs",
@@ -105295,7 +105257,6 @@
         "rtdb_tx::transact::receipts::retained::publication": "rust/crates/tx/src/transact/receipts/retained.rs",
         "rtdb_tx::transact::receipts::retained::same_row": "rust/crates/tx/src/transact/receipts/retained.rs",
         "rtdb_tx::transact::receipts::retained::selected_row": "rust/crates/tx/src/transact/receipts/retained.rs",
-        "rtdb_tx::transact::receipts::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
         "rtdb_tx::transact::receipts::vacant::vacant_step::taken_receipt": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
         "rtdb_tx::transact::record_floor::record_floor_step::least": "rust/crates/tx/src/transact/record_floor_step.rs",
         "rtdb_tx::transact::record_floor::record_floor_step::put_rows": "rust/crates/tx/src/transact/record_floor_step.rs",
@@ -105382,22 +105343,6 @@
         "rtdb_tx::transact::transact_step::records_rows_only": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::resolution_count": "rust/crates/tx/src/transact/transact_step.rs",
         "rtdb_tx::transact::transact_step::version_subjects": "rust/crates/tx/src/transact/transact_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::append_declaration": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::append_write": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::declaration": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::empty": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::has_declarations": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::has_rows": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::parts": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::request::request_step::same_table": "rust/crates/tx/src/transaction_api/request_step.rs",
-        "rtdb_tx::transaction_api::settlement::Ordered::as_ref": "rust/crates/tx/src/transaction_api/settlement.rs",
-        "rtdb_tx::transaction_api::settlement::Ordered::paired": "rust/crates/tx/src/transaction_api/settlement.rs",
-        "rtdb_tx::transaction_api::settlement::Ordered::try_map": "rust/crates/tx/src/transaction_api/settlement.rs",
-        "rtdb_tx::transaction_api::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
-        "rtdb_tx::transaction_api::submission::submission_step::metadata_charge": "rust/crates/tx/src/transaction_api/submission_step.rs",
-        "rtdb_tx::transaction_result::outcome::TransactionResult::committed": "rust/crates/tx/src/transaction_result/outcome.rs",
-        "rtdb_tx::transaction_result::outcome::TransactionResult::retained_error": "rust/crates/tx/src/transaction_result/outcome.rs",
-        "rtdb_tx::transaction_result::outcome::TransactionResult::tx_key": "rust/crates/tx/src/transaction_result/outcome.rs",
         "rtdb_tx::typed::cells::cells_step::cell_room": "rust/crates/tx/src/typed/cells/cells_step.rs",
         "rtdb_tx::typed::cells::cells_step::column_source": "rust/crates/tx/src/typed/cells/cells_step.rs",
         "rtdb_tx::typed::cells::cells_step::ends_versions": "rust/crates/tx/src/typed/cells/cells_step.rs",
@@ -105479,23 +105424,7 @@
         "rtdb_tx::unexplained::unexplained_step::include": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::valid_time::span::expires_at": "rust/crates/tx/src/valid_time/span.rs",
-        "rtdb_tx::valid_time::span::least_start": "rust/crates/tx/src/valid_time/span.rs",
-        "rtdb_tx::valid_time::span::lives_until": "rust/crates/tx/src/valid_time/span.rs",
-        "rtdb_tx::valid_time::written::ValidTime::is_literal": "rust/crates/tx/src/valid_time/written.rs",
-        "rtdb_tx::valid_time::written::ValidTime::new": "rust/crates/tx/src/valid_time.rs",
-        "rtdb_tx::valid_time::written::instant": "rust/crates/tx/src/valid_time/written.rs",
-        "rtdb_tx::valid_time::written::written": "rust/crates/tx/src/valid_time/written.rs",
-        "rtdb_tx::values::values_step::capacity_after": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::grown": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::one_row": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::same_width": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::shortfall": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::slots": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::slots_beyond": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::table_bytes": "rust/crates/tx/src/values/values_step.rs",
-        "rtdb_tx::values::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs"
+        "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
         "candidate_step_column_name_valid_breaks_postcondition": {
@@ -106092,12 +106021,6 @@
           "find": "        let previous = match self.predecessor {\n            Some(t) => Some(t.0),\n            None => None,\n        };",
           "replace": "        let previous = None;"
         },
-        "model_receipt_into_replay_leaves_false": {
-          "function": "rtdb_tx::model::receipt::Receipt::into_replay",
-          "file": "rust/crates/tx/src/model/receipt.rs",
-          "find": "        self.replayed = true;\n        self",
-          "replace": "        self.replayed = false;\n        self"
-        },
         "model_submission_evidence_accepts_untyped_without_provenance": {
           "function": "rtdb_tx::model::submission::evidence",
           "file": "rust/crates/tx/src/model/submission.rs",
@@ -106458,54 +106381,6 @@
           "find": "        match expired(time) {\n            Some(horizon) => Self::Expired { horizon },",
           "replace": "        match expired(time) {\n            Some(_) => self,"
         },
-        "transaction_api_settlement_request_only_ignores_transient": {
-          "function": "rtdb_tx::transaction_api::settlement::request_only",
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
-          "find": "replayed || guard.is_some() || transient",
-          "replace": "replayed || guard.is_some()"
-        },
-        "tx_abort_loses_retained_refusal": {
-          "function": "rtdb_tx::transaction_result::outcome::TransactionResult::retained_error",
-          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
-          "find": "Self::Aborted { error, .. } => error.as_ref(),",
-          "replace": "Self::Aborted { error, .. } => None,"
-        },
-        "valid_time_accepts_reversed_instants": {
-          "function": "rtdb_tx::valid_time::written::ValidTime::new",
-          "file": "rust/crates/tx/src/valid_time.rs",
-          "find": "match Interval::new(from, to) {",
-          "replace": "match Interval::new(to, from) {"
-        },
-        "valid_time_misclassifies_relative_bounds": {
-          "function": "rtdb_tx::valid_time::written::ValidTime::is_literal",
-          "file": "rust/crates/tx/src/valid_time/written.rs",
-          "find": "matches!(self, Self::Literal(_))",
-          "replace": "matches!(self, Self::Relative { .. })"
-        },
-        "valid_time_span_discards_maximum_duration": {
-          "function": "rtdb_tx::valid_time::span::expires_at",
-          "file": "rust/crates/tx/src/valid_time/span.rs",
-          "find": "if micros == 0 || micros > i64::MAX as u64 { return None; }",
-          "replace": "if micros == 0 || micros >= i64::MAX as u64 { return None; }"
-        },
-        "valid_time_span_keeps_expired_row": {
-          "function": "rtdb_tx::valid_time::span::lives_until",
-          "file": "rust/crates/tx/src/valid_time/span.rs",
-          "find": "if end <= from { return from; }",
-          "replace": "if end <= from { return to; }"
-        },
-        "valid_time_span_least_start_ignores_literal": {
-          "function": "rtdb_tx::valid_time::span::least_start",
-          "file": "rust/crates/tx/src/valid_time/span.rs",
-          "find": "Some(ValidTime::Literal(interval)) => return interval.lower(),",
-          "replace": "Some(ValidTime::Literal(_)) => return cut,"
-        },
-        "valid_time_swaps_relative_bounds": {
-          "function": "rtdb_tx::valid_time::written::ValidTime::new",
-          "file": "rust/crates/tx/src/valid_time.rs",
-          "find": "(from, to) => Ok(Self::Relative { from, to }),",
-          "replace": "(from, to) => Ok(Self::Relative { from: to, to: from }),"
-        },
         "w10_entry_step_custody_edep_applicable_ignores_instant_edits": {
           "function": "rtdb_tx::transact::entry::entry_step::custody_edep_applicable",
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -106691,13 +106566,6 @@
           "replace": "pub fn copy_presence_promoted(copied: bool) -> bool {\n    true\n}",
           "defect": "copy_presence_promoted promotes even uncopied versions."
         },
-        "w12_model_step_fence_premises_empty_ignores_incarnation": {
-          "function": "rtdb_tx::model::model_step::fence_premises_empty",
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0 && !has_expected_incarnation\n}",
-          "replace": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0\n}",
-          "defect": "fence_premises_empty ignores expected_incarnation."
-        },
         "w12_model_step_fence_writes_admitted_requires_adapter": {
           "function": "rtdb_tx::model::model_step::fence_writes_admitted",
           "file": "rust/crates/tx/src/model/model_step.rs",
@@ -106719,13 +106587,6 @@
           "replace": "pub fn planned_copies_clear_append(is_planned: bool) -> bool {\n    false\n}",
           "defect": "planned_copies_clear_append never clears append tracker."
         },
-        "w12_model_step_reservation_refusal_form_static_ceiling_three": {
-          "function": "rtdb_tx::model::model_step::reservation_refusal_form",
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "    if tag <= 4 {\n        ReservationRefusalForm::StaticCode",
-          "replace": "    if tag <= 3 {\n        ReservationRefusalForm::StaticCode",
-          "defect": "reservation_refusal_form treats tag 4 as non-static."
-        },
         "w12_model_step_retain_fence_actor_ignores_needs_actor": {
           "function": "rtdb_tx::model::model_step::retain_fence_actor",
           "file": "rust/crates/tx/src/model/model_step.rs",
@@ -106739,13 +106600,6 @@
           "find": "pub fn should_bind_fingerprint(has_input: bool) -> bool {\n    has_input\n}",
           "replace": "pub fn should_bind_fingerprint(has_input: bool) -> bool {\n    true\n}",
           "defect": "should_bind_fingerprint binds even when input is absent."
-        },
-        "w12_model_step_stock_exhausted_is_count_inverts": {
-          "function": "rtdb_tx::model::model_step::stock_exhausted_is_count",
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    is_count\n}",
-          "replace": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    !is_count\n}",
-          "defect": "stock_exhausted_is_count inverts Count vs LeaseTime."
         },
         "w12_model_step_ungranted_is_uncovered_inverts": {
           "function": "rtdb_tx::model::model_step::ungranted_is_uncovered",
@@ -107420,60 +107274,6 @@
           "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
           "find": "bytes % 32 == 0\n}",
           "replace": "bytes % 16 == 0\n}"
-        },
-        "w15_c10_values_step_capacity_after": {
-          "function": "rtdb_tx::values::values_step::capacity_after",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "{ needed } else { capacity }",
-          "replace": "{ needed } else { needed }"
-        },
-        "w15_c10_values_step_grown": {
-          "function": "rtdb_tx::values::values_step::grown",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "    bytes.checked_add(more)\n}",
-          "replace": "    Some(bytes)\n}"
-        },
-        "w15_c10_values_step_one_row": {
-          "function": "rtdb_tx::values::values_step::one_row",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "    rows == 1\n}",
-          "replace": "    rows <= 1\n}"
-        },
-        "w15_c10_values_step_same_width": {
-          "function": "rtdb_tx::values::values_step::same_width",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "    left == right\n}",
-          "replace": "    left <= right\n}"
-        },
-        "w15_c10_values_step_shortfall": {
-          "function": "rtdb_tx::values::values_step::shortfall",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "{ Some(needed - held) }",
-          "replace": "{ Some(needed) }"
-        },
-        "w15_c10_values_step_slots": {
-          "function": "rtdb_tx::values::values_step::slots",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "    count.checked_mul(each)\n}",
-          "replace": "    Some(count)\n}"
-        },
-        "w15_c10_values_step_slots_beyond": {
-          "function": "rtdb_tx::values::values_step::slots_beyond",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "        Some(more) => bytes.checked_add(more),",
-          "replace": "        Some(more) => Some(more),"
-        },
-        "w15_c10_values_step_table_bytes": {
-          "function": "rtdb_tx::values::values_step::table_bytes",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "        Some(held) => text_bytes(held, table),",
-          "replace": "        Some(held) => Some(held),"
-        },
-        "w15_c10_values_step_text_bytes": {
-          "function": "rtdb_tx::values::values_step::text_bytes",
-          "file": "rust/crates/tx/src/values/values_step.rs",
-          "find": "        Some(held) => held.checked_add(64),",
-          "replace": "        Some(held) => Some(held),"
         },
         "w16_c01_record_answers_operation": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::answers_operation",
@@ -108590,54 +108390,6 @@
           "find": "    Some(field_bytes(bytes))\n",
           "replace": "    None\n"
         },
-        "w22_c13_resolution_argument_header": {
-          "function": "rtdb_tx::resolution::resolution_step::argument_header",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "    (true, types, rows)\n",
-          "replace": "    (false, types, rows)\n"
-        },
-        "w22_c13_resolution_binding_fields": {
-          "function": "rtdb_tx::resolution::resolution_step::binding_fields",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "        Some((path, zone, _)) => Some((path, zone)),\n",
-          "replace": "        Some((path, zone, _)) => None,\n"
-        },
-        "w22_c13_resolution_delete_fields": {
-          "function": "rtdb_tx::resolution::resolution_step::delete_fields",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "    (IntentVerb::Delete, table, from, to, ids)\n",
-          "replace": "    (IntentVerb::Erase, table, from, to, ids)\n"
-        },
-        "w22_c13_resolution_document_header": {
-          "function": "rtdb_tx::resolution::resolution_step::document_header",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "    (verb, table, from, to, count)\n",
-          "replace": "    (verb, table, to, from, count)\n"
-        },
-        "w22_c13_resolution_erase_fields": {
-          "function": "rtdb_tx::resolution::resolution_step::erase_fields",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "    (IntentVerb::Erase, table, ids)\n",
-          "replace": "    (IntentVerb::Delete, table, ids)\n"
-        },
-        "w22_c13_resolution_one_document": {
-          "function": "rtdb_tx::resolution::resolution_step::one_document",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "    if rows.len() == 1 { Some(&rows[0]) } else { None }\n",
-          "replace": "    None\n"
-        },
-        "w22_c13_resolution_option_fields": {
-          "function": "rtdb_tx::resolution::resolution_step::option_fields",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "    (zone, time, user)\n",
-          "replace": "    (zone, None, user)\n"
-        },
-        "w22_c13_resolution_sql_header": {
-          "function": "rtdb_tx::resolution::resolution_step::sql_header",
-          "file": "rust/crates/tx/src/resolution_step.rs",
-          "find": "    (IntentVerb::Sql, sql, binding)\n",
-          "replace": "    (IntentVerb::Sql, sql, None)\n"
-        },
         "w22_c14_checked_contradiction_message": {
           "function": "rtdb_tx::transact::checked::checked_step::contradiction_message",
           "file": "rust/crates/tx/src/transact/checked_step.rs",
@@ -108853,12 +108605,6 @@
           "file": "rust/crates/tx/src/ledger_step.rs",
           "find": "    (outcome_label(decision, yes, no, refused), refusal_code(decision))\n",
           "replace": "    (outcome_label(decision, yes, no, refused), None)\n"
-        },
-        "w23_c19_ledger_step_decoded": {
-          "function": "rtdb_tx::ledger::ledger_step::decoded",
-          "file": "rust/crates/tx/src/ledger_step.rs",
-          "find": "    match answer { Ok(key) => Some(key), Err(_) => None }\n",
-          "replace": "    match answer { Ok(_) => None, Err(_) => None }\n"
         },
         "w23_c19_ledger_step_outcome_label": {
           "function": "rtdb_tx::ledger::ledger_step::outcome_label",
@@ -109646,54 +109392,6 @@
           "find": "        Lookup::Taken(stored) => Some(stored),\n",
           "replace": "        Lookup::Taken(_) => None,\n"
         },
-        "w26_c17_request_append_declaration": {
-          "function": "rtdb_tx::transaction_api::request::request_step::append_declaration",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "    declarations.push(item);",
-          "replace": "    declarations.clear();"
-        },
-        "w26_c17_request_append_write": {
-          "function": "rtdb_tx::transaction_api::request::request_step::append_write",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "    rows.push(write);",
-          "replace": "    rows.clear();"
-        },
-        "w26_c17_request_declaration": {
-          "function": "rtdb_tx::transaction_api::request::request_step::declaration",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "if written { Err(table) }",
-          "replace": "if !written { Err(table) }"
-        },
-        "w26_c17_request_empty": {
-          "function": "rtdb_tx::transaction_api::request::request_step::empty",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "!has_declarations(declarations) && !has_rows(rows)",
-          "replace": "!has_declarations(declarations) || !has_rows(rows)"
-        },
-        "w26_c17_request_has_declarations": {
-          "function": "rtdb_tx::transaction_api::request::request_step::has_declarations",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "    declarations != 0\n",
-          "replace": "    declarations > 1\n"
-        },
-        "w26_c17_request_has_rows": {
-          "function": "rtdb_tx::transaction_api::request::request_step::has_rows",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "    rows != 0\n",
-          "replace": "    rows > 1\n"
-        },
-        "w26_c17_request_parts": {
-          "function": "rtdb_tx::transaction_api::request::request_step::parts",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "    (declarations, rows)\n",
-          "replace": "    (declarations, Vec::new())\n"
-        },
-        "w26_c17_request_same_table": {
-          "function": "rtdb_tx::transaction_api::request::request_step::same_table",
-          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
-          "find": "    schema == other_schema && table == other_table",
-          "replace": "    table == other_table"
-        },
         "w26_c18_common_above_minimum": {
           "function": "rtdb_tx::typed::cells::common::common_step::above_minimum",
           "file": "rust/crates/tx/src/typed/cells/common_step.rs",
@@ -109742,12 +109440,6 @@
           "find": "    Some(scale) => scale == declared,",
           "replace": "    Some(scale) => scale <= declared,"
         },
-        "w27_c08_submission_metadata_charge": {
-          "function": "rtdb_tx::transaction_api::submission::submission_step::metadata_charge",
-          "file": "rust/crates/tx/src/transaction_api/submission_step.rs",
-          "find": "{ Some(retained + 128) }",
-          "replace": "{ Some(retained) }"
-        },
         "w27_c09_record_floor_least": {
           "function": "rtdb_tx::transact::record_floor::record_floor_step::least",
           "file": "rust/crates/tx/src/transact/record_floor_step.rs",
@@ -109789,54 +109481,6 @@
           "file": "rust/crates/tx/src/transact/removed_label_step.rs",
           "find": "        Part::Covers | Part::Labels => true,\n        Part::Out => false,",
           "replace": "        Part::Labels => true,\n        Part::Covers | Part::Out => false,"
-        },
-        "w27_c11_slot_order_may_match": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::may_match",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": " && same_width(a, b)",
-          "replace": " || same_width(a, b)"
-        },
-        "w27_c11_slot_order_named_bytes": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::named_bytes",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": "    name\n}",
-          "replace": "    &[]\n}"
-        },
-        "w27_c11_slot_order_named_left": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::named_left",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": "if right { None }",
-          "replace": "if right { Some(Ordering::Equal) }"
-        },
-        "w27_c11_slot_order_needs_word": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::needs_word",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": "matches!(order, Ordering::Equal)",
-          "replace": "matches!(order, Ordering::Less)"
-        },
-        "w27_c11_slot_order_same_scope_kind": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::same_scope_kind",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": "    left == right\n",
-          "replace": "    left != right\n"
-        },
-        "w27_c11_slot_order_same_width": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::same_width",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": "    a == b\n",
-          "replace": "    a <= b\n"
-        },
-        "w27_c11_slot_order_scope_order": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::scope_order",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": "if left { named_left(right) }",
-          "replace": "if left { None }"
-        },
-        "w27_c11_slot_order_unnamed_left": {
-          "function": "rtdb_tx::model::slot_order::slot_order_step::unnamed_left",
-          "file": "rust/crates/tx/src/model/slot_order_step.rs",
-          "find": "if right { Ordering::Less }",
-          "replace": "if right { Ordering::Greater }"
         },
         "w28_c13_unnamed_label_ends_unnamed_labels": {
           "function": "rtdb_tx::transact::ended_labels::unnamed_label_step::ends_unnamed_labels",
@@ -110098,12 +109742,6 @@
           "find": "    } else if standard <= window {\n        Retention::Standard\n    } else {\n        Retention::Window\n",
           "replace": "    } else if standard <= window {\n        Retention::Standard\n    } else {\n        Retention::Standard\n"
         },
-        "w36_c02_scheduled_joins": {
-          "function": "rtdb_tx::scheduled_operation::scheduled_operation_step::joins",
-          "file": "rust/crates/tx/src/scheduled_operation/scheduled_operation_step.rs",
-          "find": "    same_text && same_binding\n",
-          "replace": "    same_text\n"
-        },
         "w36_c04_stored_body_read_back": {
           "function": "rtdb_tx::publication::stored_body::stored_body_step::read_back",
           "file": "rust/crates/tx/src/publication/stored_body/stored_body_step.rs",
@@ -110158,6 +109796,374 @@
           "find": "fn may_have_frame(version: u64) -> bool {\n    version != 0\n",
           "replace": "fn may_have_frame(version: u64) -> bool {\n    true\n",
           "defect": "Lets a signed frame prove the empty cut."
+        }
+      }
+    },
+    "rust/crates/tx-contract": {
+      "required": {
+        "rtdb_tx_contract::identity::TxKey::clone": "rust/crates/tx-contract/src/identity.rs",
+        "rtdb_tx_contract::identity::TxKey::cmp": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::identity::TxKey::eq": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::identity::TxKey::matches_staged": "rust/crates/tx-contract/src/identity.rs",
+        "rtdb_tx_contract::identity::TxKey::ordered_slots": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::identity::TxKey::partial_cmp": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::identity::matches_cut": "rust/crates/tx-contract/src/identity.rs",
+        "rtdb_tx_contract::identity::same_cut": "rust/crates/tx-contract/src/identity.rs",
+        "rtdb_tx_contract::premises::premises_step::fence_premises_empty": "rust/crates/tx-contract/src/premises/premises_step.rs",
+        "rtdb_tx_contract::receipt::Receipt::into_replay": "rust/crates/tx-contract/src/receipt.rs",
+        "rtdb_tx_contract::receipt::Receipt::is_request_local": "rust/crates/tx-contract/src/receipt.rs",
+        "rtdb_tx_contract::receipt::Receipt::original_at": "rust/crates/tx-contract/src/receipt.rs",
+        "rtdb_tx_contract::receipt::Receipt::promotion_version": "rust/crates/tx-contract/src/identity.rs",
+        "rtdb_tx_contract::receipt::Receipt::timed_cut": "rust/crates/tx-contract/src/receipt.rs",
+        "rtdb_tx_contract::receipt_status::status::optional": "rust/crates/tx-contract/src/receipt_status/status.rs",
+        "rtdb_tx_contract::reservation::reservation_step::reservation_refusal_form": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
+        "rtdb_tx_contract::reservation::reservation_step::stock_exhausted_is_count": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
+        "rtdb_tx_contract::retry_key::retry_key_step::decoded": "rust/crates/tx-contract/src/retry_key/retry_key_step.rs",
+        "rtdb_tx_contract::scheduled_operation::scheduled_operation_step::joins": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs",
+        "rtdb_tx_contract::slot_order::scope": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::slot_order::scope_injective": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::may_match": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::named_bytes": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::named_left": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::needs_word": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::same_scope_kind": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::same_width": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::scope_order": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::slot_order_step::unnamed_left": "rust/crates/tx-contract/src/slot_order_step.rs",
+        "rtdb_tx_contract::slot_order::transitive": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::slot_order::trichotomy": "rust/crates/tx-contract/src/slot_order.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::append_declaration": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::append_write": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::declaration": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::empty": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::has_declarations": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::has_rows": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::parts": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::request::request_step::same_table": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+        "rtdb_tx_contract::transaction_api::settlement::Ordered::as_ref": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+        "rtdb_tx_contract::transaction_api::settlement::Ordered::paired": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+        "rtdb_tx_contract::transaction_api::settlement::Ordered::try_map": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+        "rtdb_tx_contract::transaction_api::settlement::request_only": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+        "rtdb_tx_contract::transaction_api::submission::submission_step::metadata_charge": "rust/crates/tx-contract/src/transaction_api/submission_step.rs",
+        "rtdb_tx_contract::transaction_result::outcome::TransactionResult::committed": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+        "rtdb_tx_contract::transaction_result::outcome::TransactionResult::retained_error": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+        "rtdb_tx_contract::transaction_result::outcome::TransactionResult::tx_key": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+        "rtdb_tx_contract::valid_time::span::expires_at": "rust/crates/tx-contract/src/valid_time/span.rs",
+        "rtdb_tx_contract::valid_time::span::least_start": "rust/crates/tx-contract/src/valid_time/span.rs",
+        "rtdb_tx_contract::valid_time::span::lives_until": "rust/crates/tx-contract/src/valid_time/span.rs",
+        "rtdb_tx_contract::valid_time::written::ValidTime::is_literal": "rust/crates/tx-contract/src/valid_time/written.rs",
+        "rtdb_tx_contract::valid_time::written::ValidTime::new": "rust/crates/tx-contract/src/valid_time.rs",
+        "rtdb_tx_contract::valid_time::written::instant": "rust/crates/tx-contract/src/valid_time/written.rs",
+        "rtdb_tx_contract::valid_time::written::written": "rust/crates/tx-contract/src/valid_time/written.rs",
+        "rtdb_tx_contract::values::values_step::capacity_after": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::grown": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::one_row": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::same_width": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::shortfall": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::slots": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::slots_beyond": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::table_bytes": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::values::values_step::text_bytes": "rust/crates/tx-contract/src/values/values_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::argument_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::binding_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::delete_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::document_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::erase_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::one_document": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::option_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+        "rtdb_tx_contract::write_intent::write_intent_step::sql_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs"
+      },
+      "controls": {
+        "model_receipt_into_replay_leaves_false": {
+          "function": "rtdb_tx_contract::receipt::Receipt::into_replay",
+          "file": "rust/crates/tx-contract/src/receipt.rs",
+          "find": "        self.replayed = true;\n        self",
+          "replace": "        self.replayed = false;\n        self"
+        },
+        "transaction_api_settlement_request_only_ignores_transient": {
+          "function": "rtdb_tx_contract::transaction_api::settlement::request_only",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+          "find": "replayed || guard.is_some() || transient",
+          "replace": "replayed || guard.is_some()"
+        },
+        "tx_abort_loses_retained_refusal": {
+          "function": "rtdb_tx_contract::transaction_result::outcome::TransactionResult::retained_error",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+          "find": "Self::Aborted { error, .. } => error.as_ref(),",
+          "replace": "Self::Aborted { error, .. } => None,"
+        },
+        "valid_time_accepts_reversed_instants": {
+          "function": "rtdb_tx_contract::valid_time::written::ValidTime::new",
+          "file": "rust/crates/tx-contract/src/valid_time.rs",
+          "find": "match Interval::new(from, to) {",
+          "replace": "match Interval::new(to, from) {"
+        },
+        "valid_time_misclassifies_relative_bounds": {
+          "function": "rtdb_tx_contract::valid_time::written::ValidTime::is_literal",
+          "file": "rust/crates/tx-contract/src/valid_time/written.rs",
+          "find": "matches!(self, Self::Literal(_))",
+          "replace": "matches!(self, Self::Relative { .. })"
+        },
+        "valid_time_span_discards_maximum_duration": {
+          "function": "rtdb_tx_contract::valid_time::span::expires_at",
+          "file": "rust/crates/tx-contract/src/valid_time/span.rs",
+          "find": "if micros == 0 || micros > i64::MAX as u64 { return None; }",
+          "replace": "if micros == 0 || micros >= i64::MAX as u64 { return None; }"
+        },
+        "valid_time_span_keeps_expired_row": {
+          "function": "rtdb_tx_contract::valid_time::span::lives_until",
+          "file": "rust/crates/tx-contract/src/valid_time/span.rs",
+          "find": "if end <= from { return from; }",
+          "replace": "if end <= from { return to; }"
+        },
+        "valid_time_span_least_start_ignores_literal": {
+          "function": "rtdb_tx_contract::valid_time::span::least_start",
+          "file": "rust/crates/tx-contract/src/valid_time/span.rs",
+          "find": "Some(ValidTime::Literal(interval)) => return interval.lower(),",
+          "replace": "Some(ValidTime::Literal(_)) => return cut,"
+        },
+        "valid_time_swaps_relative_bounds": {
+          "function": "rtdb_tx_contract::valid_time::written::ValidTime::new",
+          "file": "rust/crates/tx-contract/src/valid_time.rs",
+          "find": "(from, to) => Ok(Self::Relative { from, to }),",
+          "replace": "(from, to) => Ok(Self::Relative { from: to, to: from }),"
+        },
+        "w12_model_step_fence_premises_empty_ignores_incarnation": {
+          "function": "rtdb_tx_contract::premises::premises_step::fence_premises_empty",
+          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
+          "find": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0 && !has_expected_incarnation\n}",
+          "replace": "pub fn fence_premises_empty(claims_len: usize, has_expected_incarnation: bool) -> bool {\n    claims_len == 0\n}",
+          "defect": "fence_premises_empty ignores expected_incarnation."
+        },
+        "w12_model_step_reservation_refusal_form_static_ceiling_three": {
+          "function": "rtdb_tx_contract::reservation::reservation_step::reservation_refusal_form",
+          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
+          "find": "    if tag <= 4 {\n        ReservationRefusalForm::StaticCode",
+          "replace": "    if tag <= 3 {\n        ReservationRefusalForm::StaticCode",
+          "defect": "reservation_refusal_form treats tag 4 as non-static."
+        },
+        "w12_model_step_stock_exhausted_is_count_inverts": {
+          "function": "rtdb_tx_contract::reservation::reservation_step::stock_exhausted_is_count",
+          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
+          "find": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    is_count\n}",
+          "replace": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    !is_count\n}",
+          "defect": "stock_exhausted_is_count inverts Count vs LeaseTime."
+        },
+        "w15_c10_values_step_capacity_after": {
+          "function": "rtdb_tx_contract::values::values_step::capacity_after",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "{ needed } else { capacity }",
+          "replace": "{ needed } else { needed }"
+        },
+        "w15_c10_values_step_grown": {
+          "function": "rtdb_tx_contract::values::values_step::grown",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "    bytes.checked_add(more)\n}",
+          "replace": "    Some(bytes)\n}"
+        },
+        "w15_c10_values_step_one_row": {
+          "function": "rtdb_tx_contract::values::values_step::one_row",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "    rows == 1\n}",
+          "replace": "    rows <= 1\n}"
+        },
+        "w15_c10_values_step_same_width": {
+          "function": "rtdb_tx_contract::values::values_step::same_width",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "    left == right\n}",
+          "replace": "    left <= right\n}"
+        },
+        "w15_c10_values_step_shortfall": {
+          "function": "rtdb_tx_contract::values::values_step::shortfall",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "{ Some(needed - held) }",
+          "replace": "{ Some(needed) }"
+        },
+        "w15_c10_values_step_slots": {
+          "function": "rtdb_tx_contract::values::values_step::slots",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "    count.checked_mul(each)\n}",
+          "replace": "    Some(count)\n}"
+        },
+        "w15_c10_values_step_slots_beyond": {
+          "function": "rtdb_tx_contract::values::values_step::slots_beyond",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "        Some(more) => bytes.checked_add(more),",
+          "replace": "        Some(more) => Some(more),"
+        },
+        "w15_c10_values_step_table_bytes": {
+          "function": "rtdb_tx_contract::values::values_step::table_bytes",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "        Some(held) => text_bytes(held, table),",
+          "replace": "        Some(held) => Some(held),"
+        },
+        "w15_c10_values_step_text_bytes": {
+          "function": "rtdb_tx_contract::values::values_step::text_bytes",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
+          "find": "        Some(held) => held.checked_add(64),",
+          "replace": "        Some(held) => Some(held),"
+        },
+        "w22_c13_resolution_argument_header": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::argument_header",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "    (true, types, rows)\n",
+          "replace": "    (false, types, rows)\n"
+        },
+        "w22_c13_resolution_binding_fields": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::binding_fields",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "        Some((path, zone, _)) => Some((path, zone)),\n",
+          "replace": "        Some((path, zone, _)) => None,\n"
+        },
+        "w22_c13_resolution_delete_fields": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::delete_fields",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "    (IntentVerb::Delete, table, from, to, ids)\n",
+          "replace": "    (IntentVerb::Erase, table, from, to, ids)\n"
+        },
+        "w22_c13_resolution_document_header": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::document_header",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "    (verb, table, from, to, count)\n",
+          "replace": "    (verb, table, to, from, count)\n"
+        },
+        "w22_c13_resolution_erase_fields": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::erase_fields",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "    (IntentVerb::Erase, table, ids)\n",
+          "replace": "    (IntentVerb::Delete, table, ids)\n"
+        },
+        "w22_c13_resolution_one_document": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::one_document",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "    if rows.len() == 1 { Some(&rows[0]) } else { None }\n",
+          "replace": "    None\n"
+        },
+        "w22_c13_resolution_option_fields": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::option_fields",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "    (zone, time, user)\n",
+          "replace": "    (zone, None, user)\n"
+        },
+        "w22_c13_resolution_sql_header": {
+          "function": "rtdb_tx_contract::write_intent::write_intent_step::sql_header",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+          "find": "    (IntentVerb::Sql, sql, binding)\n",
+          "replace": "    (IntentVerb::Sql, sql, None)\n"
+        },
+        "w23_c19_ledger_step_decoded": {
+          "function": "rtdb_tx_contract::retry_key::retry_key_step::decoded",
+          "file": "rust/crates/tx-contract/src/retry_key/retry_key_step.rs",
+          "find": "    match answer { Ok(key) => Some(key), Err(_) => None }\n",
+          "replace": "    match answer { Ok(_) => None, Err(_) => None }\n"
+        },
+        "w26_c17_request_append_declaration": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::append_declaration",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "    declarations.push(item);",
+          "replace": "    declarations.clear();"
+        },
+        "w26_c17_request_append_write": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::append_write",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "    rows.push(write);",
+          "replace": "    rows.clear();"
+        },
+        "w26_c17_request_declaration": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::declaration",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "if written { Err(table) }",
+          "replace": "if !written { Err(table) }"
+        },
+        "w26_c17_request_empty": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::empty",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "!has_declarations(declarations) && !has_rows(rows)",
+          "replace": "!has_declarations(declarations) || !has_rows(rows)"
+        },
+        "w26_c17_request_has_declarations": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::has_declarations",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "    declarations != 0\n",
+          "replace": "    declarations > 1\n"
+        },
+        "w26_c17_request_has_rows": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::has_rows",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows > 1\n"
+        },
+        "w26_c17_request_parts": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::parts",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "    (declarations, rows)\n",
+          "replace": "    (declarations, Vec::new())\n"
+        },
+        "w26_c17_request_same_table": {
+          "function": "rtdb_tx_contract::transaction_api::request::request_step::same_table",
+          "file": "rust/crates/tx-contract/src/transaction_api/request_step.rs",
+          "find": "    schema == other_schema && table == other_table",
+          "replace": "    table == other_table"
+        },
+        "w27_c08_submission_metadata_charge": {
+          "function": "rtdb_tx_contract::transaction_api::submission::submission_step::metadata_charge",
+          "file": "rust/crates/tx-contract/src/transaction_api/submission_step.rs",
+          "find": "{ Some(retained + 128) }",
+          "replace": "{ Some(retained) }"
+        },
+        "w27_c11_slot_order_may_match": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::may_match",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": " && same_width(a, b)",
+          "replace": " || same_width(a, b)"
+        },
+        "w27_c11_slot_order_named_bytes": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::named_bytes",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": "    name\n}",
+          "replace": "    &[]\n}"
+        },
+        "w27_c11_slot_order_named_left": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::named_left",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": "if right { None }",
+          "replace": "if right { Some(Ordering::Equal) }"
+        },
+        "w27_c11_slot_order_needs_word": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::needs_word",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": "matches!(order, Ordering::Equal)",
+          "replace": "matches!(order, Ordering::Less)"
+        },
+        "w27_c11_slot_order_same_scope_kind": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::same_scope_kind",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": "    left == right\n",
+          "replace": "    left != right\n"
+        },
+        "w27_c11_slot_order_same_width": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::same_width",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": "    a == b\n",
+          "replace": "    a <= b\n"
+        },
+        "w27_c11_slot_order_scope_order": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::scope_order",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": "if left { named_left(right) }",
+          "replace": "if left { None }"
+        },
+        "w27_c11_slot_order_unnamed_left": {
+          "function": "rtdb_tx_contract::slot_order::slot_order_step::unnamed_left",
+          "file": "rust/crates/tx-contract/src/slot_order_step.rs",
+          "find": "if right { Ordering::Less }",
+          "replace": "if right { Ordering::Greater }"
+        },
+        "w36_c02_scheduled_joins": {
+          "function": "rtdb_tx_contract::scheduled_operation::scheduled_operation_step::joins",
+          "file": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs",
+          "find": "    same_text && same_binding\n",
+          "replace": "    same_text\n"
         }
       }
     },

@@ -47,7 +47,7 @@ fi
 # serializing shifts every field after it, and the value no longer decodes or digests as it did. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
-positional_crates=(tx budget value index columnar format history plan sql query sql-indexes lang eval keys unit-store catalog cow-tree fold-core fold-persisted maintenance)
+positional_crates=(tx tx-contract budget value index columnar format history plan sql query sql-indexes lang eval keys unit-store catalog cow-tree fold-core fold-persisted maintenance)
 self_describing_skips=(
   'rust/crates/erase-ledger/src/erase_ledger.rs:(anchors|shards|scoped_partitions|custody_edep)'
   'rust/crates/erase-ledger/src/masking_mark.rs:publisher_marks'
@@ -59,9 +59,7 @@ self_describing_skips=(
   'rust/crates/row-deadlines/src/lib.rs:(target|escrow)'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|includes_expired|nullness|offset|ordered_top_k|score)'
   # The binary record writes a receipt through `record_receipt`, which leaves this out.
-  'rust/crates/tx/src/transact.rs:adapter'
-  'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|workload|workload_digest)'
-  'rust/crates/tx/src/transaction_api/workload.rs:authoring_controls'
+  'rust/crates/tx-contract/src/receipt.rs:adapter'
 )
 skip_roots=("${positional_crates[@]/#/rust/crates/}")
 skip_roots=("${skip_roots[@]/%//src}")

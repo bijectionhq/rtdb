@@ -23,7 +23,7 @@ impl WriterHandle {
 fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims, prefetched: &'a mut Option<Prefetched>) -> decisions::DecisionInput<'a> {
     decisions::DecisionInput {
         append_witness: false,
-        request, prefetched, order: TransactionOrder::Local, premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims,
+        request, prefetched, order: TransactionOrder::Local, premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims,
     }
 }
 
@@ -232,9 +232,9 @@ async fn concurrent_bounded_key_writes_survive_clock_advance_and_rebind() {
                 let mut req = put(k, id, "val");
                 req.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(60_000_000), req.key.as_bytes()).unwrap();
                 if let rtdb_tx::transact::RowEffect::Put { rows, .. } = &mut req.then.rows[0] {
-                    rows[0].valid = Some(rtdb_tx::valid_time::ValidTime::new(
-                        rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
-                        rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+                    rows[0].valid = Some(rtdb_tx_contract::valid_time::ValidTime::new(
+                        rtdb_tx_contract::valid_time::ValidTimeBound::TransactionMicros(0),
+                        rtdb_tx_contract::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
                     ).unwrap());
                 }
                 w.transact(req).await
@@ -307,14 +307,14 @@ async fn a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reo
     let mut applied = handle.watch_applied();
     let mut waits = 0;
     let ended = loop {
-        match handle.reorder(&mut reordering, &mut applied, rtdb_tx::transact::reservation_deferred(lapse)).await {
+        match handle.reorder(&mut reordering, &mut applied, rtdb_tx_contract::reservation::reservation_deferred(lapse)).await {
             Ok(()) => waits += 1,
             Err(error) => break error,
         }
         assert_eq!(reordering.deadline, Some(deadline));
         assert!(waits < 1_000, "a deferral that never lapses is ordered again forever");
     };
-    assert_eq!(ended.code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(ended.code, rtdb_tx_contract::errors::RESERVATION_DEFERRED);
     assert_eq!(reordering.deadline, Some(deadline));
     assert!(handle.monotonic.now() >= deadline);
     let other = Anomaly::from_code(crate::errors::INCOMPLETE, "not a refusal to wait on");
@@ -659,7 +659,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     let refused = writer.publish_publication_ordered(
         admission, &id, staged.manifest, None, None, DecisionScope::unrestricted(), unknown, false, None, None, None, Default::default(), None,
     ).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
     let own = Turn { attempt: Some(issued.ticket.clone()) };
@@ -870,7 +870,7 @@ async fn an_armed_submit_is_withdrawn_once_its_frame_would_carry_a_witness_past_
 
 async fn decide_fresh(writer: &mut WriterCore, request: &GuardedWrite) -> Append {
     let planned = writer.writes().decide_one(request, TransactionOrder::Local, &VerifiedClaims::default(), None,
-        rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+        rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap();
     let Planned::Append(mut write) = planned else { panic!("a fresh decision is appended") };
     write.materialize_entry().unwrap();
     write
@@ -1743,7 +1743,7 @@ async fn row_retries_need_an_available_durable_prefix() {
     let claims = VerifiedClaims::default();
     let request = put(1, 1, "unavailable");
 
-    let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await;
+    let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await;
     assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
     let group = writer.writes().decide_group(vec![
         pinned_input(&request, &claims, &mut None),
@@ -1856,7 +1856,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
         pinned_input(&sibling, &claims, &mut None),
     ]).await;
     let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
-    assert!(matches!(blocked, decisions::GroupDecision::Decided(Err(error)) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED));
+    assert!(matches!(blocked, decisions::GroupDecision::Decided(Err(error)) if error.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED));
     let decisions::GroupDecision::Decided(Ok(Planned::Append(write))) = sibling else { panic!("the unrelated submission must append") };
     let receipts = writer.writes().commit_one(authority, write).await.unwrap().receipts();
     let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
@@ -1927,7 +1927,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let retry = retry_answer.await.unwrap().unwrap();
     assert_eq!(retry, Receipt { replayed: true, ..original });
     let missing = other_answer.await.unwrap().unwrap_err();
-    assert_eq!(missing.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(missing.code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
     assert!(missing.prior_use_unknown());
     assert_eq!(changed_answer.await.unwrap().unwrap_err().code.name, "rtdb/idempotency-key");
 }
@@ -2020,7 +2020,7 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
     else { panic!("decide_one plans an append") };
     sample.materialize_entry().unwrap();
     assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
@@ -2062,7 +2062,7 @@ async fn maintenance_reopens_after_each_control_and_speculative_write_lands() {
     let upload = db.flush_writer().begin_cut(epoch, Trigger::Park).await.unwrap().unwrap();
     let Planned::Append(write) = db.writes().decide_one(
         &put(3, 3, "racing"), TransactionOrder::Local, &VerifiedClaims::default(), None,
-        rtdb_tx::adapter::FreshPremises::NONE,
+        rtdb_tx_contract::premises::FreshPremises::NONE,
     ).await.unwrap() else { panic!("expected a fresh decision") };
     assert_eq!(db.seat.phase.serving().unwrap().pipeline.in_flight(), 1);
     assert!(db.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().is_none());
@@ -2093,7 +2093,7 @@ async fn every_status_reports_a_key_still_being_decided_as_pending() {
     let epoch = db.settled_prefix().unwrap().authority;
     let request = put(1, 1, "deciding");
     let Planned::Append(write) = db.writes().decide_one(
-        &request, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE,
+        &request, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx_contract::premises::FreshPremises::NONE,
     ).await.unwrap() else { panic!("expected a fresh decision") };
     let queries = || [ReceiptMatch::Key, ReceiptMatch::AdapterFingerprint([7; 32])];
     for wanted in queries() {
@@ -2501,7 +2501,7 @@ async fn recovering_seat_cannot_answer_a_miss_from_the_previous_prefix() {
     let mut database = cell.writer(DATABASE, 1).await;
     let key = put(1, 1, "pending").key;
     let miss = database.writes().tx_status(&key).await.unwrap_err();
-    assert_eq!(miss.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(miss.code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
     database.seat.phase.recover(RecoveryCause::Other);
     let unavailable = database.writes().tx_status(&key).await.unwrap_err();
     assert_ne!(unavailable.code, miss.code);

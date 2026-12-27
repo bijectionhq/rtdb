@@ -406,7 +406,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     async fn verdicts(
         &self, scope: &ScopeFilter, watched: &Watched<R::Watch>, now: Timestamp,
     ) -> [std::result::Result<Option<Timestamp>, u64>; 2] {
-        use rtdb_tx::transact::LiveWitness;
+        use rtdb_tx_contract::premises::LiveWitness;
 
         let head = self.hosted.adapter_witness_head().await.unwrap();
         let (judged, _) = self.hosted.adapter_live_witness(&head, &watched.hosted, scope, now, &Default::default()).await.unwrap();

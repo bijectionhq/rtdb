@@ -8,8 +8,8 @@ use crate::recovery::Won;
 use rtdb_typed::model::COUNT;
 use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_index::total::Overflow;
-use rtdb_tx::transact::Receipt;
-use rtdb_tx::transaction_api::settlement::Outcome;
+use rtdb_tx_contract::receipt::Receipt;
+use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
 
 use super::*;
@@ -389,7 +389,7 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     let retire = submission(&cell, &successor, 3, vec![], vec![adapter::Mutation::SettleOwnerCounter(Settlement {
         serving_owner: HOME_OWNER, address: taken[0].address.clone(), revision: taken[0].revision, outcome: Settled::Retire,
     })]);
-    let premises = rtdb_tx::transact::FencePremises {
+    let premises = rtdb_tx_contract::premises::FencePremises {
         claims: Vec::new(), expected_incarnation: Some(successor.head().meta.fence_incarnation()),
     };
     let retire = GuardedWrite::adapter(PRINCIPAL, retire).with_fence_actor(Some(FENCE_ACTOR)).with_fence_premises(premises).unwrap();
@@ -438,7 +438,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     let fence = FenceId { namespace: fence_namespace(), key };
     let claim = FenceClaim { fence, value: NonZeroU64::new(42).unwrap() };
     let stale_claim = FenceClaim { value: NonZeroU64::new(41).unwrap(), ..claim };
-    let premises = rtdb_tx::transact::FencePremises {
+    let premises = rtdb_tx_contract::premises::FencePremises {
         claims: vec![stale_claim], expected_incarnation: Some(writer.head().meta.fence_incarnation()),
     };
     let fenced = |writer: &WriterCore, retry, value| GuardedWrite::adapter(
@@ -461,7 +461,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert_eq!(substituted.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
     let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
     let write = GuardedWrite::adapter(PRINCIPAL, read).with_fence_actor(Some(FENCE_ACTOR))
-        .with_fence_premises(rtdb_tx::transact::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
+        .with_fence_premises(rtdb_tx_contract::premises::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
     let read_count = writer.fence_drain_count(fence.namespace);
     let through = writer.state().head;
     let rebuild = Uuid::from_u128(65);
@@ -2414,7 +2414,8 @@ async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_withou
 
 #[tokio::test]
 async fn fresh_versions_use_the_staged_catalog_and_never_a_departed_writers_prefix() {
-    use rtdb_tx::adapter::{VersionExpectation, VersionMismatch, FreshPremises};
+    use rtdb_value::table_versions::{VersionExpectation, VersionMismatch};
+    use rtdb_tx_contract::premises::FreshPremises;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2453,7 +2454,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
     let first_req = put(1, 1, "staged-one");
-    let crate::pipeline::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
@@ -2461,7 +2462,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     // must clamp to 50_000.
     cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 20_000);
     let second_req = put(2, 2, "staged-two");
-    let crate::pipeline::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![first, second]).await.unwrap();
@@ -2816,7 +2817,7 @@ async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name(
         let scope = ScopeGrant { read: labels.clone(), write: labels };
         let visibility = ScopeFilter::scoped(scope.clone()).for_decision();
         let order = TransactionOrder::Scoped(WriteAuthority { receipt_namespace: [9; 32], labels: Some(&scope) }, &visibility);
-        writer.apply_serial_transaction(request, order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt().outcome
+        writer.apply_serial_transaction(request, order, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt().outcome
     }
     let refused = |outcome: Outcome| match outcome {
         Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
@@ -3452,7 +3453,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
 
 #[tokio::test]
 async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided() {
-    use rtdb_tx::adapter::AdapterSubmitOptions;
+    use rtdb_tx_contract::adapter::AdapterSubmitOptions;
     use rtdb_value::error::{ConflictKind, Kind};
 
     let cell = Cell::new();
@@ -3469,15 +3470,15 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let old = rtdb_value::coord::SpeculativeGeneration { generation: generation.generation, ..old };
     let (rejected_progress, rejected) = tokio::sync::oneshot::channel();
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
-    let (refused_mark, applied_mark) = (rtdb_tx::adapter::AppendMark::default(), rtdb_tx::adapter::AppendMark::default());
+    let (refused_mark, applied_mark) = (rtdb_tx_contract::adapter::AppendMark::default(), rtdb_tx_contract::adapter::AppendMark::default());
     let (refusal, receipt) = logkeeper_effects::join2(
         writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, None,
             DecisionScope::unrestricted(), Default::default(), None, AdapterSubmitOptions {
-                basis_generation: Some(old), decided: Some(rejected_progress), append: refused_mark.clone(), ..Default::default()
+                basis_generation: Some(old), decided: Some(Box::new(move |place| drop(rejected_progress.send(place)))), append: refused_mark.clone(), ..Default::default()
             }),
         writer.adapter_submit_ordered(epoch, PRINCIPAL, current, None,
             DecisionScope::unrestricted(), Default::default(), None, AdapterSubmitOptions {
-                basis_generation: Some(generation), decided: Some(accepted_progress), append: applied_mark.clone(), ..Default::default()
+                basis_generation: Some(generation), decided: Some(Box::new(move |place| drop(accepted_progress.send(place)))), append: applied_mark.clone(), ..Default::default()
             }),
     ).await;
     let refusal = refusal.unwrap_err();
@@ -3517,7 +3518,7 @@ async fn table_versions_advance_with_commits_and_survive_a_writer_reopen() {
 
 #[tokio::test]
 async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
-    use rtdb_tx::adapter::AdapterSubmitOptions;
+    use rtdb_tx_contract::adapter::AdapterSubmitOptions;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3528,12 +3529,12 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     let writer = crate::WriterHandle::new(writer);
     let (_, generation, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
-    let submit = |write: adapter::Submit, basis_generation, mark: &rtdb_tx::adapter::AppendMark| {
+    let submit = |write: adapter::Submit, basis_generation, mark: &rtdb_tx_contract::adapter::AppendMark| {
         writer.adapter_submit_ordered(epoch, PRINCIPAL, write, None,
             DecisionScope::unrestricted(), Default::default(), None,
             AdapterSubmitOptions { basis_generation, append: mark.clone(), ..Default::default() })
     };
-    let (sent, erasing, resent) = (rtdb_tx::adapter::AppendMark::default(), rtdb_tx::adapter::AppendMark::default(), rtdb_tx::adapter::AppendMark::default());
+    let (sent, erasing, resent) = (rtdb_tx_contract::adapter::AppendMark::default(), rtdb_tx_contract::adapter::AppendMark::default(), rtdb_tx_contract::adapter::AppendMark::default());
 
     let (applied, _) = submit(write.clone(), Some(generation), &sent).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
@@ -3598,7 +3599,7 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
         [7; 32], submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"second")]),
     ).with_turn(Turn { attempt: None });
     let refusal = writer.apply_transaction(&competing).await.unwrap_err();
-    assert_eq!(refusal.code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(refusal.code, rtdb_tx_contract::errors::RESERVATION_DEFERRED);
     assert_eq!(writer.head().cut(), before);
 
     let own = GuardedWrite::adapter(
@@ -3630,7 +3631,7 @@ async fn a_table_drop_yields_to_the_turn_of_another_caller() {
     writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     let before = writer.head().cut();
     let drop = rtdb_tx::transact::GuardedWrite::adapter([7; 32], submission(&cell, &writer, 1, vec![], vec![drop_adapter_table()]));
-    assert_eq!(writer.apply_transaction(&drop).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(writer.apply_transaction(&drop).await.unwrap_err().code, rtdb_tx_contract::errors::RESERVATION_DEFERRED);
     assert_eq!(writer.head().cut(), before);
 }
 
@@ -3770,7 +3771,7 @@ async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_a
         let late = rtdb_tx::transact::GuardedWrite::adapter(
             PRINCIPAL, submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"late")]),
         ).with_turn(Turn { attempt: Some(grant.ticket.clone()) });
-        assert_eq!(writer.apply_transaction(&late).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_EXPIRED);
+        assert_eq!(writer.apply_transaction(&late).await.unwrap_err().code, rtdb_tx_contract::errors::RESERVATION_EXPIRED);
         let again = writer.redeem_local_conflict(epoch, conflict, grant.lapse).await.unwrap();
         assert_eq!((again.ticket, again.lapse, again.lease_micros), (grant.ticket, grant.lapse, grant.lease_micros));
         assert_eq!(writer.head().cut(), before, "neither answer writes");
@@ -3922,7 +3923,7 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     assert!(!resumed.apply_transaction(&write).await.unwrap().replayed);
     assert_eq!(turns(&resumed), 0, "the next commit under the ticket ends the turn");
     let late = ticketed(submission(&cell, &resumed, 5, vec![], vec![put_value(b"k", b"w")]));
-    assert_eq!(resumed.apply_transaction(&late).await.unwrap_err().code.name, rtdb_tx::errors::RESERVATION_INVALID.name);
+    assert_eq!(resumed.apply_transaction(&late).await.unwrap_err().code.name, rtdb_tx_contract::errors::RESERVATION_INVALID.name);
     assert!(cell.erase(&mut resumed, &erase).await.unwrap().replayed, "an ended turn does not hide the receipt");
 }
 
@@ -3991,7 +3992,7 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
 
     let other = GuardedWrite::adapter([7; 32], submission(&cell, &writer, 3, vec![], vec![put_value(b"other", b"waits")]))
         .with_turn(Turn { attempt: None });
-    assert_eq!(writer.apply_transaction(&other).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(writer.apply_transaction(&other).await.unwrap_err().code, rtdb_tx_contract::errors::RESERVATION_DEFERRED);
     let own = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 4, vec![], vec![put_value(b"mine", b"commits")]))
         .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
 
@@ -4047,7 +4048,7 @@ async fn a_conflict_from_before_an_inherited_erase_redeems_for_a_turn_that_names
     assert!(!spells(&child, grant.ticket.sequence()));
     let other = GuardedWrite::adapter([7; 32], submission(&cell, &child, 4, vec![], vec![put_value(b"other", b"waits")]))
         .with_turn(Turn { attempt: None });
-    assert_eq!(child.apply_transaction(&other).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(child.apply_transaction(&other).await.unwrap_err().code, rtdb_tx_contract::errors::RESERVATION_DEFERRED);
     let held = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &child, 5, vec![], vec![put_value(b"mine", b"commits")]))
         .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
     child.apply_transaction(&held).await.unwrap();
@@ -4059,7 +4060,7 @@ async fn a_conflict_from_before_an_inherited_erase_redeems_for_a_turn_that_names
 
 #[tokio::test]
 async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_unknown() {
-    use rtdb_tx::transact::FencePremises;
+    use rtdb_tx_contract::premises::FencePremises;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4188,14 +4189,14 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     assert_eq!((replay.basis, replay.system_time, replay.adapter), (kept.basis, kept.system_time, kept.adapter));
     let vacant = ticketed(submission(&cell, &writer, 3, vec![], vec![put_value(b"k", b"vacant")]));
     let refused = writer.apply_transaction(&vacant).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_RESTORED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(refused.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
     assert_eq!(writer.head().cut(), before);
     assert_eq!(writer.head().meta.reservation_register(), &book);
 
     let redemption = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 10_000_000)).await.unwrap_err();
-    assert_eq!(redemption.code, rtdb_tx::errors::RESERVATION_RESTORED);
+    assert_eq!(redemption.code, rtdb_tx_contract::errors::RESERVATION_RESTORED);
     assert_eq!(redemption.effect(), OutcomeEffect::NotApplied);
     assert_eq!(redemption.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
     let renewed = AfterConflict::admitted(DecidingConflict {
@@ -4331,7 +4332,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
         (original.basis, original.system_time, original.adapter.as_ref()));
     let vacant = publication(83);
     let refused = publish(&mut writer, &vacant, turn.clone()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_RESTORED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(refused.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
 
@@ -4372,20 +4373,20 @@ async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"vacant")]);
     let refused = writer.apply_transaction(&order(Ticket::new(parent, 2, Timestamp(i64::MAX)), write)).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_SUCCEEDED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(cut));
 
     let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"vacant")]);
     let refused = writer.apply_transaction(&order(Ticket::new([7; 16], 2, Timestamp(i64::MAX)), write)).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "a database outside its history is no predecessor");
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_INVALID, "a database outside its history is no predecessor");
 
     let deciding = DecidingConflict {
         database: parent, principal: PRINCIPAL, scope: [3; 32], incarnation: 0, position: 1, attempt: [6; 32], guard: 0,
     };
     let conflict = AfterConflict::admitted(deciding, Vec::new());
     let refused = writer.redeem_local_conflict(epoch, conflict, Timestamp(i64::MAX)).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_SUCCEEDED);
     assert_eq!(writer.head().cut(), before);
 }
 
@@ -4439,7 +4440,7 @@ async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
 
 #[tokio::test]
 async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_comparison() {
-    use rtdb_tx::adapter::AdapterSubmitOptions;
+    use rtdb_tx_contract::adapter::AdapterSubmitOptions;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4454,7 +4455,7 @@ async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_com
     let (replayed, _) = with_dedicated_turn(write.clone()).await.unwrap();
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
     let refused = with_dedicated_turn(adapter::Submit { retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), ..write }).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_DISABLED);
+    assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_DISABLED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
 }
 
@@ -4480,7 +4481,7 @@ async fn a_retry_returns_the_frame_its_submit_returned() {
 
 #[tokio::test]
 async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
-    use rtdb_tx::adapter::AdapterSubmitOptions;
+    use rtdb_tx_contract::adapter::AdapterSubmitOptions;
     use rtdb_typed::submit::{HistoryWindow, WindowSide};
 
     let cell = Cell::new();
@@ -5386,7 +5387,8 @@ async fn a_guard_over_rows_that_expire_holds_until_a_row_of_its_basis_ends() {
 /// Versions tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
 #[tokio::test]
 async fn an_expired_row_refuses_the_guard_and_leaves_an_expectation_of_versions_met() {
-    use rtdb_tx::adapter::{TableExpectation, VersionExpectation, FreshPremises};
+    use rtdb_value::table_versions::{TableExpectation, VersionExpectation};
+    use rtdb_tx_contract::premises::FreshPremises;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -5544,7 +5546,7 @@ async fn successors_read_the_absorbed_original_before_retry() {
         let conflict = writer.writes().anchored_receipt(&original.key, None, Place::Home, wanted(&changed)).await.unwrap_err();
         assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
         let miss = writer.writes().anchored_receipt(&absent, None, Place::Home, wanted(&missing)).await.unwrap_err();
-        assert_eq!(miss.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+        assert_eq!(miss.code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
         assert_eq!(writer.head().cut(), before);
         if node == 2 {
             writer.seat_lifecycle().adapter_handoff(None).await.unwrap();
@@ -7525,7 +7527,7 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
     let purge = submission(&cell, &writer, 2, vec![], vec![erase_unit(&generation(7, 4))]);
     assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
 
-    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, TransactionOrder::Local, &claims, Some(prefetched), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, TransactionOrder::Local, &claims, Some(prefetched), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("a generation below the floor was staged") };
     let refused = refused.receipt();
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
@@ -7596,7 +7598,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let typed = |submit| GuardedWrite::adapter(PRINCIPAL, submit);
 
     let before = typed(submission(&cell, &writer, 1, vec![], vec![put_unit(b"before", b"first", UNIT)]));
-    let crate::pipeline::writer::Planned::Append(before) = writer.writes().decide_one(&before, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(before) = writer.writes().decide_one(&before, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("a put ordered before the erase appends") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![before]).await.unwrap();
@@ -7607,14 +7609,14 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let unrelated_reads = writer.writes().prefetch_at_snapshot(&unrelated, &claims).await.unwrap();
 
     let erase = typed(submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]));
-    let crate::pipeline::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("the erase appends") };
 
-    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, TransactionOrder::Local, &claims, Some(late_reads), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, TransactionOrder::Local, &claims, Some(late_reads), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("the late put is answered refused, appending nothing") };
     let refused = refused.receipt();
     assert_eq!(refused_erased(&refused).as_deref(), Some(UNIT), "{refused:?}");
-    let crate::pipeline::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, TransactionOrder::Local, &claims, Some(unrelated_reads), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, TransactionOrder::Local, &claims, Some(unrelated_reads), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("a put of an unrelated unit is unaffected by the erase staged since its snapshot") };
 
     writer.writes().commit_group(writer_epoch, vec![erased, unrelated]).await.unwrap();
@@ -8748,7 +8750,7 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
     let crate::pipeline::writer::Planned::Append(write) = fork.writes()
         .decide_one(
             &rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, request), TransactionOrder::Local, &claims, None,
-            rtdb_tx::adapter::FreshPremises::NONE,
+            rtdb_tx_contract::premises::FreshPremises::NONE,
         ).await.unwrap()
         else { panic!("expected append plan") };
 
@@ -9166,7 +9168,7 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
         CHILD, child.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let crate::pipeline::writer::Planned::Append(write) =
-        child.writes().decide_one(&put, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+        child.writes().decide_one(&put, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
     else { panic!("the child plans its append before the erase"); };
 
     let mut erase = hold_unit_erase();

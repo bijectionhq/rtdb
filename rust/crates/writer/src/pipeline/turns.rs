@@ -50,7 +50,7 @@ impl super::WriterCore {
         if matches!(self.options.reservation_policy, crate::ReservationPolicy::Fixed(Some(_))) {
             return Ok(());
         }
-        Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled))
+        Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::Disabled))
     }
 
     fn turns_disabled(&self) -> bool {
@@ -73,15 +73,15 @@ impl super::WriterCore {
         self.write_view().require_adapter_epoch(epoch)?;
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.require_dedicated_turn()?;
-        let deciding = conflict.deciding().ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket))?;
+        let deciding = conflict.deciding().ok_or_else(|| rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket))?;
         let head = self.applied_head()?;
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
         let same_database = conflict.database() == basis.database_id();
         let succeeded = if same_database { None } else { succession(&head.meta, conflict.database()) };
         match conflict_origin(same_database, succeeded, deciding.predecessor, head.ordering_position()) {
-            ConflictOrigin::Succeeded(succession) => return Err(rtdb_tx::transact::reservation_succeeded(succession)),
-            ConflictOrigin::Unknown => return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket)),
+            ConflictOrigin::Succeeded(succession) => return Err(rtdb_tx_contract::reservation::reservation_succeeded(succession)),
+            ConflictOrigin::Unknown => return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket)),
             ConflictOrigin::Here => {}
         }
         // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
@@ -89,12 +89,12 @@ impl super::WriterCore {
         if conflict.incarnation() != incarnation || head.meta.incarnation_at(deciding.predecessor) != incarnation {
             return Err(match head.meta.restore_coverage(head.ordering_position()) {
                 RestoreCoverage::Last(mark) if ended_by_restore(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), incarnation) =>
-                    rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
-                _ => rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),
+                    rtdb_tx_contract::reservation::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
+                _ => rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket),
             });
         }
         if below_floor(deciding.predecessor, head.meta.floor_version().0) {
-            return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+            return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket));
         }
         let reservations = head.meta.reservation_register();
         match reservations.redemption_state(deciding, conflict.principal()) {
@@ -103,7 +103,7 @@ impl super::WriterCore {
             RedemptionState::Fresh => {}
         }
 
-        let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
+        let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx_contract::reservation::reservation_refused(Refusal::Disabled))?;
         self.vouch_for_wall().await?;
         let now = self.reservation_now();
         let mut turns: Vec<_> = reservations.lapsed_turns(now, incarnation).collect();
@@ -133,14 +133,14 @@ impl super::WriterCore {
         // the turns from before it. So this turn holds whole tables and names no key (spec/erasure.allium
         // `PurgeWaitsForTurns`). Its holder loses nothing; the other writers of those tables wait until it ends or lapses.
         let conflict = if head.reflects_erase_above(deciding.predecessor) { conflict.widened() } else { conflict };
-        let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx::transact::reservation_refused)?)
-            .map_err(rtdb_tx::transact::reservation_refused)?;
+        let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx_contract::reservation::reservation_refused)?)
+            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
         let principal = conflict.principal();
         let grant = book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())
-            .map_err(rtdb_tx::transact::reservation_refused)?;
+            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
         let live: Vec<_> = reservations.reservation_charges(now).collect();
         limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, &live)
-            .map_err(rtdb_tx::transact::reservation_refused)?;
+            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
 
         let redeemed = ReservationRecord {
             sequence: grant.ticket.sequence(),
@@ -216,13 +216,13 @@ impl super::WriterCore {
             book.succeed(succession);
         }
         let own = book.admit(basis.database_id(), *principal, turn.attempt.as_ref(), now)
-            .map_err(|refusal| rtdb_tx::transact::reservation_order_refusal(rtdb_tx::transact::reservation_refused(refusal)))?;
+            .map_err(|refusal| rtdb_tx_contract::reservation::reservation_order_refusal(rtdb_tx_contract::reservation::reservation_refused(refusal)))?;
         Ok(Some(book.check(own)))
     }
 
     /// Checks a fresh keyed order after receipt comparison. Restore and succession leave the key's prior use unknown.
     pub(super) fn require_keyed_turn(&self, turn: &Turn) -> Result<()> {
-        self.require_current_turn(turn).map_err(rtdb_tx::transact::reservation_order_refusal)
+        self.require_current_turn(turn).map_err(rtdb_tx_contract::reservation::reservation_order_refusal)
     }
 
     /// Refuses a ticket of `turn` that belongs to no turn of this database's incarnation before it can enter the book
@@ -231,12 +231,12 @@ impl super::WriterCore {
     ///   every ticket issued in the restored incarnation, settled tickets included.
     /// - A ticket of the database this one succeeded (a fork child or a home-loss successor) names the succession.
     ///
-    /// Each is refused [`rtdb_tx::errors::RESERVATION_RESTORED`] naming the restore's marker, or
-    /// [`rtdb_tx::errors::RESERVATION_SUCCEEDED`] naming this database and the cut.
+    /// Each is refused [`rtdb_tx_contract::errors::RESERVATION_RESTORED`] naming the restore's marker, or
+    /// [`rtdb_tx_contract::errors::RESERVATION_SUCCEEDED`] naming this database and the cut.
     pub(crate) fn require_current_turn(&self, turn: &Turn) -> Result<()> {
         let ticket = match ticket_check(turn.attempt.as_ref(), self.turns_disabled()) {
             TicketCheck::Absent => return Ok(()),
-            TicketCheck::Disabled => return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled)),
+            TicketCheck::Disabled => return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::Disabled)),
             TicketCheck::Judge(ticket) => ticket,
         };
         let head = self.applied_head()?;
@@ -251,8 +251,8 @@ impl super::WriterCore {
         };
         match ticket_status(history, ticket.sequence()) {
             TicketStatus::Unfenced => Ok(()),
-            TicketStatus::Succeeded(succession) => Err(rtdb_tx::transact::reservation_succeeded(succession)),
-            TicketStatus::Restored(mark) => Err(rtdb_tx::transact::reservation_restored(
+            TicketStatus::Succeeded(succession) => Err(rtdb_tx_contract::reservation::reservation_succeeded(succession)),
+            TicketStatus::Restored(mark) => Err(rtdb_tx_contract::reservation::reservation_restored(
                 basis.database_id(), mark.at, mark.position, Some(mark.cap.0),
             )),
         }

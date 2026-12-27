@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::order::{self, Pending, Queue};
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::position::TransactionKey;
 
 #[cfg(verus_keep_ghost)]

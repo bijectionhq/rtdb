@@ -443,7 +443,7 @@ impl Authority {
             if frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
                 event: ReservationEvent::Ended, ..
             }))) {
-                return Err(AttemptError::BeforeAppend(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));
+                return Err(AttemptError::BeforeAppend(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));
             }
             return Err(AttemptError::BeforeAppend(missed_deadline()));
         }
@@ -1438,7 +1438,7 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let claims = rtdb_token_issuer::VerifiedClaims::default();
         let request = crate::pipeline::tests::put(1, 1, "slipped past admission");
-        let planned = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+        let planned = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap();
         let Planned::Append(write) = planned else { panic!("expected a fresh decision") };
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = authority.next;
@@ -1674,7 +1674,7 @@ mod tests {
         let claims = VerifiedClaims::default();
         let decisions = writer.writes().decide_group(vec![DecisionInput {
             append_witness: false, request: &request, prefetched: &mut None, order: TransactionOrder::Local,
-            premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
         }]).await;
         let Some(GroupDecision::Decided(Ok(Planned::Append(mut write)))) = decisions.into_iter().next() else {
             panic!("the erase must append")

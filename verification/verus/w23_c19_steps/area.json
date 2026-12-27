@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/query-scan/src/source.rs",
     "rust/crates/tx/src/ledger.rs",
+    "rust/crates/tx-contract/src/retry_key.rs",
     "rust/crates/cell/src/lifecycle/desk/loss.rs",
     "rust/crates/erasure/src/passes/collection/family_points.rs",
     "rust/crates/log/src/segment_log/scan.rs",
@@ -24,7 +25,7 @@
     "proof::source_step::selected": "rust/crates/query-scan/src/source_step.rs",
     "proof::source_step::on_path": "rust/crates/query-scan/src/source_step.rs",
     "proof::source_step::in_order": "rust/crates/query-scan/src/source_step.rs",
-    "proof::ledger_step::decoded": "rust/crates/tx/src/ledger_step.rs",
+    "proof::retry_key_step::decoded": "rust/crates/tx-contract/src/retry_key/retry_key_step.rs",
     "proof::ledger_step::visible_position": "rust/crates/tx/src/ledger_step.rs",
     "proof::ledger_step::receipt_basis": "rust/crates/tx/src/ledger_step.rs",
     "proof::ledger_step::window_fits": "rust/crates/tx/src/ledger_step.rs",
@@ -208,14 +209,14 @@
       "defect": "Discards a valid retry identity.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/retry_key/retry_key_step.rs",
           "find": "    match answer { Ok(key) => Some(key), Err(_) => None }\n",
           "replace": "    match answer { Ok(_) => None, Err(_) => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/ledger_step.rs",
+          "file": "rust/crates/tx-contract/src/retry_key/retry_key_step.rs",
           "function": "decoded",
           "category": "postcondition not satisfied"
         }

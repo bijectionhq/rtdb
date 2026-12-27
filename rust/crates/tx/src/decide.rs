@@ -22,17 +22,10 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{
-    request::{PublicationDecision, PublicationView, Request},
-    transact::{
-        ADAPTER_RECEIPT_RETENTION, Frame, HeadState, PreparedAppend, Receipt, Resolved,
-        WriteAuthority,
-        db_writer,
-        decide::{Decision as TxDecision, decide_request},
-        frame::order_error,
-        state::{self, Input, View},
-    },
-};
+use crate::{request::{PublicationDecision, PublicationView, Request}, transact::{ADAPTER_RECEIPT_RETENTION, Frame, HeadState,
+    PreparedAppend, Resolved, WriteAuthority, db_writer, decide::{Decision as TxDecision, decide_request}, frame::order_error,
+    state::{self, Input, View}}};
+use rtdb_tx_contract::receipt::Receipt;
 
 /// Context required when dispatching [`Request::Write`].
 #[derive(Clone, Copy)]
@@ -325,14 +318,9 @@ mod tests {
     };
 
     use super::*;
-    use crate::{
-        request::{PublicationRequest, Request, RequestKind},
-        transact::{
-            Cell, Effects, HeadState, Row, RowEffect, GuardedWrite, TransactState,
-            Window,
-        },
-        transaction_api::settlement::Outcome,
-    };
+    use crate::{request::{PublicationRequest, Request, RequestKind}, transact::{Cell, Effects, HeadState, Row, RowEffect, GuardedWrite,
+        TransactState, Window}};
+    use rtdb_tx_contract::transaction_api::settlement::Outcome;
 
     struct NoClaims;
 
@@ -608,7 +596,7 @@ mod tests {
     /// Decides `write` at `position` and `time` over `state`, applies it, and returns its receipt.
     async fn commit(
         state: &mut TransactState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, write: GuardedWrite, position: u64, time: i64,
-    ) -> crate::transact::Receipt {
+    ) -> rtdb_tx_contract::receipt::Receipt {
         let claims = NoClaims;
         let frame = Frame::at(Version(position)).granted(crate::transact::GrantedTime { predecessor: state.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(time), lead: None }).with_census_moment(Timestamp(time)).with_witnessed_upper(Timestamp(time));
         let Dispatched::Decided(prepared) = decide_all(
@@ -729,7 +717,8 @@ mod tests {
     #[tokio::test]
     async fn a_claimed_write_that_moves_to_an_earlier_time_sees_the_row_that_begins_between_the_two() {
         use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, time::Interval};
-        use crate::{transact::Guard, valid_time::ValidTime};
+        use crate::transact::Guard;
+        use rtdb_tx_contract::valid_time::ValidTime;
 
         struct Read(ClaimEvidence);
         impl ClaimVerifier for Read {

@@ -13,7 +13,7 @@
     "rust/crates/tx/src/transact/checked.rs",
     "rust/crates/fold-persisted/proto/outcome.proto",
     "rust/crates/tx/src/model.rs",
-    "rust/crates/tx/src/model/receipt.rs",
+    "rust/crates/tx-contract/src/receipt.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
     "rust/crates/tx/src/adapter.rs",
@@ -34,7 +34,7 @@
     "proof::event_revision::claim": "rust/crates/fold-persisted/src/live/event_revision.rs",
     "proof::laws::later_events_take_later_ordinals": "verification/verus/system_time/laws.rs",
     "proof::event_revision::matches_transaction": "rust/crates/fold-persisted/src/live/event_revision.rs",
-    "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::settlement::request_only": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
     "proof::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
     "proof::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
     "proof::clock::grant_predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
@@ -410,14 +410,14 @@
       "defect": "A retry is admitted as a new decision.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "guard.is_some() || transient"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "request_only",
           "category": "postcondition not satisfied"
         }
@@ -427,14 +427,14 @@
       "defect": "A failed reservation enters a record.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "replayed || transient"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "request_only",
           "category": "postcondition not satisfied"
         }
@@ -444,14 +444,14 @@
       "defect": "Unrecorded adapter evidence is stored.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "replayed || guard.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "request_only",
           "category": "postcondition not satisfied"
         }

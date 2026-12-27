@@ -11,10 +11,8 @@ use rtdb_value::{error::Result as Checked, hash::Digest, retry_identity::RetryId
 use sha2::{Digest as _, Sha256};
 
 use crate::family::{proto, request::RecordedSubmission, typed};
-use crate::model::{
-    AdapterSubmission, FencePremises, bind_client_admission_fingerprint,
-    bind_custody_edep_fingerprint,
-};
+use crate::model::{AdapterSubmission, bind_client_admission_fingerprint, bind_custody_edep_fingerprint};
+use rtdb_tx_contract::premises::FencePremises;
 
 /// The commitment to each part of `submit`. The primary arm has the bounded adds of the condition that selects it, and the
 /// premises have the condition without them.

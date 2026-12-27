@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_fold_persisted::meta;
 use rtdb_tx::transact as tx;
-use rtdb_tx::transaction_api::request as wire;
+use rtdb_tx_contract::transaction_api::request as wire;
 
 /// The guarded write a native request names: each branch's declarations become its catalog effects and its row writes
 /// its row effects, in the client's order (a [`wire::Branch`] already refused a declaration after rows of its table).

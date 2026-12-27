@@ -3,8 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_erasure::settlement::{CommittedErase, ErasureRecords, KeptErase, RetiredErase};
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_value::{hash::Digest, scope::DecisionScope};
-use rtdb_tx::adapter::AdapterSubmitOptions;
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::adapter::AdapterSubmitOptions;
+use rtdb_tx_contract::receipt::Receipt;
 
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::TimedCut as Cut},
@@ -139,7 +139,7 @@ impl DatabaseHandle {
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
-        fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
+        fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {

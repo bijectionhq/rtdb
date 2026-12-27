@@ -7,7 +7,7 @@ use rtdb_typed::fence::{
 use rtdb_value::{coord::Version, error::Result};
 
 use super::{array, family_step, invalid, proto, required};
-use crate::model::FencePremises;
+use rtdb_tx_contract::premises::FencePremises;
 
 pub(super) fn id(fence: FenceId) -> proto::FenceId {
     proto::FenceId {

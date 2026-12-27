@@ -126,7 +126,7 @@ fn key_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::KeyExpired => Kind::KeyExpired(proto::Empty {}),
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
-        Refusal::ReservationDeferred { until } => return Err(crate::model::reservation_deferred(until)),
+        Refusal::ReservationDeferred { until } => return Err(rtdb_tx_contract::reservation::reservation_deferred(until)),
         _ => return Err(unrecorded()),
     })
 }

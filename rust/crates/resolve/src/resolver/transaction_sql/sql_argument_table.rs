@@ -13,7 +13,7 @@ use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef, logical::LogicalType};
 
 use rtdb_columnar::documents::plain_scalar_field;
-use rtdb_tx::{SqlArguments, values::BoundArgumentRow};
+use rtdb_tx_contract::values::{SqlArguments, BoundArgumentRow};
 
 use super::{BoundSql, StatementRun, TransactionSql, execute};
 use crate::lower::dml::{Lowered, RowKind, RowWrite};

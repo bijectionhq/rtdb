@@ -11,7 +11,7 @@ use rtdb_session::{
     ExternalComparison, ExternalFilter, ExternalPartition, ExternalScan, ExternalTableName, ExternalTableSource, ExternalTables,
     node_runtime::NodeServices, session::{AutonomousTxOptions, Session},
 };
-use rtdb_tx::TxOp;
+use rtdb_tx_contract::values::TxOp;
 use rtdb_value::{error::Result, id::TableRef, value::Value};
 
 #[path = "support/placed.rs"]

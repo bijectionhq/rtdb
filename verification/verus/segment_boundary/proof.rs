@@ -40,7 +40,7 @@ mod refresh;
 mod stamped;
 #[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
 mod diagnostics;
-#[path = "../../../rust/crates/tx/src/transact/receipts/status.rs"]
+#[path = "../../../rust/crates/tx-contract/src/receipt_status/status.rs"]
 mod status;
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 mod outcome;

@@ -79,6 +79,7 @@ verus = [
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-tx/verus",
+    "rtdb-tx-contract/verus",
     "rtdb-typed?/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
@@ -145,6 +146,7 @@ rtdb-erasure.workspace = true
 rtdb-identity.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-typed = { workspace = true, optional = true }
 rtdb-auth.workspace = true
 rtdb-session.workspace = true

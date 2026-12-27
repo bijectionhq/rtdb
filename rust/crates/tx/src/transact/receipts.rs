@@ -21,8 +21,6 @@ mod body;
 mod query;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod status;
 mod vacant;
 pub(super) use query::require;
 pub(crate) use retained::Retained;
@@ -39,12 +37,6 @@ pub enum ReceiptMatch {
     AdapterFingerprint([u8; 32]),
     /// The request of a keyed native write or session commit ([`GuardedWrite::recorded_fingerprint`]).
     WriteFingerprint([u8; 32]),
-}
-
-/// Project a status response onto the selected history. A missing row
-/// leaves an earlier send unresolved and permits only a same-key retry.
-pub fn optional_receipt<T>(result: Result<T>) -> Result<Option<T>> {
-    status::optional(result, |error| (error.code == crate::errors::UNKNOWN_TRANSACTION, error.prior_use_unknown()))
 }
 
 /// A receipt as its row of `rtdb$receipts` stores it: its body is the tx outcome family's `rtdb.tx.StoredReceipt`.
@@ -141,7 +133,7 @@ impl<T> Retained<T> {
             Self::Expired { horizon } => Row::Expired(horizon.0),
         }).map_err(|reason| match reason {
             Denial::Unverifiable(position) => crate::ledger::retry_unverifiable(position),
-            Denial::Expired(time) => crate::ledger::expired_key(rtdb_value::timestamp::Timestamp(time)),
+            Denial::Expired(time) => rtdb_tx_contract::retry_key::expired_key(rtdb_value::timestamp::Timestamp(time)),
         })
     }
 }
@@ -357,7 +349,7 @@ impl TransactState {
         lookup(set, self.head(), |reads| {
             match find_receipt(reads, key, None)? {
                 None => Ok(()),
-                Some(Retained::Expired { horizon }) => Err(crate::ledger::expired_key(horizon)),
+                Some(Retained::Expired { horizon }) => Err(rtdb_tx_contract::retry_key::expired_key(horizon)),
                 Some(_) => Err(conflicting_key()),
             }
         })
@@ -531,22 +523,11 @@ impl TransactState {
 /// holds, or a reader behind the writer, answers the same miss. Only a Transact under the same key settles it.
 pub(super) fn unknown_receipt() -> Anomaly {
     Anomaly::from_code(
-        crate::errors::UNKNOWN_TRANSACTION,
+        rtdb_tx_contract::errors::UNKNOWN_TRANSACTION,
         "No transaction outcome is recorded for this key in the selected history yet; this does not show the write did not apply. Retry the write under the same key to settle it",
     )
 }
 
 pub(super) fn conflicting_key() -> Anomaly {
     Anomaly::from_code(crate::errors::IDEMPOTENCY_KEY, "The key belongs to a different transaction")
-}
-
-impl Receipt {
-    /// Compare the durable decision before projection. Replay and request-local
-    /// reservation guards are observations; the admission the row holds is compared apart.
-    pub fn same_recorded_decision(&self, other: &Self) -> bool {
-        self.key == other.key && self.basis == other.basis && self.system_time == other.system_time
-            && self.outcome == other.outcome && self.adapter == other.adapter
-            && self.erasure == other.erasure
-            && self.cancelled_deadlines == other.cancelled_deadlines && self.decision == other.decision
-    }
 }

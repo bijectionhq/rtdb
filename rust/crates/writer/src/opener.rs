@@ -712,15 +712,16 @@ impl ReceiptDirectory {
     /// Whether the log had ended when this directory was opened, so that it holds every receipt that there will ever be.
     pub fn ended(&self) -> bool { self.ended }
 
-    pub fn anchor(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_value::id::Place> {
+    pub fn anchor(&self, anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_value::id::Place> {
         let Some(anchor) = anchor else { return Ok(rtdb_value::id::Place::Home) };
-        Ok(anchor.place(self.reader.applied_head()?.snapshot().lineage_keys()))
+        let head = self.reader.applied_head()?;
+        Ok(rtdb_value::id::Place::At(head.snapshot().lineage_keys().place(&anchor.group, &anchor.locality)))
     }
 
     pub async fn lookup(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
         labels: Option<&rtdb_value::scope::ScopeGrant>,
-    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+    ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
             return Err(rtdb_log::no_writer());
         }
@@ -732,7 +733,7 @@ impl ReceiptDirectory {
     pub async fn inherited(
         &self, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32],
         anchor: rtdb_value::id::Place, labels: Option<&rtdb_value::scope::ScopeGrant>,
-    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+    ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
             return Err(rtdb_log::no_writer());
         }

@@ -19,16 +19,11 @@ use rtdb_catalog::{Admission, StagingRoom};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_domain::claim::evidence::ClaimVerifier;
-use rtdb_tx::{
-    decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
-    ledger::TxKey,
-    replay::{Committed, StagedBatch, StagedFrame},
-    request::{PublicationDecision, Request},
-    transact::{
-        Frame, HeadState,
-        PreparedAppend, Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
-    },
-};
+use rtdb_tx::{decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys}, replay::{Committed,
+    StagedBatch, StagedFrame}, request::{PublicationDecision, Request}, transact::{Frame, HeadState, PreparedAppend, ResolvedTransact,
+    WriteAuthority, GuardedWrite, TransactState}};
+use rtdb_tx_contract::identity::TxKey;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::{
     coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version},
     error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result},
@@ -1011,7 +1006,7 @@ pub(crate) fn pending_error() -> Anomaly {
 /// meaning. Any other error stopped the lookup, such as a full memory budget or a read that expired. It says nothing
 /// about the key's write, which may stand.
 pub(crate) fn unread_status(error: Anomaly) -> Anomaly {
-    let looked_up = error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION
+    let looked_up = error.code == rtdb_tx_contract::errors::UNKNOWN_TRANSACTION
         || matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict));
     if looked_up || error.effect() == OutcomeEffect::MayHaveApplied { error } else { error.with_prior_use_unknown() }
 }
@@ -1020,12 +1015,9 @@ pub(crate) fn unread_status(error: Anomaly) -> Anomaly {
 mod tests {
     use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
     use rtdb_fold_persisted::catalog::PageCache;
-    use rtdb_tx::{
-        decide::WriteContext,
-        request::PublicationRequest,
-        transact::{CatalogEffect, Decision, Declaration, Effects, Lookup, RowEffect, Window},
-        transaction_api::TIMED_TRANSACT,
-    };
+    use rtdb_tx::{decide::WriteContext, request::PublicationRequest, transact::{CatalogEffect, Decision, Declaration, Effects, Lookup,
+        RowEffect, Window}};
+    use rtdb_tx_contract::transaction_api::TIMED_TRANSACT;
     use rtdb_value::id::{EntityId, TableRef};
 
     use super::*;
@@ -1055,7 +1047,7 @@ mod tests {
             assert_eq!(stopped.effect(), OutcomeEffect::NotApplied);
             assert_eq!(unread_status(stopped).effect(), OutcomeEffect::MayHaveApplied, "{kind:?}");
         }
-        for code in [rtdb_tx::errors::UNKNOWN_TRANSACTION, rtdb_tx::errors::IDEMPOTENCY_KEY, Kind::Conflict(ConflictKind::RetryHistoryLost).code()] {
+        for code in [rtdb_tx_contract::errors::UNKNOWN_TRANSACTION, rtdb_tx::errors::IDEMPOTENCY_KEY, Kind::Conflict(ConflictKind::RetryHistoryLost).code()] {
             let answered = Anomaly::from_code(code, "answered");
             assert_eq!(unread_status(answered.clone()), answered);
         }
@@ -1246,7 +1238,7 @@ mod tests {
                 _ => panic!("expected an append at the inclusive maximum window"),
             }
         };
-        assert_eq!(decide(&pipeline, &reads, 5, 110).err().unwrap().code, rtdb_tx::errors::KEY_EXPIRED);
+        assert_eq!(decide(&pipeline, &reads, 5, 110).err().unwrap().code, rtdb_tx_contract::errors::KEY_EXPIRED);
         pipeline.fold_witness(Timestamp(101))?;
         assert_eq!(pipeline.predecessor(), head.cut());
         assert_eq!(pipeline.stage_decided(first).err().unwrap().code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
@@ -1275,9 +1267,9 @@ mod tests {
         let mut sql_style = literal_put(3, 2);
         sql_style.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_style.key.as_bytes()).unwrap();
         if let RowEffect::Put { rows, .. } = &mut sql_style.then.rows[0] {
-            rows[0].valid = Some(rtdb_tx::valid_time::ValidTime::new(
-                rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
-                rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+            rows[0].valid = Some(rtdb_tx_contract::valid_time::ValidTime::new(
+                rtdb_tx_contract::valid_time::ValidTimeBound::TransactionMicros(0),
+                rtdb_tx_contract::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
             )?);
         }
         compare_rebound(sql_style).await?;
@@ -1363,9 +1355,9 @@ mod tests {
         use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         let valid = if relative_valid {
-            Some(rtdb_tx::valid_time::ValidTime::new(
-                rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
-                rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+            Some(rtdb_tx_contract::valid_time::ValidTime::new(
+                rtdb_tx_contract::valid_time::ValidTimeBound::TransactionMicros(0),
+                rtdb_tx_contract::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
             ).unwrap())
         } else {
             Some(Interval::ALL.into())
@@ -1488,7 +1480,7 @@ mod tests {
         let SpeculationDecision::Append(candidate) = pipeline.decide_kernel(&kernel, &reads, context, None, StagingRoom::UNBOUNDED)?
             else { panic!("failed guard must record the otherwise arm") };
         assert_eq!(candidate.pending.batch.transaction().receipt().outcome,
-            rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
+            rtdb_tx_contract::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
         Ok(())
     }
 
@@ -1725,7 +1717,7 @@ mod tests {
         let receipts = head_state.acknowledge(1).unwrap();
         assert_eq!(receipts.len(), 1);
         match &receipts[0].outcome {
-            rtdb_tx::transaction_api::settlement::Outcome::Refused { error } => assert_eq!(error.code.name, "rtdb/window-expired"),
+            rtdb_tx_contract::transaction_api::settlement::Outcome::Refused { error } => assert_eq!(error.code.name, "rtdb/window-expired"),
             other => panic!("expected Refused(rtdb/window-expired), got {other:?}"),
         }
         assert_eq!(head_state.durable().head().meta.census_fold().moment_time(), Timestamp(5_000));

@@ -40,7 +40,7 @@ use crate::model::{
     AdapterSubmission, CatalogEffect, Cell, ClientAdmission, Declaration, Effects, Guard, GuardedWrite, PlacedEntity,
     Row, RowEffect, SideIndexDeclaration, Version, When, Window,
 };
-use crate::valid_time::{ValidTime, ValidTimeBound};
+use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
 /// `request`'s message: everything but what its canonical bytes leave out (its anchor, which precedes the message,
 /// and the fingerprint and memory a session attaches).
@@ -675,10 +675,7 @@ impl GuardedWrite {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        model::Receipt,
-        transaction_api::settlement::Outcome,
-    };
+    use rtdb_tx_contract::{receipt::Receipt, transaction_api::settlement::Outcome};
     use rtdb_value::{
         admission::ClientAdmissionTag,
         coord::Cut,

@@ -18,18 +18,16 @@ spec fn framed(n: int) -> int {
     1 + varint::bytes(n as u64).len() + n
 }
 
-impl<'a> Decision<Vec<u8>, Packed<'a>> {
-    pub(super) open spec fn value(self) -> Decision<Seq<u8>, Seq<usize>> {
-        match self {
-            Decision::Then => Decision::Then,
-            Decision::Otherwise { failed } => Decision::Otherwise { failed: failed.indices() },
-            Decision::Refused { error: (code, details) } => Decision::Refused { error: (code, details@) },
-        }
+pub(super) open spec fn decision_value(d: Decision<Vec<u8>, Packed<'_>>) -> Decision<Seq<u8>, Seq<usize>> {
+    match d {
+        Decision::Then => Decision::Then,
+        Decision::Otherwise { failed } => Decision::Otherwise { failed: failed.indices() },
+        Decision::Refused { error: (code, details) } => Decision::Refused { error: (code, details@) },
     }
+}
 
-    pub(super) open spec fn measured(self) -> bool {
-        self matches Decision::Otherwise { failed: p } ==> p.admitted()
-    }
+pub(super) open spec fn decision_measured(d: Decision<Vec<u8>, Packed<'_>>) -> bool {
+    d matches Decision::Otherwise { failed: p } ==> p.admitted()
 }
 }
 
@@ -78,51 +76,48 @@ fn append_refusal(out: &mut Vec<u8>, code: i32, details: &[u8]) -> Option<()> {
     Some(())
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl<'a> Decision<Vec<u8>, Packed<'a>> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        requires self.measured(),
-        ensures
-            out.is_some() == (answer::declared(self.value()) &&
-                answer::decision_bytes(self.value()).len() <= usize::MAX),
-            out matches Some(n) ==> n == answer::decision_bytes(self.value()).len(),
-    ))]
-    fn decision_size(&self) -> Option<usize> {
-        match self {
-            Self::Then => Some(2),
-            Self::Otherwise { failed } => size(size(failed.len())?),
-            Self::Refused { error: (code, details) } => {
-                if *code <= 0 { return None; }
-                size(refusal_size(*code, details.len())?)
-            }
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires decision_measured(*decision),
+    ensures
+        out.is_some() == (answer::declared(decision_value(*decision)) &&
+            answer::decision_bytes(decision_value(*decision)).len() <= usize::MAX),
+        out matches Some(n) ==> n == answer::decision_bytes(decision_value(*decision)).len(),
+))]
+fn decision_size(decision: &Decision<Vec<u8>, Packed<'_>>) -> Option<usize> {
+    match decision {
+        Decision::Then => Some(2),
+        Decision::Otherwise { failed } => size(size(failed.len())?),
+        Decision::Refused { error: (code, details) } => {
+            if *code <= 0 { return None; }
+            size(refusal_size(*code, details.len())?)
         }
     }
+}
 
-    /// The outer field contains one branch. The packed guard ordinals
-    /// and the refusal details then have their own length delimiters.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
-        requires
-            self.measured(), answer::declared(self.value()),
-            answer::decision_bytes(self.value()).len() <= usize::MAX,
-        ensures
-            ok.is_some(),
-            final(out)@ == old(out)@ + submessage::bytes(34, answer::decision_bytes(self.value())),
-    ))]
-    fn append_decision(&self, out: &mut Vec<u8>) -> Option<()> {
-        header(out, 34, self.decision_size()?);
-        match self {
-            Self::Then => header(out, 10, 0),
-            Self::Otherwise { failed } => {
-                header(out, 18, size(failed.len())?);
-                header(out, 10, failed.len());
-                failed.append(out);
-            }
-            Self::Refused { error: (code, details) } => append_refusal(out, *code, details.as_slice())?,
+/// The outer field contains one branch. The packed guard ordinals
+/// and the refusal details then have their own length delimiters.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+    requires
+        decision_measured(*decision), answer::declared(decision_value(*decision)),
+        answer::decision_bytes(decision_value(*decision)).len() <= usize::MAX,
+    ensures
+        ok.is_some(),
+        final(out)@ == old(out)@ + submessage::bytes(34, answer::decision_bytes(decision_value(*decision))),
+))]
+fn append_decision(decision: &Decision<Vec<u8>, Packed<'_>>, out: &mut Vec<u8>) -> Option<()> {
+    header(out, 34, decision_size(decision)?);
+    match decision {
+        Decision::Then => header(out, 10, 0),
+        Decision::Otherwise { failed } => {
+            header(out, 18, size(failed.len())?);
+            header(out, 10, failed.len());
+            failed.append(out);
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! { assert(out@ =~= old(out)@ + submessage::bytes(34, answer::decision_bytes(self.value()))); }
-        Some(())
+        Decision::Refused { error: (code, details) } => append_refusal(out, *code, details.as_slice())?,
     }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { assert(out@ =~= old(out)@ + submessage::bytes(34, answer::decision_bytes(decision_value(*decision)))); }
+    Some(())
 }
 
 // The native interpreter supplies generated message codecs for the three
@@ -312,7 +307,7 @@ verus! {
 impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
     pub(super) open spec fn fields(self) -> answer::Fields {
         answer::Fields {
-            outcome: self.outcome.value(), erasure: self.erasure,
+            outcome: decision_value(self.outcome), erasure: self.erasure,
             adapter: attached(self.adapter),
             cancelled_deadlines: images(self.cancelled_deadlines@),
         }
@@ -327,7 +322,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        requires self.outcome.measured(),
+        requires decision_measured(self.outcome),
         ensures
             out.is_some() == (answer::declared(self.fields().outcome) &&
                 self.payload(origin.stamp()).len() <= usize::MAX),
@@ -336,7 +331,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
     pub(super) fn receipt_len(&self, origin: recorded::Origin<'_>) -> Option<usize> {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { answer::parts(self.fields()); }
-        let mut len = size(self.outcome.decision_size()?)?;
+        let mut len = size(decision_size(&self.outcome)?)?;
         if let Some(time) = self.erasure {
             len = len.checked_add(1 + varint::encoded_len(varint::zigzag(time)))?;
         }
@@ -347,7 +342,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
 
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires
-            self.outcome.measured(), answer::declared(self.fields().outcome),
+            decision_measured(self.outcome), answer::declared(self.fields().outcome),
             bytes@.len() + answer::bytes(self.fields()).len() <= isize::MAX,
         ensures out matches Some(b) && b@ == bytes@ + answer::bytes(self.fields()),
     ))]
@@ -355,7 +350,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { answer::parts(self.fields()); }
         let mut out = bytes;
-        self.outcome.append_decision(&mut out)?;
+        append_decision(&self.outcome, &mut out)?;
         append_erasure(&mut out, self.erasure);
         append_adapter(&mut out, &self.adapter)?;
         append_deadlines(&mut out, self.cancelled_deadlines.as_slice());
@@ -366,7 +361,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
 
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires
-            self.outcome.measured(), answer::declared(self.fields().outcome),
+            decision_measured(self.outcome), answer::declared(self.fields().outcome),
             bytes@.len() + self.payload(origin.stamp()).len() <= isize::MAX,
         ensures out matches Some(b) && b@ == bytes@ + self.payload(origin.stamp()),
     ))]

@@ -1,7 +1,7 @@
 {
   "summary": "Canonical write fields, route batches, unread incidents, submission commitments, storage paths and scoped holds.",
   "caller_sources": [
-    "rust/crates/tx/src/resolution.rs",
+    "rust/crates/tx-contract/src/write_intent.rs",
     "rust/crates/cell-records/src/records/routes/appender.rs",
     "rust/crates/lineage/src/lineage/unread.rs",
     "rust/crates/tx/src/adapter/fingerprint.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::resolution_step::option_fields": "rust/crates/tx/src/resolution_step.rs",
-    "proof::resolution_step::binding_fields": "rust/crates/tx/src/resolution_step.rs",
-    "proof::resolution_step::sql_header": "rust/crates/tx/src/resolution_step.rs",
-    "proof::resolution_step::argument_header": "rust/crates/tx/src/resolution_step.rs",
-    "proof::resolution_step::document_header": "rust/crates/tx/src/resolution_step.rs",
-    "proof::resolution_step::delete_fields": "rust/crates/tx/src/resolution_step.rs",
-    "proof::resolution_step::erase_fields": "rust/crates/tx/src/resolution_step.rs",
-    "proof::resolution_step::one_document": "rust/crates/tx/src/resolution_step.rs",
+    "proof::write_intent_step::option_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::write_intent_step::binding_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::write_intent_step::sql_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::write_intent_step::argument_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::write_intent_step::document_header": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::write_intent_step::delete_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::write_intent_step::erase_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
+    "proof::write_intent_step::one_document": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
     "proof::appender_step::acquisition": "rust/crates/cell-records/src/records/routes/appender_step.rs",
     "proof::laws::a_new_owner_needs_a_fresh_fence": "verification/verus/w22_c13_steps/laws.rs",
     "proof::appender_step::settled": "rust/crates/cell-records/src/records/routes/appender_step.rs",
@@ -82,14 +82,14 @@
       "defect": "Omits an explicit system time.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "    (zone, time, user)\n",
           "replace": "    (zone, None, user)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "option_fields",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Drops the session binding.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "        Some((path, zone, _)) => Some((path, zone)),\n",
           "replace": "        Some((path, zone, _)) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "binding_fields",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "Ignores the bound statement context.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "    (IntentVerb::Sql, sql, binding)\n",
           "replace": "    (IntentVerb::Sql, sql, None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "sql_header",
           "category": "postcondition not satisfied"
         }
@@ -133,14 +133,14 @@
       "defect": "Marks a present argument set absent.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "    (true, types, rows)\n",
           "replace": "    (false, types, rows)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "argument_header",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Swaps the valid-time bounds.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "    (verb, table, from, to, count)\n",
           "replace": "    (verb, table, to, from, count)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "document_header",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Labels a bounded deletion as an erase.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "    (IntentVerb::Delete, table, from, to, ids)\n",
           "replace": "    (IntentVerb::Erase, table, from, to, ids)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "delete_fields",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Encodes an erase under the deletion tag.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "    (IntentVerb::Erase, table, ids)\n",
           "replace": "    (IntentVerb::Delete, table, ids)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "erase_fields",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Rejects a single decoded document.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "find": "    if rows.len() == 1 { Some(&rows[0]) } else { None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/resolution_step.rs",
+          "file": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
           "function": "one_document",
           "category": "postcondition not satisfied"
         }

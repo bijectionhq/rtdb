@@ -8,8 +8,8 @@ use rtdb_session::session::Session;
 use rtdb_session::session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_tx::TxOp;
-use rtdb_tx::transaction_api::settlement::Outcome;
+use rtdb_tx_contract::values::TxOp;
+use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]

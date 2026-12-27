@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/model/receipt.rs"
+        "rust/crates/tx-contract/src/receipt.rs"
       ],
       "require": {
         "recording excludes every indication of a request-only reply": "pub fn is_request_local\\(&self\\) -> bool \\{\\s*let transient = matches!\\(&self\\.adapter, Some\\(Evidence::Validated \\{ \\.\\. \\} \\| Evidence::Unrecorded\\(_\\)\\)\\);\\s*crate::transaction_api::settlement::request_only\\(self\\.replayed, &self\\.reservation_guard, transient\\)\\s*\\}"
@@ -53,10 +53,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/model/receipt.rs"
+        "rust/crates/tx-contract/src/receipt.rs"
       ],
       "require": {
-        "replaying an original derives the response flag and preserves its fields": "pub\\(crate\\) fn into_replay\\(mut self\\) -> Self \\{\\s*self\\.replayed = true;\\s*self\\s*\\}"
+        "replaying an original derives the response flag and preserves its fields": "pub fn into_replay\\(mut self\\) -> Self \\{\\s*self\\.replayed = true;\\s*self\\s*\\}"
       }
     },
     {

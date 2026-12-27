@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::retry_identity::{RetryIdentity, same_slot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

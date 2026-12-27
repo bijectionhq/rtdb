@@ -4,7 +4,7 @@ use rtdb_fold_persisted::read::{DatabaseCapture, Read, with_own_writes};
 use rtdb_domain::claim::ClaimReads;
 use rtdb_observe::SpanContext;
 use rtdb_query::{OverlaidCapture, PreparedQuery, QueryContext, QueryCursor};
-use rtdb_tx::transaction_api::submission::SubmitOptions;
+use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, scope::DecisionScope, time::Interval, timestamp::Timestamp, value::Value};
 
 use super::{ResolveContext, TransactionWrites, open_read_query, time_value};

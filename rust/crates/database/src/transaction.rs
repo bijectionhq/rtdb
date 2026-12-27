@@ -6,15 +6,14 @@ mod native_request;
 mod transaction_step;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{CatalogEffect, Effects, Guard, Receipt, RowEffect, GuardedWrite, Window};
-use rtdb_tx::transaction_api::request::Anchor;
-use rtdb_tx::transaction_api::settlement::Outcome;
-use {
-    rtdb_value::{error::{Anomaly, Result}, retry_identity::RetryIdentity},
-    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt},
-    rtdb_domain::claim::evidence::Claim,
-};
+use rtdb_tx::transact::{CatalogEffect, Effects, Guard, RowEffect, GuardedWrite, Window};
+use rtdb_tx_contract::receipt::Receipt;
+use rtdb_tx_contract::transaction_api::request::Anchor;
+use rtdb_tx_contract::transaction_api::settlement::Outcome;
+use rtdb_value::{error::{Anomaly, Result}, retry_identity::RetryIdentity};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_tx_contract::transaction_api::{NativeOutcome, NativeReceipt};
+use rtdb_domain::claim::evidence::Claim;
 use transaction_step::Forward;
 pub(super) use transaction_step::{ScopedVisibility, anchor_place, local_admission, scoped_visibility};
 
@@ -53,7 +52,7 @@ impl From<GuardedWrite> for OrderedTransaction {
 }
 
 impl OrderedTransaction {
-    pub fn from_native(mut request: rtdb_tx::transaction_api::request::ClientWrite, memory: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn from_native(mut request: rtdb_tx_contract::transaction_api::request::ClientWrite, memory: Arc<MemoryReservation>) -> Result<Self> {
         let anchor = request.anchor.take();
         let transaction = native_transaction(request, memory);
         Ok(Self { anchor, ..Self::from(transaction) })
@@ -112,7 +111,7 @@ impl OrderedTransaction {
     /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
     pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> GuardedWrite {
         let Self { mut request, anchor, .. } = self;
-        request.anchor = transaction_step::anchor_place(anchor.map(|anchor| anchor.place(keys)), request.anchor);
+        request.anchor = transaction_step::anchor_place(anchor.map(|anchor| place_of(&anchor, keys)), request.anchor);
         request
     }
 
@@ -134,6 +133,12 @@ impl OrderedTransaction {
     }
 }
 
+/// The place that `anchor` names in a lineage keyed by `keys`: the place that every row placed under its group with its
+/// locality value takes.
+pub(crate) fn place_of(anchor: &Anchor, keys: &rtdb_keys::lineage::LineageKeys) -> rtdb_value::id::Place {
+    rtdb_value::id::Place::At(keys.place(&anchor.group, &anchor.locality))
+}
+
 fn restricted_decision() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTRICTED_PEER_DECISION, "The peer decision port does not accept restricted decision visibility")
 }
@@ -150,6 +155,12 @@ impl From<(Vec<CatalogEffect>, Vec<RowEffect>)> for ResolvedEffects {
 }
 
 impl ResolvedEffects {
+    /// The effects of one erase of the rows `ids` of `table`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn erasing(table: rtdb_value::id::TableRef, ids: Vec<rtdb_value::id::EntityId>) -> Self {
+        Self::from((Vec::new(), vec![RowEffect::Erase { table, ids, permit_digest: None }]))
+    }
+
     /// These effects anchored at `anchor`, a place of the shard they resolved on (SHARD-v1 §3).
     #[cfg(any(test, feature = "test-support"))]
     pub fn anchored_at(self, anchor: rtdb_value::id::Place) -> Self {
@@ -214,7 +225,7 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
 #[cfg(test)]
 #[test]
 fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
-    use rtdb_tx::transaction_api::request as wire;
+    use rtdb_tx_contract::transaction_api::request as wire;
     use rtdb_value::id::{EntityId, Place};
 
     let memory = MemoryBudget::new(1 << 20);

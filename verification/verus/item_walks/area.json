@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/tx/src/resolution.rs",
+    "rust/crates/tx-contract/src/write_intent.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
     "rust/crates/tx/src/transact/candidate.rs",
     "rust/crates/tx/src/typed/routers.rs",

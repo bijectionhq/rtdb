@@ -699,7 +699,7 @@ impl WriterCore {
 
     async fn send_decision(&mut self, decision: (GuardedWrite, TransactionOrder<'static>)) -> Result<Decided<Receipt>> {
         let (request, order) = decision;
-        let resolved = self.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await.map_err(publish_order_failure)?;
+        let resolved = self.apply_serial_transaction(&request, order, rtdb_tx_contract::premises::FreshPremises::NONE).await.map_err(publish_order_failure)?;
         let again = match &resolved.receipt.adapter {
             Some(rtdb_typed::submit::Evidence::Unrecorded(refusal)) => {
                 let (_, cause) = refusal.site_and_cause();
@@ -726,7 +726,7 @@ impl WriterCore {
     ) -> Result<Option<ReceiptsNow>> {
         let current = self.refresh_write_receipts().await?;
         if !publication_flow_step::publication_key_len_valid(id.key.as_bytes().len()) {
-            return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
+            return Err(Anomaly::from_code(rtdb_tx_contract::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
         let head_log = rtdb_value::coord::LogId::of(self.applied_head()?.cut().basis.database);
         if !publication_flow_step::publication_database_matches(id.database == admission.writer.db_log, id.database == head_log) {
@@ -835,7 +835,7 @@ fn release_lookup_failure(error: Anomaly) -> Anomaly {
 
 // Ordering can recheck scope, expiry and the turn after opening the staged parts.
 fn publish_order_failure(error: Anomaly) -> Anomaly {
-    let rechecked = [crate::errors::WORKLOAD_GRANT, rtdb_tx::errors::RESERVATION_EXPIRED, rtdb_tx::errors::RESERVATION_INVALID]
+    let rechecked = [crate::errors::WORKLOAD_GRANT, rtdb_tx_contract::errors::RESERVATION_EXPIRED, rtdb_tx_contract::errors::RESERVATION_INVALID]
         .contains(&error.code);
     let write = after_order(&error.kind, rechecked);
     error.with_write(write)

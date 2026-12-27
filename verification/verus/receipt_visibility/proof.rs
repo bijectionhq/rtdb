@@ -5,6 +5,7 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/sequence.rs"]
 pub mod sequence;
 extern crate self as rtdb_fold_persisted;
+extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
 
 #[path = "../../../rust/crates/value/src/retry_identity/slot.rs"]
@@ -49,7 +50,7 @@ mod refusal_label;
 #[path = "../../../rust/crates/tx/src/transact/failed_guards.rs"]
 mod failed_guards;
 
-#[path = "../../../rust/crates/tx/src/transaction_api/settlement.rs"]
+#[path = "../../../rust/crates/tx-contract/src/transaction_api/settlement.rs"]
 pub(crate) mod transaction;
 
 mod transaction_api {

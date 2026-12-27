@@ -4148,8 +4148,8 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
         reservation_guard: None, admission: None, decision: None, replayed: false,
     };
-    let stale = rtdb_tx::transact::reservation_order_refusal(
-        rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
+    let stale = rtdb_tx_contract::reservation::reservation_order_refusal(
+        rtdb_tx_contract::reservation::reservation_restored(database.0, 12, 8, Some(40)),
     );
     let undone = reason_for_anomaly(&stale);
     assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == Some(8))));

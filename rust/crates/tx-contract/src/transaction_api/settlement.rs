@@ -17,7 +17,7 @@ pub enum Ordered<G, E> {
     Refused { error: E },
 }
 
-pub(crate) enum Adapter<A, R = A> {
+pub enum Adapter<A, R = A> {
     Applied(A),
     Refused(R),
 }
@@ -35,7 +35,7 @@ pub(crate) fn request_only<G>(replayed: bool, guard: &Option<G>, transient: bool
 #[cfg(verus_keep_ghost)]
 verus! {
 impl<G, E> Ordered<G, E> {
-    pub(crate) open spec fn agrees<A, R>(self, adapter: Adapter<A, R>) -> bool {
+    pub open spec fn agrees<A, R>(self, adapter: Adapter<A, R>) -> bool {
         (self is Then && adapter is Applied) || (self is Refused && adapter is Refused)
     }
 }
@@ -50,7 +50,7 @@ impl<G, E> Ordered<G, E> {
             Ordered::Refused { error } => out matches Ordered::Refused { error: x } && *x == error,
         },
     ))]
-    pub(crate) fn as_ref(&self) -> Ordered<&G, &E> {
+    pub fn as_ref(&self) -> Ordered<&G, &E> {
         match self {
             Self::Then => Ordered::Then,
             Self::Otherwise { failed } => Ordered::Otherwise { failed },
@@ -78,7 +78,7 @@ impl<G, E> Ordered<G, E> {
             },
         },
     ))]
-    pub(crate) fn try_map<T, U, X, F: FnOnce(G) -> Result<T, X>, H: FnOnce(E) -> Result<U, X>>(
+    pub fn try_map<T, U, X, F: FnOnce(G) -> Result<T, X>, H: FnOnce(E) -> Result<U, X>>(
         self, guards: F, refusal: H,
     ) -> Result<Ordered<T, U>, X> {
         Ok(match self {
@@ -96,7 +96,7 @@ impl<G, E> Ordered<G, E> {
         out matches Some(Adapter::Refused((e, r))) ==> adapter == Adapter::Refused(r) &&
             *self == (Ordered::<G, E>::Refused { error: *e }),
     ))]
-    pub(crate) fn paired<A, R>(&self, adapter: Adapter<A, R>) -> Option<Adapter<A, (&E, R)>> {
+    pub fn paired<A, R>(&self, adapter: Adapter<A, R>) -> Option<Adapter<A, (&E, R)>> {
         match (self, adapter) {
             (Self::Then, Adapter::Applied(value)) => Some(Adapter::Applied(value)),
             (Self::Refused { error }, Adapter::Refused(cause)) => Some(Adapter::Refused((error, cause))),

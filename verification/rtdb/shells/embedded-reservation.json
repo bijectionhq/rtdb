@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/errors.rs"
+        "rust/crates/tx-contract/src/errors.rs"
       ],
       "require": {
         "the serving order boundary preserves the lapsed turn's expiry kind": "RESERVATION_EXPIRED: Code = Code::new\\(\"rtdb.tx/reservation-expired\", Kind::Conflict\\(ConflictKind::Expired\\)\\);"

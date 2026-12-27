@@ -3,7 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_tx::transact::{RecordedRequest, Receipt};
+use rtdb_tx::transact::RecordedRequest;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::retry_identity::{RetryIdentity, same_slot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -85,7 +86,7 @@ fn the_recorded_request_must_be_original_and_keep_its_admission() {
         key: request.key.clone(),
         basis: rtdb_value::coord::Cut::new(database, 7),
         system_time: rtdb_value::timestamp::Timestamp(17),
-        outcome: rtdb_tx::transaction_api::settlement::Outcome::Then,
+        outcome: rtdb_tx_contract::transaction_api::settlement::Outcome::Then,
         replayed: false,
         erasure: None, adapter: None, reservation_guard: None,
         cancelled_deadlines: Vec::new(), admission: None, decision: None,

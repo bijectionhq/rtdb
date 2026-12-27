@@ -1308,7 +1308,7 @@ fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item
 
 /// The valid time of a row write that commits at `time`: from then on where it names none, and never empty.
 pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval> {
-    use crate::valid_time::{Written, written};
+    use rtdb_tx_contract::valid_time::{Written, written};
 
     match written(valid, time) {
         // The interval refuses reversed bounds.
@@ -1374,11 +1374,11 @@ fn read_valid_from_rows(meta: &DbHead, rows: &[RowEffect], cut: Cut, floor: &mut
         match effect {
             RowEffect::Put { table, rows, .. } => {
                 fold_table_constraint_floor(meta, table, floor);
-                for row in rows { tighten_floor(floor, crate::valid_time::least_start(row.valid, cut.system_time)); }
+                for row in rows { tighten_floor(floor, rtdb_tx_contract::valid_time::least_start(row.valid, cut.system_time)); }
             }
             RowEffect::Delete { table, valid, .. } | RowEffect::DeletePlaced { table, valid, .. } => {
                 fold_table_constraint_floor(meta, table, floor);
-                tighten_floor(floor, crate::valid_time::least_start(*valid, cut.system_time));
+                tighten_floor(floor, rtdb_tx_contract::valid_time::least_start(*valid, cut.system_time));
             }
             RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => return false,
         }
@@ -1478,14 +1478,14 @@ pub(super) fn dropped_storage(definition: BranchTable, position: u64) -> BranchT
 
 /// The stored put and trailing deletion, either of which can be absent.
 pub(super) fn put_intervals(valid: Interval, expires_at: Option<Timestamp>) -> Result<(Option<Interval>, Option<Interval>)> {
-    let until = Timestamp(crate::valid_time::lives_until(valid.lower().0, valid.upper().0, expires_at.map(|at| at.0)));
+    let until = Timestamp(rtdb_tx_contract::valid_time::lives_until(valid.lower().0, valid.upper().0, expires_at.map(|at| at.0)));
     let live = (until > valid.lower()).then(|| Interval::new(valid.lower(), until)).transpose()?;
     let expired = (until < valid.upper()).then(|| Interval::new(until, valid.upper())).transpose()?;
     Ok((live, expired))
 }
 
 pub(super) fn expiry(time: Timestamp, ttl: u64) -> Result<Timestamp> {
-    crate::valid_time::expires_at(time.0, ttl).map(Timestamp).ok_or_else(|| {
+    rtdb_tx_contract::valid_time::expires_at(time.0, ttl).map(Timestamp).ok_or_else(|| {
         Anomaly::from_code(crate::errors::INVALID_TTL, "TTL must be a positive interval in the timestamp range")
     })
 }
@@ -1653,7 +1653,7 @@ fn declared_numeric_index_counts_present_values_without_accepting_byte_bounds() 
 
 #[test]
 fn read_valid_from_keeps_complete_history_unless_the_decision_bounds_it() {
-    use crate::valid_time::ValidTimeBound;
+    use rtdb_tx_contract::valid_time::ValidTimeBound;
 
     let table = TableRef::new("public", "docs");
     let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 10), system_time: Timestamp(1_000) };

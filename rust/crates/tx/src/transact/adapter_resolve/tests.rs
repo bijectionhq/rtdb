@@ -97,7 +97,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
         (6, (IndexDelta::from([(section.clone(), vec![grant.clone()])]), false)),
     ]))];
     assert!(matches!(judge_witness_parts(&witness, owners(), Version(6), Timestamp(60)).unwrap(),
-        super::super::LiveWitness::Invalidated { at: Version(6) }));
+        rtdb_tx_contract::premises::LiveWitness::Invalidated { at: Version(6) }));
     assert_eq!(judge_unchanged_witness_parts(&witness, owners(), Version(5)).unwrap(), None);
     assert_eq!(judge_unchanged_witness_parts(&witness, owners(), Version(6)).unwrap(), Some(Version(6)));
 }
@@ -143,7 +143,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     let transferred = vec![signed(1, Sign::Minus), signed(3, Sign::Plus)];
     assert_eq!(judge_unchanged_witness_parts(&witness, parts(transferred.clone()), Version(6)).unwrap(), Some(Version(6)));
     assert!(matches!(judge_witness_parts(&witness, parts(transferred), Version(6), Timestamp(60)).unwrap(),
-        super::super::LiveWitness::Invalidated { at: Version(6) }));
+        rtdb_tx_contract::premises::LiveWitness::Invalidated { at: Version(6) }));
 }
 
 /// SHARD-v2 ix-guard: the parts of a witness that spans two owners are judged by one matcher at one cut. A commit on
@@ -180,9 +180,9 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         commits: commits.into_iter().collect(), first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     };
     let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
-    let invalidated = |judged: Result<crate::transact::LiveWitness>, cause: u64|
-        matches!(judged, Ok(crate::transact::LiveWitness::Invalidated { at }) if at == Version(cause));
-    let stable = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Stable { expiry: None }));
+    let invalidated = |judged: Result<rtdb_tx_contract::premises::LiveWitness>, cause: u64|
+        matches!(judged, Ok(rtdb_tx_contract::premises::LiveWitness::Invalidated { at }) if at == Version(cause));
+    let stable = |judged: Result<rtdb_tx_contract::premises::LiveWitness>| matches!(judged, Ok(rtdb_tx_contract::premises::LiveWitness::Stable { expiry: None }));
 
     assert!(judge(Vec::new(), 8).is_err());
     assert!(judge_unchanged_witness_parts(&witness, Vec::new(), Version(8)).is_err());
@@ -247,7 +247,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     assert!(invalidated(judge(vec![later, soon], 8), 8), "the earliest owner's expiry has passed");
     let mut pending = part(vec![]);
     pending.expiry = Some(Timestamp(90));
-    assert!(matches!(judge(vec![pending], 8), Ok(crate::transact::LiveWitness::Stable { expiry: Some(Timestamp(90)) })));
+    assert!(matches!(judge(vec![pending], 8), Ok(rtdb_tx_contract::premises::LiveWitness::Stable { expiry: Some(Timestamp(90)) })));
 }
 
 #[test]

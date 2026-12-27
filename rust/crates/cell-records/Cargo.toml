@@ -23,6 +23,7 @@ verus = [
     "rtdb-history/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
+    "rtdb-tx-contract/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
 ]
@@ -53,6 +54,7 @@ rtdb-reclaim-ledger.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-typed.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_budget::memory::MemoryReservation, rtdb_value::error::{Result, WriteEnd}};
 use rtdb_database::transaction::{OrderedTransaction, native_receipt};
-use rtdb_tx::{transact::Receipt, transaction_api::{NativeReceipt, request}};
+use rtdb_tx_contract::{receipt::Receipt, transaction_api::{NativeReceipt, request}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ServingScope, serving::WritePort};

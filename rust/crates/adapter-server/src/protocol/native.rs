@@ -7,7 +7,7 @@ use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, binding_refs};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
-use rtdb_tx::transact::FencePremises;
+use rtdb_tx_contract::premises::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::limit_of, unit::{Unit, UnitForm, unit_of}};
@@ -276,7 +276,7 @@ pub struct SubmitOrder {
     pub client_admission_tag: Option<ClientAdmissionTag>,
     pub generation_lease: Option<GenerationLease>,
     /// The versions a fresh decision requires.
-    pub versions: Option<rtdb_tx::adapter::VersionExpectation>,
+    pub versions: Option<rtdb_value::table_versions::VersionExpectation>,
     /// The digest the decision's signed commitment binds.
     pub request: rtdb_value::hash::Digest,
 }

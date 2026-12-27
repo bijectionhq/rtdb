@@ -4,7 +4,8 @@
 use std::num::NonZeroU64;
 
 use rtdb_store::register::{Db, NodeId, Pool};
-use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
+use rtdb_tx::founder_authority::FounderAuthority;
+use rtdb_tx_contract::stale_work::StaleWorkBound;
 pub use rtdb_domain::cell_account::{CellAccount, CellAccountState};
 pub use rtdb_domain::revision::RevisionSet;
 use rtdb_domain::tenant::TenantSelectors;

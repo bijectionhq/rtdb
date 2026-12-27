@@ -13,10 +13,10 @@ use rtdb_format::basis::decode_tx_basis;
 use rtdb_observe::{ExecutionError, ExecutionObserver, ExecutionTimer};
 use rtdb_query::QueryCursor;
 use rtdb_session::session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
-use rtdb_tx::SqlArguments;
+use rtdb_tx_contract::values::SqlArguments;
 use rtdb_value::{instant_text::Instant, logical::{LogicalType, ScalarType}, value::Value};
 use rtdb_session::node_runtime::NodeServices;
-use rtdb_tx::TxOp;
+use rtdb_tx_contract::values::TxOp;
 use rtdb_session::session::TxnState;
 use rtdb_session::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
 use rtdb_value::{error::{IncorrectKind, Kind, OutcomeEffect, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
@@ -113,7 +113,7 @@ async fn catalog_admission_discloses_only_readable_database_names() {
 async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
     use rtdb_session::{NativeWrite, ServiceAdmission, connection::{Caller, CallerOwner}};
-    use rtdb_tx::transaction_api::{NativeOutcome, request::{Branch, ClientWrite, Row, RowWrite, Window}};
+    use rtdb_tx_contract::transaction_api::{NativeOutcome, request::{Branch, ClientWrite, Row, RowWrite, Window}};
     use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields};
     use tokio_util::sync::CancellationToken;
 
@@ -553,7 +553,7 @@ async fn a_transport_can_judge_the_read_of_a_transaction_while_a_statement_runs(
         assert!(!watch.holds());
     }
     state.renew_work();
-    state.execute_operation(rtdb_tx::values::TxOp::sql("INSERT INTO docs (_id) VALUES (1)".into(), None)).await.unwrap();
+    state.execute_operation(rtdb_tx_contract::values::TxOp::sql("INSERT INTO docs (_id) VALUES (1)".into(), None)).await.unwrap();
     watch.stop();
     assert!(!state.work().is_cancelled(), "nothing stops a write that its writer has");
     drop(session);
@@ -672,7 +672,7 @@ async fn a_refusal_before_the_commit_leaves_the_client_key_open() {
 /// Ten minutes past the placed node's clock start, within the writer's retry window.
 fn in_ten_minutes() -> Timestamp { Timestamp(1_000_000 + 600_000_000) }
 
-async fn commit_keyed(session: &mut Session, name: &[u8], not_after: Timestamp, operation: TxOp) -> rtdb_tx::transaction_result::TransactionResult {
+async fn commit_keyed(session: &mut Session, name: &[u8], not_after: Timestamp, operation: TxOp) -> rtdb_tx_contract::transaction_result::TransactionResult {
     let state = session.state_mut();
     state.begin_with(keyed_until(name, not_after)).unwrap();
     state.execute_operation(operation).await.unwrap();
@@ -756,14 +756,14 @@ struct SlowBirths {
 
 #[async_trait::async_trait]
 impl rtdb_session::key_births::KeyBirths for SlowBirths {
-    async fn bind(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+    async fn bind(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
         self.binds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.issuer.answers(self.then);
         tokio::time::sleep(self.lasts).await;
         Ok(rtdb_session::key_births::KeyOrigin::Current)
     }
 
-    async fn resolve(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+    async fn resolve(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
         panic!("a commit binds its key")
     }
 

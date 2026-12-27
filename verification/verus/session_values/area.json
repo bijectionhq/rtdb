@@ -8,13 +8,13 @@
     "rust/crates/session/src/settings.rs",
     "rust/crates/session/src/session.rs",
     "rust/crates/session/src/session/state.rs",
-    "rust/crates/tx/src/transaction_result.rs"
+    "rust/crates/tx-contract/src/transaction_result.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::outcome::TransactionResult::retained_error": "rust/crates/tx/src/transaction_result/outcome.rs",
+    "proof::outcome::TransactionResult::retained_error": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
     "proof::laws::a_retained_refusal_requires_an_abort": "verification/verus/session_values/laws.rs",
     "proof::statement_instant::StatementInstant::at_floor": "rust/crates/lang/src/context/statement_instant.rs",
     "proof::statement_instant::StatementInstant::pinned": "rust/crates/lang/src/context/statement_instant.rs",
@@ -54,8 +54,8 @@
     "proof::phase::TxnState::failed_by": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::await_floor": "rust/crates/session/src/session/state/phase.rs",
     "proof::phase::TxnState::fail": "rust/crates/session/src/session/state/phase.rs",
-    "proof::outcome::TransactionResult::tx_key": "rust/crates/tx/src/transaction_result/outcome.rs",
-    "proof::outcome::TransactionResult::committed": "rust/crates/tx/src/transaction_result/outcome.rs",
+    "proof::outcome::TransactionResult::tx_key": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+    "proof::outcome::TransactionResult::committed": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
     "proof::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
     "proof::commit_result::CommitResult::check_outcome": "rust/crates/session/src/session/commit_result.rs",
     "proof::laws::a_clock_keeps_its_instant": "verification/verus/session_values/laws.rs",
@@ -73,8 +73,8 @@
   "controls": {
     "an_aborted_transaction_loses_its_retained_refusal": {
       "defect": "An abort with a recorded refusal appears to have none.",
-      "mutate": [{"file":"rust/crates/tx/src/transaction_result/outcome.rs","find":"Self::Aborted { error, .. } => error.as_ref(),","replace":"Self::Aborted { error, .. } => None,"}],
-      "expect": [{"file":"rust/crates/tx/src/transaction_result/outcome.rs","function":"retained_error","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/tx-contract/src/transaction_result/outcome.rs","find":"Self::Aborted { error, .. } => error.as_ref(),","replace":"Self::Aborted { error, .. } => None,"}],
+      "expect": [{"file":"rust/crates/tx-contract/src/transaction_result/outcome.rs","function":"retained_error","category":"postcondition not satisfied"}]
     },
     "statement_cut_loses_subsecond_order": {
       "defect": "A later cut within the same second loses to the earlier wall clock.",
@@ -558,14 +558,14 @@
       "defect": "A transaction that the writer aborted counts as committed, so the session keeps its settings.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
           "find": "matches!(self, Self::Committed { .. })",
           "replace": "matches!(self, Self::Committed { .. } | Self::Aborted { .. })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
           "function": "committed",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "`TransactionResult::tx_key` answers another key for an aborted transaction.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
           "find": "Self::Aborted { tx_key, .. } => *tx_key,",
           "replace": "Self::Aborted { tx_key, .. } => { let mut other = *tx_key; other.tx_id.0 = 0; other }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
           "function": "tx_key",
           "category": "postcondition not satisfied"
         }

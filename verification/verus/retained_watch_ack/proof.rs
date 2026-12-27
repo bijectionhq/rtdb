@@ -5,6 +5,7 @@ extern crate self as rtdb_log;
 extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
+extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
 extern crate self as rtdb_format;
 extern crate self as rtdb_fold_core;
@@ -45,7 +46,7 @@ mod transaction_api {
 mod submission_evidence;
 #[path = "../../../rust/crates/typed/src/submit/reply_cut.rs"]
 mod reply_cut;
-#[path = "../../../rust/crates/tx/src/model/receipt.rs"]
+#[path = "../../../rust/crates/tx-contract/src/receipt.rs"]
 mod receipt;
 
 #[path = "../../../rust/crates/tx/src/family/request/canonical.rs"]
@@ -78,13 +79,13 @@ mod coord {
 
 #[path = "../../../rust/crates/value/src/position/key.rs"]
 mod position;
-#[path = "../../../rust/crates/tx/src/model/identity.rs"]
+#[path = "../../../rust/crates/tx-contract/src/identity.rs"]
 mod identity;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
-#[path = "../../../rust/crates/tx/src/model/slot_order.rs"]
+#[path = "../../../rust/crates/tx-contract/src/slot_order.rs"]
 mod slot_order;
-#[path = "../../../rust/crates/tx/src/transaction_api/settlement.rs"]
+#[path = "../../../rust/crates/tx-contract/src/transaction_api/settlement.rs"]
 mod settlement;
 use identity::TxKey;
 #[path = "../../../rust/crates/writer/src/speculation/order.rs"]

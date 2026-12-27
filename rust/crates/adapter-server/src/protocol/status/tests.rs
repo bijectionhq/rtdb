@@ -904,7 +904,7 @@ fn read_status_preserves_and_joins_refusal_evidence() {
 
 #[test]
     fn a_lapsed_reservation_is_expired_without_a_mutation_index() {
-        let error = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
+        let error = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
         assert_eq!(rtdb_adapter_api::status::anomaly_refusal(&error), Some(Reason::Expired(proto::refusal::Expired { mutation_index: None })));
     }
 
@@ -913,7 +913,7 @@ fn read_status_preserves_and_joins_refusal_evidence() {
 fn a_decision_that_the_writer_cannot_append_is_a_fault_that_applied_nothing() {
     use rtdb_value::outcome::Fate;
 
-    for code in [rtdb_tx::errors::UNRECORDABLE_DECISION, rtdb_tx::errors::STORED_CONTRADICTION] {
+    for code in [rtdb_tx_contract::errors::UNRECORDABLE_DECISION, rtdb_tx_contract::errors::STORED_CONTRADICTION] {
         let error = Anomaly::from_code(code, "refused");
         assert!(error.fate_after_send() == Fate::Refused);
         let reason = reason_for_anomaly(&error);

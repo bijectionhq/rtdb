@@ -94,7 +94,7 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
             TransactionOrder<'_>,
             &dyn ClaimVerifier,
             Option<super::Prefetched>,
-            rtdb_tx::adapter::FreshPremises,
+            rtdb_tx_contract::premises::FreshPremises,
         )| writes.decide_one(request, order, claims, prefetched, premises),
         "writer::Writes::decide_one",
         8_192,

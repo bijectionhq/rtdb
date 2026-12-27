@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/adapter.rs"
+        "rust/crates/tx-contract/src/adapter.rs"
       ],
       "require": {
         "an append mark is only ever set, and one exchange's copies share it": "#\\[derive\\(Clone, Debug, Default\\)\\]\\s*pub struct AppendMark\\(std::sync::Arc<std::sync::atomic::AtomicBool>\\);\\s*impl AppendMark \\{\\s*pub fn decide\\(&self\\) \\{ self\\.0\\.store\\(true, std::sync::atomic::Ordering::SeqCst\\); \\}\\s*pub fn is_decided\\(&self\\) -> bool \\{ self\\.0\\.load\\(std::sync::atomic::Ordering::SeqCst\\) \\}\\s*\\}"
@@ -31,7 +31,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "an exchange claims that it appended nothing only after its answer, uncancelled and unmarked": "let append = rtdb_tx::adapter::AppendMark::default\\(\\);\\s*let outcome = self\\.submit_decided\\([^;]*append\\.clone\\(\\)\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*let nothing_appended = !self\\.cancellation\\.is_cancelled\\(\\) && !append\\.is_decided\\(\\);"
+        "an exchange claims that it appended nothing only after its answer, uncancelled and unmarked": "let append = rtdb_tx_contract::adapter::AppendMark::default\\(\\);\\s*let outcome = self\\.submit_decided\\([^;]*append\\.clone\\(\\)\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*let nothing_appended = !self\\.cancellation\\.is_cancelled\\(\\) && !append\\.is_decided\\(\\);"
       }
     }
   ]

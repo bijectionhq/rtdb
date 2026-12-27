@@ -4,11 +4,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
-use {
-    rtdb_value::{error::{Anomaly, WriteEnd}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_tx::valid_time::{ValidTime, ValidTimeBound}, rtdb_domain::claim::evidence::Claim,
-    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}},
-};
+use rtdb_value::{error::{Anomaly, WriteEnd}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis};
+use rtdb_tx_contract::{valid_time::{ValidTime, ValidTimeBound}, transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch,
+    Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}}};
+use rtdb_domain::claim::evidence::Claim;
 use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_session::txn::ClientKey;
 use tonic::Status;
@@ -548,7 +547,7 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
 #[cfg(test)]
 mod tests {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray};
-    use rtdb_tx::valid_time::{Written, written};
+    use rtdb_tx_contract::valid_time::{Written, written};
     use rtdb_value::time::Interval;
 
     use super::*;
@@ -578,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_decided_receipt_that_cannot_be_encoded_leaves_its_key_unsettled() {
-        use rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt};
+        use rtdb_tx_contract::transaction_api::{NativeOutcome, NativeReceipt};
         use rtdb_value::{coord::Cut, error::OutcomeEffect};
 
         let issued = ClientKey::until(Timestamp::MAX, b"order-7-nonce-16").unwrap();

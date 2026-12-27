@@ -8,7 +8,7 @@ use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::documents::ArrowDocuments;
-use rtdb_tx::values::{ArrowArgumentTypes, SqlArguments, TxOp};
+use rtdb_tx_contract::values::{ArrowArgumentTypes, SqlArguments, TxOp};
 use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
 fn validate_page(batch: &FundedBatch) -> Result<()> {

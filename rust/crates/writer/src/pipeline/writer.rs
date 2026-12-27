@@ -84,7 +84,7 @@ use submission::{JoinedRetries, Staged, stage_batch};
 pub mod admission_roots;
 pub mod row_deadlines;
 
-use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_tx_contract::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{
@@ -103,8 +103,10 @@ use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_token_issuer::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_catalog::PublishRecord;
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, read_until};
-use rtdb_tx::ledger::TxKey;
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, WriteAuthority,
+    GuardedWrite, Lookup, TransactState, read_until};
+use rtdb_tx_contract::receipt::Receipt;
+use rtdb_tx_contract::identity::TxKey;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::durable_roots::publication::{FileRecords, PublishableNow, Stored};
 use rtdb_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
@@ -143,7 +145,7 @@ use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
 use super::grant::scope_step;
 use super::receipt_evidence::{ReceiptsNow, Recorded};
-use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
+use rtdb_tx_contract::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefMark, ReliefSchedule};
 use publication_turn::{Purpose, TurnLine};
@@ -160,7 +162,7 @@ const SUBMISSION_QUEUE_CAPACITY: usize = 2048;
 const MAX_ADAPTIVE_GROUP_SIZE: usize = 1024;
 
 pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
-    rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
+    rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS];
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub type Reply<T> = oneshot::Sender<Result<T>>;
 
@@ -260,14 +262,14 @@ pub enum Origin {
 }
 
 impl Origin {
-    fn premises(&self) -> rtdb_tx::adapter::FreshPremises<'_> {
+    fn premises(&self) -> rtdb_tx_contract::premises::FreshPremises<'_> {
         match self {
             Self::Typed { options, .. } => options.premises(),
-            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => rtdb_tx::adapter::FreshPremises::NONE,
+            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => rtdb_tx_contract::premises::FreshPremises::NONE,
         }
     }
 
-    fn take_decided(&mut self) -> Option<oneshot::Sender<Decided>> {
+    fn take_decided(&mut self) -> Option<rtdb_tx_contract::adapter::DecidedHook> {
         match self {
             Self::Typed { options, .. } => options.decided.take(),
             Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
@@ -886,12 +888,12 @@ impl Observations {
     }
 
     fn notify_decided(&self, origin: &mut Origin, position: u64) {
-        let Some(reply) = origin.take_decided() else { return };
+        let Some(hear) = origin.take_decided() else { return };
         let published = self.snapshot.borrow();
         if let Some(snapshot) = published.as_ref()
             && desk_step::decision_visible(snapshot.decision.is_live(), snapshot.decision.mark.position, position)
         {
-            drop(reply.send(Decided { generation: snapshot.decision.mark.generation, position }));
+            hear(Decided { generation: snapshot.decision.mark.generation, position });
         }
     }
 }
@@ -1046,7 +1048,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
-        fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
+        fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
@@ -1083,7 +1085,7 @@ impl WriterHandle {
                 require_dedicated_turn: options.require_dedicated_turn,
                 basis_generation: options.basis_generation,
                 versions: options.versions.clone(),
-                decided: Some(decided),
+                decided: Some(Box::new(move |place| drop(decided.send(place)))),
                 ..Default::default()
             };
             let claims = self.verify_claims(&request, None).await;
@@ -1114,7 +1116,7 @@ impl WriterHandle {
                 continue;
             }
             if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
-                let _ = decided.send(progress);
+                decided(progress);
             }
             return result;
         }
@@ -1129,7 +1131,7 @@ impl WriterHandle {
         let wall = self.wall.now().as_micros();
         let (wake, expired) = if refusal.code == rtdb_tx::errors::BINDING_REPLAN {
             (now.saturating_add(PARK_POLL), binding_incomplete().in_place_of(&refusal))
-        } else if refusal.code == rtdb_tx::errors::RESERVATION_DEFERRED
+        } else if refusal.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED
             && let Some(until) = refusal.context.get("until-micros").and_then(|until| until.as_i64())
         {
             let lapse = std::time::Duration::from_micros(until.saturating_sub(wall).max(1_000) as u64);
@@ -3412,7 +3414,7 @@ impl Reordering {
 
     /// Whether `refusal` orders its submission again after a wait ([`WriterHandle::reorder`]).
     pub(super) fn waits_on(refusal: &Anomaly) -> bool {
-        refusal.code.is_one_of(&[rtdb_tx::errors::BINDING_REPLAN, rtdb_tx::errors::RESERVATION_DEFERRED])
+        refusal.code.is_one_of(&[rtdb_tx::errors::BINDING_REPLAN, rtdb_tx_contract::errors::RESERVATION_DEFERRED])
     }
 
     /// Whether `refusal` orders its submission again after it looked up the units that it lacked ([`WriterHandle::look_up`]).
@@ -3805,7 +3807,7 @@ impl Writes<'_> {
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.database.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(|resolved| resolved.into_receipt())
+        self.database.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx_contract::premises::FreshPremises::NONE).await.map(|resolved| resolved.into_receipt())
     }
 
     /// Withdraws the writer: the seat stays opened and vacant.

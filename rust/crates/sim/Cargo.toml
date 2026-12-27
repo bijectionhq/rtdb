@@ -42,7 +42,7 @@ rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 rtdb-net = { workspace = true, features = ["test-support"] }
 rtdb-session.workspace = true
 rtdb-store.workspace = true
-rtdb-tx.workspace = true
+rtdb-tx-contract.workspace = true
 rtdb-typed-memory = { workspace = true, features = ["test-support"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

@@ -1,4 +1,4 @@
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::{scope::{DecisionScope, ScopeGrant, ScopeFilter}, error::Result, id::Place, timestamp::Timestamp};
 
 use super::DatabaseHandle;
@@ -52,15 +52,15 @@ impl DatabaseHandle {
 
     /// [`Self::tx_status_at`] at the place that a client's `anchor` names in this database's lineage (SHARD-v1 §7, §11 F8).
     pub async fn tx_status_anchored(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx_contract::transaction_api::request::Anchor,
     ) -> Result<Receipt> {
-        let place = anchor.place(&self.lineage_keys);
+        let place = crate::transaction::place_of(anchor, &self.lineage_keys);
         self.tx_status_at(key, namespace, place).await
     }
 
     /// The place that a client's `anchor` names in this database's lineage, `Home` where it names none.
-    pub fn place_of(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Place {
-        anchor_place(anchor.map(|anchor| anchor.place(&self.lineage_keys)), Place::Home)
+    pub fn place_of(&self, anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Place {
+        anchor_place(anchor.map(|anchor| crate::transaction::place_of(anchor, &self.lineage_keys)), Place::Home)
     }
 
     /// Refuses unless this database's log holds the receipt that the request with `fingerprint` got under `key`.

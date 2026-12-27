@@ -41,7 +41,7 @@
     "rust/crates/format/src/log_record.rs",
     "rust/crates/tx/src/transact.rs",
     "rust/crates/tx/src/transact/decide.rs",
-    "rust/crates/tx/src/model/receipt.rs"
+    "rust/crates/tx-contract/src/receipt.rs"
   ],
   "required_functions": {
     "proof::image_step::image": "rust/crates/session/src/visibility/image_step.rs",
@@ -194,8 +194,8 @@
     "proof::storage::logged": "verification/verus/receipt_visibility/storage.rs",
     "proof::storage::empty_writers": "verification/verus/receipt_visibility/storage.rs",
     "proof::recorded::Origin::read_time": "rust/crates/tx/src/transact/recorded.rs",
-    "proof::answer::Decision::append_decision": "rust/crates/tx/src/transact/answer_writer.rs",
-    "proof::answer::Decision::decision_size": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::append_decision": "rust/crates/tx/src/transact/answer_writer.rs",
+    "proof::answer_writer::decision_size": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::size": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::header": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::adapter_size": "rust/crates/tx/src/transact/answer_writer.rs",
@@ -221,14 +221,14 @@
     "proof::refusal_label::canonical": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::refusal_label::needs_details": "rust/crates/tx/src/transact/refusal_label.rs",
     "proof::storage::recorded_refusal": "verification/verus/receipt_visibility/storage.rs",
-    "proof::transaction::Ordered::as_ref": "rust/crates/tx/src/transaction_api/settlement.rs",
-    "proof::transaction::Ordered::try_map": "rust/crates/tx/src/transaction_api/settlement.rs",
-    "proof::transaction::Ordered::paired": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::transaction::Ordered::as_ref": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+    "proof::transaction::Ordered::try_map": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+    "proof::transaction::Ordered::paired": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
     "proof::answer_writer::append_erasure": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::refusal_size": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::append_refusal": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer::marker_cost": "rust/crates/tx/src/transact/answer.rs",
-    "proof::transaction::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::transaction::request_only": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
@@ -2511,8 +2511,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "find": "header(out, 34, self.decision_size()?);",
-          "replace": "header(out, 66, self.decision_size()?);"
+          "find": "header(out, 34, decision_size(decision)?);",
+          "replace": "header(out, 66, decision_size(decision)?);"
         }
       ],
       "expect": [
@@ -2860,14 +2860,14 @@
       "defect": "A borrowed refusal is projected as a successful decision.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "Self::Refused { error } => Ordered::Refused { error },",
           "replace": "Self::Refused { error: _ } => Ordered::Then,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "as_ref",
           "category": "postcondition not satisfied"
         }
@@ -2877,14 +2877,14 @@
       "defect": "Borrowing a decision drops its failed guards.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "Self::Otherwise { failed } => Ordered::Otherwise { failed },",
           "replace": "Self::Otherwise { failed: _ } => Ordered::Then,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "as_ref",
           "category": "postcondition not satisfied"
         }
@@ -2894,14 +2894,14 @@
       "defect": "An error from the refusal interpreter becomes success.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "Self::Refused { error } => Ordered::Refused { error: refusal(error)? },",
           "replace": "Self::Refused { error } => match refusal(error) { Ok(x) => Ordered::Refused { error: x }, Err(_) => Ordered::Then },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "try_map",
           "category": "postcondition not satisfied"
         }
@@ -2911,14 +2911,14 @@
       "defect": "A failed guard list maps to successful execution.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "Self::Otherwise { failed } => Ordered::Otherwise { failed: guards(failed)? },",
           "replace": "Self::Otherwise { failed } => { let _ = guards(failed)?; Ordered::Then },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "try_map",
           "category": "postcondition not satisfied"
         }
@@ -2928,14 +2928,14 @@
       "defect": "Attach applied evidence to a false native guard.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "(Self::Then, Adapter::Applied(value)) =>",
           "replace": "(Self::Then | Self::Otherwise { .. }, Adapter::Applied(value)) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "paired",
           "category": "postcondition not satisfied"
         }
@@ -2945,14 +2945,14 @@
       "defect": "A refusal never reaches its matching adapter evidence.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "Some(Adapter::Refused((error, cause))),",
           "replace": "None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "paired",
           "category": "postcondition not satisfied"
         }
@@ -3048,8 +3048,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "find": "let mut len = size(self.outcome.decision_size()?)?;",
-          "replace": "let mut len = size(self.outcome.decision_size()?)?.checked_add(2)?;"
+          "find": "let mut len = size(decision_size(&self.outcome)?)?;",
+          "replace": "let mut len = size(decision_size(&self.outcome)?)?.checked_add(2)?;"
         }
       ],
       "expect": [
@@ -3115,14 +3115,14 @@
       "defect": "A retry is admitted as a new decision.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "guard.is_some() || transient"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "request_only",
           "category": "postcondition not satisfied"
         }
@@ -3132,14 +3132,14 @@
       "defect": "A failed reservation enters a record.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "replayed || transient"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "request_only",
           "category": "postcondition not satisfied"
         }
@@ -3149,14 +3149,14 @@
       "defect": "Unrecorded adapter evidence is stored.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "replayed || guard.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transaction_api/settlement.rs",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
           "function": "request_only",
           "category": "postcondition not satisfied"
         }

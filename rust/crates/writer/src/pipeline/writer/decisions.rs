@@ -107,7 +107,7 @@ pub(super) struct DecisionInput<'a> {
     pub request: &'a GuardedWrite,
     pub prefetched: &'a mut Option<Prefetched>,
     pub order: TransactionOrder<'a>,
-    pub premises: rtdb_tx::adapter::FreshPremises<'a>,
+    pub premises: rtdb_tx_contract::premises::FreshPremises<'a>,
     pub preparation: Preparation,
     pub claims: &'a VerifiedClaims,
 }
@@ -585,7 +585,7 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<Planned> {
         if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
             return Ok(Planned::Answer(Unsent::Current(receipt)));
@@ -599,7 +599,7 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<Planned> {
         let scope = order.authority();
         self.database.require_fresh_premises(premises)?;
@@ -709,7 +709,7 @@ impl Writes<'_> {
         // and leaves the speculative head as it was.
         if request.plans_held_copies() && let SpeculationDecision::Append(candidate) = &decision {
             let tx = candidate.transaction();
-            let closes = matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+            let closes = matches!(tx.receipt().outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
             return Ok(Planned::Rehearsed(closes.then(|| tx.ledger_subjects())));
         }
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
@@ -1306,7 +1306,7 @@ fn validation_frame(witnessed: Option<rtdb_log::Witnessed>) -> Frame {
 }
 
 /// A speculative basis stands for a write, so an order that only validates may not name one.
-fn require_write_basis(request: &GuardedWrite, premises: rtdb_tx::adapter::FreshPremises<'_>) -> Result<()> {
+fn require_write_basis(request: &GuardedWrite, premises: rtdb_tx_contract::premises::FreshPremises<'_>) -> Result<()> {
     if decisions_w32_step::lacks_write(premises.generation.is_some(), request.validates_only()) {
         return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
             "A speculative basis requires a write decision"));
@@ -1394,7 +1394,7 @@ async fn order_local_candidate(
     buffers: &Arc<BufferPool>,
 ) -> Result<()> {
     if check.lapse.is_some_and(|lapse| candidate.cut().system_time >= lapse) {
-        return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
     }
     if check.rivals.is_empty() { return Ok(()); }
     let at = candidate.cut().basis.position();
@@ -1431,7 +1431,7 @@ async fn order_local_candidate(
         }
     }
     if let Some(until) = check.defer_with_occupancy(&changes, write.index(), &occupied) {
-        return Err(rtdb_tx::transact::reservation_deferred(until));
+        return Err(rtdb_tx_contract::reservation::reservation_deferred(until));
     }
     Ok(())
 }
@@ -1440,11 +1440,11 @@ impl WriterCore {
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(SerialReceipt::into_receipt)
+        self.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx_contract::premises::FreshPremises::NONE).await.map(SerialReceipt::into_receipt)
     }
 
     pub(in crate::pipeline) async fn apply_serial_transaction(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         let started = self.monotonic().now();
         let mut resolved = loop {
@@ -1522,7 +1522,7 @@ impl WriterCore {
     /// The recorded receipt of the request, or `None` for a fresh order that may be decided. A refusal of that order
     /// follows a missed lookup, so it needs evidence too.
     async fn retry_transaction(
-        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>, prepared: Option<&Prefetched>,
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Answer>> {
         match self.retry_or_order(request, order, premises, prepared).await {
             Err(refused) if !request.validates_only() => Err(self.refused_after_miss(self.missed_prefix(), refused).await),
@@ -1532,7 +1532,7 @@ impl WriterCore {
 
     /// Compares the receipt at the durable owner before admitting a fresh order.
     async fn retry_or_order(
-        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>, prepared: Option<&Prefetched>,
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Answer>> {
         match order {
             TransactionOrder::Maintenance(permit) => {
@@ -1674,7 +1674,7 @@ impl WriterCore {
     async fn resolve_serial_transaction(
         &mut self,
         request: &GuardedWrite,
-        order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
         refreshed.map_err(Anomaly::with_prior_use_unknown)?;
@@ -1688,7 +1688,7 @@ impl WriterCore {
     /// miss ([`WriterCore::refused_after_miss`]). A failed append does too: the log refuses the append of a writer that a
     /// successor fenced, and the successor can have recorded the key. A guard-only request records nothing.
     async fn resolve_missed_transaction(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         let missed = self.missed_prefix();
         match Box::pin(self.decide_missed_transaction(request, order, premises)).await {
@@ -1698,7 +1698,7 @@ impl WriterCore {
     }
 
     async fn decide_missed_transaction(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         require_write_basis(request, premises)?;
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
@@ -1744,7 +1744,7 @@ impl WriterCore {
     /// which adds to the record, and a time limit that ends while the copies are written. Both are safe. Nothing is erased
     /// then, and the copies are removed.
     async fn write_held_copies(
-        &mut self, request: GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        &mut self, request: GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<GuardedWrite> {
         let Some(plan) = self.erasure_work().held_copies_plan(&request)? else { return Ok(request) };
         let closing = request.clone().with_held_copies(rtdb_tx::transact::HeldCopiesAhead::Planned, plan.copied());
@@ -1759,7 +1759,7 @@ impl WriterCore {
 
     /// What the record of `request` would add to the ledger, judged as if its copies stood. `None` where it would close nothing.
     async fn rehearse(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<Option<usize>> {
         let labels = order.authority().and_then(|authority| authority.labels);
         let claims = verify_claims_in(self.options.database, self.tokens.as_ref(), request.claims(), labels).await;
@@ -1783,7 +1783,7 @@ impl WriterCore {
         &mut self,
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
-        premises: rtdb_tx::adapter::FreshPremises<'_>,
+        premises: rtdb_tx_contract::premises::FreshPremises<'_>,
         hold: Option<&ForkFence>,
     ) -> Result<SerialReceipt> {
         let scope = order.authority();
@@ -1839,7 +1839,7 @@ impl WriterCore {
                     && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
                 {
                     if decisions_w29_step::ticket_lapsed(self.reservation_now().0, ticket.lapse().0) {
-                        return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+                        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
                     }
                     let writer = self.authority()?;
                     self.writes().append_control(writer, Record::Reservation(ReservationRecord {
@@ -2197,7 +2197,7 @@ pub(super) mod tests {
             let mut decisions = displaced.writes().decide_group(vec![DecisionInput {
                 append_witness: false,
                 request: &request, prefetched: &mut Some(prepared), order: TransactionOrder::Local,
-                premises: rtdb_tx::adapter::FreshPremises::NONE, preparation, claims: &claims,
+                premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation, claims: &claims,
             }]).await;
             assert_eq!(decisions.len(), 1);
             let Some(GroupDecision::Decided(Err(refused))) = decisions.pop() else { panic!("a deposed writer cannot replay") };
@@ -2242,7 +2242,7 @@ pub(super) mod tests {
         let mut displaced = cell.writer(DATABASE, 1).await;
         displaced.apply_transaction(&put(1, 1, "original")).await.unwrap();
         let request = put(2, 2, "applied by the successor");
-        let refusal = || Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+        let refusal = || Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
         let Err(owned) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
         assert!(!owned.prior_use_unknown(), "the owner of the head holds every record of the key");
 
@@ -2257,7 +2257,7 @@ pub(super) mod tests {
         assert!(deposed.prior_use_unknown());
 
         // The serial path after its miss: the decision appends, and the log refuses the append of a fenced writer.
-        let premises = rtdb_tx::adapter::FreshPremises::NONE;
+        let premises = rtdb_tx_contract::premises::FreshPremises::NONE;
         let Err(fenced) = displaced.resolve_missed_transaction(&request, TransactionOrder::Local, premises).await else {
             panic!("a fenced writer appends nothing")
         };
@@ -2302,7 +2302,7 @@ pub(super) mod tests {
             assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
             assert!(database.seat.phase.recovering());
 
-            let premises = rtdb_tx::adapter::FreshPremises::NONE;
+            let premises = rtdb_tx_contract::premises::FreshPremises::NONE;
             let refuses = |refused: Anomaly| assert!(refused.prior_use_unknown(), "{refused:?}");
             assert!(database.write_view().retry_receipt(&request, None, None).await.unwrap().is_some(),
                 "the prefix still holds the receipt the stored erase follows");
@@ -2345,7 +2345,7 @@ pub(super) mod tests {
         writer.writes().recover_unsettled();
         assert!(writer.seat.phase.recovering());
         let replayed = writer.retry_transaction(
-            &request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE, None,
+            &request, TransactionOrder::Local, rtdb_tx_contract::premises::FreshPremises::NONE, None,
         ).await.unwrap().expect("the receipt is recorded");
         assert_eq!(replayed.basis, original.basis);
     }
@@ -2386,7 +2386,7 @@ pub(super) mod tests {
         assert!(reader.db_log.seat().is_none());
         assert_eq!(reader.writes().tx_status(&request.key).await.unwrap().basis, original.basis);
         assert_eq!(reader.apply_transaction(&request).await.unwrap().basis, original.basis);
-        assert_eq!(reader.writes().tx_status(&absent.key).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+        assert_eq!(reader.writes().tx_status(&absent.key).await.unwrap_err().code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
 
         let mut successor = cell.writer(DATABASE, 2).await;
         successor.apply_transaction(&absent).await.unwrap();
@@ -2438,7 +2438,7 @@ pub(super) mod tests {
         let committed = database.apply_transaction(&request).await.unwrap();
         assert_ne!(before.durable.cut(), database.durable_transactions().unwrap().cut());
         database.seat.phase.begin_parking().unwrap();
-        let planned = database.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(before), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
+        let planned = database.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(before), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap();
         let Planned::Answer(unsent) = planned else { panic!("a durable retry cannot append") };
         let receipt = unsent.receipt();
         assert!(receipt.replayed);
@@ -2466,12 +2466,12 @@ pub(super) mod tests {
             DecisionInput {
                 append_witness: false,
                 request: &first, prefetched: &mut Some(ended), order: TransactionOrder::Local,
-                premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
+                premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
             DecisionInput {
                 append_witness: false,
                 request: &second, prefetched: &mut Some(incomplete), order: TransactionOrder::Local,
-                premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
+                premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
         ]).await;
         let mut decisions = decisions.into_iter();
@@ -2483,7 +2483,7 @@ pub(super) mod tests {
                 let Some(rtdb_tx::transact::EntryBatch::Application(tx)) = rtdb_tx::transact::EntryBatch::read(
                     &write.entry.sections,
                 ).unwrap() else { panic!("expected a transaction") };
-                assert_eq!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
+                assert_eq!(tx.receipt().outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
             }
         }
         assert!(decisions.next().is_none());
@@ -2529,7 +2529,7 @@ pub(super) mod tests {
             &writer.pipeline, head, &database.buffers, reads, admission, None, Some(&reservation), &kernel, context, None, Preparation::Pinned,
         ).await.err().expect("the reservation expires at the decision time");
 
-        let expired = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
+        let expired = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
         assert_eq!(refused.code, expired.code);
         assert_eq!(refused.message, expired.message);
         assert!(!writer.pipeline.is_deciding(&TxKey { namespace: None, key: rejected.key.clone() }));
@@ -2537,7 +2537,7 @@ pub(super) mod tests {
         assert_eq!(writer.next, next);
 
         let replacement = put(2, 2, "replacement");
-        let Planned::Append(write) = database.writes().decide_one(&replacement, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+        let Planned::Append(write) = database.writes().decide_one(&replacement, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("the fresh decision takes the available position") };
         let pipeline = &database.seat.phase.writer().unwrap().pipeline;
         let (footprints, effects) = pipeline.staged_since(snapshot.mark).unwrap();
@@ -2597,9 +2597,9 @@ pub(super) mod tests {
             if i % 2 == 1 {
                 let rows = (0..8i64).map(|offset| rtdb_tx::transact::Row {
                     id: rtdb_value::id::EntityId::Integer(100 + i64::from(i) * 16 + offset),
-                    valid: Some(rtdb_tx::valid_time::ValidTime::new(
-                        rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
-                        rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+                    valid: Some(rtdb_tx_contract::valid_time::ValidTime::new(
+                        rtdb_tx_contract::valid_time::ValidTimeBound::TransactionMicros(0),
+                        rtdb_tx_contract::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
                     ).unwrap()),
                     cells: rtdb_value::ordered::StructFields::from([(
                         "text".into(),
@@ -2622,7 +2622,7 @@ pub(super) mod tests {
             request,
             prefetched,
             order: TransactionOrder::Local,
-            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Initial,
             claims: &claims,
         }).collect();
@@ -2654,7 +2654,7 @@ pub(super) mod tests {
             request,
             prefetched,
             order: TransactionOrder::Local,
-            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Pinned,
             claims: &claims,
         }).collect();
@@ -2823,7 +2823,7 @@ pub(super) mod tests {
             request,
             prefetched,
             order: order.clone(),
-            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Initial,
             claims: &claims,
         }).collect();
@@ -2852,7 +2852,7 @@ pub(super) mod tests {
             request,
             prefetched,
             order: order.clone(),
-            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Pinned,
             claims: &claims,
         }).collect();
@@ -3030,7 +3030,7 @@ pub(super) mod tests {
         let inputs = batch.iter_mut().map(|(request, prefetched)| DecisionInput {
             append_witness: false, request, prefetched,
             order: TransactionOrder::Typed { epoch, grant: None, scope: None, require_dedicated_turn: false },
-            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Initial, claims: &claims,
         }).collect();
         cell.at(90_000);
@@ -3098,7 +3098,7 @@ pub(super) mod tests {
             request,
             prefetched,
             order: order.clone(),
-            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Initial,
             claims: &claims,
         }).collect();
@@ -3170,7 +3170,7 @@ pub(super) mod tests {
             request,
             prefetched,
             order: TransactionOrder::Typed { epoch: replay_epoch, grant: None, scope: None, require_dedicated_turn: false },
-            premises: rtdb_tx::adapter::FreshPremises::NONE,
+            premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Pinned,
             claims: &claims,
         }).collect();

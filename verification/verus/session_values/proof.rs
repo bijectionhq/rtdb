@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_format;
 extern crate self as rtdb_tx;
+extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -83,7 +84,7 @@ mod carried {
 use carried::{ClaimReads, ClientKey, Duration, HeldReadFloor, LogQueryCapture, ReadOptions, RetainedBasis, Scope, Tick, TransactionCapture, WriteBuffer, WriteOptions};
 mod connection { pub use crate::carried::OpenWrite; }
 pub mod diagnostic { pub use crate::carried::RetainedAnomaly; }
-#[path = "../../../rust/crates/tx/src/transaction_result/outcome.rs"]
+#[path = "../../../rust/crates/tx-contract/src/transaction_result/outcome.rs"]
 mod outcome;
 pub mod transaction_result { pub use crate::outcome::{SubmittedTx, TransactionResult}; }
 mod session { pub use crate::carried::TransactionStatus; }

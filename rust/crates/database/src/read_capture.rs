@@ -279,7 +279,7 @@ impl CapturedHead {
     pub async fn live_witness(
         &self, storage: &DatabaseFiles, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::scope::ScopeFilter, now: rtdb_value::timestamp::Timestamp,
-    ) -> Result<rtdb_tx::transact::LiveWitness> {
+    ) -> Result<rtdb_tx_contract::premises::LiveWitness> {
         let mut tables = vec![witness.selection().table.table_ref()];
         tables.extend(witness.footprint().memberships().map(|membership| membership.section.table.clone()));
         self.check_erasure_pending(self.cut(), &tables).await?;

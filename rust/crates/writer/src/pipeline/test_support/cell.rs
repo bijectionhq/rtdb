@@ -445,7 +445,7 @@ impl Cell {
     /// Commits `request`, which erases, as a client does. An erase is stamped at what the keepers have witnessed, so one
     /// that follows a write in the same instant is refused until that write lies in the past: this waits as long as the
     /// refusal says and sends the same request again. A test about that wait sends its erase itself.
-    pub async fn erase(&self, writer: &mut WriterCore, request: &rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx::transact::Receipt> {
+    pub async fn erase(&self, writer: &mut WriterCore, request: &rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx_contract::receipt::Receipt> {
         loop {
             match writer.apply_transaction(request).await {
                 Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => self.wait_out(&pending),
@@ -455,7 +455,7 @@ impl Cell {
     }
 
     /// [`Self::erase`] through the port a session writes through.
-    pub async fn erase_through(&self, writer: &crate::WriterHandle, request: rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx::transact::Receipt> {
+    pub async fn erase_through(&self, writer: &crate::WriterHandle, request: rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx_contract::receipt::Receipt> {
         loop {
             match writer.transact(request.clone()).await {
                 Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => self.wait_out(&pending),

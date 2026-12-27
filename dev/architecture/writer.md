@@ -1,11 +1,11 @@
 # Writer subsystem
 
-Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer` · Crates: `rtdb-writer`, `rtdb-tx`, `rtdb-resolve`.
+Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer` · Crates: `rtdb-writer`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`.
 
 ## Scope and invariants
 
 `rtdb-writer` sequences, applies, stages, flushes, and publishes database writes under bounded memory and derivation-work capacity.
-`rtdb-tx` owns transaction admission, `decide_kernel`, the resolution port, keeper-witnessed time assignment, retry receipts, and replay; `rtdb-resolve` evaluates SQL and document writes against the captured read view and returns `Resolution = Accepted { writes } | Refused(Refusal)` so a refused resolution structurally carries no writes.
+`rtdb-tx` owns transaction admission, `decide_kernel`, keeper-witnessed time assignment, retry receipts, and replay; `rtdb-tx-contract` owns the requests, receipts and refusals that they exchange with a caller; `rtdb_database::resolution` declares the resolution port, and `rtdb-resolve` implements it: it evaluates SQL and document writes against the captured read view and returns `Resolution = Accepted { writes } | Refused(Refusal)` so a refused resolution structurally carries no writes.
 
 ## Ordered history and its representations
 

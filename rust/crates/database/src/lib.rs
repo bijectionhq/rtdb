@@ -27,6 +27,7 @@ pub mod read_progress;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod read_selector;
 pub mod read_tokens;
+pub mod resolution;
 pub mod retained_batches;
 pub mod transaction;
 

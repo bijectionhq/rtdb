@@ -2,7 +2,7 @@
 //! the `VersionMismatch` refusal of an answer that does not hold (spec/read.allium, spec/transaction.allium).
 
 use rtdb_adapter_api::typed::table_versions as wire;
-use rtdb_tx::adapter::{ObservedVersions, VersionExpectation, VersionMismatch};
+use rtdb_value::table_versions::{ObservedVersions, VersionExpectation, VersionMismatch};
 use tonic::Status;
 
 use crate::protocol::proto::{self, refusal::Reason};
@@ -37,7 +37,7 @@ pub fn mismatch_reason(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_tx::adapter::{TableVersions, VersionMask, VersionRefusal};
+    use rtdb_value::table_versions::{TableVersions, VersionMask, VersionRefusal};
     use rtdb_value::id::TableRef;
 
     use super::*;

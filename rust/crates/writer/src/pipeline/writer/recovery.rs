@@ -877,7 +877,7 @@ mod tests {
         let epoch = db.authority().unwrap();
         let request = put(1, 1, "landed");
         let planned = db.writes().decide_one(
-            &request, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE,
+            &request, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx_contract::premises::FreshPremises::NONE,
         ).await.unwrap();
         let Planned::Append(write) = planned else { panic!("expected a fresh decision") };
         let position = write.version;
@@ -1316,7 +1316,7 @@ mod tests {
         let epoch = db.authority().unwrap();
         let req2 = put(2, 2, "never-landed");
         let Planned::Append(write2) = db.writes().decide_one(
-            &req2, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE,
+            &req2, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx_contract::premises::FreshPremises::NONE,
         ).await.unwrap() else { panic!("expected fresh decision") };
         let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
         let _prepared = authority.prepare(vec![write2]).await.unwrap_or_else(|_| panic!("prepare append"));
@@ -1360,7 +1360,7 @@ mod tests {
             for request in requests {
                 let Planned::Append(mut write) = db.writes().decide_one(
                     request, TransactionOrder::Local, &VerifiedClaims::default(), None,
-                    rtdb_tx::adapter::FreshPremises::NONE,
+                    rtdb_tx_contract::premises::FreshPremises::NONE,
                 ).await.unwrap() else { panic!("expected a fresh decision") };
                 write.materialize_entry().unwrap();
                 writes.push(write);

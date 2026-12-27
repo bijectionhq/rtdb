@@ -120,7 +120,7 @@ impl HostHandle {
     pub async fn simulated_receipt(
         &self, db: &Attachment, principal: &rtdb_auth::Principal, retry: &rtdb_value::retry_identity::RetryIdentity,
         fingerprint: [u8; 32],
-    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+    ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let result = self.simulated_seats(db)?.simulated_receipt(
             db.serving_scope(), principal.receipt_namespace().into_bytes(), retry, fingerprint,
         ).await?;
@@ -145,7 +145,7 @@ impl HostHandle {
     /// Return the sender inputs and exact writer replies in submission order.
     pub async fn simulated_instants(
         &self, db: &Attachment, id: &[u8],
-    ) -> Result<[(rtdb_typed::submit::Submit, rtdb_tx::transact::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
+    ) -> Result<[(rtdb_typed::submit::Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
         let result = self.simulated_seats(db)?.simulated_instants(db.serving_scope(), id).await?;
         self.simulated_seats(db)?;
         Ok(result)
@@ -154,7 +154,7 @@ impl HostHandle {
     /// Reopen the companion sender's Home slot without submitting another edit.
     pub async fn simulated_instant_receipt(
         &self, db: &Attachment, retry: &rtdb_value::retry_identity::RetryIdentity, fingerprint: [u8; 32],
-    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+    ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let result = self.simulated_seats(db)?.simulated_receipt(
             db.serving_scope(), [14; 32], retry, fingerprint,
         ).await?;

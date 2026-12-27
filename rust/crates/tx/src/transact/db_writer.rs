@@ -58,7 +58,7 @@ pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
 }
 
 pub(crate) fn matches_staged_cut(cut: Cut, receipt: Cut, write: TransactionKey) -> Result<bool> {
-    crate::model::matches_cut(cut, receipt, write).ok_or_else(oversize_position)
+    rtdb_tx_contract::identity::matches_cut(cut, receipt, write).ok_or_else(oversize_position)
 }
 
 fn oversize_position() -> Anomaly {
@@ -693,7 +693,7 @@ fn effect_removed_typed_row(cut: Cut, effect: &Effect) -> Option<RowAddress> {
 }
 
 /// The deadlines that the answer of a record says it ended, whether a typed submission or another transaction decided it.
-pub(crate) fn ended_addresses(receipt: &crate::model::Receipt) -> impl Iterator<Item = &rtdb_typed::submit::RowDeadlineAddress> {
+pub(crate) fn ended_addresses(receipt: &rtdb_tx_contract::receipt::Receipt) -> impl Iterator<Item = &rtdb_typed::submit::RowDeadlineAddress> {
     let adapter = match &receipt.adapter {
         Some(rtdb_typed::submit::Evidence::Applied { cancelled, .. }) => cancelled.as_slice(),
         _ => &[],
@@ -735,7 +735,7 @@ pub(crate) struct RecordBody<'a> {
     /// Whether the record is one of RTDB's own expiry sweeps ([`super::ResolvedTransact::is_expiry_sweep`]).
     pub(crate) sweep: bool,
     /// The receipt the record folds, which settles the history pins its transaction arms ([`settled_pins`]).
-    pub(crate) settles: &'a crate::model::Receipt,
+    pub(crate) settles: &'a rtdb_tx_contract::receipt::Receipt,
 }
 
 #[derive(Clone, Copy)]
@@ -788,9 +788,9 @@ pub(crate) fn stage(
 /// and its adapter, if any, applied the primary arm. A written adapter alternative also has a `then` receipt,
 /// but it did not record the primary arm's placements or releases.
 /// Refuses a commit whose request the pins settled as refused: such a log contradicts itself, and nothing is folded from it.
-fn settled_pins(meta: Arc<DbHead>, receipt: &crate::model::Receipt) -> Result<Arc<DbHead>> {
+fn settled_pins(meta: Arc<DbHead>, receipt: &rtdb_tx_contract::receipt::Receipt) -> Result<Arc<DbHead>> {
     let committed = writer_step::pins_settled_as_committed(
-        matches!(receipt.outcome, crate::transaction_api::settlement::Outcome::Then),
+        matches!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then),
         receipt.adapter.as_ref().is_none_or(rtdb_typed::submit::Evidence::applied_primary),
     );
     Ok(Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed)?))

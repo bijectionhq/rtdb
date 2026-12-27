@@ -123,7 +123,7 @@ async fn image_objects(
 }
 
 /// A source with a flushed base and a committed suffix above it, certified at its committed head.
-async fn source() -> (Cell, CertifiedImage, Vec<rtdb_tx::transact::Receipt>) {
+async fn source() -> (Cell, CertifiedImage, Vec<rtdb_tx_contract::receipt::Receipt>) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -522,7 +522,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         });
         sibling
     }
-    async fn pair(cell: &Cell, writer: &mut WriterCore, decision: &GuardedWrite, key: u8) -> Vec<rtdb_tx::transact::Receipt> {
+    async fn pair(cell: &Cell, writer: &mut WriterCore, decision: &GuardedWrite, key: u8) -> Vec<rtdb_tx_contract::receipt::Receipt> {
         let sibling = empty_fallback(key);
         let mut writes = Vec::new();
         let claims = rtdb_token_issuer::VerifiedClaims::default();
@@ -530,7 +530,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         for request in [decision, &sibling] {
             cell.reach(time + 1 + writes.len() as i64);
             let Planned::Append(write) = writer.writes().decide_one(
-                request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE,
+                request, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE,
             ).await.unwrap() else { panic!("both keyed decisions append") };
             writes.push(write);
         }

@@ -1701,7 +1701,7 @@ impl JoinedRetries {
                     Some(Ok(found)) => found,
                     Some(Err(found)) =>
                         return Err(view.retry_conflict(found, scope, &retry.request).await),
-                    None => return Err(Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION,
+                    None => return Err(Anomaly::from_code(rtdb_tx_contract::errors::UNKNOWN_TRANSACTION,
                         "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
                 };
                 view.project_answer(replayed, scope).await.map_err(Anomaly::with_prior_use_unknown)
@@ -2559,7 +2559,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_concurrent_retry_with_stale_epochs_joins_the_original_and_a_distinct_key_refuses() {
-        use rtdb_tx::adapter::{VersionExpectation, VersionMismatch};
+        use rtdb_value::table_versions::{VersionExpectation, VersionMismatch};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2588,7 +2588,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_version_mismatch_leaves_the_key_fresh() {
-        use rtdb_tx::adapter::{VersionExpectation, VersionMismatch, FreshPremises};
+        use rtdb_value::table_versions::{VersionExpectation, VersionMismatch};
+        use rtdb_tx_contract::premises::FreshPremises;
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
@@ -2617,7 +2618,7 @@ mod tests {
         let (first, _) = work(put(1, 1, "same"), epoch, generation);
         let (other, _) = work(put(2, 1, "same"), epoch, generation);
         let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch },
-            rtdb_tx::adapter::FreshPremises { generation: Some(generation), versions: None }).await.unwrap().into_receipt();
+            rtdb_tx_contract::premises::FreshPremises { generation: Some(generation), versions: None }).await.unwrap().into_receipt();
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
         let group = |rows| Published::fixture(writer.database_id(), (at.0, at.0 + 1), rows);
@@ -2753,7 +2754,7 @@ mod tests {
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
         let old_basis = pipeline.generation();
-        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises { generation: Some(old_basis), ..rtdb_tx::adapter::FreshPremises::NONE })
+        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises { generation: Some(old_basis), ..rtdb_tx_contract::premises::FreshPremises::NONE })
             .await.unwrap().into_receipt();
         let pipeline = &mut writer.seat.phase.writer_mut().unwrap().pipeline;
         pipeline.next_generation();

@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::retry_identity::RetryIdentity;
 use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]

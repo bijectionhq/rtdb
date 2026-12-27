@@ -22,7 +22,7 @@ use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::
 use rtdb_value::{stretch::Stretch, walks};
 use sha2::{Digest, Sha256};
 
-use crate::ledger::TxKey;
+use rtdb_tx_contract::identity::TxKey;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod routers_step;

@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/resolution_step.rs"]
-mod resolution_step;
+#[path = "../../../rust/crates/tx-contract/src/write_intent/write_intent_step.rs"]
+mod write_intent_step;
 #[path = "../../../rust/crates/cell-records/src/records/routes/appender_step.rs"]
 mod appender_step;
 #[path = "../../../rust/crates/lineage/src/lineage/unread_step.rs"]

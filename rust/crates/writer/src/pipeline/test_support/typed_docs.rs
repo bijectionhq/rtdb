@@ -1,6 +1,7 @@
 //! The typed table `app.docs`, as a client writes it. Only a typed row is keyed by its place and its id.
 
-use rtdb_tx::transact::{GuardedWrite, Receipt};
+use rtdb_tx::transact::GuardedWrite;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_typed::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},

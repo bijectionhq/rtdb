@@ -8,10 +8,8 @@ use rtdb_value::id::{EntityId, TableRef};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::{
-    model::{Declaration, PlacedEntity, Row, effect_use::{Does, EffectUse}},
-    valid_time::ValidTime,
-};
+use crate::model::{Declaration, PlacedEntity, Row, effect_use::{Does, EffectUse}};
+use rtdb_tx_contract::valid_time::ValidTime;
 
 /// A typed row effect of a guarded write, keyed by `(table, _id)` (Pass E §2, §3.6).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]

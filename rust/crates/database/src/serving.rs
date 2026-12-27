@@ -26,7 +26,7 @@ use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut, Version},
     error::{Anomaly, Result},
@@ -377,7 +377,7 @@ impl HostedDatabase {
         self.handle.tx_status_at(key, namespace, place).await
     }
 
-    pub async fn tx_status_anchored(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<Receipt> {
+    pub async fn tx_status_anchored(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx_contract::transaction_api::request::Anchor) -> Result<Receipt> {
         self.handle.tx_status_anchored(key, namespace, anchor).await
     }
 
@@ -1186,7 +1186,7 @@ impl HostedDatabase {
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::scope::ScopeFilter, now: Timestamp, report: &rtdb_typed::read::ReadReport,
-    ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
+    ) -> Result<(rtdb_tx_contract::premises::LiveWitness, Option<u64>)> {
         let head = &observed.head;
         let dependency = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
         report.observe_cover(dependency)?;
@@ -1357,8 +1357,8 @@ impl HostedDatabase {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
-        work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx::adapter::AdapterSubmitOptions,
-        fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
+        work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
+        fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,

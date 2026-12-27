@@ -15,10 +15,9 @@ use std::sync::Arc;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{SqlIndexEdit, SqlTable, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
-use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PlacementClass, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
-};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PlacementClass, TableRef}, logical::LogicalType, time::Interval,
+    ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
 
 use rtdb_fold_persisted::meta::IndexDefinition;
 use rtdb_schema_vocab::index_declaration::KindId;

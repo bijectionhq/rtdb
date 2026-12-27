@@ -24,13 +24,6 @@ pub open spec fn code<T>(decision: Result<bool, T>) -> Option<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match answer { Ok(key) => Some(key), Err(_) => None },
-))]
-pub(crate) fn decoded<T, E>(answer: Result<T, E>) -> Option<T> {
-    match answer { Ok(key) => Some(key), Err(_) => None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == visible(position, projected),
 ))]
 pub(crate) fn visible_position(position: u64, projected: Option<u64>) -> u64 {

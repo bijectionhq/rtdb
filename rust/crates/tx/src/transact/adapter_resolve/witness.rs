@@ -971,7 +971,7 @@ pub(super) fn judge_unchanged_witness_parts(
 /// All signs of one version are compared together, including changes in different parts.
 pub(super) fn judge_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
-) -> Result<super::LiveWitness> {
+) -> Result<rtdb_tx_contract::premises::LiveWitness> {
     require_witness_through(&parts, witness, through)?;
     let WitnessPart { commits: merged, first_change, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
     let judge = |change: Option<Version>, lapsed: bool, due: Option<Timestamp>| {
@@ -1001,10 +1001,10 @@ fn observed(
     }
 }
 
-fn told_live(verdict: Verdict) -> super::LiveWitness {
+fn told_live(verdict: Verdict) -> rtdb_tx_contract::premises::LiveWitness {
     match verdict {
-        Verdict::Invalidated(at) => super::LiveWitness::Invalidated { at: Version(at) },
-        Verdict::Stable(expiry) => super::LiveWitness::Stable { expiry: expiry.map(Timestamp) },
+        Verdict::Invalidated(at) => rtdb_tx_contract::premises::LiveWitness::Invalidated { at: Version(at) },
+        Verdict::Stable(expiry) => rtdb_tx_contract::premises::LiveWitness::Stable { expiry: expiry.map(Timestamp) },
     }
 }
 
@@ -1013,7 +1013,7 @@ fn told_live(verdict: Verdict) -> super::LiveWitness {
 pub async fn live_witness(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::scope::ScopeFilter, now: Timestamp,
-) -> Result<super::LiveWitness> {
+) -> Result<rtdb_tx_contract::premises::LiveWitness> {
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {

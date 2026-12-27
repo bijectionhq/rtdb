@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::TxKey;
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::coord::{TimedCut, Version};
 use rtdb_value::position::TransactionKey;
 use std::collections::{BTreeSet, VecDeque};

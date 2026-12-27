@@ -419,7 +419,7 @@ mod tests {
         let registers = DueStore::in_memory();
         let records = registers.control_records();
         records.create_founder_authority(
-            &cell, db, &pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &founder_control().await,
+            &cell, db, &pool, rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared, &founder_control().await,
         ).await.unwrap();
         let seats = Seats::new(SeatsParts {
             cell: cell.clone(), pool: pool.clone(), node: NodeId::new("node-2"), me: [2; 32],

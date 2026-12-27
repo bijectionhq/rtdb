@@ -9,9 +9,9 @@ use crate::portable::{ReadFloor, floor_step::{FloorNamed, Named, await_token_db_
 use crate::statement::SessionWrites;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext, ReadSettings};
 use rtdb_sql::RowUse;
-use rtdb_tx::values::{ArrowDocumentWrite, TxOp};
-use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx_contract::values::{ArrowDocumentWrite, TxOp};
+use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
+use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 use {
     rtdb_value::{error::{Anomaly, Result, WriteEnd}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
@@ -406,7 +406,7 @@ impl Node {
         };
         let receipt = match (attached_connection_step::lookup_receipt_source(elsewhere.is_some()), elsewhere) {
             (attached_connection_step::LookupReceiptSource::Elsewhere, Some(receipt)) => Some(receipt),
-            _ => rtdb_tx::transact::optional_receipt(own().await).map_err(|error| key.unasked(error))?,
+            _ => rtdb_tx_contract::receipt_status::optional_receipt(own().await).map_err(|error| key.unasked(error))?,
         };
         Ok(receipt.map(|receipt| crate::connection::receipt_result(receipt, self.memory())).transpose()?)
     }

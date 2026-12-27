@@ -244,7 +244,7 @@ mod tests {
     use arrow_array::Int64Array;
     use rtdb_columnar::{from_field, read_value};
     use rtdb_value::value::Value;
-    use rtdb_tx::SqlArguments;
+    use rtdb_tx_contract::values::SqlArguments;
     use arrow_schema::Field;
 
     fn arguments(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<SqlArguments, Status> {

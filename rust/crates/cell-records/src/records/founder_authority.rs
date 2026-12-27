@@ -7,7 +7,8 @@ mod founder_authority_step;
 use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
-use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
+use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes};
+use rtdb_tx_contract::stale_work::StaleWorkBound;
 use rtdb_lineage::birth_records::{self, CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}};

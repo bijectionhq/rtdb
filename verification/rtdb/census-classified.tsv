@@ -32845,9 +32845,9 @@ rust/crates/tx/src/model.rs	with_held_copies	shell	Transaction model value/error
 rust/crates/tx/src/model.rs	with_hold_family	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	with_permit_provenance	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	witness_reads_retention_hold	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
-rust/crates/tx/src/model/slot_order.rs	cmp	shell	Uses scope_order before comparing namespace bytes and consults the ledger only when needs_word reports a tie.
-rust/crates/tx/src/model/slot_order.rs	eq	shell	Checks candidate shape with may_match and hands both complete ledger words and namespaces to same_slot.
-rust/crates/tx/src/model/slot_order.rs	partial_cmp	shell	Returns the total slot comparison as a defined partial order.
+rust/crates/tx-contract/src/slot_order.rs	cmp	shell	Uses scope_order before comparing namespace bytes and consults the ledger only when needs_word reports a tie.
+rust/crates/tx-contract/src/slot_order.rs	eq	shell	Checks candidate shape with may_match and hands both complete ledger words and namespaces to same_slot.
+rust/crates/tx-contract/src/slot_order.rs	partial_cmp	shell	Returns the total slot comparison as a defined partial order.
 rust/crates/tx/src/publication.rs	all_guards	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	carries_erasure	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	check_cell	shell	passes scope and branch placement to the row address checks
@@ -33058,7 +33058,7 @@ rust/crates/tx/src/resolution.rs	write	shell	feeds the full byte slice into the 
 rust/crates/tx/src/restore_proof.rs	authenticates_restore	shell	authentic_step::is_empty_cut decides genesis; hands a frame to is_signed_cut and a fork birth to SealedBirth
 rust/crates/tx/src/restore_proof.rs	is_signed_cut	shell	decodes the seal and the frame; authentic_step::may_have_frame decides the empty cut, and the rest compares what they name
 rust/crates/tx/src/restore_proof.rs	matches_folded_basis	shell	Projects the proof kind and folded ancestry into basis::agrees. Replay separately calls authenticates_restore for the evidence.
-rust/crates/tx/src/scheduled_operation.rs	append_sql	shell	joins of the verified scheduled_operation_step decides; appends the arguments or gives the operation back
+rust/crates/tx-contract/src/scheduled_operation.rs	append_sql	shell	joins of the verified scheduled_operation_step decides; appends the arguments or gives the operation back
 rust/crates/tx/src/system_time.rs	time_refusal	shell	gives each refusal of assign its registered code and message
 rust/crates/tx/src/text_erase.rs	erased_epoch_place	shell	opens the binary key of an erase effect on a typed table and copies its place
 rust/crates/tx/src/text_erase.rs	erased_row	shell	projects the table, id and iid of the three erase effects
@@ -34059,12 +34059,12 @@ rust/crates/tx/src/transact/system_tables.rs	remove	shell	Forwards the supplied 
 rust/crates/tx/src/transact/system_tables.rs	text	shell	Constructs the Utf8 scalar type
 rust/crates/tx/src/transact/system_tables.rs	write_constraints	shell	Writes changed range and grouped rows and deletes absent names after declaring the table once
 rust/crates/tx/src/transact/system_tables.rs	write_declarations	shell	Looks up the latest definition for each staged table and applies the index and constraint edits to the buffer
-rust/crates/tx/src/transaction_api/request.rs	declare	shell	checks the existing row tables and appends the admitted declaration
-rust/crates/tx/src/transaction_api/request.rs	table	shell	borrows the table of the stated row operation
-rust/crates/tx/src/transaction_api/submission.rs	default	shell	Gives fixed options: UTC and nothing else set.
-rust/crates/tx/src/transaction_api/submission.rs	new	shell	Refuses metadata that is no document, checks its dates and reserves the bytes of metadata_charge.
-rust/crates/tx/src/transaction_result.rs	encoded_error	shell	encodes the same retained_error projection and transposes the encoder result without swallowing its error
-rust/crates/tx/src/transaction_result.rs	error	shell	dereferences the exact retained_error projection
+rust/crates/tx-contract/src/transaction_api/request.rs	declare	shell	checks the existing row tables and appends the admitted declaration
+rust/crates/tx-contract/src/transaction_api/request.rs	table	shell	borrows the table of the stated row operation
+rust/crates/tx-contract/src/transaction_api/submission.rs	default	shell	Gives fixed options: UTC and nothing else set.
+rust/crates/tx-contract/src/transaction_api/submission.rs	new	shell	Refuses metadata that is no document, checks its dates and reserves the bytes of metadata_charge.
+rust/crates/tx-contract/src/transaction_result.rs	encoded_error	shell	encodes the same retained_error projection and transposes the encoder result without swallowing its error
+rust/crates/tx-contract/src/transaction_result.rs	error	shell	dereferences the exact retained_error projection
 rust/crates/tx/src/typed/cells.rs	attached_units	shell	copies the units of a row and refuses a cell that holds none; open callees: invalid (tx/src/typed/cells/common.rs)
 rust/crates/tx/src/typed/cells.rs	bytes_value	shell	wraps bytes as the column that holds them; open callees: type_mismatch (tx/src/typed/cells/common.rs)
 rust/crates/tx/src/typed/cells.rs	cells	shell	stores each column that holds a value, and cells_step::cell_room sizes the map
@@ -34308,32 +34308,32 @@ rust/crates/tx/src/unexplained.rs	new	shell	initializes empty record storage and
 rust/crates/tx/src/unexplained.rs	report	shell	collects distinct kinds with include and emits the first report under the replay guard
 rust/crates/tx/src/unexplained.rs	report_early	shell	uses the separate early record set and logs only its first insertion
 rust/crates/tx/src/unexplained.rs	totals	shell	reads the four labelled counters under the report mutex
-rust/crates/tx/src/values.rs	append	shell	passes the rows and its own count to append_rows; open callees: append_rows (this file)
-rust/crates/tx/src/values.rs	append_rows	shell	certified: same_width, grown, slots_beyond, capacity_after and shortfall decide; moves the chunks
-rust/crates/tx/src/values.rs	bind_sql	shell	gives a statement without a binding that of its session
-rust/crates/tx/src/values.rs	bound_row	shell	validate_readable_cell decides each cell; borrows one row with its types
-rust/crates/tx/src/values.rs	execution_types	shell	asks execution_type about each type
-rust/crates/tx/src/values.rs	first_arrow_page	shell	reads the first chunk that has a row where it is an Arrow page
-rust/crates/tx/src/values.rs	for_readable_columns	shell	certified: same_width decides; validate_readable_column checks each column
-rust/crates/tx/src/values.rs	from_admitted_arrow	shell	compares the schema of the batch with the admitted one; keeps the batch
-rust/crates/tx/src/values.rs	from_arrow	shell	translates the schema and passes the batch on
-rust/crates/tx/src/values.rs	from_canonical_arrow_row	shell	certified: one_row decides; passes the batch on
-rust/crates/tx/src/values.rs	from_rows	shell	certified: same_width decides each row; join widens each type
-rust/crates/tx/src/values.rs	in_public	shell	builds the binding of a test statement
-rust/crates/tx/src/values.rs	indexed_bound_rows	shell	one_scalar decides whether the types are shared; bound_row reads each row
-rust/crates/tx/src/values.rs	indexed_rows	shell	reads each row of each chunk with its index
-rust/crates/tx/src/values.rs	len	shell	reads the number of rows of a chunk
-rust/crates/tx/src/values.rs	new	shell	certified: same_width, slots and grown decide; reserves what the values take
-rust/crates/tx/src/values.rs	one_scalar	shell	reads whether a type is null or one scalar
-rust/crates/tx/src/values.rs	put_rows	shell	Documents::new decides; wraps the documents
-rust/crates/tx/src/values.rs	retained_bytes	shell	certified: text_bytes, table_bytes and grown count each name
-rust/crates/tx/src/values.rs	row	shell	certified: slots and grown count the bytes; reserves them and reads one row
-rust/crates/tx/src/values.rs	rows	shell	leaves the index out of each indexed row
-rust/crates/tx/src/values.rs	rows_bytes	shell	certified: slots, slots_beyond and grown count each row and value
-rust/crates/tx/src/values.rs	schema_bytes	shell	certified: grown adds what each type retains
-rust/crates/tx/src/values.rs	single_arrow_page	shell	reads the only chunk where it is an Arrow page
-rust/crates/tx/src/values.rs	translate	shell	from_field decides each type; reserves what the types take
-rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
+rust/crates/tx-contract/src/values.rs	append	shell	passes the rows and its own count to append_rows; open callees: append_rows (this file)
+rust/crates/tx-contract/src/values.rs	append_rows	shell	certified: same_width, grown, slots_beyond, capacity_after and shortfall decide; moves the chunks
+rust/crates/tx-contract/src/values.rs	bind_sql	shell	gives a statement without a binding that of its session
+rust/crates/tx-contract/src/values.rs	bound_row	shell	validate_readable_cell decides each cell; borrows one row with its types
+rust/crates/tx-contract/src/values.rs	execution_types	shell	asks execution_type about each type
+rust/crates/tx-contract/src/values.rs	first_arrow_page	shell	reads the first chunk that has a row where it is an Arrow page
+rust/crates/tx-contract/src/values.rs	for_readable_columns	shell	certified: same_width decides; validate_readable_column checks each column
+rust/crates/tx-contract/src/values.rs	from_admitted_arrow	shell	compares the schema of the batch with the admitted one; keeps the batch
+rust/crates/tx-contract/src/values.rs	from_arrow	shell	translates the schema and passes the batch on
+rust/crates/tx-contract/src/values.rs	from_canonical_arrow_row	shell	certified: one_row decides; passes the batch on
+rust/crates/tx-contract/src/values.rs	from_rows	shell	certified: same_width decides each row; join widens each type
+rust/crates/tx-contract/src/values.rs	in_public	shell	builds the binding of a test statement
+rust/crates/tx-contract/src/values.rs	indexed_bound_rows	shell	one_scalar decides whether the types are shared; bound_row reads each row
+rust/crates/tx-contract/src/values.rs	indexed_rows	shell	reads each row of each chunk with its index
+rust/crates/tx-contract/src/values.rs	len	shell	reads the number of rows of a chunk
+rust/crates/tx-contract/src/values.rs	new	shell	certified: same_width, slots and grown decide; reserves what the values take
+rust/crates/tx-contract/src/values.rs	one_scalar	shell	reads whether a type is null or one scalar
+rust/crates/tx-contract/src/values.rs	put_rows	shell	Documents::new decides; wraps the documents
+rust/crates/tx-contract/src/values.rs	retained_bytes	shell	certified: text_bytes, table_bytes and grown count each name
+rust/crates/tx-contract/src/values.rs	row	shell	certified: slots and grown count the bytes; reserves them and reads one row
+rust/crates/tx-contract/src/values.rs	rows	shell	leaves the index out of each indexed row
+rust/crates/tx-contract/src/values.rs	rows_bytes	shell	certified: slots, slots_beyond and grown count each row and value
+rust/crates/tx-contract/src/values.rs	schema_bytes	shell	certified: grown adds what each type retains
+rust/crates/tx-contract/src/values.rs	single_arrow_page	shell	reads the only chunk where it is an Arrow page
+rust/crates/tx-contract/src/values.rs	translate	shell	from_field decides each type; reserves what the types take
+rust/crates/tx-contract/src/values.rs	width	shell	reads the number of columns of a row
 rust/crates/typed-memory/src/durable.rs	decide	shell	puts the stamp of a decision in front of its sealed entry and records both
 rust/crates/typed-memory/src/durable.rs	read	shell	checkpoint_step::after decides; splits the header, metadata and image
 rust/crates/typed-memory/src/durable.rs	require_stamped	shell	wal::stamp_matches decides; names the refusal

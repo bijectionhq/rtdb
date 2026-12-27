@@ -50,7 +50,7 @@ pub struct NodeServices {
 
 /// Process-supplied initialization for this runtime.
 pub struct RuntimeAssembly {
-    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::resolution::Resolver>,
+    pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_database::resolution::Resolver>,
 }
 
 /// The node's run, which ends once, when the node shuts down or closes.

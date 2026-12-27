@@ -61,7 +61,7 @@ impl Receipt {
         out == (Receipt { replayed: true, ..self }),
         out.request_local(),
     ))]
-    pub(crate) fn into_replay(mut self) -> Self {
+    pub fn into_replay(mut self) -> Self {
         self.replayed = true;
         self
     }
@@ -77,7 +77,7 @@ impl Receipt {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.basis == self.basis, out.system_time == self.system_time,
     ))]
-    pub(crate) fn timed_cut(&self) -> Cut {
+    pub fn timed_cut(&self) -> Cut {
         Cut { basis: self.basis, system_time: self.system_time }
     }
 

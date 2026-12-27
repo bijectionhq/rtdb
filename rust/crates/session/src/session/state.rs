@@ -6,9 +6,9 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
 use rtdb_value::{coord::Cut, cut_selection::FloorHeld};
 use rtdb_value::instant_text::Instant;
-use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
-use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
-use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx_contract::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
+use rtdb_tx_contract::transaction_api::submission::{SubmitOptions, UserMetadata};
+use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, OutcomeEffect, Result, WriteEnd}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
@@ -1040,14 +1040,14 @@ impl SessionState {
 
     pub(crate) async fn stage_bound_returning(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>,
-    ) -> Result<rtdb_tx::resolution::ReturnedRows> {
+    ) -> Result<rtdb_tx_contract::returned_rows::ReturnedRows> {
         let staged = self.stage_returning(statement, arguments).await;
         staged.map_err(|error| error.with_key(self.key_unasked()))
     }
 
     async fn stage_returning(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>,
-    ) -> Result<rtdb_tx::resolution::ReturnedRows> {
+    ) -> Result<rtdb_tx_contract::returned_rows::ReturnedRows> {
         let has_schema = statement.prepared_schema().is_some();
         if matches!(returning_gate(has_schema, false), ReturningGate::MissingSchema) {
             return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "Prepared statement has no RETURNING result"));
@@ -1070,7 +1070,7 @@ impl SessionState {
     /// one too: no later commit may answer for a write that is missing from it.
     async fn stage_operation(
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
-    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+    ) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
         let scope = self.scope();
         require_access(&scope)?;
         match stage(self.txn.stands()) {
@@ -1090,7 +1090,7 @@ impl SessionState {
 
     async fn apply_staged_once(
         &mut self, operation: &TxOp, returning: bool,
-    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+    ) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
         let (is_writing, has_open) = match &self.txn {
             TxnState::Writing(tx) => (true, tx.open.is_some()),
             _ => (false, false),
@@ -1110,14 +1110,14 @@ impl SessionState {
         }
     }
 
-    async fn retry_staged_linearizable(&mut self, operation: &TxOp) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+    async fn retry_staged_linearizable(&mut self, operation: &TxOp) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
         self.reopen_writing_linearizable().await?;
         self.apply_staged_once(operation, false).await
     }
 
     async fn stage_whole(
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
-    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+    ) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
         self.service.admit_staged_erasure(self.database(), &operation, &self.work).await?;
         let memory = Arc::clone(self.service.memory());
         let confirmed_first = opens_confirmed(returning, may_draw(operation.operation()));

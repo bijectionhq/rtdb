@@ -425,7 +425,7 @@ async fn a_replacement_inherits_the_certified_source_lineage_under_this_cell_key
 
 #[tokio::test]
 async fn a_replacement_re_establishes_its_family_founder_bound_from_the_certified_image() {
-    use rtdb_tx::founder_authority::StaleWorkBound;
+    use rtdb_tx_contract::stale_work::StaleWorkBound;
     let fixture = fixture().await;
     let cell = Cell::new("partner");
     let image = image(ImageLineage::Mutable, ImageAccess::Open).await;

@@ -26,7 +26,7 @@ use rtdb_recovery_proof::{
 };
 use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
-use rtdb_tx::founder_authority::StaleWorkBound;
+use rtdb_tx_contract::stale_work::StaleWorkBound;
 use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, Result},
     timestamp::Timestamp,

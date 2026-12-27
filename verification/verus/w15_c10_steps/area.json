@@ -6,7 +6,7 @@
     "rust/crates/value/src/id.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
-    "rust/crates/tx/src/values.rs",
+    "rust/crates/tx-contract/src/values.rs",
     "rust/crates/typed-memory/src/memory/stats.rs"
   ],
   "flags": [
@@ -67,15 +67,15 @@
     "proof::submit_step::units_fit": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::cell_fits": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::valid_start": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-    "proof::values_step::grown": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::slots": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::slots_beyond": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::table_bytes": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::same_width": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::one_row": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::capacity_after": "rust/crates/tx/src/values/values_step.rs",
-    "proof::values_step::shortfall": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::grown": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::slots": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::slots_beyond": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::text_bytes": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::table_bytes": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::same_width": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::one_row": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::capacity_after": "rust/crates/tx-contract/src/values/values_step.rs",
+    "proof::values_step::shortfall": "rust/crates/tx-contract/src/values/values_step.rs",
     "proof::stats_step::added": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
     "proof::stats_step::taken": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
     "proof::stats_step::spills": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
@@ -706,14 +706,14 @@
       "defect": "Does not count what is added.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "    bytes.checked_add(more)\n}",
           "replace": "    Some(bytes)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "grown",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "Counts one byte for each slot.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "    count.checked_mul(each)\n}",
           "replace": "    Some(count)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "slots",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "Leaves out the bytes in front of the slots.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "        Some(more) => bytes.checked_add(more),",
           "replace": "        Some(more) => Some(more),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "slots_beyond",
           "category": "postcondition not satisfied"
         }
@@ -757,14 +757,14 @@
       "defect": "Leaves out what holds the text.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "        Some(held) => held.checked_add(64),",
           "replace": "        Some(held) => Some(held),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "text_bytes",
           "category": "postcondition not satisfied"
         }
@@ -774,14 +774,14 @@
       "defect": "Leaves out the second name.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "        Some(held) => text_bytes(held, table),",
           "replace": "        Some(held) => Some(held),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "table_bytes",
           "category": "postcondition not satisfied"
         }
@@ -791,14 +791,14 @@
       "defect": "Admits a row that is too short.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "    left == right\n}",
           "replace": "    left <= right\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "same_width",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "Takes no row for one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "    rows == 1\n}",
           "replace": "    rows <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "one_row",
           "category": "postcondition not satisfied"
         }
@@ -825,14 +825,14 @@
       "defect": "Gives room back.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "{ needed } else { capacity }",
           "replace": "{ needed } else { needed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "capacity_after",
           "category": "postcondition not satisfied"
         }
@@ -842,14 +842,14 @@
       "defect": "Counts the entries held as missing.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "find": "{ Some(needed - held) }",
           "replace": "{ Some(needed) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/values/values_step.rs",
+          "file": "rust/crates/tx-contract/src/values/values_step.rs",
           "function": "shortfall",
           "category": "postcondition not satisfied"
         }

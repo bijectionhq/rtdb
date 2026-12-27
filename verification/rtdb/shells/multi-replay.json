@@ -32,7 +32,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/receipts.rs"],
+      "paths": ["rust/crates/tx-contract/src/receipt_status.rs"],
       "require": {
         "the selected receipt rule compares the exact code and prior uncertainty": "pub fn optional_receipt<T>\\(result: Result<T>\\) -> Result<Option<T>> \\{\\s*status::optional\\(result, \\|error\\| \\(error\\.code == crate::errors::UNKNOWN_TRANSACTION, error\\.prior_use_unknown\\(\\)\\)\\)\\s*\\}"
       }
@@ -46,13 +46,13 @@
     {
       "paths": ["rust/crates/session/src/connection/write_retry.rs"],
       "require": {
-        "resumable requests stop on an uncertain status before resolution": "let status = writer\\.tx_status_at\\(&key, \\*namespace, anchor, cancellation\\)\\.await;\\s*match rtdb_tx::transact::optional_receipt\\(status\\) \\{\\s*Ok\\(Some\\(receipt\\)\\) if receipt\\.key != key => return Err\\(wrong_receipt\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => \\{ submitting\\.unasked\\(\\); \\}\\s*Ok\\(None\\) => submitting\\.missed\\(before\\),\\s*Err\\(error\\) => return Err\\(error\\.with_prior_use_unknown\\(\\)\\),\\s*\\}"
+        "resumable requests stop on an uncertain status before resolution": "let status = writer\\.tx_status_at\\(&key, \\*namespace, anchor, cancellation\\)\\.await;\\s*match rtdb_tx_contract::receipt_status::optional_receipt\\(status\\) \\{\\s*Ok\\(Some\\(receipt\\)\\) if receipt\\.key != key => return Err\\(wrong_receipt\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => \\{ submitting\\.unasked\\(\\); \\}\\s*Ok\\(None\\) => submitting\\.missed\\(before\\),\\s*Err\\(error\\) => return Err\\(error\\.with_prior_use_unknown\\(\\)\\),\\s*\\}"
       }
     },
     {
       "paths": ["rust/crates/cell/src/lifecycle/seats/physical.rs"],
       "require": {
-        "simulated status checks seat and receipt identity around the common projection": "self\\.observed_seat\\(scope, &seat\\)\\.await\\?;\\s*match rtdb_tx::transact::optional_receipt\\(result\\)\\? \\{\\s*Some\\(receipt\\) if receipt\\.key != key =>\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::MISSING_RECEIPT, \"Receipt identity changed\"\\)\\),\\s*answer => Ok\\(answer\\),\\s*\\}"
+        "simulated status checks seat and receipt identity around the common projection": "self\\.observed_seat\\(scope, &seat\\)\\.await\\?;\\s*match rtdb_tx_contract::receipt_status::optional_receipt\\(result\\)\\? \\{\\s*Some\\(receipt\\) if receipt\\.key != key =>\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::MISSING_RECEIPT, \"Receipt identity changed\"\\)\\),\\s*answer => Ok\\(answer\\),\\s*\\}"
       }
     },
     {

@@ -1,13 +1,11 @@
 use rtdb_database::feeds::{ChangePage, Changes};
 use std::{collections::BTreeSet, sync::Arc};
 
-use {
-    rtdb_budget::memory::MemoryBudget,
-    rtdb_database::read_selector::ReadSelector,
-    logkeeper_effects::WallTime,
-    rtdb_tx::transaction_api::{NativeReceipt, request},
-    rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp},
-};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_database::read_selector::ReadSelector;
+use logkeeper_effects::WallTime;
+use rtdb_tx_contract::transaction_api::{NativeReceipt, request};
+use rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_principal::Principal;
@@ -396,7 +394,7 @@ impl Admitted<'_> {
     /// [`KeyOrigin::Unanswered`]: crate::key_births::KeyOrigin::Unanswered
     pub async fn recorded(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, again: Option<&NativeWrite>,
-    ) -> Result<rtdb_tx::transact::Receipt> {
+    ) -> Result<rtdb_tx_contract::receipt::Receipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
         if let Some(write) = again {
@@ -470,7 +468,7 @@ fn interrupted() -> Anomaly {
 #[cfg(test)]
 #[test]
 fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
-    use rtdb_tx::transaction_api::NativeOutcome;
+    use rtdb_tx_contract::transaction_api::NativeOutcome;
     use rtdb_value::{coord::Cut as Basis, error::{OutcomeEffect, Retry}};
 
     let detached = Anomaly::gone("The original attachment moved");

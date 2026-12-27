@@ -53,7 +53,7 @@ use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
 use rtdb_database::serving::{HostedDatabase, ServingAttachment};
-use rtdb_tx::transact::LiveWitness;
+use rtdb_tx_contract::premises::LiveWitness;
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
@@ -1042,14 +1042,14 @@ impl WriteCall {
     /// receipt is ambiguous, whatever its reason.
     async fn submit_bound(
         &self, change: Change, writer: WriterBinding, order: SubmitOrder,
-        decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
+        decided: rtdb_tx_contract::adapter::DecidedHook,
         work: Option<SubmitWork>,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::unsettled_submit;
 
         // A submit over the inline envelope has no transaction and settles nothing.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
-        let append = rtdb_tx::adapter::AppendMark::default();
+        let append = rtdb_tx_contract::adapter::AppendMark::default();
         let outcome = self.submit_decided(&change, writer, order, decided, work, append.clone()).await;
         // A cancelled call leaves its work with the writer, which can still order it.
         let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
@@ -1081,8 +1081,8 @@ impl WriteCall {
     /// carries erases by unit, so only a catalog write call submits.
     async fn submit_decided(
         &self, _change: &Change, writer: WriterBinding, order: SubmitOrder,
-        decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
-        work: Option<SubmitWork>, append: rtdb_tx::adapter::AppendMark,
+        decided: rtdb_tx_contract::adapter::DecidedHook,
+        work: Option<SubmitWork>, append: rtdb_tx_contract::adapter::AppendMark,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
         use authority_step::SubmitFailure;
@@ -1110,9 +1110,9 @@ impl WriteCall {
         };
         let (epoch, serving) = authority_step::submission_epochs(self.writer_epoch, writer.epoch.0, basis_generation.is_some());
         let grant = submit_grant(&self.principal);
-        let options = rtdb_tx::adapter::AdapterSubmitOptions {
+        let options = rtdb_tx_contract::adapter::AdapterSubmitOptions {
             is_writer_bound: self.writer_epoch.is_some(),
-            serving_scope: serving.map(|current| rtdb_tx::adapter::SubmitScope {
+            serving_scope: serving.map(|current| rtdb_tx_contract::adapter::SubmitScope {
                 epoch: current,
                 pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
             }),
@@ -1146,7 +1146,7 @@ impl WriteCall {
                     SubmitFailure::Refusal => {}
                 }
                 if let Some((expected, mismatch)) = expected_versions.as_ref()
-                    .zip(rtdb_tx::adapter::VersionMismatch::of_anomaly(&error))
+                    .zip(rtdb_value::table_versions::VersionMismatch::of_anomaly(&error))
                 {
                     return Err(WriteRefused::of(crate::protocol::table_versions::mismatch_reason(expected, &mismatch, None, false), &error));
                 }
@@ -1424,7 +1424,7 @@ impl WriteCall {
 
     /// One submission of the call's submit session, bound to `writer`.
     pub(crate) async fn submit(
-        &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
+        &self, writer: WriterBinding, order: SubmitOrder, decided: rtdb_tx_contract::adapter::DecidedHook,
     ) -> SubmitAnswer {
         // An unauthorized caller learns its reason and that the key is unsettled, never whether a receipt exists.
         let unsettled = |reason| SubmitAnswer {

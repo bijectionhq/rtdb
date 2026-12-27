@@ -50,7 +50,7 @@
     "proof::laws::pending_settlement": "verification/verus/segment_boundary/laws.rs",
     "proof::diagnostics::Diagnostics::prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
     "proof::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
-    "proof::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
+    "proof::status::optional": "rust/crates/tx-contract/src/receipt_status/status.rs",
     "proof::laws::selected_status": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::failed_lookup": "verification/verus/segment_boundary/laws.rs",
     "proof::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
@@ -769,14 +769,14 @@
       "defect": "Return a selected-history miss on an indeterminate outcome.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "find": "if missing && !uncertain { Ok(None) }",
           "replace": "if missing { Ok(None) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "function": "optional",
           "category": "postcondition not satisfied"
         }
@@ -786,12 +786,12 @@
       "defect": "Drop prior uncertainty from both projection and contract.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "find": "if missing && !uncertain { Ok(None) }",
           "replace": "if missing { Ok(None) }"
         },
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "find": "if flags.0 && !flags.1 { Ok(None) }",
           "replace": "if flags.0 { Ok(None) }"
         }
@@ -808,14 +808,14 @@
       "defect": "Treat every refusal as proof of absence when prior use is known.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "find": "if missing && !uncertain { Ok(None) }",
           "replace": "if !uncertain { Ok(None) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "function": "optional",
           "category": "postcondition not satisfied"
         }
@@ -825,14 +825,14 @@
       "defect": "Return absence on a successful status lookup.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "find": "Ok(answer) => Ok(Some(answer)),",
           "replace": "Ok(answer) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
           "function": "optional",
           "category": "postcondition not satisfied"
         }

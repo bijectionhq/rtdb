@@ -9,9 +9,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/model/receipt.rs"],
+      "paths": ["rust/crates/tx-contract/src/receipt.rs"],
       "require": {
-        "receipt coordinates keep the original basis and assigned time together": "pub\\(crate\\) fn timed_cut\\(&self\\) -> Cut \\{\\s*Cut \\{ basis: self\\.basis, system_time: self\\.system_time \\}\\s*\\}"
+        "receipt coordinates keep the original basis and assigned time together": "pub fn timed_cut\\(&self\\) -> Cut \\{\\s*Cut \\{ basis: self\\.basis, system_time: self\\.system_time \\}\\s*\\}"
       }
     },
     {

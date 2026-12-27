@@ -24,7 +24,7 @@ pub struct FounderAuthority {
 #[path = "founder_authority_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod founder_authority_step;
-pub use founder_authority_step::StaleWorkBound;
+use rtdb_tx_contract::stale_work::StaleWorkBound;
 
 /// The edit is applied to the entire current signed body on each attempt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

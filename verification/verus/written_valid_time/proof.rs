@@ -8,7 +8,7 @@ pub mod interval_step;
 #[path = "../../../rust/crates/value/src/time/interval.rs"]
 pub mod interval;
 pub mod time { pub use crate::interval::Interval; }
-#[path = "../../../rust/crates/tx/src/valid_time/written.rs"]
+#[path = "../../../rust/crates/tx-contract/src/valid_time/written.rs"]
 pub mod written;
 
 mod laws;

@@ -10,7 +10,7 @@
 use super::publish_order::Released;
 use logkeeper_contract::Lsn;
 use rtdb_fold_core::ancestry::Ancestor;
-use rtdb_tx::transact::Receipt;
+use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::coord::Cut;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::pipeline::receipt_evidence::{ReceiptsNow, Recorded};

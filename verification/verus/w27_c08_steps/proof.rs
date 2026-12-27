@@ -13,7 +13,7 @@ mod ranges_step;
 mod tenure_step;
 #[path = "../../../rust/crates/fold-persisted/src/typed_cell_step.rs"]
 mod typed_cell_step;
-#[path = "../../../rust/crates/tx/src/transaction_api/submission_step.rs"]
+#[path = "../../../rust/crates/tx-contract/src/transaction_api/submission_step.rs"]
 mod submission_step;
 
 mod laws;

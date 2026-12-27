@@ -91,6 +91,17 @@ pub struct AdapterTouch {
     pub latest_erasure: Option<u64>,
 }
 
+impl AdapterTouch {
+    /// The row that `cells` of this touch's key hold over `valid`, read under `defined` with the columns that the caller needs.
+    /// `budget` pays for the defaults that the stored version did not carry.
+    pub fn row(
+        &self, defined: &rtdb_typed::model::Defined, valid: Interval, cells: &StructFields<Value>, columns: Option<&BTreeSet<String>>,
+        budget: &mut ReadBudget,
+    ) -> Result<rtdb_typed::model::Row> {
+        rtdb_tx::typed::cells::projected_row(defined, &self.key, valid, cells, columns, |bytes| budget.charge(bytes))
+    }
+}
+
 /// The rows of one place that a feed read is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlaceRows {

@@ -10,8 +10,8 @@
 use std::future::Future;
 
 use rtdb_principal::Principal;
-use rtdb_tx::transact::Receipt;
-use rtdb_tx::transaction_api::request::Anchor;
+use rtdb_tx_contract::receipt::Receipt;
+use rtdb_tx_contract::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind, WriteEnd}, retry_identity::RetryIdentity};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -163,7 +163,7 @@ mod tests {
         let unreadable = settle(Err(Anomaly::gone("Original dropped"))).err().unwrap();
         assert_eq!(unreadable.kind, Kind::Unavailable(UnavailableKind::Unavailable));
         assert!(unreadable.prior_use_unknown());
-        let expired = settle(Err(rtdb_tx::ledger::expired_key(rtdb_value::timestamp::Timestamp(9)))).err().unwrap();
+        let expired = settle(Err(rtdb_tx_contract::retry_key::expired_key(rtdb_value::timestamp::Timestamp(9)))).err().unwrap();
         assert_eq!(expired.kind, Kind::NotFound(NotFoundKind::KeyExpired));
         assert!(expired.prior_use_unknown());
     }

@@ -1324,7 +1324,7 @@ It carries a place-wide footprint, no value witness and no recorded answer.
 A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
 Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.
 The shared held live opener checks erasure custody before restoring the summary matcher on those ranges.
-`WitnessInvalidated` names the cut of the earliest commit that caused it (the judged cut when only the clock did, `rtdb_tx::transact::LiveWitness::Invalidated { at }`), never a later judged head, and consumes the interest, allowing the client to read again and register a replacement under the same id.
+`WitnessInvalidated` names the cut of the earliest commit that caused it (the judged cut when only the clock did, `rtdb_tx_contract::premises::LiveWitness::Invalidated { at }`), never a later judged head, and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.
 Each selected logical place is read under the same retained cut.
 Signed commits are examined in version order under the footprint matcher.

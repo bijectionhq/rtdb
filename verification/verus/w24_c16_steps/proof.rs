@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -20,6 +21,8 @@ mod range;
 mod selector;
 #[path = "../../../rust/crates/tx/src/founder_authority_step.rs"]
 mod founder_authority_step;
+#[path = "../../../rust/crates/tx-contract/src/stale_work.rs"]
+mod stale_work;
 #[path = "../../../rust/crates/effects/src/effects_step.rs"]
 mod effects_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/owner_counters_step.rs"]

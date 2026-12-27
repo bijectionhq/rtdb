@@ -18,15 +18,15 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
-    'Data models and wire contracts': 'client-api pg-codec wire',
+    'Data models and wire contracts': 'client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof trust',
     'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
-    'Write resolution': 'resolve',
     'Database serving': 'database typed-memory embedded',
+    'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
@@ -73,8 +73,8 @@ LOWER_LAYERS = {
     'Index': PASSIVE | {'Storage and log'},
     'Write path': PASSIVE | {'Storage and log', 'Index'},
     'Query engine': PASSIVE | {'Index'},
-    'Write resolution': PASSIVE | {'Index'},
     'Database serving': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
+    'Write resolution': PASSIVE | {'Index'},
     'Control plane': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
     'Data plane': PASSIVE,
     'Protocols': PASSIVE,
@@ -119,21 +119,21 @@ USES = {
     'eval': 'lang plan',
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
-    'resolve': 'eval keys plan query sql tx unit-store',  # It implements the writer's resolution port over the query engine.
+    'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-records': 'database head-look',  # Birth records use the shared attachment access contract.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership database',  # A due reads the attached database head.
     'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
     'auth': 'outbound principal trust',
     'principal': 'trust',
-    'session': 'database principal trust tx',
+    'session': 'database principal trust',
     'adapter-api': 'recovery-proof trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'cell-records cell-membership cell-due grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell-records cell-membership cell-due grpc identity keys log net pool-feed trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'net',  # The HTTP/2 listener serves NetStream connections.
-    'native-api': 'grpc tx',
+    'native-api': 'grpc',
     'deploy': 'host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',
@@ -173,6 +173,7 @@ FORBIDDEN = {
     ('rtdb-adapter-api', 'rtdb-cell-membership'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-cell-due'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
+    ('rtdb-adapter-server', 'rtdb-tx'): 'The adapter uses placed database contracts.',
     ('rtdb-embedded', 'hyper'): 'An application that embeds RTDB links no network client.',
     ('rtdb-embedded', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
     ('rtdb-embedded', 'tonic'): 'An application that embeds RTDB links no network client.',
@@ -192,12 +193,25 @@ FORBIDDEN = {
     ('rtdb-flight-sql', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-row-deadlines'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-blob'): 'The database serving layer owns access to stored objects.',
     ('rtdb-native-api', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
+    ('rtdb-native-api', 'rtdb-fold-core'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
+    ('rtdb-native-api', 'rtdb-keys'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-lineage'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-log'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-maintenance'): "The session provides the protocol translator's write ports.",
+    ('rtdb-native-api', 'rtdb-plan'): "The session prepares and executes the protocol translator's statements.",
+    ('rtdb-native-api', 'rtdb-query'): "The session prepares and executes the protocol translator's statements.",
+    ('rtdb-native-api', 'rtdb-resolve'): "The session provides the protocol translator's write ports.",
     ('rtdb-native-api', 'rtdb-row-deadlines'): "The session provides the protocol translator's read ports.",
+    ('rtdb-native-api', 'rtdb-sql'): "The session prepares and executes the protocol translator's statements.",
     ('rtdb-native-api', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-tx'): "The session provides the protocol translator's write ports.",
+    ('rtdb-native-api', 'rtdb-unit-store'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-writer'): "The session provides the protocol translator's write ports.",
     ('rtdb-pgwire', 'rtdb-blob'): 'The database serving layer owns access to stored objects.',
     ('rtdb-pgwire', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-pgwire', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
@@ -228,6 +242,7 @@ FORBIDDEN = {
     ('rtdb-session', 'rtdb-fold-persisted'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-row-deadlines'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-session', 'rtdb-tx'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-writer'): "The database serving layer provides session's read and write ports.",
 }
 

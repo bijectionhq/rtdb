@@ -16,7 +16,7 @@ fn only_an_acquired_turn_separates_the_policies(acquired: bool, waiting: u32) {
     assert((each != first) <==> acquired && waiting > 0);
 }
 
-proof fn bounds_round_trip(bound: founder_authority_step::StaleWorkBound)
+proof fn bounds_round_trip(bound: crate::stale_work::StaleWorkBound)
     ensures founder_authority_step::opened(founder_authority_step::encoded(bound)) == bound,
 {
 }
