@@ -3628,7 +3628,6 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-net",
  "rtdb-observe",
- "rtdb-principal",
  "rtdb-read-token",
  "rtdb-reclaim-ledger",
  "rtdb-record-payload",
@@ -3703,7 +3702,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-net",
  "rtdb-outbound",
- "rtdb-principal",
  "rtdb-trust",
  "rtdb-value",
  "rustls",
@@ -4552,10 +4550,10 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-observe",
- "rtdb-principal",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
  "rtdb-session",
+ "rtdb-trust",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4691,7 +4689,6 @@ dependencies = [
  "rtdb-engine",
  "rtdb-engine-memory",
  "rtdb-ipc",
- "rtdb-principal",
  "rtdb-session",
  "rtdb-trust",
  "rtdb-typed",
@@ -5096,7 +5093,6 @@ dependencies = [
  "rtdb-pg-codec",
  "rtdb-pgwire",
  "rtdb-plan",
- "rtdb-principal",
  "rtdb-query",
  "rtdb-query-scan",
  "rtdb-read-tiers",
@@ -5507,9 +5503,9 @@ dependencies = [
  "rtdb-grpc",
  "rtdb-history",
  "rtdb-ipc",
- "rtdb-principal",
  "rtdb-schema-vocab",
  "rtdb-session",
+ "rtdb-trust",
  "rtdb-tx-contract",
  "rtdb-value",
  "rtdb-wire",
@@ -5662,20 +5658,6 @@ dependencies = [
  "serde",
  "serde_json",
  "stacker",
-]
-
-[[package]]
-name = "rtdb-principal"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bijection-effects",
- "rtdb-budget",
- "rtdb-crypto",
- "rtdb-domain",
- "rtdb-trust",
- "rtdb-value",
- "serde",
 ]
 
 [[package]]
@@ -6077,7 +6059,6 @@ dependencies = [
  "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-principal",
  "rtdb-query",
  "rtdb-query-operators",
  "rtdb-query-scan",
@@ -6125,9 +6106,9 @@ dependencies = [
  "rtdb-history",
  "rtdb-host",
  "rtdb-log",
- "rtdb-principal",
  "rtdb-session",
  "rtdb-store",
+ "rtdb-trust",
  "rtdb-tx-contract",
  "rtdb-typed",
  "rtdb-typed-memory",
@@ -6330,8 +6311,10 @@ dependencies = [
 name = "rtdb-trust"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "base64 0.22.1",
  "bijection-effects",
+ "rtdb-budget",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",

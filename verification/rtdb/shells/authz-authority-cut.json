@@ -124,7 +124,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "a cell node decides no configured read, write or revalidation at a drifted policy": "(?s)Authority::Configured \\{ account, policy, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);.*?if let Authority::Configured \\{ policy, cell, \\.\\. \\} = &self\\.authority \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}.*?Authority::Configured \\{ account, refresh, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}",

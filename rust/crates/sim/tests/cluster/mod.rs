@@ -457,7 +457,7 @@ async fn try_open_session(
     };
     match server.node().session(catalog, Arc::clone(&principal)) {
         Ok(session) => return Ok((configure(session), None)),
-        Err(err) if err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED => {}
+        Err(err) if err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED => {}
         Err(err) => return Err(err),
     }
     for delay_ms in [15u64, 30, 60, 120] {
@@ -467,7 +467,7 @@ async fn try_open_session(
             .await;
         match server.node().session(catalog, Arc::clone(&principal)) {
             Ok(session) => return Ok((configure(session), None)),
-            Err(err) if err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED => {}
+            Err(err) if err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED => {}
             Err(err) => return Err(err),
         }
     }
@@ -552,7 +552,7 @@ async fn execute_keyed_ops(
             let needs_reattach = matches!(
                 err.kind,
                 Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable)
-            ) || err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED;
+            ) || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
             last_err = Some(err);
             if attempt + 1 == max_attempts {
                 break;
@@ -589,7 +589,7 @@ async fn execute_keyed_ops(
                 if (matches!(
                     err.kind,
                     Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable)
-                ) || err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED)
+                ) || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED)
                     && let Ok(att) = Box::pin(handle.attach("simdb")).await
                 {
                     held_attachment = Some(att);

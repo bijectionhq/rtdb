@@ -34,7 +34,7 @@ logkeeper-effects.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-database.workspace = true
 rtdb-auth.workspace = true
-rtdb-principal.workspace = true
+rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true

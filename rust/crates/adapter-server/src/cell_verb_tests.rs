@@ -357,7 +357,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 
     let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
     let public = fixture.heads.bind(public, None);
-    let restricted = Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() });
+    let restricted = Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() });
     assert_eq!(public.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(restricted.clone()));
     let unrestricted = fixture.heads.bind(reader(&["sealed"]).await, None);
     assert_eq!(unrestricted.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));

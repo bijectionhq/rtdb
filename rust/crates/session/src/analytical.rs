@@ -56,7 +56,7 @@ pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
     async fn admit_database(
         &self,
         database: &str,
-        principal: &rtdb_principal::Principal,
+        principal: &rtdb_trust::principal::Principal,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<StatelessDatabaseGrant>;
 
@@ -66,7 +66,7 @@ pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
     async fn open_read(
         &self,
         database: &str,
-        principal: &rtdb_principal::Principal,
+        principal: &rtdb_trust::principal::Principal,
         cut: Option<rtdb_value::coord::Cut>,
         read_filter: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &tokio_util::sync::CancellationToken,

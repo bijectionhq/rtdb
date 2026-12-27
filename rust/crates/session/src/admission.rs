@@ -8,7 +8,7 @@ use rtdb_tx_contract::transaction_api::{NativeReceipt, request};
 use rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_principal::Principal;
+use rtdb_trust::principal::Principal;
 use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
     capability::LabelCoverage,
@@ -188,7 +188,7 @@ impl ServiceAdmission {
 }
 
 pub fn catalog_not_admitted() -> Anomaly {
-    Anomaly::from_code(rtdb_principal::errors::DATABASE_NOT_GRANTED, "The database is not available to this reader")
+    Anomaly::from_code(rtdb_trust::principal::errors::DATABASE_NOT_GRANTED, "The database is not available to this reader")
 }
 
 /// Checks the part of a named request's authority that does not depend on an attachment.
@@ -203,7 +203,7 @@ pub(crate) fn authorize_database_request(principal: &Principal, name: &str, need
         principal.authorize_scoped(name, needed).map(|_| ()).map_err(Some)
     };
     result.map_err(|refused| {
-        let read_only = refused.as_ref().is_some_and(|refused| refused.code == rtdb_principal::errors::READ_ONLY_GRANT);
+        let read_only = refused.as_ref().is_some_and(|refused| refused.code == rtdb_trust::principal::errors::READ_ONLY_GRANT);
         admission_step::told_refusal(refused, read_only).unwrap_or_else(catalog_not_admitted)
     })
 }

@@ -1118,7 +1118,7 @@ mod tests {
                 assert!(index.register_authority(handle, admitted("reader", ScopeFilter::PublicOnly, lapses_at), None));
                 index.register(handle, selection("items", &[b"home"], &[]), handle, None).unwrap();
             }
-            let release = index.authorities_released(now, |_| std::future::ready(Ok(rtdb_auth::AnswerRelease::for_configured_read()))).await;
+            let release = index.authorities_released(now, |_| std::future::ready(Ok(rtdb_trust::principal::Principal::embedded_owner(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap().configured_read("fixture").unwrap().into_answer_release()))).await;
             let lapsed = index.authorities_lapsed(now, |_| std::future::ready(Ok(()))).await;
             assert_eq!(release.is_err(), !lapsed.is_empty());
             assert!(lapsed.iter().all(|(_, reason)| matches!(reason, proto::refusal::Reason::Unauthorized(_))));

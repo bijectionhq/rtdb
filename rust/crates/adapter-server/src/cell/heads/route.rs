@@ -351,7 +351,7 @@ impl NodeHeads {
 fn configured_whole_release(renewed: Renewed<'_>, name: Option<&str>) -> Reply<AnswerRelease> {
     let name = name.ok_or(Reason::Unauthorized(Default::default()))?;
     let read = renewed.principal().configured_read(name).map_err(|error| refusal(&error))?;
-    rtdb_principal::require_unrestricted_read(read.reader_scope()).map_err(|error| refusal(&error))?;
+    rtdb_trust::principal::require_unrestricted_read(read.reader_scope()).map_err(|error| refusal(&error))?;
     Ok(read.into_answer_release())
 }
 
@@ -368,7 +368,7 @@ fn granted<T>(name: Option<&str>, authorize: impl FnOnce(&str) -> Result<T>) -> 
     let grant = match &judged {
         None => NameGrant::Unnamed,
         Some(Ok(_)) => NameGrant::Covered,
-        Some(Err(error)) if error.code == rtdb_principal::errors::DATABASE_NOT_GRANTED => NameGrant::Ungranted,
+        Some(Err(error)) if error.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED => NameGrant::Ungranted,
         Some(Err(_)) => NameGrant::Refused,
     };
     match (names(grant), judged) {

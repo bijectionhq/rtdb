@@ -1625,8 +1625,8 @@ This section records how release is gated, the endgame in which every release sp
   2. `Authorized<MemberPageTarget>::into_answer_release`, for a descendant binding probe, whose permit `AdmittedCapability::authorize_member_page` admits at the current root observation once the member's owner grant holds; it is bounded the same way.
   3. `Authorized<FootprintTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_footprint` issues for ReadFootprint on the whole database birth in its own pool at the current root observation.
      Root freshness and chain expiry bound the release.
-  4. `rtdb_principal::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
-  5. `rtdb_principal::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
+  4. `rtdb_trust::principal::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
+  5. `rtdb_trust::principal::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
      Both configured consumers call `AnswerRelease::for_configured_read` because configured grants carry no window of their own.
   6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection, the origin's keeper witness the answer carries (`rtdb_effects::relay::RelayWitness`) and the hop's `logkeeper_effects::RelayAnchor`, sampled before it sent the request.
      It takes the earliest of the witness's allowance, the peer certificate's credential allowance and 30 seconds from the local clock sample.
@@ -1710,7 +1710,7 @@ This section records how release is gated, the endgame in which every release sp
 - Subscription acknowledgements and plain refusals take no release.
 - Flight SQL action replies carry no database answer: their grant held no protected read and bounded nothing, so they take no release and pass no answer egress.
 - The C interface's retained-delivery claim admits the statement's release and drops it: in-process delivery is not a client transport.
-- A configured account's read decision stays in `rtdb-principal`, which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
+- A configured account's read decision stays in which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
   Trust still owns every bounded mint, and the checker confines the one unbounded mint to the configured account.
 
 The cell owns a separate authority for storage reads during peer lifecycle work.

@@ -318,7 +318,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "a configured footprint release consumes a current whole footprint grant": "impl ConfiguredFootprint \\{\\s*pub fn into_answer_release\\(self\\) -> AnswerRelease \\{\\s*AnswerRelease::for_configured_read\\(\\)[\\s\\S]*?pub fn configured_footprint\\(&self, database: &str\\) -> Result<ConfiguredFootprint> \\{\\s*self\\.authorize_whole\\(database, Right::ReadFootprint\\)\\?;\\s*Ok\\(ConfiguredFootprint \\{ _private: \\(\\) \\}\\)"

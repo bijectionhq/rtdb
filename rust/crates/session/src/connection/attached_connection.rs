@@ -18,7 +18,7 @@ use rtdb_database::held_read::HeldRead;
 use rtdb_attachment::read_selector::ReadSelector;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_principal::Principal;
+use rtdb_trust::principal::Principal;
 use rtdb_trust::{release::AnswerRelease, rights::{Right, RightSet}};
 use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, open_session_rights, session_rights};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
@@ -181,7 +181,7 @@ impl Node {
         principal_binding: &str,
     ) -> Result<Option<crate::snapshot_token::SnapshotToken>> {
         let Some(token) = basis.resume_token.as_deref() else { return Ok(None); };
-        rtdb_principal::require_unrestricted_read(authority.reader_scope())?;
+        rtdb_trust::principal::require_unrestricted_read(authority.reader_scope())?;
         crate::snapshot_token::authenticated_snapshot(token, held.database_id(), principal_binding, self.session_keyring()).map(Some)
     }
 
@@ -590,7 +590,7 @@ impl SessionPlacement {
     }
 
     pub(crate) fn require_progress_authority(&self) -> Result<()> {
-        rtdb_principal::require_unrestricted_read(&self.identity.reader_scope(&self.database))
+        rtdb_trust::principal::require_unrestricted_read(&self.identity.reader_scope(&self.database))
     }
 
     fn classify_await_database(&self, name: &str) -> (Option<Arc<Database>>, Named) {

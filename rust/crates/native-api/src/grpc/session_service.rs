@@ -24,7 +24,7 @@ use bytes::Bytes;
 use futures::Stream;
 use prost::Message;
 use rtdb_auth::{AnswerRelease, Principal, Right};
-use rtdb_principal::{ROW_VISIBILITY, require_unrestricted_read};
+use rtdb_trust::principal::{ROW_VISIBILITY, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff}};
 use logkeeper_effects::{Monotonic, WallClock};

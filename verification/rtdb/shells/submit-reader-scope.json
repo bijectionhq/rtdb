@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "configured and signed principals pass the effective rights and raw labels to the decision projection (P11)": "fn decision_visibility\\(&self, database: &str\\)[\\s\\S]+?let rights = self\\.capability\\(\\)\\.map_or_else\\(\\|\\| self\\.rights_on\\(database\\), AdmittedCapability::rights\\);\\s*self\\.labels_on\\(database\\)\\.decision_visibility\\(rights\\)"

@@ -64,7 +64,7 @@ pub(crate) unsafe extern "C" fn session_open(
                 }
                 crate::region::blocking_caller()?;
                 // The process owns the database, so whoever calls is its owner.
-                let principal = rtdb_principal::Principal::embedded_owner(database.0.memory())?;
+                let principal = rtdb_trust::principal::Principal::embedded_owner(database.0.memory())?;
                 let session = database.0.node().session(database.0.catalog(db_name)?, principal)?;
                 let session = statement::SessionHandle::new(Arc::clone(&database.0), session, db_name, app_name)?;
                 Ok(handles::insert(Handle::Session(session))?)

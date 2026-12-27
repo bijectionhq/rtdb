@@ -98,7 +98,7 @@ async fn catalog_admission_discloses_only_readable_database_names() {
     let catalog_error = |name| admission.resolve_and_check(&reader, name, Right::Read, &cancellation).err().unwrap();
     let session_error = |name| node.node.session(name, Arc::clone(&reader)).err().unwrap();
     let denied = catalog_error("private");
-    assert_eq!(denied.code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
+    assert_eq!(denied.code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
     assert_eq!(denied, catalog_error("absent"));
     assert_eq!(denied, session_error("private"));
     assert_eq!(denied, session_error("absent"));
@@ -141,7 +141,7 @@ async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
     let blind = admission.admit_database(&blind, &database, Right::Write, &cancellation).unwrap();
     assert!(matches!(blind.transact(put(1, false)).await.unwrap().outcome, NativeOutcome::Then));
     let refused = blind.transact(put(2, true)).await.err().unwrap();
-    assert_eq!(refused.code, rtdb_principal::errors::DATABASE_NOT_GRANTED, "whether the row is there is not told");
+    assert_eq!(refused.code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED, "whether the row is there is not told");
 
     let seeing = write.with(Right::Read);
     let seeing = caller(authz::configured_principal("seeing", [("rtdb".into(), PolicyGrant::rights(seeing))].into(), memory).await);
@@ -164,7 +164,7 @@ async fn a_statement_sent_to_a_database_that_its_user_only_writes_may_not_read_r
     assert!(session.state_mut().execute_tx(vec![insert()], to_other()).await.unwrap().committed());
     for sql in ["DELETE FROM docs WHERE value = 1", "INSERT INTO docs SELECT 2 AS _id, value FROM docs", "ASSERT EXISTS (SELECT 1 FROM docs)"] {
         let refused = session.state_mut().execute_tx(vec![TxOp::sql(sql.into(), None)], to_other()).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_principal::errors::DATABASE_NOT_GRANTED, "{sql}");
+        assert_eq!(refused.code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED, "{sql}");
     }
     let own = session.state().effective_await_token().unwrap();
     let state = session.state_mut();
@@ -525,7 +525,7 @@ async fn a_first_write_that_is_refused_fails_its_transaction_and_a_begin_there_s
     for settings in [TransactionSettings::default(), read_write()] {
         state.begin_with(settings).unwrap();
         assert_eq!(state.begin().unwrap_err().code.name, "rtdb.session/tx-already-open");
-        assert_eq!(state.execute_operation(insert()).await.unwrap_err().code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
+        assert_eq!(state.execute_operation(insert()).await.unwrap_err().code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
         assert_eq!(state.status(), TransactionStatus::Failed);
         assert_eq!(state.begin().unwrap_err().code.name, "rtdb.session/tx-failed");
         assert_eq!(state.commit_tx(None).await.unwrap_err().code.name, "rtdb.session/tx-failed", "a commit answers for no write that is missing");

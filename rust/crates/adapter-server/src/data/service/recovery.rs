@@ -23,7 +23,7 @@ impl DataService {
             RecoveryRequest::Accept => {}
         }
 
-        rtdb_principal::require_unrestricted_read(&request.admitted.principal().reader_scope(&body.database)).map_err(pre)?;
+        rtdb_trust::principal::require_unrestricted_read(&request.admitted.principal().reader_scope(&body.database)).map_err(pre)?;
         self.unary_writer_read(
             WriterRead::ReadRecoveryCertificate, request,
             |body| (&body.database, Some(body.expected_writer_epoch), &body.database_id),
@@ -32,7 +32,7 @@ impl DataService {
                 let outcome = match call.bound_scope().await {
                     Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadRecoveryCertificate, reason, false)),
                     Ok(()) => {
-                        rtdb_principal::require_unrestricted_read(&call.reader_scope()).map_err(pre)?;
+                        rtdb_trust::principal::require_unrestricted_read(&call.reader_scope()).map_err(pre)?;
                         // The disabled E2 assembly has no certificate publication authority.
                         Outcome::RecoveryCertificateUnavailable(proto::Empty {})
                     }

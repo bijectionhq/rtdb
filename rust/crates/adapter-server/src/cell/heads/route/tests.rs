@@ -155,7 +155,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
     ] {
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
         assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(),
-            Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }));
+            Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }));
         assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_domain::scope::ScopeFilter::Unrestricted);
     }
 }

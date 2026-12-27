@@ -12,6 +12,10 @@ use logkeeper_effects::{Monotonic, SuspendSample, Tick};
 
 /// The authority to put one answer page on a client transport, bounded by each window its authorities carry.
 ///
+/// ```compile_fail,E0624
+/// let _ = rtdb_trust::release::AnswerRelease::for_configured_read();
+/// ```
+///
 /// ```compile_fail,E0451
 /// let release = rtdb_trust::release::AnswerRelease { bounds: Vec::new() };
 /// ```
@@ -49,7 +53,7 @@ impl AnswerRelease {
     /// Mints a configured release inside the reviewed account and fence enrollment consumers.
     /// A configured grant carries no window of its own, so the release is live for as long as the handoff's grant.
     /// The release-path checker treats this mint as a release effect, admitted only inside those reviewed consumers.
-    pub fn for_configured_read() -> Self {
+    pub(crate) fn for_configured_read() -> Self {
         Self { bounds: Vec::new() }
     }
 

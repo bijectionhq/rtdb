@@ -17,7 +17,7 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 # `database_open_ephemeral` runs a database in the memory of this process.
 rtdb-engine.workspace = true
 rtdb-engine-memory.workspace = true
-rtdb-principal.workspace = true
+rtdb-trust.workspace = true
 rtdb-session.workspace = true
 # `database_open` runs the durable engine of one directory.
 rtdb-embedded.workspace = true
@@ -47,7 +47,6 @@ protoc-bin-vendored.workspace = true
 # A database in memory on virtual time.
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-engine-memory = { workspace = true, features = ["sim"] }
-rtdb-trust.workspace = true
 prost-types.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

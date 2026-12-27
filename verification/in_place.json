@@ -85056,51 +85056,6 @@
         }
       }
     },
-    "rust/crates/principal": {
-      "areas_only": [
-        "rust/crates/principal/src/receipt_owner/layout.rs"
-      ],
-      "required": {
-        "rtdb_principal::policy_step::deciding": "rust/crates/principal/src/policy_step.rs",
-        "rtdb_principal::policy_step::is_root": "rust/crates/principal/src/policy_step.rs",
-        "rtdb_principal::principal_step::capability_heap_bytes": "rust/crates/principal/src/principal_step.rs",
-        "rtdb_principal::principal_step::configured_heap_bytes": "rust/crates/principal/src/principal_step.rs",
-        "rtdb_principal::principal_step::key_range_memory_bytes": "rust/crates/principal/src/principal_step.rs",
-        "rtdb_principal::principal_step::label_entry_memory_bytes": "rust/crates/principal/src/principal_step.rs",
-        "rtdb_principal::principal_step::over_whole_database": "rust/crates/principal/src/principal_step.rs",
-        "rtdb_principal::principal_step::principal_allocation_bytes": "rust/crates/principal/src/principal_step.rs",
-        "rtdb_principal::principal_w41_step::charged": "rust/crates/principal/src/principal_w41_step.rs",
-        "rtdb_principal::principal_w41_step::reads_footprint": "rust/crates/principal/src/principal_w41_step.rs"
-      },
-      "controls": {
-        "auth_step_principal_alloc_drops_self": {
-          "function": "rtdb_principal::principal_step::principal_allocation_bytes",
-          "file": "rust/crates/principal/src/principal_step.rs",
-          "find": "Some(heap + self_size)",
-          "replace": "Some(heap)"
-        },
-        "policy_step_root_allows_non_root": {
-          "function": "rtdb_principal::policy_step::is_root",
-          "file": "rust/crates/principal/src/policy_step.rs",
-          "find": "root_alone && matches!(str::cmp(user, root), Ordering::Equal)",
-          "replace": "root_alone"
-        },
-        "w41-c07-principal-charged": {
-          "function": "rtdb_principal::principal_w41_step::charged",
-          "file": "rust/crates/principal/src/principal_w41_step.rs",
-          "find": "{ usize::MAX } else { bytes + held + fixed }",
-          "replace": "{ 0 } else { bytes + held + fixed }",
-          "defect": "Charges nothing for a policy too great to count."
-        },
-        "w41-c07-principal-reads-footprint": {
-          "function": "rtdb_principal::principal_w41_step::reads_footprint",
-          "file": "rust/crates/principal/src/principal_w41_step.rs",
-          "find": "    whole && every_place\n",
-          "replace": "    whole\n",
-          "defect": "Reads a whole footprint for a reader that sees some labels."
-        }
-      }
-    },
     "rust/crates/query": {
       "required": {
         "rtdb_query::analysis::analysis_step::counter_peak": "rust/crates/query/src/analysis/analysis_step.rs",
@@ -106977,7 +106932,17 @@
         "rtdb_trust::root_watch::told_of": "rust/crates/trust/src/root_watch.rs",
         "rtdb_trust::trust_roots::trust_roots_w38_step::raises_floor": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
         "rtdb_trust::trust_roots::trust_roots_w38_step::stating": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
-        "rtdb_trust::trust_roots::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs"
+        "rtdb_trust::trust_roots::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+        "rtdb_trust::principal::policy_step::deciding": "rust/crates/trust/src/principal/policy_step.rs",
+        "rtdb_trust::principal::policy_step::is_root": "rust/crates/trust/src/principal/policy_step.rs",
+        "rtdb_trust::principal::principal_step::capability_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::configured_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::key_range_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::label_entry_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::over_whole_database": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::principal_allocation_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
+        "rtdb_trust::principal::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs"
       },
       "controls": {
         "access_bits_unknown_bit_accepted": {
@@ -107120,10 +107085,37 @@
           "file": "rust/crates/trust/src/rights/write_step.rs",
           "find": "write: used.writes || matches!(path, WritePath::Session),",
           "replace": "write: used.writes,"
+        },
+        "auth_step_principal_alloc_drops_self": {
+          "function": "rtdb_trust::principal::principal_step::principal_allocation_bytes",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "Some(heap + self_size)",
+          "replace": "Some(heap)"
+        },
+        "policy_step_root_allows_non_root": {
+          "function": "rtdb_trust::principal::policy_step::is_root",
+          "file": "rust/crates/trust/src/principal/policy_step.rs",
+          "find": "root_alone && matches!(str::cmp(user, root), Ordering::Equal)",
+          "replace": "root_alone"
+        },
+        "w41-c07-principal-charged": {
+          "function": "rtdb_trust::principal::principal_w41_step::charged",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
+          "find": "{ usize::MAX } else { bytes + held + fixed }",
+          "replace": "{ 0 } else { bytes + held + fixed }",
+          "defect": "Charges nothing for a policy too great to count."
+        },
+        "w41-c07-principal-reads-footprint": {
+          "function": "rtdb_trust::principal::principal_w41_step::reads_footprint",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
+          "find": "    whole && every_place\n",
+          "replace": "    whole\n",
+          "defect": "Reads a whole footprint for a reader that sees some labels."
         }
       },
       "areas_only": [
-        "rust/crates/trust/src/actor/layout.rs"
+        "rust/crates/trust/src/actor/layout.rs",
+        "rust/crates/trust/src/principal/receipt_owner/layout.rs"
       ]
     },
     "rust/crates/tx": {

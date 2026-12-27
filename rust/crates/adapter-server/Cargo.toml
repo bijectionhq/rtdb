@@ -32,7 +32,6 @@ prost.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-auth.workspace = true
 rtdb-frame-evidence.workspace = true
-rtdb-principal.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
 rtdb-cell-records.workspace = true

@@ -25,7 +25,6 @@ rtdb-schema-vocab.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-seal.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-principal.workspace = true
 rtdb-trust.workspace = true
 futures.workspace = true
 rtdb-query-scan.workspace = true

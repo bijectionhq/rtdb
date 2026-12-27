@@ -25,7 +25,7 @@ pub fn require_every_row(scope: &rtdb_domain::scope::ScopeFilter) -> Outcome<()>
     match scope {
         ScopeFilter::Unrestricted => Ok(()),
         ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {
-            Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }))
+            Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))
         }
     }
 }

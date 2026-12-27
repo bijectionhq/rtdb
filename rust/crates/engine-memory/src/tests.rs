@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-use rtdb_principal::Principal;
+use rtdb_trust::principal::Principal;
 use rtdb_session::{StatementOptions, session::Session};
 use tokio_util::sync::CancellationToken;
 

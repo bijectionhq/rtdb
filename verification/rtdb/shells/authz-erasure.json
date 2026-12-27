@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "erasure requires a proved actor and whole-target label coverage": "pub fn require_erasure\\([\\s\\S]+?let all_labels = self\\.labels_on\\(database\\) == \\&LabelCoverage::All;\\s*if principal_step::over_whole_database\\(self\\.tenant_member\\(\\)\\.is_some\\(\\), rights\\.contains\\(Right::Erase\\), all_labels\\) \\{\\s*return Ok\\(\\(\\)\\);"

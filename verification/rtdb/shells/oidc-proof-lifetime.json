@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "a proved principal carries its provider proof through extraction": "pub fn proved_account\\(&self\\) -> Option<ProvedAccount> \\{\\s*match &self\\.authority \\{\\s*Authority::Configured \\{ account, proof: AccountProof::Proved, refresh, entry, \\.\\. \\} =>\\s*Some\\(ProvedAccount \\{ identity: account\\.clone\\(\\), refresh: refresh\\.clone\\(\\), entry: entry\\.clone\\(\\) \\}\\),\\s*Authority::Capability \\{ bearer: ChainBearer::Account\\(account\\), \\.\\. \\} => Some\\(account\\.clone\\(\\)\\),",

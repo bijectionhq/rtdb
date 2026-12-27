@@ -187,7 +187,6 @@ rtdb-crypto.workspace = true
 rtdb-index.workspace = true
 rtdb-buggify.workspace = true
 prost.workspace = true
-rtdb-principal.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }
 rtdb-query-scan.workspace = true
 rtdb-resolve.workspace = true

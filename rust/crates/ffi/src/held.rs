@@ -81,7 +81,7 @@ mod tests {
     use std::time::Duration;
 
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    use rtdb_principal::Principal;
+    use rtdb_trust::principal::Principal;
     use rtdb_session::{HeldJudgement, StatementOptions, restart::Snapshot, session::TransactionStatus};
 
     use super::*;

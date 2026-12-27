@@ -185,8 +185,8 @@ fn pending_capture_refusal(
 }
 
 pub(super) fn admit_deadline_disclosure(capability: &AdmittedCapability) -> Reply<()> {
-    rtdb_principal::require_unrestricted_read(&capability.reader_scope())
-        .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }))
+    rtdb_trust::principal::require_unrestricted_read(&capability.reader_scope())
+        .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))
 }
 
 impl BoundHeads {

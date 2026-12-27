@@ -89,7 +89,7 @@ mod tests {
         let monotonic = rtdb_effects::system::monotonic();
         let wall = rtdb_effects::system::wall();
         let mut frames = ReleasedFrames::cleared(
-            Cleared::unerasable(vec![1, 2], NoErasable::Directory), AnswerRelease::for_configured_read(), Arc::clone(&monotonic), Arc::clone(&wall),
+            Cleared::unerasable(vec![1, 2], NoErasable::Directory), rtdb_trust::principal::Principal::embedded_owner(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap().configured_read("fixture").unwrap().into_answer_release(), Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();
         let window = DeliveryCutoff::answer_window(monotonic, wall);
         assert!(window.covers(&frames.cutoff));

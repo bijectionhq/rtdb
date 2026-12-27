@@ -95,6 +95,7 @@ entity Principal {
     -- Each bounded answer or stream batch spends its release by value.
     -- A read page, a join-order plan and a place census leave under a release minted after the keeper round that a routed call announces, so an authority that ends during that round releases nothing.
     -- Their cutoff is no later than the end of the page's custody and each window of the authority, on a direct call as on a routed one.
+    -- Only Trust can turn an admitted configured read or footprint into a release without a time window.
     -- A release is bounded by the earlier of its Permit's root freshness and its chain's expiry; a configured grant carries no window of its own.
     authority: String
     account: AccountIdentity?

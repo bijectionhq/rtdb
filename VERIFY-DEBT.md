@@ -902,6 +902,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Owes `lake build` of `RTDB.Read.FamilyIntake`, `RTDB.Read.WireEvidence`, `RTDB.Cell.FamilyWalk` and `RTDB.Serve.HostedCase` and of the link areas `family_member`, `family_walk`, `hosted_case` and `wire_evidence`.
   Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`, because the rule `family-member-probe` replaces `family-pool-relay` and `family-subjects`, and twelve other rules and their mutants were rewritten by hand.
   Owes `python3 verification/rtdb/proof_index.py`, `python3 tools/crate-graph/persisted.py --check`, a new `census.tsv` and `inventory.tsv`, and `dev/check-static.sh`.
+- **refactor(trust): seal configured answer releases with principal admission (unverified)**
+  Owes  `cargo test --locked -p rtdb-trust --doc`, principal and auth tests, the authz-read-release mutants and principal proof areas and the affected static and proof gates.
+
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

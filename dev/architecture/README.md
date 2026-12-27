@@ -21,7 +21,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-collection`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look` |
-| `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
+| `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
@@ -216,7 +216,7 @@ No crate of Foundation takes one of these.
 
 ## 3. Transport and security
 
-**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-net`, `rtdb-outbound`, `rtdb-principal`, `rtdb-recovery-proof`, `rtdb-telemetry`, `rtdb-trust`.
+**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-net`, `rtdb-outbound`, `rtdb-recovery-proof`, `rtdb-telemetry`, `rtdb-trust`.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
@@ -229,13 +229,13 @@ Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins
 `rtdb-identity::network_caps` issues scoped capabilities for membership gossip, the job and cache endpoints, and admitted Cell peer channels.
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
-It takes the owner of a receipt namespace as an opaque `OwnerId`, which `rtdb-principal` makes from the authenticated principal.
+It takes the owner of a receipt namespace as an opaque `OwnerId`, which `rtdb-trust` makes from the authenticated principal.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
 Its `cell_authority` is what a client uses to verify which writers and keepers a cell's CAs certify, over Logkeeper's own certificate reader.
 It also owns the Logkeeper subject codec and reserved keeper pool.
 `rtdb-identity-aws` implements AWS attestation, Private CA issuance and the signed function URL client.
 It also owns the process's AWS composition (`network::Aws`): one environment snapshot, a closed credential-source selection acquired once before any service client exists, and per-service origin scopes issued as `rtdb_outbound::AwsScope`.
-`rtdb-principal` owns `Principal`: configured accounts and their policy, rights-based authorization, the stable actor and the owner of a retry-key space.
+`rtdb-trust` owns `Principal`: configured accounts and their policy, rights-based authorization, the stable actor and the owner of a retry-key space.
 It proves nobody and opens no connection.
 `rtdb-auth` owns native credentials, OIDC authentication, login rules, and capability admission against `rtdb-trust`; it proves an account and forms its principal.
 `rtdb-recovery-proof` owns what anyone can check about the recovery of a lost Cell from bytes and public keys alone: the certificates, cuts, fences and failover receipts, their COSE codec and the verified values that only their checks make.
@@ -244,8 +244,8 @@ It opens no key, reads no store and waits on nothing, so it has no edge above Fo
 A crate that counts something itself registers its totals there, and the process root chooses the destinations.
 
 **Allowed dependencies.** Foundation plus these named edges, within this band or to Storage and log.
-`rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`), `rtdb-principal` and `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.
-`rtdb-principal` uses Foundation and `rtdb-trust` alone, and asks a provider to renew a proof through its `CredentialRefresh` port.
+`rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`), `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.
+`rtdb-trust` uses Foundation and asks a provider to renew a proof through its `CredentialRefresh` port.
 
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
@@ -526,7 +526,7 @@ It uses `rtdb-net` and `rtdb-identity` for peer connections and `rtdb-trust` for
 **Forbidden knowledge.** Keep client framing, concrete backends and side-index implementations out of the session.
 Session gets placement, read admission and ordered submission from `rtdb-database`.
 
-**Allowed dependencies.** `rtdb-session` uses Foundation and the query engine for SQL and query execution, `rtdb-principal` for the caller it runs for, `rtdb-trust` for bound capability decisions, and `rtdb-database` for placed serving.
+**Allowed dependencies.** `rtdb-session` uses Foundation and the query engine for SQL and query execution, `rtdb-trust` for the caller it runs for and for bound capability decisions, and `rtdb-database` for placed serving.
 It takes transaction requests and receipts from `rtdb-tx-contract`, and never `rtdb-tx`.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 
@@ -657,7 +657,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed` and `rtdb-value`, and Logkeeper's simulated disk.
 - `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-deploy`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`. It reaches a cell through `rtdb_deploy::operator`, and never a cell crate, the adapter server or the network.
 - `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
-- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-principal` and `rtdb-session` for its ephemeral one.
+- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
   `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.
   No crate depends on it under any kind, because a C library is a leaf.
@@ -795,7 +795,7 @@ No entry under [Known violations](#known-violations) can exempt one.
 The crates below have no normal or build edge to `logkeeper` or `logkeeper-contract`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-collection`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-principal`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-collection`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

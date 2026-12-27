@@ -1139,7 +1139,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         if let Some((cap, at)) = self.restored {
             return Ok(change_feed::FeedPage::Read(
                 Cleared::fixture(RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }), Default::default(),
-                rtdb_auth::AnswerRelease::for_configured_read(),
+                fixture_release(),
             ));
         }
         let head = *self.head.borrow();
@@ -1173,7 +1173,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(), inherited: None, left_out: None,
-        })), self.witness_advances(read.interests, head), rtdb_auth::AnswerRelease::for_configured_read()))
+        })), self.witness_advances(read.interests, head), fixture_release()))
     }
 
     async fn advanced(&self, read: change_feed::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
@@ -1205,7 +1205,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         admitted.sort_unstable();
         if admitted.is_empty() { return None; }
         floors.seal = Bytes::from_static(b"sealed");
-        Some((admitted, AnswerRelease::for_configured_read()))
+        Some((admitted, fixture_release()))
     }
 
     async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>> {
@@ -1231,7 +1231,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         admitted.sort_unstable();
         if admitted.is_empty() { return None; }
         retained.seal = Bytes::from_static(b"sealed-retained");
-        Some((admitted, AnswerRelease::for_configured_read()))
+        Some((admitted, fixture_release()))
     }
 }
 
@@ -3321,7 +3321,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
                     };
                     WatchSubscription::Database {
                         database_id: request.database_id,
-                        events: stream::iter([Ok((event, AnswerRelease::for_configured_read()))]).chain(stream::pending()).boxed(),
+                        events: stream::iter([Ok((event, fixture_release()))]).chain(stream::pending()).boxed(),
                     }
                 }
                 WatchRequest::PoolFeed { selection, capability_chain } => {
@@ -3361,7 +3361,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     assert!(poll!(output.next()).is_pending());
 
     let page = proto::PoolWatchPage { position: selection.position, ..Default::default() };
-    page_sender.unbounded_send(Ok((Cleared::fixture(page.clone()), AnswerRelease::for_configured_read()))).unwrap();
+    page_sender.unbounded_send(Ok((Cleared::fixture(page.clone()), fixture_release()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
@@ -3503,7 +3503,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
-    events_tx.unbounded_send(Ok((changed_event(21, 12), AnswerRelease::for_configured_read()))).unwrap();
+    events_tx.unbounded_send(Ok((changed_event(21, 12), fixture_release()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
@@ -3522,7 +3522,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
 
     for position in [13, 14] {
-        events_tx.unbounded_send(Ok((changed_event(21, position), AnswerRelease::for_configured_read()))).unwrap();
+        events_tx.unbounded_send(Ok((changed_event(21, position), fixture_release()))).unwrap();
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
@@ -3572,7 +3572,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     assert!(poll!(output.next()).is_pending());
     assert!(exhausted_tx.is_closed());
 
-    healthy_tx.unbounded_send(Ok((changed_event(21, 12), AnswerRelease::for_configured_read()))).unwrap();
+    healthy_tx.unbounded_send(Ok((changed_event(21, 12), fixture_release()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
@@ -3614,7 +3614,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
     for position in 12..76 {
-        events_tx.unbounded_send(Ok((changed_event(21, position), AnswerRelease::for_configured_read()))).unwrap();
+        events_tx.unbounded_send(Ok((changed_event(21, position), fixture_release()))).unwrap();
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
@@ -3622,7 +3622,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     }
     assert!(poll!(output.next()).is_pending());
 
-    events_tx.unbounded_send(Ok((changed_event(21, 76), AnswerRelease::for_configured_read()))).unwrap();
+    events_tx.unbounded_send(Ok((changed_event(21, 76), fixture_release()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 76))));
@@ -3796,11 +3796,11 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
-        assert_eq!(sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).err().unwrap().code(), tonic::Code::Internal);
+        assert_eq!(sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).err().unwrap().code(), tonic::Code::Internal);
     }
 
     let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
-    let reply = sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap();
+    let reply = sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).unwrap();
     assert!(reply.next.is_none(), "the page ends at the version the range was asked to");
     assert!(reply.frame.control().is_none(), "a sealed page leaves only under its release");
     let reply = reply.reply().unwrap().clone();
@@ -3835,9 +3835,9 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
         guard_index: None,
     });
     let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
-    assert!(sealed_feed_step(range, &Default::default(), restored.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).is_ok(), "a cursor in [cap, at) gets the marker");
+    assert!(sealed_feed_step(range, &Default::default(), restored.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).is_ok(), "a cursor in [cap, at) gets the marker");
     let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
-    assert_eq!(sealed_feed_step(range, &Default::default(), outside.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).err().unwrap().code(), tonic::Code::Internal);
+    assert_eq!(sealed_feed_step(range, &Default::default(), outside.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), fixture_release()))).err().unwrap().code(), tonic::Code::Internal);
     let ended = sealed_feed_step(range, &Default::default(), Err(expired.clone())).unwrap();
     assert!(ended.next.is_none());
     let reply = ended.frame.control().expect("a refusal carries no answer and takes no release");
@@ -4329,4 +4329,9 @@ async fn read_pin_register_answers_the_bound_register_and_refuses_another_databa
     let unnamed = proto::ReadPinRegisterRequest { accounts: vec![proto::PinAccount { holder: Bytes::new(), quota: Some(1) }], ..bound };
     assert!(verbs::read_pin_register(BOUND, &unnamed, |accounts| async move { Ok(answer(accounts)) }).await.is_err(),
         "an account with no holder is an invalid request");
+}
+
+#[cfg(test)]
+fn fixture_release() -> rtdb_trust::release::AnswerRelease {
+    rtdb_trust::principal::Principal::embedded_owner(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap().configured_read("fixture").unwrap().into_answer_release()
 }

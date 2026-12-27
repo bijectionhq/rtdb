@@ -29,7 +29,7 @@ dst-engine.workspace = true
 logkeeper-contract.workspace = true
 mimalloc.workspace = true
 rtdb-auth.workspace = true
-rtdb-principal.workspace = true
+rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-cell-records.workspace = true

@@ -2,7 +2,7 @@
   "summary": "A login lets in the name that was proved, only by the method that the first login rule for that name asks for, and the typed name, if there is one, must have the same method; no later rule stands in for one whose address cannot be compared, a chain needs the key of the connection, and a name that was only typed is no account.",
   "caller_sources": [
     "rust/crates/auth/src/lib.rs",
-    "rust/crates/principal/src/lib.rs"
+    "rust/crates/trust/src/principal/mod.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -16,7 +16,7 @@
     "proof::login_step::lets_in": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::in_block": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::admitted": "rust/crates/auth/src/login_step.rs",
-    "proof::principal_step::over_whole_database": "rust/crates/principal/src/principal_step.rs",
+    "proof::principal_step::over_whole_database": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::laws::no_rule_lets_nobody_in": "verification/verus/login_rules/laws.rs",
     "proof::laws::no_weaker_method_by_another_name": "verification/verus/login_rules/laws.rs",
     "proof::laws::a_chain_is_held_by_a_key": "verification/verus/login_rules/laws.rs",
@@ -187,14 +187,14 @@
       "defect": "A right over some labels counts for the whole database.",
       "mutate": [
         {
-          "file": "rust/crates/principal/src/principal_step.rs",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
           "find": "    known && holds && all_labels\n}",
           "replace": "    known && holds\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/principal/src/principal_step.rs",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
           "function": "over_whole_database",
           "category": "postcondition not satisfied"
         }

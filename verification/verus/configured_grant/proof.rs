@@ -16,7 +16,7 @@ mod set;
 #[path = "../../../rust/crates/trust/src/rights/write_step.rs"]
 mod write_step;
 
-#[path = "../../../rust/crates/principal/src/policy_step.rs"]
+#[path = "../../../rust/crates/trust/src/principal/policy_step.rs"]
 mod policy_step;
 
 mod laws;

@@ -7,7 +7,7 @@
 
 use rtdb_crypto::KeyDigest;
 use rtdb_domain::names::CellName;
-use rtdb_trust::{capability::RootRef, receipt_namespace::{OwnerId, ReceiptNamespace}};
+use crate::{capability::RootRef, receipt_namespace::{OwnerId, ReceiptNamespace}};
 
 mod layout;
 

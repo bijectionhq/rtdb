@@ -5,7 +5,7 @@ extern crate self as rtdb_value;
 mod laws;
 #[path = "../../../rust/crates/auth/src/login_step.rs"]
 mod login_step;
-#[path = "../../../rust/crates/principal/src/principal_step.rs"]
+#[path = "../../../rust/crates/trust/src/principal/principal_step.rs"]
 mod principal_step;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;

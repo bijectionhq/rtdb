@@ -70,7 +70,7 @@ impl NativeService {
     ) -> Result<OpenedChanges, Status> {
         let admitted = self.admit_attached(call, database, Right::Read)?;
         if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Unrestricted {
-            return Err(status::unsupported(rtdb_principal::ROW_VISIBILITY));
+            return Err(status::unsupported(rtdb_trust::principal::ROW_VISIBILITY));
         }
         let (change, deliver_rows) = decode_changes(request, database.database_id())?;
         let images = change.images;

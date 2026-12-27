@@ -655,7 +655,7 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: 
     let every_row = principal.reader_scope(name) == ScopeFilter::Unrestricted;
     match enter(holds, whole, every_row, pool.map(|_| !name.is_empty()), of_pool) {
         Entry::Admitted => Ok(()),
-        Entry::HidesRows => Err(pre(rtdb_principal::hides_rows())),
+        Entry::HidesRows => Err(pre(rtdb_trust::principal::hides_rows())),
         denied => Err(authorize_entry_refusal(denied, needed)),
     }
 }
@@ -677,7 +677,7 @@ fn authorize_entry_refusal(entry: Entry, needed: Right) -> Status {
         Entry::LacksRight => forbidden_status(lacks_right_message(needed)),
         Entry::NeedsName => invalid_request_status("A pool data request requires its database field"),
         Entry::AnotherPool => forbidden_status("The capability names another pool"),
-        Entry::HidesRows => pre(rtdb_principal::hides_rows()),
+        Entry::HidesRows => pre(rtdb_trust::principal::hides_rows()),
         Entry::Admitted => forbidden_status("The capability does not grant access"),
     }
 }
@@ -1407,7 +1407,7 @@ impl DataService {
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
         if admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {
-            return Err(unsupported_status(rtdb_principal::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
+            return Err(unsupported_status(rtdb_trust::principal::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
         }
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let (request_metadata, _, mut body) = request.into_parts();

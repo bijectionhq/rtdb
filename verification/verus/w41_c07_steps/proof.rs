@@ -12,7 +12,7 @@ mod node_heads_w41_step;
 mod operators_w41_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs"]
 mod predecessor_w41_step;
-#[path = "../../../rust/crates/principal/src/principal_w41_step.rs"]
+#[path = "../../../rust/crates/trust/src/principal/principal_w41_step.rs"]
 mod principal_w41_step;
 #[path = "../../../rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs"]
 mod signing_domain_w41_step;

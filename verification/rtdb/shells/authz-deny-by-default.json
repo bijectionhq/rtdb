@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "the embedding's fixed owner cannot produce a proved account": "pub fn embedded_owner\\([\\s\\S]*?proof: AccountProof::EmbeddedOwner,\\s*refresh: None, cell: None, entry: None,[\\s\\S]*?pub fn proved_account\\([\\s\\S]*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}[\\s\\S]*?=> None"
@@ -88,7 +88,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "missing account grants confer no database right and a named grant wins": "let\\s+mut\\s+overrides\\s+=\\s+grants\\.cloned\\(\\)\\.unwrap_or_default\\(\\);[\\s\\S]*?let\\s+default\\s+=\\s+overrides\\.remove\\(\"\\*\"\\)\\.unwrap_or_else\\(\\|\\|\\s+PolicyGrant::scoped\\(RightSet::NONE,\\s+ScopeGrant::default\\(\\)\\)\\);[\\s\\S]*?pub\\s+fn\\s+grant_on\\(\\&self,\\s+database:\\s+\\&str\\)\\s+\\->\\s+\\&PolicyGrant\\s+\\{\\s+self\\.deciding\\(database\\)\\.1\\s+\\}[\\s\\S]*?policy_step::deciding\\(\\&self\\.overrides,\\s+\\&self\\.default,\\s+database\\)\\s+\\}\\s+pub\\s+fn\\s+rights_on\\(\\&self,\\s+database:\\s+\\&str\\)\\s+\\->\\s+RightSet\\s+\\{\\s+self\\.grant_on\\(database\\)\\.rights\\s+\\}",
@@ -99,7 +99,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/errors.rs"
+        "rust/crates/trust/src/principal/errors.rs"
       ],
       "require": {
         "row visibility is an Unsupported anomaly": "pub\\s+const\\s+RESTRICTED_READ_PROJECTION:\\s+Code\\s+=\\s+Code::new\\(\\s+\"rtdb\\.auth/restricted\\-read\\-projection\",\\s+Kind::Unsupported\\(UnsupportedKind::Unsupported\\),\\s+\\);"
@@ -315,7 +315,7 @@
     },
     {
       "paths": [
-        "rust/crates/principal/src/lib.rs"
+        "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
         "a capability has no configured right on a database": "pub fn rights_on\\(&self, database: &str\\) -> RightSet \\{\\s*match &self\\.authority \\{\\s*Authority::Configured \\{ policy, \\.\\. \\} => policy\\.rights_on\\(database\\),\\s*Authority::Capability \\{ \\.\\. \\} => RightSet::NONE,",

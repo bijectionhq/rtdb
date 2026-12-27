@@ -31,7 +31,7 @@ impl Refusal {
     pub fn assert_no_data_visibility(&self) {
         let refusal = data::Refusal::decode(self.details.as_slice()).unwrap();
         assert!(matches!(refusal.reason, Some(data::refusal::Reason::Unsupported(reason))
-            if reason.feature == rtdb_principal::ROW_VISIBILITY));
+            if reason.feature == rtdb_trust::principal::ROW_VISIBILITY));
         self.assert_no_data_work();
     }
 

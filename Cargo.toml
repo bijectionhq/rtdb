@@ -76,7 +76,6 @@ default-members = [
     "rust/crates/pg-codec",
     "rust/crates/pgwire",
     "rust/crates/plan",
-    "rust/crates/principal",
     "rust/crates/query",
     "rust/crates/query-operators",
     "rust/crates/query-scan",
@@ -188,7 +187,6 @@ rtdb-delivery = { path = "rust/crates/delivery" }
 rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
 rtdb-observe = { path = "rust/crates/observe" }
-rtdb-principal = { path = "rust/crates/principal" }
 rtdb-net = { path = "rust/crates/net" }
 rtdb-outbound = { path = "rust/crates/outbound" }
 rtdb-lang = { path = "rust/crates/lang" }

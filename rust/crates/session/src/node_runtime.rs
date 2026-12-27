@@ -27,7 +27,7 @@ pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
 use database::{DatabaseFactory, HostedServingAttachment};
 use node_step::{Entry, FragmentPlace, Opening};
-use rtdb_principal::Principal;
+use rtdb_trust::principal::Principal;
 use logkeeper_effects::WallClock;
 
 

@@ -1,4 +1,4 @@
-//! Native authentication and capability admission: who a caller proves to be. `rtdb-principal` decides what that caller may do.
+//! Native authentication and capability admission: who a caller proves to be. `rtdb-trust` decides what that caller may do.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
@@ -40,11 +40,11 @@ use zeroize::Zeroizing;
 pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
 pub use password::PasswordHash;
 pub use rtdb_domain::tenant::AccountIncarnation;
-pub use rtdb_principal::{
+pub use rtdb_trust::principal::{
     AccessPolicy, AccountIdentity, CellPolicy, ChainBearer, ConfiguredFootprint, ConfiguredRead, Holdings, Identity, Method, OidcSub, PolicyGrant,
     Principal, ProvedAccount, ROOT_USERNAME, TrustRootLookup, UserName,
 };
-use rtdb_principal::{AccountProof, ConfiguredAuthority, CredentialRefresh, Entry, authentication_required, policy_step};
+use rtdb_trust::principal::{AccountProof, ConfiguredAuthority, CredentialRefresh, Entry, authentication_required, policy_step};
 pub use rtdb_trust::{
     access::AccessVerb,
     authorization::{Authorized, DatabaseTarget},
@@ -274,7 +274,7 @@ impl AuthConfig {
         use rtdb_domain::tenant::TenantSelector;
 
         for (user, grants) in grants {
-            let account = users.get(user).ok_or_else(|| Anomaly::from_code(rtdb_principal::errors::USER_NAME,
+            let account = users.get(user).ok_or_else(|| Anomaly::from_code(rtdb_trust::principal::errors::USER_NAME,
                 format!("The grants name '{user}', which is no listed local account")))?;
             let actor = TenantSelector::Local { realm: realm.clone(), subject: user.clone(), incarnation: account.incarnation };
             ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
@@ -849,7 +849,7 @@ mod tests {
 
     use async_trait::async_trait;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
-    use rtdb_principal::ROW_VISIBILITY;
+    use rtdb_trust::principal::ROW_VISIBILITY;
     use rtdb_domain::scope::{ScopeFilter, ScopeGrant};
     use logkeeper_effects::Monotonic;
     use rtdb_trust::{
@@ -888,7 +888,7 @@ mod tests {
         let grants = |rights: RightSet| -> Grants {
             [("alice".to_owned(), [("*".to_owned(), read.clone()), ("orders".to_owned(), PolicyGrant::rights(rights))].into())].into()
         };
-        assert_eq!(list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap_err().code, rtdb_principal::errors::USER_NAME,
+        assert_eq!(list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap_err().code, rtdb_trust::principal::errors::USER_NAME,
             "a grant names a listed account, never a name someone may hold later");
         let base = list(grants(RightSet::only(Right::Read)), listed("alice", 1), Vec::new()).policy_digest(&realm).unwrap();
         assert_eq!(base, list(grants(RightSet::only(Right::Read)), listed("alice", 1), Vec::new()).policy_digest(&realm).unwrap());
@@ -1259,7 +1259,7 @@ mod tests {
             None,
             Timestamp(10),
         ).await.err().unwrap();
-        assert_eq!(no_rule.kind, rtdb_principal::errors::NO_MATCHING_RULE.kind);
+        assert_eq!(no_rule.kind, rtdb_trust::principal::errors::NO_MATCHING_RULE.kind);
     }
 
     #[tokio::test]
@@ -1286,9 +1286,9 @@ mod tests {
         let caller = verified_user("author", grants).await;
         let refusal = |database: &str, needed: RightSet| caller.authorize_scoped(database, needed).unwrap_err().code;
         assert!(caller.authorize_scoped("both", read.with(Right::Write)).is_ok());
-        assert_eq!(refusal("reads", read.with(Right::Write)), rtdb_principal::errors::READ_ONLY_GRANT);
-        assert_eq!(refusal("writes", read.with(Right::Write)), rtdb_principal::errors::DATABASE_NOT_GRANTED);
-        assert_eq!(refusal("both", RightSet::NONE), rtdb_principal::errors::DATABASE_NOT_GRANTED);
+        assert_eq!(refusal("reads", read.with(Right::Write)), rtdb_trust::principal::errors::READ_ONLY_GRANT);
+        assert_eq!(refusal("writes", read.with(Right::Write)), rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
+        assert_eq!(refusal("both", RightSet::NONE), rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
     }
 
     #[tokio::test]
@@ -1306,12 +1306,12 @@ mod tests {
         for (database, scope) in [("scoped", ScopeFilter::scoped(labels)), ("public", ScopeFilter::PublicOnly)] {
             assert_eq!(principal.authorize_scoped(database, Right::Read).unwrap(), scope);
             let refused = principal.authorize_whole(database, Right::Read).unwrap_err();
-            assert_eq!(refused.code, rtdb_principal::errors::RESTRICTED_READ_PROJECTION);
+            assert_eq!(refused.code, rtdb_trust::principal::errors::RESTRICTED_READ_PROJECTION);
             assert_eq!(refused.context.get("feature").and_then(|feature| feature.as_str()), Some(ROW_VISIBILITY));
         }
         assert!(principal.authorize_whole("whole", Right::Write).is_ok());
-        assert_eq!(principal.authorize_whole("public", Right::Write).unwrap_err().code, rtdb_principal::errors::READ_ONLY_GRANT);
-        assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
+        assert_eq!(principal.authorize_whole("public", Right::Write).unwrap_err().code, rtdb_trust::principal::errors::READ_ONLY_GRANT);
+        assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
     }
 
     #[tokio::test]

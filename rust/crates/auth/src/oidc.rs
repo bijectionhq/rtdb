@@ -8,7 +8,7 @@ use rtdb_outbound::{Destination, EgressPolicy, HttpAuth, HttpExchange, HttpMetho
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
-use rtdb_principal::CredentialRefresh;
+use rtdb_trust::principal::CredentialRefresh;
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use tokio::sync::Mutex;

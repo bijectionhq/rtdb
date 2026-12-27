@@ -91,7 +91,7 @@ impl OwnerGrant<'_> {
         let capability = &self.authority.capability;
         self.routing.admit_family_member(self.member, self.authority.tenant_member(), capability.coverage()).await?;
         if self.routing.family_member_pool(self.member).await? != *capability.pool() {
-            return Err(Anomaly::from_code(rtdb_principal::errors::CAPABILITY_TARGET, "The member's logical pool changed"));
+            return Err(Anomaly::from_code(rtdb_trust::principal::errors::CAPABILITY_TARGET, "The member's logical pool changed"));
         }
         let now = self.wall.now();
         self.authority.delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;

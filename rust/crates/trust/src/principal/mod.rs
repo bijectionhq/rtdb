@@ -1,16 +1,9 @@
 //! Who acts, and what the actor may do to a database.
 //!
-//! A [`Principal`] is an account that a configuration names, or a capability that the trust roots admit. This crate decides
+//! A [`Principal`] is an account that a configuration names, or a capability that the trust roots admit. This module decides
 //! its rights, its labels, its stable actor and the retry-key space it owns. It proves nobody: `rtdb-auth` checks passwords,
 //! asks identity providers and reads login rules, and gives the proved account here. So a database that has no listener and
-//! no network links this crate alone.
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-
-#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
-
+//! no network links Trust alone.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod policy_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,7 +21,7 @@ use logkeeper_effects::WallTime;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::KeyDigest;
 use rtdb_domain::tenant::AccountIncarnation;
-use rtdb_trust::{
+use crate::{
     capability::{Coverage, LabelCoverage, RootVersions},
     receipt_namespace::ReceiptNamespace,
     release::AnswerRelease,
@@ -151,7 +144,7 @@ impl PolicyGrant {
     /// Control authorizes whole-database operator actions.
     pub fn with_control(mut self) -> Result<Self> {
         if self.labels != LabelCoverage::All {
-            return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Control requires all database labels"));
+            return Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "Control requires all database labels"));
         }
         self.control = DatabaseControl::Granted;
         Ok(self)
@@ -202,7 +195,7 @@ impl AccessPolicy {
     /// The stable identity of every configured entry of this policy for `actor`: its `*` default and each database.
     pub fn grant_ids(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Vec<[u8; 32]> {
         std::iter::once(("*", &self.default)).chain(self.overrides.iter().map(|(database, grant)| (database.as_str(), grant))).map(|(database, grant)| {
-            rtdb_trust::actor::configured_grant(actor, database, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
+            crate::actor::configured_grant(actor, database, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
         }).collect()
     }
 
@@ -238,7 +231,7 @@ impl AccessPolicy {
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
     pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
         let (key, grant) = self.deciding(database);
-        rtdb_trust::actor::configured_grant(actor, key, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
+        crate::actor::configured_grant(actor, key, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
     }
 
     pub fn labels_on(&self, database: &str) -> &LabelCoverage {
@@ -254,7 +247,7 @@ impl AccessPolicy {
 
 /// Refuses a client admission tag on a write whose admitting authority has no ordered position to record with it.
 pub fn unrecorded_write_admission() -> Anomaly {
-    rtdb_trust::trust_roots::unavailable()
+    crate::trust_roots::unavailable()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -263,7 +256,7 @@ pub struct UserName(String);
 impl UserName {
     pub fn new(name: &str) -> Result<Self> {
         if name.is_empty() || name.contains('\0') {
-            return Err(Anomaly::from_code(crate::errors::USER_NAME, "A user name must be nonempty and contain no NUL"));
+            return Err(Anomaly::from_code(self::errors::USER_NAME, "A user name must be nonempty and contain no NUL"));
         }
         Ok(Self(name.to_owned()))
     }
@@ -279,7 +272,7 @@ pub struct OidcSub(String);
 impl OidcSub {
     pub fn new(subject: &str) -> Result<Self> {
         if subject.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::OIDC_SUBJECT, "The OIDC subject must be nonempty"));
+            return Err(Anomaly::from_code(self::errors::OIDC_SUBJECT, "The OIDC subject must be nonempty"));
         }
         Ok(Self(subject.to_owned()))
     }
@@ -535,7 +528,7 @@ impl Principal {
     fn admit(authority: Authority, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let heap = Self::authority_heap_bytes(&authority);
         let bytes = principal_step::principal_allocation_bytes(heap, std::mem::size_of::<Self>()).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::PRINCIPAL_ALLOCATION, "Principal allocation exceeds addressable memory")
+            Anomaly::from_code(self::errors::PRINCIPAL_ALLOCATION, "Principal allocation exceeds addressable memory")
         })?;
         let reservation = memory.reserve(bytes)?;
         let namespace = authority.receipt_namespace();
@@ -686,7 +679,7 @@ impl Principal {
         if principal_step::over_whole_database(self.tenant_member().is_some(), rights.contains(Right::Erase), all_labels) {
             return Ok(());
         }
-        Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Erasure requires authority over the whole database"))
+        Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "Erasure requires authority over the whole database"))
     }
 
     pub fn decision_visibility(&self, database: &str) -> rtdb_domain::scope::DecisionScope {
@@ -707,11 +700,11 @@ impl Principal {
                 let user = account.subject();
                 match grant.rights.grant(needed) {
                     Grant::Whole => Ok(grant.labels.reader_scope(grant.rights)),
-                    Grant::ReadOnly => Err(Anomaly::from_code(crate::errors::READ_ONLY_GRANT, format!("{user} may only read database '{database}'"))),
-                    Grant::Refused => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, format!("{user} has no access to database '{database}'"))),
+                    Grant::ReadOnly => Err(Anomaly::from_code(self::errors::READ_ONLY_GRANT, format!("{user} may only read database '{database}'"))),
+                    Grant::Refused => Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, format!("{user} has no access to database '{database}'"))),
                 }
             }
-            Authority::Capability { .. } => Err(Anomaly::from_code(crate::errors::CAPABILITY_TARGET, "A capability must be authorized against its target coordinates")),
+            Authority::Capability { .. } => Err(Anomaly::from_code(self::errors::CAPABILITY_TARGET, "A capability must be authorized against its target coordinates")),
         }
     }
 
@@ -758,7 +751,7 @@ impl Principal {
                 return Ok(());
             }
         }
-        Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Database control is required"))
+        Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "Database control is required"))
     }
 
     /// Admits a configured right for an operation with no row visibility filter.
@@ -774,7 +767,7 @@ impl Principal {
         use rtdb_domain::admission::{PermitOrigin, PermitProvenance};
 
         let Authority::Configured { account, policy, proof, cell, .. } = &self.authority else {
-            return Err(Anomaly::from_code(crate::errors::CAPABILITY_TARGET, "A capability records the provenance of its own Permit"));
+            return Err(Anomaly::from_code(self::errors::CAPABILITY_TARGET, "A capability records the provenance of its own Permit"));
         };
         let Some(cell) = cell else { return Ok(None) };
         let position = cell.position()?;
@@ -826,7 +819,7 @@ impl Principal {
 /// The refusal of a caller that nothing let in.
 pub fn authentication_required() -> Anomaly {
     Anomaly::from_code(
-        crate::errors::NO_MATCHING_RULE,
+        self::errors::NO_MATCHING_RULE,
         "Authentication is required",
     )
 }

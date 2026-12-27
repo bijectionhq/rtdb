@@ -15,7 +15,7 @@ use rtdb_value::byte_order_keys::{byte_order, byte_strings_compare_lexicographic
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::cmp::{self as orders, OrdSpec}};
 
-/// The authenticated, stable actor that owns fence lineages and owner counters: the digest `rtdb_principal::Principal::fence_actor` derives
+/// The authenticated, stable actor that owns fence lineages and owner counters: the digest `rtdb_trust::principal::Principal::fence_actor` derives
 /// from the proved actor (a key-only chain's `CapabilityKey { cell, first-delegated key }`, or a proved account's
 /// issuer-qualified identity). It never comes from a data-plane request; only the cell operator names one explicitly.
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the bytes alone.")]

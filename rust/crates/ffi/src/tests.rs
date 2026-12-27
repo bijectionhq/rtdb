@@ -125,7 +125,7 @@ fn an_ephemeral_database_takes_sql_writes_and_reads_them_back_until_its_region_c
         )
     };
     let refusal = diagnostic(refused, error);
-    assert_eq!(refusal.code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
+    assert_eq!(refusal.code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
     assert_eq!(refusal.message.as_deref(), Some("The database is not available to this reader"));
 
     let empty_app = unsafe {
@@ -327,7 +327,7 @@ impl Native {
     fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
     /// Opens another session on the same database, for an account that has only `rights`.
     fn admit_session_rights(&mut self, rights: RightSet) {
-        use rtdb_principal::{AccessPolicy, AccountIdentity, AccountProof, ConfiguredAuthority, Principal};
+        use rtdb_trust::principal::{AccessPolicy, AccountIdentity, AccountProof, ConfiguredAuthority, Principal};
 
         let session = handles::session(self.session).unwrap();
         let region = Arc::clone(&session.region);

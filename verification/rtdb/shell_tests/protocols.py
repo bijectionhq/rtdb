@@ -530,7 +530,7 @@ class ProtocolsShellTests(ShellCase):
         for original, mutant in (
             ("ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {", "ScopeFilter::PublicOnly => {"),
             ("        ScopeFilter::Unrestricted => Ok(()),", "        ScopeFilter::Unrestricted | ScopeFilter::Scoped { .. } => Ok(()),"),
-            ("Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }))",
+            ("Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))",
              "Ok(())"),
         ):
             self.check_rejected_replacements(

@@ -678,7 +678,7 @@ async fn try_open_session(
     };
     match server.node().session(catalog, Arc::clone(&principal)) {
         Ok(session) => return Ok((configure(session), None)),
-        Err(err) if err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED => {}
+        Err(err) if err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED => {}
         Err(err) => return Err(err),
     }
 
@@ -693,7 +693,7 @@ async fn try_open_session(
             .await;
         match server.node().session(catalog, Arc::clone(&principal)) {
             Ok(session) => return Ok((configure(session), None)),
-            Err(err) if err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED => {}
+            Err(err) if err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED => {}
             Err(err) => return Err(err),
         }
     }
@@ -788,7 +788,7 @@ async fn execute_keyed_ops_with_attempts(
         if let Some(err) = stage_err {
             let _ = session.state_mut().rollback_tx();
             let needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
-                || err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED;
+                || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
             last_err = Some(err);
             if attempt + 1 == max_attempts { break; }
             effects.monotonic().sleep(backoff::delay(25, attempt)).await;
@@ -824,7 +824,7 @@ async fn execute_keyed_ops_with_attempts(
             Ok(other) => panic!("expected synchronous executed commit, got {other:?}"),
             Err(err) => {
                 if matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
-                    || err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED
+                    || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED
                 {
                     if let Ok(att) = Box::pin(handle.attach("simdb")).await {
                         held_attachment = Some(att);
@@ -898,7 +898,7 @@ async fn linearizable_read_docs(
                     Ok(batch) => batch,
                     Err(err) => {
                         needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
-                            || err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED;
+                            || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
                         last_err = Some(format!("next_batch: {err:?}"));
                         read_ok = false;
                         None
@@ -950,7 +950,7 @@ async fn linearizable_read_docs(
                     };
                 }
                 let needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
-                    || err.code == rtdb_principal::errors::DATABASE_NOT_GRANTED;
+                    || err.code == rtdb_trust::principal::errors::DATABASE_NOT_GRANTED;
                 last_err = Some(format!("query_sql: {err:?}"));
                 if needs_reattach {
                     if let Ok(att) = Box::pin(handle.attach("simdb")).await {

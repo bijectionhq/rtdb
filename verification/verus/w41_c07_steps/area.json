@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/cell-records/src/standing/mod.rs",
-    "rust/crates/principal/src/lib.rs",
+    "rust/crates/trust/src/principal/mod.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/cell/src/lifecycle/node_heads.rs",
     "rust/crates/crypto/src/signing_domain.rs",
@@ -24,8 +24,8 @@
     "proof::submission_w41_step::staged_more": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
     "proof::submission_w41_step::samples_decision": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
     "proof::standing_w41_step::begin": "rust/crates/cell-records/src/standing/standing_w41_step.rs",
-    "proof::principal_w41_step::charged": "rust/crates/principal/src/principal_w41_step.rs",
-    "proof::principal_w41_step::reads_footprint": "rust/crates/principal/src/principal_w41_step.rs",
+    "proof::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
+    "proof::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
     "proof::submit_w41_step::selection_guards": "rust/crates/typed/src/submit/submit_w41_step.rs",
     "proof::submit_w41_step::is_unbounded": "rust/crates/typed/src/submit/submit_w41_step.rs",
     "proof::node_heads_w41_step::stands_at": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
@@ -124,14 +124,14 @@
       "defect": "Charges nothing for a policy too great to count.",
       "mutate": [
         {
-          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
           "find": "{ usize::MAX } else { bytes + held + fixed }",
           "replace": "{ 0 } else { bytes + held + fixed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
           "function": "charged",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "Reads a whole footprint for a reader that sees some labels.",
       "mutate": [
         {
-          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
           "find": "    whole && every_place\n",
           "replace": "    whole\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
           "function": "reads_footprint",
           "category": "postcondition not satisfied"
         }
