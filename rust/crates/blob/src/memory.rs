@@ -1,5 +1,10 @@
 //! RTDB's simulated physical versions, retention clock and upload fences.
 //! Each immutable payload travels with its tag and physical version across snapshot forks.
+#[path = "memory_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
+use memory_step::{Completion, ForkRequest, Stage};
+
 use std::{collections::BTreeMap, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -35,17 +40,10 @@ struct Version {
     creator: Option<Creator>,
 }
 
-#[derive(Clone)]
-enum Stage {
-    Ready(Bytes),
-    Cancelled,
-    Published,
-}
-
 #[derive(Clone, Default)]
 struct State {
     versions: BTreeMap<ObjectKey, Version>,
-    stages: BTreeMap<Uuid, (ObjectKey, Stage)>,
+    stages: BTreeMap<Uuid, (ObjectKey, Stage<Bytes>)>,
     forks: BTreeMap<Uuid, ForkUploadToken>,
     sequence: u64,
     now: i64,
@@ -53,7 +51,7 @@ struct State {
 
 impl State {
     fn next(&mut self) -> Result<u64> {
-        self.sequence = self.sequence.checked_add(1).ok_or_else(|| Error::Closed("Version space exhausted".into()))?;
+        self.sequence = memory_step::next_version(self.sequence).ok_or_else(|| Error::Closed("Version space exhausted".into()))?;
         Ok(self.sequence)
     }
 
@@ -247,11 +245,12 @@ impl BlobStore for MemoryBlobStore {
         let key = token.key();
         let mut state = self.state.lock();
         let creator = Creator::Staged(id);
-        let bytes = match state.stages.get(&id).filter(|(k, _)| k == key).map(|(_, stage)| stage) {
-            Some(Stage::Ready(bytes)) => bytes.clone(),
-            Some(Stage::Published) => return state.owned(key, creator).map(|m| CreateOutcome::Created(m.tag))
+        let entry = state.stages.get(&id).map(|(held, stage)| (held == key, stage));
+        let bytes = match memory_step::completion(entry) {
+            Completion::Publish(bytes) => bytes.clone(),
+            Completion::CheckOwner => return state.owned(key, creator).map(|m| CreateOutcome::Created(m.tag))
                 .ok_or_else(|| Error::Closed("Completed upload no longer owns its key".into())),
-            Some(Stage::Cancelled) | None => return Err(Error::Closed("Inactive upload".into())),
+            Completion::Inactive => return Err(Error::Closed("Inactive upload".into())),
         };
         let outcome = self.create_as(&mut state, key, bytes, Some(creator))?;
         if matches!(outcome, CreateOutcome::Created(_)) { state.stages.insert(id, (key.clone(), Stage::Published)); }
@@ -263,8 +262,7 @@ impl BlobStore for MemoryBlobStore {
         let mut state = self.state.lock();
         let (key, stage) = state.stages.get_mut(&id).ok_or_else(|| Error::MissingObject(token.key().to_string()))?;
         if key != token.key() { return Err(Error::InvalidKey(token.key().to_string())); }
-        if matches!(stage, Stage::Ready(_)) {
-            *stage = Stage::Cancelled;
+        if memory_step::revoke(stage) {
             return Ok(AbortOutcome::Revoked);
         }
         Ok(AbortOutcome::AlreadyEnded { completed: state.owned(token.key(), Creator::Staged(id)) })
@@ -287,7 +285,10 @@ impl BlobStore for MemoryBlobStore {
         let id = self.fork_id(token)?;
         let bytes = payload.into_verified_bytes(token.key(), expected)?;
         let mut state = self.state.lock();
-        if state.forks.get(&id) != Some(token) { return Err(Error::Closed("Inactive fork upload".into())); }
+        let exact = state.forks.get(&id).map(|held| held == token);
+        if !memory_step::permits_fork(ForkRequest::Transfer, exact) {
+            return Err(Error::Closed("Inactive fork upload".into()));
+        }
         state.forks.remove(&id);
         let answer = self.create_as(&mut state, token.key(), bytes, Some(Creator::Fork(token.clone())))?;
         Ok(token.reply(expected, answer))
@@ -296,7 +297,10 @@ impl BlobStore for MemoryBlobStore {
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
         let id = self.fork_id(token)?;
         let mut state = self.state.lock();
-        if state.forks.get(&id).is_some_and(|held| held != token) { return Err(Error::InvalidKey(token.key().to_string())); }
+        let exact = state.forks.get(&id).map(|held| held == token);
+        if !memory_step::permits_fork(ForkRequest::Cancel, exact) {
+            return Err(Error::InvalidKey(token.key().to_string()));
+        }
         state.forks.remove(&id);
         Ok(token.reply((), ForkCancellation::Fenced))
     }
@@ -320,7 +324,9 @@ impl BlobRetirement for MemoryBlobStore {
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let mut state = self.state.lock();
         if let Some(version) = state.versions.get(key) {
-            if let Some(until) = version.hold.filter(|t| t.0 > state.now) { return Ok(EraseOutcome::Held { until }); }
+            if let Some(until) = memory_step::active_hold(version.hold.map(|t| t.0), state.now) {
+                return Ok(EraseOutcome::Held { until: Timestamp(until) });
+            }
             state.versions.remove(key);
         }
         Ok(EraseOutcome::Settled)
@@ -343,7 +349,7 @@ impl VersionInventory for MemoryBlobStore {
         let meta = &version.meta;
         let bytes = match range {
             None => version.bytes.clone(),
-            Some(r) if r.start > r.end || r.end > meta.size => return Err(Error::InvalidRange {
+            Some(r) if !memory_step::readable(r.start, r.end, meta.size) => return Err(Error::InvalidRange {
                 key: key.to_string(), start: r.start, end: r.end, length: meta.size,
             }),
             Some(r) => version.bytes.slice(r.start as usize..r.end as usize),

@@ -7781,6 +7781,12 @@
         "rtdb_blob::key::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs",
         "rtdb_blob::key::space::FamilySpace::prefix": "rust/crates/blob/src/key/space.rs",
         "rtdb_blob::key::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
+        "rtdb_blob::memory::memory_step::active_hold": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::memory::memory_step::completion": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::memory::memory_step::next_version": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::memory::memory_step::permits_fork": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::memory::memory_step::readable": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::memory::memory_step::revoke": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::namespace::namespace_step::names_something": "rust/crates/blob/src/namespace_step.rs",
         "rtdb_blob::object::delete_outcome::DeleteOutcome::is_absent": "rust/crates/blob/src/object/delete_outcome.rs",
         "rtdb_blob::object::delete_outcome::DeleteOutcome::is_deleted": "rust/crates/blob/src/object/delete_outcome.rs",
@@ -8000,6 +8006,18 @@
           "replace": "Ok(answer) => answer.releases_allocation(),",
           "defect": "Discards the concurrent lookup after release of an allocation without a transfer fence."
         },
+        "blob_abort_publishes": {
+          "function": "rtdb_blob::memory::memory_step::revoke",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "*stage = Stage::Cancelled;",
+          "replace": "*stage = Stage::Published;"
+        },
+        "blob_extends_an_expired_hold": {
+          "function": "rtdb_blob::memory::memory_step::active_hold",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "Some(deadline) if now < deadline => Some(deadline)",
+          "replace": "Some(deadline) if now <= deadline => Some(deadline)"
+        },
         "blob_lane_loses_byte_limit": {
           "function": "rtdb_blob::io_lane::io_lane_step::Capacity::new",
           "file": "rust/crates/blob/src/io_lane_step.rs",
@@ -8017,6 +8035,30 @@
           "file": "rust/crates/blob/src/io_lane_step.rs",
           "find": "if owner == class { self } else { self.remaining(reserved) }",
           "replace": "if owner != class { self } else { self.remaining(reserved) }"
+        },
+        "blob_reads_backwards": {
+          "function": "rtdb_blob::memory::memory_step::readable",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "    start <= end && end <= size\n",
+          "replace": "    end <= size\n"
+        },
+        "blob_reopens_cancelled_stage": {
+          "function": "rtdb_blob::memory::memory_step::completion",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "Some((true, Stage::Cancelled)) | Some((false, _)) | None => Completion::Inactive,",
+          "replace": "Some((true, Stage::Cancelled)) => Completion::CheckOwner,\n        Some((false, _)) | None => Completion::Inactive,"
+        },
+        "blob_replays_a_transfer": {
+          "function": "rtdb_blob::memory::memory_step::permits_fork",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "None => matches!(request, ForkRequest::Cancel),",
+          "replace": "None => true,"
+        },
+        "blob_reuses_a_version": {
+          "function": "rtdb_blob::memory::memory_step::next_version",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "current.checked_add(1)",
+          "replace": "Some(current)"
         },
         "false_coverage": {
           "function": "rtdb_blob::key::space::FamilySpace::covers",

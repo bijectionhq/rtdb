@@ -3417,19 +3417,20 @@ rust/crates/blob/src/key.rs	qualify	shell	joins the key to the prefix, if there 
 rust/crates/blob/src/key.rs	root	shell	constructs the unprefixed storage root
 rust/crates/blob/src/key.rs	serialize	shell	passes the text to serde
 rust/crates/blob/src/key.rs	space_key	shell	allocates the located key and maps the size refusal
-rust/crates/blob/src/memory.rs	abort	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
+rust/crates/blob/src/memory.rs	abort	shell	Validates the handle and key under the lock, runs revoke and reports ownership when the stage already ended.
 rust/crates/blob/src/memory.rs	allocate_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
-rust/crates/blob/src/memory.rs	cancel_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
+rust/crates/blob/src/memory.rs	cancel_fork	shell	Applies permits_fork to the held token comparison before removing the handle and returning the fence.
 rust/crates/blob/src/memory.rs	certifies_tagged_absence	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
-rust/crates/blob/src/memory.rs	complete	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
+rust/crates/blob/src/memory.rs	complete	shell	Looks up the handle and key, follows completion to publish or check ownership, and records publication only on Created.
 rust/crates/blob/src/memory.rs	completed	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	completed_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	content_tagged	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	create	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	create_as	shell	writes under Condition::Absent and names the created tag or the occupied key; any other failure passes on
 rust/crates/blob/src/memory.rs	delete_tagged	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
-rust/crates/blob/src/memory.rs	erase	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
+rust/crates/blob/src/memory.rs	erase	shell	Keeps the version through an active_hold and otherwise removes it under the same lock.
 rust/crates/blob/src/memory.rs	fork_id	shell	checks the namespace of a fork token and parses its body as an id, or refuses it as unsent
+rust/crates/blob/src/memory.rs	fork_snapshot	shell	Clones the locked versions, stages, fork handles, sequence and clock into a separate mutex with the same namespace and tagging policy.
 rust/crates/blob/src/memory.rs	get_tagged	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	head	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	list_children	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
@@ -3437,9 +3438,9 @@ rust/crates/blob/src/memory.rs	list_page	shell	in-memory simulated BlobStore: on
 rust/crates/blob/src/memory.rs	list_versions	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	mount	shell	builds an empty store over the named namespace with the tag mode that it is given
 rust/crates/blob/src/memory.rs	new	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
-rust/crates/blob/src/memory.rs	next	shell	advances the version sequence with checked_add, or refuses once it is exhausted
+rust/crates/blob/src/memory.rs	next	shell	Stores the successor returned by next_version or reports exhaustion without updating the counter.
 rust/crates/blob/src/memory.rs	observe_head	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
-rust/crates/blob/src/memory.rs	observe_read	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
+rust/crates/blob/src/memory.rs	observe_read	shell	Slices the held version only when readable accepts the range and returns that version with its bytes.
 rust/crates/blob/src/memory.rs	open_decorated	shell	opens the provider over the leaf that the caller decorated; open callees: from_probed (blob/src/spaces.rs)
 rust/crates/blob/src/memory.rs	open_with_retirement	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	owned	shell	looks up the key and gives its metadata only while the asking creator owns it
@@ -3448,7 +3449,7 @@ rust/crates/blob/src/memory.rs	read	shell	in-memory simulated BlobStore: one loo
 rust/crates/blob/src/memory.rs	replace	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	stage	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	stage_id	shell	checks the namespace of an upload token and parses its body as an id, or refuses it as unsent
-rust/crates/blob/src/memory.rs	transfer_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
+rust/crates/blob/src/memory.rs	transfer_fork	shell	Validates bytes and applies permits_fork before consuming the handle and issuing the conditional create.
 rust/crates/blob/src/memory.rs	version	shell	looks up the key, or names the missing object
 rust/crates/blob/src/memory.rs	without_native_sha256	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	write	shell	asks Condition::holds of the current tag, then stores the bytes under the next version with the tag of its mode

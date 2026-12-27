@@ -22,6 +22,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::memory_step::next_version": "rust/crates/blob/src/memory_step.rs",
+    "proof::memory_step::readable": "rust/crates/blob/src/memory_step.rs",
+    "proof::memory_step::active_hold": "rust/crates/blob/src/memory_step.rs",
+    "proof::memory_step::permits_fork": "rust/crates/blob/src/memory_step.rs",
+    "proof::memory_step::completion": "rust/crates/blob/src/memory_step.rs",
+    "proof::memory_step::revoke": "rust/crates/blob/src/memory_step.rs",
     "proof::recovery_step::after_create": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::registration": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::laws::a_lost_create_reply_preserves_the_read": "verification/verus/w12_aigabw_steps/laws.rs",
@@ -140,6 +146,108 @@
     "proof::laws::directory_naming_slots_and_balance_sound": "verification/verus/w12_aigabw_steps/laws.rs"
   },
   "controls": {
+    "blob_reuses_a_version": {
+      "defect": "Reuses the last issued version instead of advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "current.checked_add(1)",
+          "replace": "Some(current)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "function": "next_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_reads_backwards": {
+      "defect": "Admits a reversed read whose end lies in the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "    start <= end && end <= size\n",
+          "replace": "    end <= size\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "function": "readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_extends_an_expired_hold": {
+      "defect": "Blocks an erase exactly at expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "Some(deadline) if now < deadline => Some(deadline)",
+          "replace": "Some(deadline) if now <= deadline => Some(deadline)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "function": "active_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_replays_a_transfer": {
+      "defect": "Allows transfer after the native handle has been consumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "None => matches!(request, ForkRequest::Cancel),",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "function": "permits_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_reopens_cancelled_stage": {
+      "defect": "Checks ownership of a cancelled upload as if it had been published.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "Some((true, Stage::Cancelled)) | Some((false, _)) | None => Completion::Inactive,",
+          "replace": "Some((true, Stage::Cancelled)) => Completion::CheckOwner,\n        Some((false, _)) | None => Completion::Inactive,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "function": "completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_abort_publishes": {
+      "defect": "Records a revoked upload as published.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "*stage = Stage::Cancelled;",
+          "replace": "*stage = Stage::Published;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "function": "revoke",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "conflicting_partner_confirms_the_registration": {
       "defect": "A different certificate under one locator is accepted as confirmation.",
       "mutate": [
