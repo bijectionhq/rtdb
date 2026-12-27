@@ -20,12 +20,6 @@ proof fn retry_never_forgets_a_reservation(failure: Failure)
 {
 }
 
-proof fn filtering_needs_a_ready_partition(parts: usize, ready: bool)
-    requires eligible(parts, ready),
-    ensures parts >= 1, ready,
-{
-}
-
 proof fn erase_stays_timely(requested: Option<i64>, earlier: i64, later: i64)
     requires timely(requested, earlier), earlier <= later,
     ensures timely(requested, later),

@@ -187,6 +187,12 @@ proof fn one_more_part_prevents_exhaustion(count: usize)
 {
 }
 
+proof fn filtering_needs_a_ready_partition(parts: usize, ready: bool)
+    requires scan_parts_step::filterable(parts, ready),
+    ensures parts >= 1, ready,
+{
+}
+
 proof fn a_larger_cache_preserves_headroom(small: u64, large: u64, used: u64)
     requires small <= large,
     ensures resources_step::available(small, used) <= resources_step::available(large, used),

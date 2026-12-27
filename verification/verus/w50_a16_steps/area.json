@@ -1,8 +1,7 @@
 {
-  "summary": "Submission refusal classes, stage reuse, erasure timing, counter limits and scan filter eligibility.",
+  "summary": "Submission refusal classes, stage reuse, erasure timing and counter limits.",
   "caller_sources": [
     "rust/crates/client-api/src/decision.rs",
-    "rust/crates/query-scan/src/scan_parts.rs",
     "rust/crates/typed-engine/src/judge.rs"
   ],
   "flags": [
@@ -14,14 +13,12 @@
   ],
   "required_functions": {
     "proof::decision_w50_step::report": "rust/crates/client-api/src/decision/decision_w50_step.rs",
-    "proof::scan_parts_w50_step::can_install": "rust/crates/query-scan/src/scan_parts_w50_step.rs",
     "proof::judge_w50_step::reuse_stage": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
     "proof::judge_w50_step::generation": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
     "proof::judge_w50_step::erase_allowed": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
     "proof::judge_w50_step::delta_limits": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
     "proof::laws::moved_index_keeps_generation": "verification/verus/w50_a16_steps/laws.rs",
     "proof::laws::retry_never_forgets_a_reservation": "verification/verus/w50_a16_steps/laws.rs",
-    "proof::laws::filtering_needs_a_ready_partition": "verification/verus/w50_a16_steps/laws.rs",
     "proof::laws::erase_stays_timely": "verification/verus/w50_a16_steps/laws.rs"
   },
   "controls": {

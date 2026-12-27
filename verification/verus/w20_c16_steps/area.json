@@ -93,6 +93,7 @@
     "proof::laws::admitted_decimal_fields_round_trip": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::taking_a_resolved_batch_cannot_emit_twice": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::one_more_part_prevents_exhaustion": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::filtering_needs_a_ready_partition": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::a_larger_cache_preserves_headroom": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::sampling_time_never_goes_back": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::an_unbounded_patch_is_not_empty": "verification/verus/w20_c16_steps/laws.rs",

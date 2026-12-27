@@ -32,6 +32,10 @@ pub open spec fn emitted<T>(batch: Option<T>) -> bool {
 pub open spec fn drained(parts: usize) -> bool {
     parts < 1
 }
+
+pub open spec fn filterable(parts: usize, all_eligible: bool) -> bool {
+    !drained(parts) && all_eligible
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -76,7 +80,7 @@ pub(crate) fn filter_target<P, F, B>(part: &Part<P, F, B>) -> Option<&P> {
 
 /// The caller drops the residual only if the whole union can take the filter.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> drained(parts) || !all_eligible,
+    ensures out <==> filterable(parts, all_eligible),
 ))]
 pub(crate) fn filter_union(parts: usize, all_eligible: bool) -> bool {
     parts != 0 && all_eligible
