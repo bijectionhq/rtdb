@@ -94,6 +94,7 @@
 -- An immutable segment must be complete. Only a locked recovering writer may remove a torn final append.
 -- A damaged complete frame, a missing position or a changed predecessor rejects the entire candidate.
 -- The open writer advances its visible commitment only after the file barrier and stops on uncertain writes.
+-- Each image difference pairs the exact opaque evidence with the recovered image or rejects the whole decision.
 -- Optional image differences copy checked spans from the immediately preceding image within the supplied expansion bound.
 -- The durable session owns the decoded database and its journal together and exposes observations without a mutable replacement operation.
 -- Its shared observation cannot register the journaled root as a family member or fork a linked child.

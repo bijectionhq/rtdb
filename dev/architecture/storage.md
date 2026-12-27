@@ -1075,6 +1075,8 @@ Its callback can bind host authentication to the exact preceding commitment.
 The relative position advances on every body, even when the image stays the same.
 A sealed archive uses the same frames and requires complete consumption.
 The optional difference codec uses the family copy-span representation before host encryption.
+The encoded body starts with the little-endian 64-bit length of the opaque evidence, followed by that evidence and the image difference.
+Both fields share one commitment, one barrier and one recovery result.
 Each reconstructed image must fit the supplied limit and be smaller than 4 GiB minus one byte.
 The stream provides neither authentication nor rollback protection against replacement of a whole file.
 It confers no database identity, retention lease or hosted authority.

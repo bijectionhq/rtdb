@@ -34,18 +34,47 @@ fn initial(seed: [u8; 32]) -> Stamp {
     }
 }
 
+/// The opaque host evidence and image from the same atomic decision.
+pub struct RestoredImage<'a> {
+    pub evidence: &'a [u8],
+    pub bytes: Vec<u8>,
+}
+
 /// Use the family image codec before applying any host custody transform.
-pub fn difference(previous: &[u8], current: &[u8]) -> io::Result<Vec<u8>> {
+/// The host can authenticate this whole body using the predecessor stamp.
+pub fn difference(previous: &[u8], current: &[u8], evidence: &[u8]) -> io::Result<Vec<u8>> {
     require!(
         previous.len().max(current.len()) < u32::MAX as usize,
         "decision image too large"
     );
-    Ok(delta::encode(previous, current))
+    let mut bytes = delta::encode(previous, current);
+    let prefix = evidence
+        .len()
+        .checked_add(8)
+        .ok_or_else(|| invalid("decision evidence too large"))?;
+    bytes.try_reserve_exact(prefix).map_err(io::Error::other)?;
+    bytes.extend_from_slice(&(evidence.len() as u64).to_le_bytes());
+    bytes.extend_from_slice(evidence);
+    bytes.rotate_right(prefix);
+    Ok(bytes)
 }
 
 /// Recover exactly one image, rejecting invalid copy spans and excess expansion.
-pub fn restore(previous: &[u8], change: &[u8], limit: usize) -> io::Result<Vec<u8>> {
-    delta::apply(previous, change, limit.min(u32::MAX as usize - 1))
+pub fn restore<'a>(
+    previous: &[u8],
+    change: &'a [u8],
+    limit: usize,
+) -> io::Result<RestoredImage<'a>> {
+    let (length, rest) = change
+        .split_first_chunk::<8>()
+        .ok_or_else(|| invalid("missing decision evidence"))?;
+    let count = usize::try_from(u64::from_le_bytes(*length))
+        .map_err(|_| invalid("oversize decision evidence"))?;
+    let (evidence, encoded) = rest
+        .split_at_checked(count)
+        .ok_or_else(|| invalid("short decision evidence"))?;
+    let bytes = delta::apply(previous, encoded, limit.min(u32::MAX as usize - 1))?;
+    Ok(RestoredImage { evidence, bytes })
 }
 
 /// Encode one immutable segment. No durability is implied until the caller
@@ -179,8 +208,11 @@ mod tests {
 
     #[test]
     fn changed_images_restore_only_within_the_limit() {
-        let delta = difference(b"old value", b"new value").unwrap();
-        assert_eq!(restore(b"old value", &delta, 9).unwrap(), b"new value");
+        let delta = difference(b"old value", b"new value", b"opaque").unwrap();
+        let recovered = restore(b"old value", &delta, 9).unwrap();
+        assert_eq!(recovered.bytes, b"new value");
+        assert_eq!(recovered.evidence, b"opaque");
+        assert!(restore(b"old value", &delta[..10], 9).is_err());
         assert!(restore(b"old value", &delta, 8).is_err());
     }
 }
