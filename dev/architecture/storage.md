@@ -1238,6 +1238,13 @@ The live turn cannot release the destination while cleanup remains.
 An abandoned operation keeps its own refusal, and cleaning it preserves the predecessor's progress and coverage.
 Selection of a new head starts fresh live coverage.
 
+A [journal source](../../rust/crates/derivation/src/checkpoint.rs) holds
+publication authority across capture, checkpoint selection and synchronous
+delivery. The portable journal checks the predecessor and proposal before
+sending. If authority ends after the journal selects the image, retain
+the exact physical expectation for settlement. A bare observation supplies
+no such authority.
+
 The fresh `RTDBIDX6` image admits at most 4096 routes of up to
 16 KiB within 8 MiB including reserved room for progress and settlement.
 

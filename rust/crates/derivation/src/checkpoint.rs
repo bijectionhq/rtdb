@@ -4,7 +4,7 @@ use std::io;
 
 use bincode::Options;
 use rtdb_effects::journal::{CommitError, Expectation};
-use rtdb_history::archive::SourceTip;
+use rtdb_history::archive::{Refusal, SourceTip};
 use rtdb_typed::replication::observation::PublicationSource;
 use crate::{archive::{codec, MAX_BYTES}, closure};
 
@@ -20,6 +20,53 @@ pub trait PublicationJournal {
     fn generation(&self) -> u64;
     fn check_checkpoint(&self, bytes: usize) -> Result<(), CommitError>;
     fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError>;
+}
+
+/// Authority for a capture that can select a checkpoint and release an
+/// answer. An ordinary observation alone cannot authorize either effect.
+/// Keep the capture open across all four callbacks. An ambiguous write
+/// leaves the proposal outstanding for independent settlement.
+pub trait JournalSource: PublicationSource {
+    fn prepared(&self, prior: Option<[u8; 32]>, next: [u8; 32]) -> Result<(), Refusal>;
+    fn selected(&self, next: [u8; 32]) -> Result<(), Refusal>;
+    fn excluded(&self, next: [u8; 32]) -> Result<(), Refusal>;
+    fn release<T, E>(&self, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal>;
+
+    fn guard_journal<'a>(&'a self, journal: &'a mut dyn PublicationJournal)
+        -> impl PublicationJournal + 'a where Self: Sized {
+        GuardedJournal { source: self, journal }
+    }
+}
+
+struct GuardedJournal<'a, S> {
+    source: &'a S,
+    journal: &'a mut dyn PublicationJournal,
+}
+
+impl<S: JournalSource> PublicationJournal for GuardedJournal<'_, S> {
+    fn root(&self) -> std::io::Result<&[u8]> { self.journal.root() }
+    fn generation(&self) -> u64 { self.journal.generation() }
+    fn check_checkpoint(&self, bytes: usize) -> Result<(), CommitError> { self.journal.check_checkpoint(bytes) }
+
+    fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
+        use sha2::{Digest as _, Sha256};
+        let root = self.journal.root().map_err(CommitError::Refused)?;
+        let prior = (!root.is_empty()).then(|| Sha256::digest(root).into());
+        let next = Sha256::digest(image).into();
+        self.source.prepared(prior, next).map_err(|why| CommitError::Refused(std::io::Error::other(why)))?;
+        match self.journal.checkpoint(image) {
+            Ok(held) => {
+                self.source.selected(next)
+                    .map_err(|why| CommitError::Unknown(held, std::io::Error::other(why)))?;
+                Ok(held)
+            }
+            Err(error @ CommitError::Refused(_)) => {
+                self.source.excluded(next).map_err(|why| CommitError::Refused(std::io::Error::other(why)))?;
+                Err(error)
+            }
+            Err(unknown @ CommitError::Unknown(..)) => Err(unknown),
+        }
+    }
 }
 
 fn refused() -> CommitError { CommitError::Refused(invalid()) }
@@ -181,6 +228,41 @@ mod tests {
                 position: Position::Checkpoint(0), digest: Sha256::digest(bytes).into(),
             })
         }
+    }
+
+    #[test]
+    fn lost_authority_before_and_after_selection_have_different_evidence() {
+        use rtdb_typed::replication::observation::{Captured, Request};
+
+        struct Window { admitted: bool }
+
+        impl PublicationSource for Window {
+            async fn with_capture<T>(
+                &self, _: Request, _: impl FnOnce(Captured) -> T,
+            ) -> Result<T, Refusal> { Err(Refusal::AuthorityUnavailable) }
+        }
+
+        impl JournalSource for Window {
+            fn prepared(&self, prior: Option<[u8; 32]>, next: [u8; 32]) -> Result<(), Refusal> {
+                assert_eq!(prior, None);
+                assert_eq!(next, <[u8; 32]>::from(Sha256::digest(b"image")));
+                self.admitted.then_some(()).ok_or(Refusal::GrantRevoked)
+            }
+            fn selected(&self, _: [u8; 32]) -> Result<(), Refusal> { Err(Refusal::GrantRevoked) }
+            fn excluded(&self, _: [u8; 32]) -> Result<(), Refusal> { Err(Refusal::InvalidHistory) }
+            fn release<T, E>(&self, _: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
+                Err(Refusal::GrantRevoked)
+            }
+        }
+
+        let mut journal = Image::default();
+        let before = Window { admitted: false };
+        assert!(matches!(before.guard_journal(&mut journal).checkpoint(b"image"), Err(CommitError::Refused(_))));
+        assert_eq!(journal.generation(), 0);
+        let after = Window { admitted: true };
+        let result = after.guard_journal(&mut journal).checkpoint(b"image");
+        assert!(matches!(result, Err(CommitError::Unknown(held, _)) if held.digest == <[u8; 32]>::from(Sha256::digest(b"image"))));
+        assert_eq!(journal.generation(), 1);
     }
 
     #[test]
