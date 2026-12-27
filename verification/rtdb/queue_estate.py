@@ -15,6 +15,7 @@ import re
 import sys
 import tomllib
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from debt import COMMAND_RE, cargo_packages, command_checks, read_entries, read_owed  # noqa: E402
@@ -279,6 +280,31 @@ def unrun(text: str) -> tuple[Counter[str], list[tuple[int, str]]]:
 
 
 class LedgerTests(unittest.TestCase):
+    def test_debt_commands_select_the_same_verus_inputs_as_the_plan(self):
+        for area in ("segment_collection", "fold"):
+            check = f"verus/{area}"
+            command = debt_estate.command(check)
+            self.assertEqual(command, " ".join(run_parts(check)))
+            self.assertEqual("--logkeeper-objects" in command, area == "segment_collection")
+
+    def test_dependency_pass_requires_the_pinned_blobs(self):
+        area = "segment_collection"
+        manifest = areas()[area]
+        blobs = {"law/example.rs": b"original"}
+        versions = {tool: debt_estate.pinned_version(f"RTDB_{tool.upper()}_VERSION") for tool in ("verus", "z3")}
+        versions["verus"] += " " + debt_estate.pinned_version("RTDB_VERUS_RUST_VERSION")
+        record = {"status": "PASS", "versions": versions,
+                  "input_digests": debt_estate.area_input_digests(manifest, blobs)}
+        with mock.patch.object(debt_estate, "recorded", return_value=[record]), \
+                mock.patch.object(debt_estate, "pinned_sources") as read:
+            read.return_value = ("revision", {manifest: blobs})
+            self.assertEqual(debt_estate.passed_verus({area}), {area})
+            read.return_value = ("revision", {manifest: {"law/example.rs": b"changed"}})
+            self.assertEqual(debt_estate.passed_verus({area}), set())
+            read.side_effect = FileNotFoundError("missing objects")
+            with mock.patch.object(sys, "stderr"):
+                self.assertEqual(debt_estate.passed_verus({area}), set())
+
     def test_a_command_goes_to_the_check_that_runs_it(self):
         for command, check in {
             "python3 verification/rtdb/shell_gate.py append-witness group-commit": "gate/landing",

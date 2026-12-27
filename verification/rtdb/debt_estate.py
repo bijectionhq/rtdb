@@ -3,6 +3,7 @@
 from functools import cache
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -10,7 +11,7 @@ import sys
 from debt import cargo_needs, cargo_packages, lean_needs, passed_lean_modules
 from gate import ERRORS, GUARD, HERE, ROOT
 from proof_cache import lean_closure, recorded
-from run_area import DEPENDENCIES, area_input_digests, manifests
+from run_area import DEPENDENCIES, area_input_digests, manifests, pinned_sources
 
 LINK = HERE / "link"
 TLA = ROOT / "verification/tla"
@@ -88,13 +89,13 @@ def pinned_version(tool):
     return re.search(rf"^{tool}=(\S+)$", text, re.MULTILINE)[1]
 
 
-def passed_verus(areas):
+def passed_verus(wanted):
     """The areas that passed with these inputs and the pinned verifier and solver, anywhere."""
     pins = {"verus": (pinned_version("RTDB_VERUS_VERSION"), pinned_version("RTDB_VERUS_RUST_VERSION")),
             "z3": (pinned_version("RTDB_Z3_VERSION"),)}
-    available = manifests()
+    available = areas()
     passed = set()
-    for area in areas & available.keys():
+    for area in wanted & available.keys():
         passes = [
             result for result in recorded("verus-v1", f"rtdb-{area}")
             if result.get("status") == "PASS"
@@ -102,7 +103,17 @@ def passed_verus(areas):
                     for tool, versions in pins.items() for pin in versions)
         ]
         if passes:
-            inputs = area_input_digests(available[area])
+            manifest = available[area]
+            blobs = None
+            if manifest.is_relative_to(DEPENDENCIES):
+                objects = Path(os.environ.get("LOGKEEPER_OBJECTS") or ROOT / LOGKEEPER)
+                try:
+                    _, sources = pinned_sources(objects, [manifest])
+                    blobs = sources[manifest]
+                except (*ERRORS, KeyError) as error:
+                    print(f"verus/{area}: {error}", file=sys.stderr)
+                    continue
+            inputs = area_input_digests(manifest, blobs)
             if any(result.get("input_digests") == inputs for result in passes):
                 passed.add(area)
     return passed
@@ -153,10 +164,11 @@ def passed(wanted):
 def command(check):
     """How to run a check so that its pass is recorded. TLA+ suites leave no record."""
     kind, _, name = check.partition("/")
+    if kind == "verus":
+        return f"{verus_runner(name)} {name}"
     rtdb = f"{GUARD} python3 -B verification/rtdb"
     return {
         "lean": f"{rtdb}/proof_cache.py lean-build --lean-dir verification/rtdb --repo rtdb {name}",
-        "verus": f"{rtdb}/run_area.py {name}",
         "link": f"{rtdb}/link/run.py --area {name}",
         "tla": f"python3 verification/tla/check.py {name}",
         "crate": f"cargo test --locked -p {name}",
