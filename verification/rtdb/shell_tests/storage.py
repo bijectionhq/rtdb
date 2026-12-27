@@ -734,6 +734,22 @@ class StorageShellTests(ShellCase):
             f"{read}\n            {lookup}", (f"{lookup}\n            {read}",),
         )
 
+    def test_unit_sealing_renews_and_checks_the_completed_bytes(self):
+        for law, original, replacement in (
+            ("in-memory sealing renews each attempt and publishes only a completed unit",
+             "assigned = self.keys.renewed(key, assigned).await?;", ""),
+            ("file sealing renews each attempt",
+             "assigned = self.keys.renewed(name.key(), assigned).await?;", ""),
+            ("a file attempt drops incomplete output and publishes only a completed unit",
+             "rtdb_blob::publish::verify_source(name, &bytes, sealed.sealed_digest, sealed.sealed_length)?;", ""),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "erasure-removal", "the only local source of a stored unit is a sealed scratch file",
+            "parent: &Path, file: &rtdb_scratch::ScratchFile, name: &ObjectKey,",
+            ("parent: &Path, file: &std::fs::File, name: &ObjectKey,",),
+        )
+
     def test_ended_file_seal_cannot_keep_its_tempfile(self):
         call = """let sealed = match unit::seal_stream(assigned, seal, name, &layout, reader, &mut output)? {
             Ok(sealed) => sealed,

@@ -23,7 +23,7 @@
         "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
-        "the only local source of a stored unit is a sealed scratch file": "impl SealedFile \\{[\\s\\S]*?fn seal\\(\\s*file: &rtdb_scratch::ScratchFile, name: &ObjectKey,"
+        "the only local source of a stored unit is a sealed scratch file": "impl SealedFile \\{[\\s\\S]*?fn seal\\(\\s*parent: &Path,\\s*file: &rtdb_scratch::ScratchFile, name: &ObjectKey,"
       }
     },
     {
