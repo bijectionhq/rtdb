@@ -13,6 +13,7 @@
   "required_functions": {
     "proof::late_claim::step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
     "proof::late_claim::failure": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+    "proof::late_claim::cut_step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
     "proof::late_claim::told": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
     "proof::laws::damage_after_a_retry": "verification/verus/late_claim/laws.rs",
     "proof::laws::a_claim_goes_after_its_key": "verification/verus/late_claim/laws.rs",

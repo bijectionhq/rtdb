@@ -30290,10 +30290,14 @@ rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	observ
 rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	read_page	shell	Lists one page and forwards every decoded row to observe.
 rust/crates/reclaim-ledger/src/collection/keeper_release/parked_prefix.rs	step	shell	Reads the predecessor and applies path_step before updating the cycle guard.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	settles before and after the puncture under before_cut and is_gone, forwarding a failed cut to unless_family_gone
-rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_ring	shell	reads the ring inventory and probes names outside the upload set, maps name_step to evidence or refusal, and delegates retirement to condemn and settlement to is_gone
-rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_writes	shell	Lists staged payloads and groups writer claims by the ring returned by late_claim::step. The shared-reach shell pins staged and grouped cuts, failure recording and the final told answer.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_payloads	shell	Lists staged uploads and forgets a payload only after record_cut authorizes release.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_ring	shell	Applies name_step to each probe and opening and submits their evidence to condemn before checking is_gone.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_writes	shell	Passes staged failures and grouped ring cuts to the same report and releases claims only on the release branch of cut_step.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	late_evidence	shell	Maps the name_step verdict to inventory evidence or a corrupt unit refusal.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	late_probe	shell	Reads one byte outside the upload set and preserves each storage answer for name_step.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	late_rings	shell	Groups writer claims by the ring from late_claim::step, retaining other claims and the listing witness.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	record_cut	shell	Projects corruption into cut_step and records only the object that the damage branch names.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
-rust/crates/reclaim-ledger/src/collection/late_writes.rs	sort_failure	shell	projects CorruptObject into late_claim::failure and inserts only the damage address it returns
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unless_family_gone	shell	ask only on KeyPunctured for the same lineage, propagate lookup errors and pass the original refusal with the optional reply to after_failed_cut
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unsettled	shell	formats the unavailable anomaly for an unsettled upload key
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_cut_of	shell	reads the record; lost_cut_step::awaits_cut decides
@@ -30384,12 +30388,13 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	cut	shell	opens the selected phys
 rust/crates/reclaim-ledger/src/seal_archive.rs	cut_in	shell	extracts the requested frame from a verified page
 rust/crates/reclaim-ledger/src/seal_archive.rs	decode	shell	validates framing and index soundness before accepting a manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	default	shell	constructs the empty archive manifest
+rust/crates/reclaim-ledger/src/seal_archive.rs	deleted_prefix	shell	Resolves pack keys in manifest order and stops at the first key missing from the deletion set.
 rust/crates/reclaim-ledger/src/seal_archive.rs	directory	shell	resolves the database receipt-seal directory
 rust/crates/reclaim-ledger/src/seal_archive.rs	encode	shell	encodes the physical manifest and its version
 rust/crates/reclaim-ledger/src/seal_archive.rs	evidence_bound	shell	checks retry and debt evidence over the contiguous prefix
 rust/crates/reclaim-ledger/src/seal_archive.rs	expired_upload	shell	checks ownership and the physical endpoint of an uploaded pack
 rust/crates/reclaim-ledger/src/seal_archive.rs	first_unarchived	shell	first_missing decides over the manifest; open callees: manifest (this file)
-rust/crates/reclaim-ledger/src/seal_archive.rs	forget_deleted	shell	Scans the observed manifest until the first surviving key and submits only the whole_prefix and let_go result under that tag. The restorable-floor shell pins the retry.
+rust/crates/reclaim-ledger/src/seal_archive.rs	forget_deleted	shell	Uses whole_prefix and let_go on the deleted prefix of the observed manifest and retries a contested tag.
 rust/crates/reclaim-ledger/src/seal_archive.rs	index	shell	retries conditional publication using index_step placement
 rust/crates/reclaim-ledger/src/seal_archive.rs	keep	shell	uploads a pack and verifies any conflicting stored object
 rust/crates/reclaim-ledger/src/seal_archive.rs	kept	shell	KeptRecords::of decides over the manifest; open callees: manifest (this file)

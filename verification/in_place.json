@@ -91218,6 +91218,7 @@
         "rtdb_reclaim_ledger::collection::key_sweep::unconfirmed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
         "rtdb_reclaim_ledger::collection::late_claim::failure": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_claim::step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+        "rtdb_reclaim_ledger::collection::late_claim::cut_step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_claim::told": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_key::after_failed_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
         "rtdb_reclaim_ledger::collection::late_key::before_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
@@ -91831,6 +91832,20 @@
           "find": "!same_ids || recorded != complete",
           "replace": "recorded != complete",
           "defect": "Releases new pins without recording their ids."
+        },
+        "late_release_damaged": {
+          "function": "rtdb_reclaim_ledger::collection::late_claim::cut_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "Some(()) => CutStep::Damage,",
+          "replace": "Some(()) => CutStep::Release,",
+          "defect": "Releases a damaged upload while its key may still open."
+        },
+        "late_ignore_retry": {
+          "function": "rtdb_reclaim_ledger::collection::late_claim::cut_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "None => CutStep::Retry,",
+          "replace": "None => CutStep::Release,",
+          "defect": "Releases custody on a retryable failure."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

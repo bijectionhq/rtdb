@@ -1006,7 +1006,7 @@ class LogShellTests(ShellCase):
             ("a history is accounted for only through whole packs",
              "whole_through(&manifest.packs, manifest.retired_through, through)", "true"),
             ("the forget_deleted cursor preserves the manifest observation",
-             "if !deleted.contains(&self.key(pack.range)?) { break; }", "if !deleted.contains(&self.key(pack.range)?) { continue; }"),
+             "if !deleted.contains(&self.key(pack.range)?) { return Ok(index); }", "if !deleted.contains(&self.key(pack.range)?) { continue; }"),
             ("the forget_deleted cursor preserves the manifest observation",
              "manifest.packs.drain(..count);\n            if self.replace_manifest(&manifest, tag).await? { return Ok(()); }",
              "manifest.packs.drain(..count);\n            if self.replace_manifest(&manifest, None).await? { return Ok(()); }"),

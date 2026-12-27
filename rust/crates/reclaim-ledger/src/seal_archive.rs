@@ -328,17 +328,20 @@ impl<'a> Archive<'a> {
         loop {
             backoff.wait().await;
             let (mut manifest, tag) = self.manifest().await?;
-            let mut count = 0;
-            for pack in &manifest.packs {
-                if !deleted.contains(&self.key(pack.range)?) { break; }
-                count += 1;
-            }
+            let count = self.deleted_prefix(&manifest.packs, deleted)?;
             let count = whole_prefix(&manifest.packs, manifest.retired_through, count);
             let Some(mark) = index_step::let_go(&manifest.packs, manifest.retired_through, count) else { return Ok(()); };
             manifest.retired_through = mark;
             manifest.packs.drain(..count);
             if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
         }
+    }
+
+    fn deleted_prefix(&self, packs: &[Entry], deleted: &BTreeSet<&ObjectKey>) -> Result<usize> {
+        for (index, pack) in packs.iter().enumerate() {
+            if !deleted.contains(&self.key(pack.range)?) { return Ok(index); }
+        }
+        Ok(packs.len())
     }
 
     /// The first child frame's keyless opening and original singleton batch seal.
@@ -623,6 +626,9 @@ mod tests {
         assert_eq!(archive.evidence_bound(Lsn(20), None, &none).await.unwrap().before, Lsn(5));
         // Even a caller that names both packs moves the mark only to the gap.
         let all = archive.retired(Lsn(20)).await.unwrap();
+        let last = archive.key(pack(8, 9).range).unwrap();
+        archive.forget_deleted(&BTreeSet::from([&last])).await.unwrap();
+        assert_eq!(archive.certified_ranges().await.unwrap(), (Lsn(0), vec![(Lsn(1), Lsn(4)), (Lsn(8), Lsn(9))]));
         archive.forget_deleted(&all.iter().collect()).await.unwrap();
         assert_eq!(archive.certified_ranges().await.unwrap(), (Lsn(4), vec![(Lsn(8), Lsn(9))]));
         assert!(archive.accounted_below(Lsn(4)).await.unwrap().is_some_and(|kept| kept.covers(Uuid::nil(), Lsn(4))

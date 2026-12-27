@@ -92,6 +92,30 @@ pub(super) fn failure<O, E>(first: &mut Option<E>, corrupt: bool, object: O, err
     None
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum CutStep { Release, Damage, Retry }
+
+/// A failed destruction keeps custody or the claim, even when a previous failure already requires another pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Release <==> result is Ok,
+    out is Damage <==> result is Err && corrupt,
+    out is Retry <==> result is Err && !corrupt,
+    *final(first) == match result {
+        Err(error) if !corrupt && old(first).is_none() => Some(error),
+        _ => *old(first),
+    },
+))]
+pub(super) fn cut_step<E>(first: &mut Option<E>, result: Result<(), E>, corrupt: bool) -> CutStep {
+    match result {
+        Ok(()) => CutStep::Release,
+        Err(error) => match failure(first, corrupt, (), error) {
+            Some(()) => CutStep::Damage,
+            None => CutStep::Retry,
+        },
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == told_spec(failed, damaged),
     out is Destroyed <==> failed is None && !damaged,
@@ -110,6 +134,17 @@ pub(super) fn told<E>(failed: Option<E>, damaged: bool) -> Told<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_success_releases_custody_and_later_cuts_preserve_the_first_retry() {
+        let mut first = None;
+        assert_eq!(cut_step(&mut first, Err(1), true), CutStep::Damage);
+        assert_eq!(first, None);
+        assert_eq!(cut_step(&mut first, Err(2), false), CutStep::Retry);
+        assert_eq!(cut_step(&mut first, Err(3), false), CutStep::Retry);
+        assert_eq!(cut_step(&mut first, Ok(()), false), CutStep::Release);
+        assert_eq!(first, Some(2));
+    }
 
     #[test]
     fn only_a_writer_ring_goes_to_destruction() {

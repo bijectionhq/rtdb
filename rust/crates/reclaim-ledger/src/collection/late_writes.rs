@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{
     Claim, CollectionRecords, DisposalSettled,
-    late_claim::{self, By, Step, Told},
+    late_claim::{self, By, CutStep, Step, Told},
     late_key::{BeforeCut, Cut, NameStep, Probe, Regions, after_failed_cut, before_cut, is_gone, name_step},
 };
 
@@ -28,6 +28,12 @@ pub enum LateWrites {
     Destroyed(UnreadHead),
 }
 
+struct LateRings {
+    rings: BTreeMap<KeyringId, (BTreeSet<ObjectKey>, Vec<Claim>)>,
+    others: BTreeSet<KeyringId>,
+    answered: rtdb_blob::Observed,
+}
+
 impl CollectionRecords<'_> {
     /// Lists the uploads and the staged payloads of `database` once more, after the last write of its cut-off writer, and
     /// destroys the key of each. An upload counts from its claim on, so one that lands after this opens nowhere either. The
@@ -40,17 +46,38 @@ impl CollectionRecords<'_> {
     /// and its refused claims are released here too.
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
         let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
+        let (mut damaged, mut failed) = self.destroy_late_payloads(database).await?;
+        let LateRings { rings, others, answered } = self.late_rings(database).await?;
+        for (ring, (uploads, claims)) in rings {
+            let Some(object) = uploads.first() else { continue };
+            let cut = self.destroy_late_ring(ring, object, &uploads, RingClaims::read(others.contains(&ring), answered)).await;
+            if record_cut(object, cut, &mut damaged, &mut failed) {
+                self.release_claims(database, &claims).await?;
+            }
+        }
+        match late_claim::told(failed, !damaged.is_empty()) {
+            Told::Again(error) => Err(error),
+            Told::Destroyed => Ok(LateWrites::Destroyed(unread)),
+            Told::Damaged => Ok(LateWrites::Damaged(damaged)),
+        }
+    }
+
+    async fn destroy_late_payloads(&self, database: Uuid) -> Result<(BTreeSet<ObjectKey>, Option<Anomaly>)> {
         let (mut damaged, mut failed) = (BTreeSet::new(), None);
         let mut walk = rtdb_blob::ListingWalk::begin();
         while let Some(page) = self.staged_payload_page(database, &mut walk).await? {
             for payload in page {
                 let object = ObjectKey::new(payload.address.to_string())?;
-                match self.destroy_late_key(&object, payload.seal).await {
-                    Ok(()) => self.forget_staged_payload(database, payload.address).await?,
-                    Err(error) => sort_failure(object, error, &mut damaged, &mut failed),
+                let cut = self.destroy_late_key(&object, payload.seal).await;
+                if record_cut(&object, cut, &mut damaged, &mut failed) {
+                    self.forget_staged_payload(database, payload.address).await?;
                 }
             }
         }
+        Ok((damaged, failed))
+    }
+
+    async fn late_rings(&self, database: Uuid) -> Result<LateRings> {
         let mut rings: BTreeMap<KeyringId, (BTreeSet<ObjectKey>, Vec<Claim>)> = BTreeMap::new();
         let claims = self.claims_listing(database).await?;
         let answered = claims.answered();
@@ -77,18 +104,7 @@ impl CollectionRecords<'_> {
                 Step::Release => self.release_claims(database, &[claim]).await?,
             }
         }
-        for (ring, (uploads, claims)) in rings {
-            let Some(object) = uploads.first() else { continue };
-            match self.destroy_late_ring(ring, object, &uploads, RingClaims::read(others.contains(&ring), answered)).await {
-                Ok(()) => self.release_claims(database, &claims).await?,
-                Err(error) => sort_failure(object.clone(), error, &mut damaged, &mut failed),
-            }
-        }
-        match late_claim::told(failed, !damaged.is_empty()) {
-            Told::Again(error) => Err(error),
-            Told::Destroyed => Ok(LateWrites::Destroyed(unread)),
-            Told::Damaged => Ok(LateWrites::Damaged(damaged)),
-        }
+        Ok(LateRings { rings, others, answered })
     }
 
     /// Destroys the keyring that the claims of `uploads` name, whether or not an upload landed. A writer claims an upload
@@ -110,30 +126,35 @@ impl CollectionRecords<'_> {
         let mut shown = BTreeMap::new();
         for listed in inventory.names().into_iter().flatten() {
             let name = ObjectKey::new(listed)?;
-            let probe = if uploads.contains(&name) {
-                Probe::Upload
-            } else {
-                match self.store.read_object(&name, ObjectRead::Range(0..1)).await {
-                    Err(StorageError::MissingObject(_)) => Probe::Missing,
-                    Err(StorageError::KeyPunctured { .. }) => Probe::Punctured,
-                    Ok(_) => Probe::Present,
-                    Err(error) => return Err(error.into()),
-                }
-            };
-            let evidence = match name_step(probe, inventory.opens(listed)) {
-                NameStep::Absent => NameEvidence::judge(Look::Absent, false, Look::NotKnown, false),
-                NameStep::GivenUp => NameEvidence::GivenUp,
-                NameStep::Lost => return Err(StorageError::CorruptUnit {
-                    key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims and the store has lost"),
-                }.into()),
-                NameStep::Unclaimed => return Err(StorageError::CorruptUnit {
-                    key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims"),
-                }.into()),
-            };
+            let probe = self.late_probe(&name, uploads).await?;
+            let evidence = Self::late_evidence(object, &name, name_step(probe, inventory.opens(listed)))?;
             shown.insert(listed.clone(), evidence);
         }
         inventory.condemn(others, &shown).map_err(|kept| kept.refusal())?.retire().await?;
         if is_gone(Cut::Nothing, regions(keys.settle(ring).await?)) { Ok(()) } else { Err(unsettled(object)) }
+    }
+
+    async fn late_probe(&self, name: &ObjectKey, uploads: &BTreeSet<ObjectKey>) -> Result<Probe> {
+        if uploads.contains(name) { return Ok(Probe::Upload); }
+        Ok(match self.store.read_object(name, ObjectRead::Range(0..1)).await {
+            Err(StorageError::MissingObject(_)) => Probe::Missing,
+            Err(StorageError::KeyPunctured { .. }) => Probe::Punctured,
+            Ok(_) => Probe::Present,
+            Err(error) => return Err(error.into()),
+        })
+    }
+
+    fn late_evidence(object: &ObjectKey, name: &ObjectKey, step: NameStep) -> Result<NameEvidence> {
+        Ok(match step {
+            NameStep::Absent => NameEvidence::judge(Look::Absent, false, Look::NotKnown, false),
+            NameStep::GivenUp => NameEvidence::GivenUp,
+            NameStep::Lost => return Err(StorageError::CorruptUnit {
+                key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims and the store has lost"),
+            }.into()),
+            NameStep::Unclaimed => return Err(StorageError::CorruptUnit {
+                key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims"),
+            }.into()),
+        })
     }
 
     async fn destroy_late_key(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
@@ -171,10 +192,15 @@ pub(super) fn regions(found: KeyringRegions) -> Regions {
 }
 
 /// One object that fails holds up no other. A damaged one is for an operator, and any other failure is for the next pass.
-fn sort_failure(object: ObjectKey, error: Anomaly, damaged: &mut BTreeSet<ObjectKey>, failed: &mut Option<Anomaly>) {
-    let corrupt = error.has_detail(public::CORRUPT_OBJECT);
-    if let Some(object) = late_claim::failure(failed, corrupt, object, error) {
-        damaged.insert(object);
+fn record_cut(object: &ObjectKey, cut: Result<()>, damaged: &mut BTreeSet<ObjectKey>, failed: &mut Option<Anomaly>) -> bool {
+    let corrupt = cut.as_ref().is_err_and(|error| error.has_detail(public::CORRUPT_OBJECT));
+    match late_claim::cut_step(failed, cut, corrupt) {
+        CutStep::Release => true,
+        CutStep::Damage => {
+            damaged.insert(object.clone());
+            false
+        }
+        CutStep::Retry => false,
     }
 }
 
