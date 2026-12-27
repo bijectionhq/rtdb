@@ -13079,11 +13079,6 @@
         "rtdb_cell::store_admission::store_admission_step::newest_ceiling": "rust/crates/cell/src/store_admission_step.rs",
         "rtdb_cell::store_admission::store_admission_step::turns": "rust/crates/cell/src/store_admission_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::admitted": "rust/crates/cell/src/zone_peers_step.rs",
-        "rtdb_read_tiers::disk_cache::lifetime_step::decoded": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
-        "rtdb_read_tiers::disk_cache::lifetime_step::lifetime": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
-        "rtdb_read_tiers::disk_cache::lifetime_step::published": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
-        "rtdb_read_tiers::disk_cache::lifetime_step::read_failure": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
-        "rtdb_read_tiers::disk_cache::lifetime_step::record_id": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs"
       },
@@ -18903,36 +18898,6 @@
           "file": "rust/crates/cell/src/zone_peers_step.rs",
           "find": "    match member { Some(live) => live, None => false }\n",
           "replace": "    match member { Some(live) => live, None => true }\n"
-        },
-        "w26_c20_zone_peers_decoded": {
-          "function": "rtdb_cell::zone_peers::zone_peers_step::decoded",
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
-          "find": "    match parsed { Ok(id) => Some(id), Err(_) => None }\n",
-          "replace": "    None\n"
-        },
-        "w26_c20_zone_peers_lifetime": {
-          "function": "rtdb_cell::zone_peers::zone_peers_step::lifetime",
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
-          "find": "    None => Lifetime::Create,\n        Some(None)",
-          "replace": "    None => Lifetime::Replace,\n        Some(None)"
-        },
-        "w26_c20_zone_peers_published": {
-          "function": "rtdb_cell::zone_peers::zone_peers_step::published",
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
-          "find": "    match named { Ok(()) => Ok(id), Err(error) => Err(error) }\n",
-          "replace": "    Ok(id)\n"
-        },
-        "w26_c20_zone_peers_read_failure": {
-          "function": "rtdb_cell::zone_peers::zone_peers_step::read_failure",
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
-          "find": "    if missing { Ok(()) } else { Err(error) }\n",
-          "replace": "    if missing { Err(error) } else { Ok(()) }\n"
-        },
-        "w26_c20_zone_peers_record_id": {
-          "function": "rtdb_cell::zone_peers::zone_peers_step::record_id",
-          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
-          "find": "    match checked { Some(result) => decoded(result), None => None }\n",
-          "replace": "    None\n"
         },
         "w26_c20_zone_peers_roster": {
           "function": "rtdb_cell::zone_peers::zone_peers_step::roster",
@@ -93725,6 +93690,11 @@
         "rtdb_read_tiers::disk_cache::disk_cache_w29_step::region_after": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
         "rtdb_read_tiers::disk_cache::disk_cache_w29_step::standing_tombstone": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
         "rtdb_read_tiers::disk_cache::disk_cache_w29_step::torn_log_length": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
+        "rtdb_read_tiers::disk_cache::lifetime_step::decoded": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+        "rtdb_read_tiers::disk_cache::lifetime_step::lifetime": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+        "rtdb_read_tiers::disk_cache::lifetime_step::published": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+        "rtdb_read_tiers::disk_cache::lifetime_step::read_failure": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+        "rtdb_read_tiers::disk_cache::lifetime_step::record_id": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
         "rtdb_read_tiers::disk_cache_step::advance_recovered_seq": "rust/crates/read-tiers/src/disk_cache_step.rs",
         "rtdb_read_tiers::disk_cache_step::block_storage_len": "rust/crates/read-tiers/src/disk_cache_step.rs",
         "rtdb_read_tiers::disk_cache_step::cached_range_bounds": "rust/crates/read-tiers/src/disk_cache_step.rs",
@@ -94106,6 +94076,36 @@
           "find": "Some(length) => received == length, None => true",
           "replace": "Some(_) => true, None => true",
           "defect": "Takes an answer that is shorter than was asked."
+        },
+        "w26_c20_zone_peers_decoded": {
+          "function": "rtdb_read_tiers::disk_cache::lifetime_step::decoded",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+          "find": "    match parsed { Ok(id) => Some(id), Err(_) => None }\n",
+          "replace": "    None\n"
+        },
+        "w26_c20_zone_peers_lifetime": {
+          "function": "rtdb_read_tiers::disk_cache::lifetime_step::lifetime",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+          "find": "    None => Lifetime::Create,\n        Some(None)",
+          "replace": "    None => Lifetime::Replace,\n        Some(None)"
+        },
+        "w26_c20_zone_peers_published": {
+          "function": "rtdb_read_tiers::disk_cache::lifetime_step::published",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+          "find": "    match named { Ok(()) => Ok(id), Err(error) => Err(error) }\n",
+          "replace": "    Ok(id)\n"
+        },
+        "w26_c20_zone_peers_read_failure": {
+          "function": "rtdb_read_tiers::disk_cache::lifetime_step::read_failure",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+          "find": "    if missing { Ok(()) } else { Err(error) }\n",
+          "replace": "    if missing { Err(error) } else { Ok(()) }\n"
+        },
+        "w26_c20_zone_peers_record_id": {
+          "function": "rtdb_read_tiers::disk_cache::lifetime_step::record_id",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+          "find": "    match checked { Some(result) => decoded(result), None => None }\n",
+          "replace": "    None\n"
         },
         "w29_c16_disk_cache_block_span": {
           "function": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::block_span",
