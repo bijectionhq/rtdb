@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_format::hll::Hll;
+use rtdb_value::hll::Hll;
 use rtdb_typed::{
     model::{ID, IndexKind, PLACE, Row, TableDef, TableName, Value},
     planning::{RelationStats, RelationStatsProbe, SnapshotStatsSource},

@@ -30,14 +30,10 @@ pub struct DroppedSketches {
     pub through: i64,
 }
 
-/// Merges stored sketches by the maximum of each big-endian register.
-pub fn combine_hll_registers(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
-    crate::hll::registers::union_of(left, right).map_err(|why| crate::errors::CORRUPT_HLL.says(why.reason()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::hll::combine_hll_registers;
 
     #[test]
     fn catalog_ids_follow_utf16_units_and_equal_names_keep_their_order() {
@@ -57,7 +53,7 @@ mod tests {
         assert_eq!(both, [0, 0, 0, 3, 0, 0, 0, 7]);
         assert_eq!(combine_hll_registers(&both, &both).unwrap(), both);
         for (one, other) in [(&left[..], &right[..4]), (&left[..7], &right[..7])] {
-            assert_eq!(combine_hll_registers(one, other).unwrap_err().code, crate::errors::CORRUPT_HLL.code());
+            assert_eq!(combine_hll_registers(one, other).unwrap_err().code, rtdb_value::errors::CORRUPT_HLL);
         }
     }
 }

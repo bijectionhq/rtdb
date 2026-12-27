@@ -21,7 +21,7 @@ rust/crates/ffi/src/lib.rs	block=25 fn=25 export=1	unsafe-caller	The C table its
 rust/crates/ffi/src/sql.rs	block=15 fn=15	unsafe-caller	The SQL entries of the C table.
 rust/crates/pg-codec/src/copy_input.rs	fn=1	unsafe-memory	Opens a file whose lent ranges the caller promises are its immutable bytes.
 rust/crates/format/src/ipc/file.rs	block=2 fn=1	unsafe-memory	Arrow buffers over the bytes of an immutable file.
-rust/crates/format/src/probe.rs	block=2	unsafe-cpu	Prefetch and 16-byte compares, each inside a checked length.
+rust/crates/budget/src/prefetch.rs	block=2	unsafe-cpu	Prefetch a live address supplied by a reference.
 rust/crates/telemetry/src/metrics/processor.rs	block=3	unsafe-os	Reads the CPU time and the load of the host.
 rust/crates/host/src/reactors.rs	block=1	unsafe-os	Pins a reactor thread to a processor.
 rust/crates/maintenance/src/merge/input_io.rs	block=1	unsafe-memory	Lends the merge the window that its reader reads.

@@ -1285,7 +1285,7 @@ The table says what is registered. A run record says what passed.
 | [`index_edit`](../verus/index_edit/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/live/transaction/index_step.rs`, `rust/crates/tx/src/transact/index_change.rs` |
 | [`index_zone`](../verus/index_zone/area.json) | 4 | 6 | `rust/crates/index/src/zone_rules.rs` |
 | [`infra_engine_steps`](../verus/infra_engine_steps/area.json) | 67 | 61 | `rust/crates/lineage/src/lineage/lineage_step.rs`, `rust/crates/session/src/session/state/session_state_step.rs`, `rust/crates/unit-store/src/unit_store_step.rs` |
-| [`infra_small_crates`](../verus/infra_small_crates/area.json) | 90 | 85 | `rust/crates/cli/src/cli_step.rs`, `rust/crates/format/src/page_layout/layout_step.rs`, `rust/crates/identity-aws/src/aws_step.rs`, `rust/crates/identity-issuer/src/issuer_step.rs`, `rust/crates/observe/src/observe_step.rs`, `rust/crates/outbound/src/outbound_step.rs`, `rust/crates/scratch/src/scratch_step.rs` |
+| [`infra_small_crates`](../verus/infra_small_crates/area.json) | 90 | 85 | `rust/crates/cli/src/cli_step.rs`, `rust/crates/value/src/page_layout/layout_step.rs`, `rust/crates/identity-aws/src/aws_step.rs`, `rust/crates/identity-issuer/src/issuer_step.rs`, `rust/crates/observe/src/observe_step.rs`, `rust/crates/outbound/src/outbound_step.rs`, `rust/crates/scratch/src/scratch_step.rs` |
 | [`ingress_route`](../verus/ingress_route/area.json) | 35 | 26 | `rust/crates/adapter-api/src/pool_relay/route_step.rs`, `rust/crates/adapter-server/src/ingress_call_step.rs`, `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs`, `rust/crates/cell/src/edge/pool_connections_step.rs`, `rust/crates/wire/src/pool_rule.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`integer_result`](../verus/integer_result/area.json) | 3 | 6 | `rust/crates/lang/src/integer_result.rs` |
@@ -1805,9 +1805,9 @@ The table says what is registered. A run record says what passed.
 | [`signed_envelope`](../verus/signed_envelope/area.json) | 9 | 6 | `rust/crates/crypto/src/envelope_step.rs` |
 | [`signed_header`](../verus/signed_header/area.json) | 58 | 68 | `rust/crates/frame-evidence/src/frame_header/coordinates.rs`, `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/line_place.rs`, `rust/crates/history/src/lineage/birth.rs` |
 | [`signed_link`](../verus/signed_link/area.json) | 26 | 27 | `rust/crates/trust/src/capability/link_step.rs` |
-| [`sketch_bytes`](../verus/sketch_bytes/area.json) | 8 | 7 | `rust/crates/format/src/hll/register_step.rs`, `rust/crates/format/src/hll/registers.rs` |
+| [`sketch_bytes`](../verus/sketch_bytes/area.json) | 8 | 7 | `rust/crates/value/src/hll/register_step.rs`, `rust/crates/value/src/hll/registers.rs` |
 | [`sketch_drop`](../verus/sketch_drop/area.json) | 10 | 7 | `rust/crates/catalog/src/registry/sketch_drop.rs`, `rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs` |
-| [`sketch_registers`](../verus/sketch_registers/area.json) | 7 | 5 | `rust/crates/format/src/hll/register_step.rs` |
+| [`sketch_registers`](../verus/sketch_registers/area.json) | 7 | 5 | `rust/crates/value/src/hll/register_step.rs` |
 | [`slice_bound`](../verus/slice_bound/area.json) | 4 | 3 | `rust/crates/value/src/slice_bound.rs` |
 | [`slice_instant`](../verus/slice_instant/area.json) | 1 | 2 | `rust/crates/index/src/derive/instant.rs` |
 | [`slot_end`](../verus/slot_end/area.json) | 30 | 26 | `rust/crates/domain/src/cut_selection.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs` |

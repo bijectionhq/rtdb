@@ -2,7 +2,7 @@ use rtdb_catalog::{Admission, PublishRecord, Rewrite, proto::publication, record
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::DataFormat;
 use rtdb_format::table_keys::TrieKey;
-use rtdb_format::page_layout::{FIXED, Paging};
+use rtdb_value::page_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::parquet::PARQUET_FILE;
 use rtdb_value::error::Result;

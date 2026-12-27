@@ -82,7 +82,7 @@ impl TableMeta {
         let mut hlls = self.hlls.clone();
         for (name, bytes) in &delta.hlls {
             hlls.insert(name.clone(), match hlls.get(name) {
-                Some(previous) => rtdb_format::catalog::entry::combine_hll_registers(previous, bytes)?, None => bytes.clone(),
+                Some(previous) => rtdb_value::hll::combine_hll_registers(previous, bytes)?, None => bytes.clone(),
             });
         }
         let mut declared_columns = self.declared_columns.clone();
@@ -663,7 +663,7 @@ impl TableCatalog {
             meta.sketched = meta.sketched.changed();
             for (name, sketch) in sketches {
                 let joined = match meta.hlls.get(name) {
-                    Some(previous) => rtdb_format::catalog::entry::combine_hll_registers(previous, sketch)?,
+                    Some(previous) => rtdb_value::hll::combine_hll_registers(previous, sketch)?,
                     None => sketch.clone(),
                 };
                 meta.hlls.insert(name.clone(), joined);

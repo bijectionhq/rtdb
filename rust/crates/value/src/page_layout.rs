@@ -5,7 +5,7 @@ pub mod layout_step;
 
 use std::io::{Cursor, Read, Seek};
 
-use rtdb_value::error::{Anomaly, Result};
+use crate::error::{Anomaly, Result};
 
 /// The page length of an object that is not a columnar file.
 pub use layout_step::FIXED_PAGE_BYTES;

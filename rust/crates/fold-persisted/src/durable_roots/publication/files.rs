@@ -20,7 +20,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{PublishRecord, UnitSet, proto::publication, put_unit_set, sealed_under};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_history::Entry;
-use rtdb_format::page_layout::FIXED;
+use rtdb_value::page_layout::FIXED;
 use rtdb_scratch::ScratchFile;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_value::{error::{Anomaly, Result}, object::{ObjectName, PhysicalObjectName, published_object_key}};

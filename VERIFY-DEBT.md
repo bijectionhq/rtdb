@@ -11295,3 +11295,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(foundation): move claim accumulation, copy formats and parameter validation to their owners (unverified)**
   Owes `cargo test --locked -p rtdb-query claim`, `cargo test --locked -p rtdb-columnar client_input`, COPY and nested parameter tests, and claim and coercion proofs.
+
+- **refactor(format): isolate page layout, sketches and prefetch hints (unverified)**
+  Owes `cargo test --locked -p rtdb-value -p rtdb-format -p rtdb-cow-tree -p rtdb-typed-memory -p rtdb-seal`, page layout, sketch_bytes, sketch_registers and the unsafe-site census.

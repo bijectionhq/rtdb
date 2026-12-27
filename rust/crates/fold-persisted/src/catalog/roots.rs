@@ -30,7 +30,7 @@ use rtdb_catalog::page_names::database_id;
 use crate::catalog::PageCache;
 use roots_step::{Imported, Owner, Request, Writing};
 use rtdb_catalog::Successors;
-use rtdb_format::page_layout::FIXED;
+use rtdb_value::page_layout::FIXED;
 use rtdb_unit_store::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.

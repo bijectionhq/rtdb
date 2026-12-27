@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_format::page_layout::FIXED;
+use rtdb_value::page_layout::FIXED;
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::catalog::PageCache;
 use rtdb_fold_persisted::head::HeadState;

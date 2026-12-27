@@ -1529,7 +1529,7 @@ impl DurableSnapshotStats<'_> {
             adapter_read_step::HllDistinctGate::Estimate => {}
         }
         let bytes = sketches.get(column)?;
-        let est = rtdb_format::hll::Hll::from_bytes(bytes.clone()).ok()?.estimate().round();
+        let est = rtdb_value::hll::Hll::from_bytes(bytes.clone()).ok()?.estimate().round();
         if !est.is_finite() || est < 0.0 {
             return None;
         }
@@ -5005,7 +5005,7 @@ mod columnar_read_tests {
                 let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
                 let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
                 let stored_data = store_backend.put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-                let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_format::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+                let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
                 let empty = HeadState::empty(
                     SpaceId([3; 32]),
@@ -5487,8 +5487,8 @@ mod covering_scan_tests {
         let sec_unit = UnitName::new(ObjectKey::new(sec_name.to_string()).unwrap()).unwrap();
 
         let stored_data = store_backend.put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-        let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_format::page_layout::FIXED, meta_bytes.into()).await.unwrap();
-        let stored_sec = store_backend.put_unit(&sec_unit, &rtdb_format::page_layout::FIXED, section_bytes.into()).await.unwrap();
+        let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_sec = store_backend.put_unit(&sec_unit, &rtdb_value::page_layout::FIXED, section_bytes.into()).await.unwrap();
 
         // Live segment mutations at tx3 (ts=30):
         // - Update ord-2 (amount 200 -> 250)
@@ -6504,11 +6504,11 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_meta = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_format::page_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
         let stored_sec = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(sec_name.to_string()).unwrap()).unwrap(), &rtdb_format::page_layout::FIXED, section_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(sec_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, section_bytes.into())
             .await
             .unwrap();
 
@@ -6812,11 +6812,11 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_meta = store_backend
-            .put_unit(&UnitName::new(meta_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(meta_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
         let stored_sec = store_backend
-            .put_unit(&UnitName::new(sec_obj_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, section_bytes.into())
+            .put_unit(&UnitName::new(sec_obj_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, section_bytes.into())
             .await
             .unwrap();
 
@@ -6994,7 +6994,7 @@ mod covering_scan_tests {
     #[test]
     fn durable_plan_join_order_uses_head_catalog_sketches_and_fails_closed_on_historical_or_dropped_or_temporal() {
         use rtdb_catalog::TableMeta;
-        use rtdb_format::hll::Hll;
+        use rtdb_value::hll::Hll;
         use rtdb_typed::{
             algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
             planning::{
@@ -7459,7 +7459,7 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_meta = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_format::page_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
 
@@ -7808,7 +7808,7 @@ mod covering_scan_tests {
             .await
             .unwrap();
         let stored_ow_meta = store_backend
-            .put_unit(&UnitName::new(ObjectKey::new(ow_meta_name.to_string()).unwrap()).unwrap(), &rtdb_format::page_layout::FIXED, ow_meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(ow_meta_name.to_string()).unwrap()).unwrap(), &rtdb_value::page_layout::FIXED, ow_meta_bytes.into())
             .await
             .unwrap();
         let ow_descriptor = publication::File {
@@ -8084,9 +8084,9 @@ mod covering_scan_tests {
         let item_meta_key = ObjectKey::new(item_meta_name.to_string()).unwrap();
 
         let stored_def_data = store_backend.put_unit(&UnitName::new(def_data_key).unwrap(), &ARROW_FILE, def_data_bytes.into()).await.unwrap();
-        let stored_def_meta = store_backend.put_unit(&UnitName::new(def_meta_key).unwrap(), &rtdb_format::page_layout::FIXED, def_meta_bytes.into()).await.unwrap();
+        let stored_def_meta = store_backend.put_unit(&UnitName::new(def_meta_key).unwrap(), &rtdb_value::page_layout::FIXED, def_meta_bytes.into()).await.unwrap();
         let stored_item_data = store_backend.put_unit(&UnitName::new(item_data_key).unwrap(), &ARROW_FILE, item_data_bytes.into()).await.unwrap();
-        let stored_item_meta = store_backend.put_unit(&UnitName::new(item_meta_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, item_meta_bytes.into()).await.unwrap();
+        let stored_item_meta = store_backend.put_unit(&UnitName::new(item_meta_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, item_meta_bytes.into()).await.unwrap();
 
         let empty = HeadState::empty(
             SpaceId([0x44; 32]),

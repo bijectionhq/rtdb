@@ -19,7 +19,6 @@ rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-keys.workspace = true
 # The page layout alone. A crate below the storage formats links no Parquet codec.
-rtdb-format = { path = "../format", default-features = false }
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true

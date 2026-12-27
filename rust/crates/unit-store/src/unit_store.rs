@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
 use rtdb_recovery_proof::replaced::ControlStatements;
 use rtdb_keys::keyrings::{Keyring, KeyringCommit, ObjectErasure, PublicationKeys, RangeLease, UnitKeyrings};
-use rtdb_format::page_layout::{PageLayout, Paging};
+use rtdb_value::page_layout::{PageLayout, Paging};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
 pub use super::plaintext_cache::PlaintextTier;
@@ -2270,7 +2270,7 @@ mod tests {
         let foreign = UploadTag::writer(Arc::new(other), database, WriterEpoch(1)).fresh_tracked();
         let (_, writer) = publication.publication(foreign.clone());
         let bytes = Bytes::from_static(b"checkpoint");
-        assert!(matches!(writer.put_unit(&name(&page), &rtdb_format::page_layout::FIXED, bytes.clone()).await,
+        assert!(matches!(writer.put_unit(&name(&page), &rtdb_value::page_layout::FIXED, bytes.clone()).await,
             Err(Error::UntaggedUpload { .. })));
         assert!(foreign.claimed().unwrap().is_empty());
         assert!(matches!(store.head_fresh(&page).await, Err(Error::MissingObject(_))));
@@ -2279,7 +2279,7 @@ mod tests {
         let (same, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let tag = UploadTag::writer(Arc::new(same), database, WriterEpoch(1)).fresh_tracked();
         let (_, writer) = publication.publication(tag.clone());
-        let stored = writer.put_unit(&name(&page), &rtdb_format::page_layout::FIXED, bytes).await.unwrap();
+        let stored = writer.put_unit(&name(&page), &rtdb_value::page_layout::FIXED, bytes).await.unwrap();
         let claims = tag.claimed().unwrap();
         assert_eq!(claims.len(), 1);
         assert_eq!(claims[0].object, page);
@@ -2298,10 +2298,10 @@ mod tests {
         let tag = UploadTag::writer_leased(Arc::new(store.clone()), database, WriterEpoch(1), 10).projected_at(Version(3)).under(&lease);
         let (_, writer) = store.clone().confined_to(LINEAGE).publication(tag);
         let page = |at: &str| ObjectKey::new(format!("catalog/{}/{at}", database.simple())).unwrap();
-        writer.put_unit(&name(&page("first")), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"first")).await.unwrap();
+        writer.put_unit(&name(&page("first")), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"first")).await.unwrap();
         assert!(lease.renew(10).await.is_err(), "an end is never repeated or moved back");
         lease.renew(20).await.unwrap();
-        writer.put_unit(&name(&page("second")), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"second")).await.unwrap();
+        writer.put_unit(&name(&page("second")), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"second")).await.unwrap();
 
         let prefix = CollectionKind::Claim.of(database).unwrap().into_key();
         let claims: Vec<_> = store.listing(&prefix).await.unwrap().iter().map(|listed| ClaimName::parse(&listed.key).unwrap()).collect();
@@ -2431,7 +2431,7 @@ mod tests {
         replica.unavailable.store(true, Ordering::Relaxed);
         let store = store.with_recovery_history(replica.clone());
         let key = ObjectKey::new("data/d/erase-ledger/00000000000000000000000000000001/0000000000000001").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
 
         assert!(matches!(store.publish_erase_closure([key.clone()]).await, Err(Error::Remote { .. })));
         replica.unavailable.store(false, Ordering::Relaxed);
@@ -2466,7 +2466,7 @@ mod tests {
         let writer = local.clone().with_recovery_history(history.clone());
         let key = ObjectKey::new("catalog/shared").unwrap();
         writer.untagged_publication(LINEAGE).put_unit(
-            &name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"shared page"),
+            &name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"shared page"),
         ).await.unwrap();
         let page = opens_to(&key, b"shared page");
         let stale = RetirementProbe::begin(&local, &key).await.unwrap();
@@ -2629,7 +2629,7 @@ mod tests {
         let replica = RecoveryBucket::default();
         let store = store.with_recovery_history(replica.clone());
         let key = ObjectKey::new("catalog/a").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"page")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"page")).await.unwrap();
 
         held(store.ship_recovery_object(&opens_to(&key, b"page")).await.unwrap());
         let recovered = replica.get(&key);
@@ -2645,7 +2645,7 @@ mod tests {
         let replica = RecoveryBucket::default();
         let store = store.with_damage_told_to(recorder.clone()).with_recovery_history(replica.clone());
         let key = ObjectKey::new("~objects/a/1").unwrap();
-        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"rows")).await.unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"rows")).await.unwrap();
         let whole = raw.read_object(&key, ObjectRead::Whole).await.unwrap();
         let mut damaged = whole.to_vec();
         *damaged.last_mut().unwrap() ^= 1;
@@ -2674,7 +2674,7 @@ mod tests {
         let replica = RecoveryBucket::default();
         let store = store.with_damage_told_to(recorder.clone()).with_recovery_history(replica.clone());
         let key = ObjectKey::new("~objects/a/1").unwrap();
-        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"rows")).await.unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"rows")).await.unwrap();
         let object = Reached { key: key.clone(), recorded: Recorded::Stored(stored.sha256) };
         held(store.ship_recovery_object(&object).await.unwrap());
         let whole = replica.get(&key);
@@ -2699,7 +2699,7 @@ mod tests {
         let replica = RecoveryBucket::default();
         let store = store.with_recovery_history(replica.clone());
         let key = ObjectKey::new("~objects/a/1").unwrap();
-        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"staged")).await.unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"staged")).await.unwrap();
         puncture(&store, &raw, &key).await;
         let object = |recorded| Reached { key: key.clone(), recorded };
 
@@ -2728,7 +2728,7 @@ mod tests {
         let history = RecoveryBucket::default();
         let store = store.with_recovery_history(history.clone());
         let key = ObjectKey::new("data/d/erase-ledger/00000000000000000000000000000001/0000000000000001").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
         store.publish_erase_closure([key.clone()]).await.unwrap();
         let sealed = history.get(&key);
 
@@ -2777,23 +2777,23 @@ mod tests {
         let name = name(&key);
         let source = scratch(&vec![4; (1 << 20) + 32]);
         let first = store.untagged_publication(LINEAGE)
-            .put_unit_scratch(&name, &rtdb_format::page_layout::FIXED, &source).await.unwrap();
+            .put_unit_scratch(&name, &rtdb_value::page_layout::FIXED, &source).await.unwrap();
         let retry = store.untagged_publication(LINEAGE);
-        let again = retry.put_unit_scratch(&name, &rtdb_format::page_layout::FIXED, &source).await.unwrap();
+        let again = retry.put_unit_scratch(&name, &rtdb_value::page_layout::FIXED, &source).await.unwrap();
         assert_eq!(again.sha256, first.sha256);
         assert_eq!(again.sealed.unwrap().seal, first.sealed.unwrap().seal);
         let ring = first.sealed.unwrap().seal.ring();
         assert_eq!(store.keys().recorded_objects(ring).await.unwrap(), Some(vec![key.to_string()]));
 
         assert!(matches!(
-            retry.put_unit_scratch(&name, &rtdb_format::page_layout::FIXED, &scratch(&vec![5; (1 << 20) + 32])).await,
+            retry.put_unit_scratch(&name, &rtdb_value::page_layout::FIXED, &scratch(&vec![5; (1 << 20) + 32])).await,
             Err(Error::ConflictingObject(_))
         ));
     }
 
     #[tokio::test]
     async fn identical_plaintext_cannot_move_a_chunk_to_another_column_on_retry() {
-        use rtdb_format::page_layout::{Chunk, ChunkOf, ReadSeek};
+        use rtdb_value::page_layout::{Chunk, ChunkOf, ReadSeek};
 
         struct Column(u16);
         impl Paging for Column {
@@ -2816,7 +2816,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_upload_retry_authenticates_empty_chunks_as_well_as_plaintext() {
-        use rtdb_format::page_layout::{Chunk, ChunkOf, PageLayout, ReadSeek};
+        use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout, ReadSeek};
 
         struct TrailingChunk;
         impl Paging for TrailingChunk {
@@ -2830,7 +2830,7 @@ mod tests {
 
         let (raw, store, _) = store().await;
         let cases: [(&str, &'static dyn Paging, Bytes); 2] = [
-            ("~objects/a/empty-retry", &rtdb_format::page_layout::FIXED, Bytes::new()),
+            ("~objects/a/empty-retry", &rtdb_value::page_layout::FIXED, Bytes::new()),
             ("~objects/a/trailing-chunk-retry", &TrailingChunk, Bytes::from_static(b"one nonempty chunk")),
         ];
         for (key, pager, plaintext) in cases {
@@ -2855,11 +2855,11 @@ mod tests {
         let name = name(&key);
         let source = scratch(&vec![6; (1 << 20) + 32]);
         store.untagged_publication(LINEAGE)
-            .put_unit_scratch(&name, &rtdb_format::page_layout::FIXED, &source).await.unwrap();
+            .put_unit_scratch(&name, &rtdb_value::page_layout::FIXED, &source).await.unwrap();
         let retry = store.untagged_publication(LINEAGE);
 
         assert!(matches!(
-            retry.put_unit_scratch(&name, &rtdb_format::page_layout::FIXED, &scratch(&vec![6; 1 << 20])).await,
+            retry.put_unit_scratch(&name, &rtdb_value::page_layout::FIXED, &scratch(&vec![6; 1 << 20])).await,
             Err(Error::ConflictingObject(_))
         ));
 
@@ -2868,7 +2868,7 @@ mod tests {
         raw.delete(&key).await.unwrap();
         raw.put(&key, Bytes::from(sealed)).await.unwrap();
         assert!(matches!(
-            retry.put_unit_scratch(&name, &rtdb_format::page_layout::FIXED, &source).await,
+            retry.put_unit_scratch(&name, &rtdb_value::page_layout::FIXED, &source).await,
             Err(Error::CorruptUnit { .. })
         ));
         assert!(store.read_object(&key, ObjectRead::Whole).await.is_err());
@@ -2882,8 +2882,8 @@ mod tests {
         let data_bytes = Bytes::from_static(b"material rows");
         let metadata_bytes = Bytes::from_static(b"receipt index");
         let publication = store.untagged_publication(LINEAGE);
-        publication.put_unit(&name(&data), &rtdb_format::page_layout::FIXED, data_bytes.clone()).await.unwrap();
-        publication.put_unit(&name(&metadata), &rtdb_format::page_layout::FIXED, metadata_bytes.clone()).await.unwrap();
+        publication.put_unit(&name(&data), &rtdb_value::page_layout::FIXED, data_bytes.clone()).await.unwrap();
+        publication.put_unit(&name(&metadata), &rtdb_value::page_layout::FIXED, metadata_bytes.clone()).await.unwrap();
 
         let sealed_data = raw.read_object(&data, ObjectRead::Whole).await.unwrap();
         let sealed_metadata = raw.read_object(&metadata, ObjectRead::Whole).await.unwrap();
@@ -2896,8 +2896,8 @@ mod tests {
         assert!(store.read_object(&data, ObjectRead::Whole).await.is_err());
         assert!(store.read_object(&metadata, ObjectRead::Whole).await.is_err());
         let retry = store.untagged_publication(LINEAGE);
-        assert!(retry.put_unit(&name(&data), &rtdb_format::page_layout::FIXED, data_bytes).await.is_err());
-        assert!(retry.put_unit(&name(&metadata), &rtdb_format::page_layout::FIXED, metadata_bytes).await.is_err());
+        assert!(retry.put_unit(&name(&data), &rtdb_value::page_layout::FIXED, data_bytes).await.is_err());
+        assert!(retry.put_unit(&name(&metadata), &rtdb_value::page_layout::FIXED, metadata_bytes).await.is_err());
     }
 
     #[tokio::test]
@@ -2906,7 +2906,7 @@ mod tests {
         let ctx = ReadContext::foreground();
 
         let unit = ObjectKey::new("~objects/a/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"unit")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"unit")).await.unwrap();
         assert!(blob.head(&ObjectKey::new("units/~objects/a/0").unwrap(), &ctx).await.is_ok(), "a unit lives in the unit space");
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"unit");
 
@@ -2938,8 +2938,8 @@ mod tests {
     async fn a_unit_sealed_under_a_keyring_outside_the_lineage_is_refused_on_read() {
         let (_, store, _) = store().await;
         let (own, foreign) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/b/0").unwrap());
-        store.untagged_publication(LINEAGE).put_unit(&name(&own), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"own")).await.unwrap();
-        store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"foreign")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&own), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"own")).await.unwrap();
+        store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"foreign")).await.unwrap();
 
         let confined = store.clone().confined_to(LINEAGE).store();
         assert_eq!(&confined.read_object(&own, ObjectRead::Whole).await.unwrap()[..], b"own");
@@ -2952,7 +2952,7 @@ mod tests {
     async fn a_unit_another_lineage_left_in_the_plaintext_cache_is_refused_to_a_confined_reader() {
         let (_, store, _) = cached_store().await;
         let foreign = ObjectKey::new("~objects/b/0").unwrap();
-        store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"foreign")).await.unwrap();
+        store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"foreign")).await.unwrap();
         assert_eq!(&store.read_object(&foreign, ObjectRead::Whole).await.unwrap()[..], b"foreign", "the unconfined read caches the unit's plaintext");
 
         let confined = store.confined_to(LINEAGE).store();
@@ -2965,7 +2965,7 @@ mod tests {
         let notice = ObjectKey::new("data/erasures/patches/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0000000000000001").unwrap();
         let body = Bytes::from_static(b"erasure patch");
         let publication = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
-        store.untagged_sealing(Arc::clone(&publication)).put_unit(&name(&notice), &rtdb_format::page_layout::FIXED, body.clone()).await.unwrap();
+        store.untagged_sealing(Arc::clone(&publication)).put_unit(&name(&notice), &rtdb_value::page_layout::FIXED, body.clone()).await.unwrap();
 
         let sealed = raw.read_object(&notice, ObjectRead::Whole).await.unwrap();
         assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().seal, UnitSeal { lineage: LINEAGE, keyring: publication.ring().unwrap().keyring, object: 0 });
@@ -2979,7 +2979,7 @@ mod tests {
         let writer = store.untagged_sealing(Arc::clone(&publication));
         let (unit, other) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
-        let stored = writer.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from(body.clone())).await.unwrap();
+        let stored = writer.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from(body.clone())).await.unwrap();
         let seal = UnitSeal { lineage: LINEAGE, keyring: publication.ring().unwrap().keyring, object: 0 };
 
         let at_rest = raw.read_object(&unit, ObjectRead::Whole).await.unwrap();
@@ -2989,12 +2989,12 @@ mod tests {
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], &body[..]);
         assert_eq!(&store.read_object(&unit, ObjectRead::Range(70_000..70_100)).await.unwrap()[..], &body[70_000..70_100]);
         assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
-        assert_eq!(writer.put_unit(&name(&other), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"x")).await.unwrap().sealed.map(|sealed| sealed.seal), Some(UnitSeal { object: 1, ..seal }),
+        assert_eq!(writer.put_unit(&name(&other), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"x")).await.unwrap().sealed.map(|sealed| sealed.seal), Some(UnitSeal { object: 1, ..seal }),
             "the publication's next object takes the next ordinal");
 
-        assert!(store.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"x")).await.is_err(), "a store without a publication writes no unit");
-        writer.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
-        assert!(matches!(writer.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+        assert!(store.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"x")).await.is_err(), "a store without a publication writes no unit");
+        writer.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
+        assert!(matches!(writer.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
 
         let control = ObjectKey::new("collection/roots/x").unwrap();
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
@@ -3006,7 +3006,7 @@ mod tests {
         let (_, store, _) = store().await;
         let key = ObjectKey::new("~objects/a/streamed").unwrap();
         let plaintext = Bytes::from(vec![3; 2 << 20]);
-        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, plaintext.clone()).await.unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, plaintext.clone()).await.unwrap();
         let object = ExpectedObject { sha256: stored.sha256, length: Some(stored.length) };
         let mut stream = store.published_stream(&key, &object).await.unwrap();
         let mut read = Vec::new();
@@ -3030,7 +3030,7 @@ mod tests {
         let (raw, store, _) = store().await;
         let unit = ObjectKey::new("~objects/t/0").unwrap();
         let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
-        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from(body.clone())).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from(body.clone())).await.unwrap();
         let sealed = raw.read_object(&unit, ObjectRead::Whole).await.unwrap();
         let header = UnitHeader::parse(&unit, &sealed).unwrap();
         let (kept, tampered) = (0..100, 70_000..70_100);
@@ -3058,7 +3058,7 @@ mod tests {
         let staged = scratch(&garbage);
         assert!(matches!(writer.put_unit_scratch(&name(&unit), &rtdb_format::ipc::pages::ARROW_FILE, &staged).await, Err(Error::MalformedUnit { .. })));
         assert!(matches!(raw.read_object(&unit, ObjectRead::Whole).await, Err(Error::MissingObject(_))), "nothing reaches the provider");
-        assert_eq!(writer.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, garbage).await.unwrap().sealed.map(|sealed| sealed.pages), Some(1));
+        assert_eq!(writer.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, garbage).await.unwrap().sealed.map(|sealed| sealed.pages), Some(1));
     }
 
     #[tokio::test]
@@ -3073,7 +3073,7 @@ mod tests {
             }
             assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "and nothing reached the provider");
         }
-        assert!(matches!(store.put_unit(&name(&ObjectKey::new("~objects/a/0").unwrap()), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"x")).await,
+        assert!(matches!(store.put_unit(&name(&ObjectKey::new("~objects/a/0").unwrap()), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"x")).await,
             Err(Error::UntaggedUpload { .. })), "a store with no publication still writes no unit");
     }
 
@@ -3126,7 +3126,7 @@ mod tests {
     async fn a_range_stalled_on_ciphertext_must_reopen_after_retirement() {
         let (raw, store, clock) = store().await;
         let key = ObjectKey::new("~objects/b/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
         let reader = store.unit_reader(&key).await.unwrap();
         assert_eq!(reader.plaintext_length(), b"forgettable".len() as u64);
         assert_eq!(&reader.read(0..4).await.unwrap()[..], b"forg");
@@ -3148,7 +3148,7 @@ mod tests {
     async fn a_punctured_objects_units_refuse_as_erased_once_the_keyring_lease_ends() {
         let (raw, store, clock) = store().await;
         let unit = ObjectKey::new("~objects/b/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
 
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable");
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
@@ -3165,13 +3165,13 @@ mod tests {
         use std::collections::BTreeMap;
         use rtdb_keys::keyrings::LeafPuncture;
         use crate::page_view::PatchPage;
-        let page = rtdb_format::page_layout::FIXED_PAGE_BYTES as usize;
+        let page = rtdb_value::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
         let original: Vec<u8> = (0..3 * page).map(|byte| (byte / page) as u8 + 1).collect();
-        store.untagged_publication(LINEAGE).put_unit(&name(&base), &rtdb_format::page_layout::FIXED, Bytes::from(original.clone())).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&base), &rtdb_value::page_layout::FIXED, Bytes::from(original.clone())).await.unwrap();
         let replacement: Vec<u8> = (0..2 * page).map(|byte| if byte < page { 0 } else { 0xee }).collect();
-        store.untagged_publication(LINEAGE).put_unit(&name(&patch), &rtdb_format::page_layout::FIXED, Bytes::from(replacement)).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&patch), &rtdb_value::page_layout::FIXED, Bytes::from(replacement)).await.unwrap();
 
         let page_view = PageView::new(base.clone(), BTreeMap::from([(1, PatchPage { patch, page: 1 })])).unwrap();
         let view = page_view.key().unwrap();
@@ -3223,7 +3223,7 @@ mod tests {
     async fn a_hot_unit_is_opened_once_within_its_keyring_lease() {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/c/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"hot page")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"hot page")).await.unwrap();
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page");
         let sealed = raw.read_object(&unit, ObjectRead::Whole).await.unwrap();
         raw.delete(&unit).await.unwrap();
@@ -3241,7 +3241,7 @@ mod tests {
         let (raw, store, _) = cached_store().await;
         let unit = ObjectKey::new("~objects/c/1").unwrap();
         let plaintext = Bytes::from_static(b"verified hot page");
-        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext.clone()).await.unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone()).await.unwrap();
         assert_eq!(store.read_object(&unit, ObjectRead::Whole).await.unwrap(), plaintext);
         let expected = ExpectedObject { sha256: stored.sha256, length: Some(stored.length) };
         let wrong = ExpectedObject { sha256: [0; 32], ..expected };
@@ -3257,7 +3257,7 @@ mod tests {
     async fn a_punctured_objects_cached_plaintext_refuses_as_erased_once_the_lease_ends() {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/d/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable");
 
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
@@ -3272,7 +3272,7 @@ mod tests {
     async fn a_buffer_pool_over_sealed_units_serves_nothing_of_a_punctured_object_past_the_lease() {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/e/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
         let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20, rtdb_effects::system::monotonic());
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
 
@@ -3293,7 +3293,7 @@ mod tests {
     async fn a_puncture_stops_the_node_that_ran_it_serving_the_object_at_once() {
         let (raw, store, _clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/f/0").unwrap();
-        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"forgettable")).await.unwrap();
         let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20, rtdb_effects::system::monotonic());
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
 
@@ -3316,7 +3316,7 @@ mod tests {
         let unit = ObjectKey::new("~objects/a/0").unwrap();
         let plaintext = Bytes::from_static(b"provider-confined-unit-plaintext");
         let writer = store.untagged_publication(LINEAGE);
-        writer.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext.clone()).await.unwrap();
+        writer.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone()).await.unwrap();
         assert_eq!(store.read_object(&unit, ObjectRead::Whole).await.unwrap(), plaintext);
         let ctx = ReadContext::foreground();
         let full_unit = ObjectKey::new("data/test/units/~objects/a/0").unwrap();
@@ -3347,10 +3347,10 @@ mod tests {
         let (_, foreign, _) = cached_store().await;
         let unit = ObjectKey::new("catalog/01/0000000000000008").unwrap();
         let body = Bytes::from_static(b"page");
-        let winner = store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, body.clone()).await.unwrap();
+        let winner = store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, body.clone()).await.unwrap();
         let keys = Arc::new(PublicationKeys::new(Arc::clone(foreign.keys()), LINEAGE));
         let other = store.untagged_sealing(keys);
-        assert!(matches!(other.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, body).await, Err(Error::ForeignKeyring { .. })));
+        assert!(matches!(other.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, body).await, Err(Error::ForeignKeyring { .. })));
         assert_eq!(store.keys().recorded_objects(winner.sealed.unwrap().seal.ring()).await.unwrap(), Some(vec![]));
     }
 
@@ -3362,7 +3362,7 @@ mod tests {
 
         let first_store = store.untagged_publication(LINEAGE);
         let first = first_store
-            .put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext.clone())
+            .put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone())
             .await
             .unwrap();
         let r1 = first.sealed.expect("unit sealed").seal.ring();
@@ -3370,7 +3370,7 @@ mod tests {
 
         let second_store = store.untagged_publication(LINEAGE);
         let adopted = second_store
-            .put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext.clone())
+            .put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone())
             .await
             .unwrap();
         assert_eq!(adopted.sealed.expect("unit sealed").seal.ring(), r1);
@@ -3382,13 +3382,13 @@ mod tests {
         store.keys().retire(r1).await.unwrap();
         let third_store = store.untagged_publication(LINEAGE);
         assert!(matches!(
-            third_store.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext.clone()).await,
+            third_store.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone()).await,
             Err(Error::KeyPunctured { .. })
         ));
         clock.advance(keyhome::L_KEY);
         assert!(
             third_store
-                .put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext)
+                .put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext)
                 .await
                 .is_err()
         );
@@ -3400,7 +3400,7 @@ mod tests {
         let unit = ObjectKey::new("catalog/01/0000000000000011").unwrap();
         let plaintext = Bytes::from_static(b"deterministic-catalog-page-bytes");
         let sealed = store.untagged_publication(LINEAGE)
-            .put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext)
+            .put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext)
             .await
             .unwrap()
             .sealed
@@ -3428,18 +3428,18 @@ mod tests {
 
         let first_keys = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
         let first = store.untagged_sealing(Arc::clone(&first_keys));
-        let r1 = first.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext.clone()).await.unwrap()
+        let r1 = first.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone()).await.unwrap()
             .sealed.expect("unit sealed").seal.ring();
-        let retried = first.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext.clone()).await.unwrap();
+        let retried = first.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone()).await.unwrap();
         assert_eq!(retried.sealed.expect("unit sealed").seal.ring(), r1, "a retry of its own upload keeps its keyring");
         first_keys.publish().await.unwrap();
         assert_eq!(store.keys().recorded_objects(r1).await.unwrap(), Some(vec![unit.to_string()]));
 
         let second_keys = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
         let second = store.untagged_sealing(Arc::clone(&second_keys));
-        let adopted = second.put_unit(&name(&unit), &rtdb_format::page_layout::FIXED, plaintext).await.unwrap();
+        let adopted = second.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext).await.unwrap();
         assert_eq!(adopted.sealed.expect("unit sealed").seal.ring(), r1);
-        second.put_unit(&name(&own), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"own-page")).await.unwrap();
+        second.put_unit(&name(&own), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"own-page")).await.unwrap();
         second_keys.publish().await.unwrap();
 
         assert_eq!(

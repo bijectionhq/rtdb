@@ -414,7 +414,7 @@ async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time
         rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
         rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write(&wide()).unwrap().into()).await.unwrap();
         if let Some((_, object)) = addition.intrinsic_artefact(DESCRIPTOR) {
-            rtdb_unit_store::memory::put(&store, &object.key, &rtdb_format::page_layout::FIXED, headers.into()).await.unwrap();
+            rtdb_unit_store::memory::put(&store, &object.key, &rtdb_value::page_layout::FIXED, headers.into()).await.unwrap();
         }
         state.replace_live_tries(table.clone(), [addition]).unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
@@ -1030,7 +1030,7 @@ async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_direct
         addition.metadata_file_size = Some(meta.len() as u64);
         addition.run_index = run_index;
     }
-    let metadata_paging: &dyn rtdb_format::page_layout::Paging = if publish_directory { &rtdb_format::page_layout::FIXED } else { &ARROW_FILE };
+    let metadata_paging: &dyn rtdb_value::page_layout::Paging = if publish_directory { &rtdb_value::page_layout::FIXED } else { &ARROW_FILE };
     let stored_meta = rtdb_unit_store::memory::put(&store, &addition.metadata_key(), metadata_paging, meta.into()).await.unwrap();
     let stored_data = rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
     if publish_directory {
@@ -1120,7 +1120,7 @@ async fn page_reads(units: &UnitStore, probe: &Probe, key: &ObjectKey) -> Vec<Ra
 async fn replace_damaged(units: &MemoryUnits, key: &ObjectKey, bytes: Vec<u8>) {
     units.retire(key).await.unwrap();
     let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-    units.writer().put_unit(&name, &rtdb_format::page_layout::FIXED, bytes.into()).await.unwrap();
+    units.writer().put_unit(&name, &rtdb_value::page_layout::FIXED, bytes.into()).await.unwrap();
 }
 
 #[tokio::test]
@@ -1557,7 +1557,7 @@ async fn indexed_file(
     file.metadata = Some(statistics);
     file.metadata_file_size = Some(meta.len() as u64);
     file.run_index = Some(run_index);
-    let meta = rtdb_unit_store::memory::put(store, &file.metadata_key(), &rtdb_format::page_layout::FIXED, meta.into()).await.unwrap();
+    let meta = rtdb_unit_store::memory::put(store, &file.metadata_key(), &rtdb_value::page_layout::FIXED, meta.into()).await.unwrap();
     let data = rtdb_unit_store::memory::put(store, &file.data_key(), &ARROW_FILE, data.into()).await.unwrap();
     file.metadata_file.expected = Some(rtdb_blob::ExpectedObject { sha256: meta.sha256, length: Some(meta.length) });
     file.data.expected = Some(rtdb_blob::ExpectedObject { sha256: data.sha256, length: Some(data.length) });
@@ -1667,7 +1667,7 @@ async fn a_fork_point_read_clips_entity_history_after_the_inclusive_valid_cut() 
     }));
     let store = rtdb_unit_store::memory::writer();
     let (_, object) = addition.intrinsic_artefact(DESCRIPTOR).unwrap();
-    rtdb_unit_store::memory::put(&store, &object.key, &rtdb_format::page_layout::FIXED, bytes.into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &object.key, &rtdb_value::page_layout::FIXED, bytes.into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
     let snapshot = absorbed_fixture_snapshot(&state);
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));

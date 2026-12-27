@@ -52109,16 +52109,16 @@
         "rtdb_format::hll::hll_step::sketch_charge": "rust/crates/format/src/hll/hll_step.rs",
         "rtdb_format::hll::hll_step::sketch_length": "rust/crates/format/src/hll/hll_step.rs",
         "rtdb_format::hll::hll_step::unseen_after": "rust/crates/format/src/hll/hll_step.rs",
-        "rtdb_format::hll::register_step::a_union_is_the_sketch_of_both": "rust/crates/format/src/hll/register_step.rs",
-        "rtdb_format::hll::register_step::index_bits": "rust/crates/format/src/hll/register_step.rs",
-        "rtdb_format::hll::register_step::is_register": "rust/crates/format/src/hll/register_step.rs",
-        "rtdb_format::hll::register_step::place": "rust/crates/format/src/hll/register_step.rs",
-        "rtdb_format::hll::register_step::raise": "rust/crates/format/src/hll/register_step.rs",
-        "rtdb_format::hll::register_step::unions_group": "rust/crates/format/src/hll/register_step.rs",
-        "rtdb_format::hll::registers::check": "rust/crates/format/src/hll/registers.rs",
-        "rtdb_format::hll::registers::one_size": "rust/crates/format/src/hll/registers.rs",
-        "rtdb_format::hll::registers::register_at": "rust/crates/format/src/hll/registers.rs",
-        "rtdb_format::hll::registers::union_of": "rust/crates/format/src/hll/registers.rs",
+        "rtdb_value::hll::register_step::a_union_is_the_sketch_of_both": "rust/crates/value/src/hll/register_step.rs",
+        "rtdb_value::hll::register_step::index_bits": "rust/crates/value/src/hll/register_step.rs",
+        "rtdb_value::hll::register_step::is_register": "rust/crates/value/src/hll/register_step.rs",
+        "rtdb_value::hll::register_step::place": "rust/crates/value/src/hll/register_step.rs",
+        "rtdb_value::hll::register_step::raise": "rust/crates/value/src/hll/register_step.rs",
+        "rtdb_value::hll::register_step::unions_group": "rust/crates/value/src/hll/register_step.rs",
+        "rtdb_value::hll::registers::check": "rust/crates/value/src/hll/registers.rs",
+        "rtdb_value::hll::registers::one_size": "rust/crates/value/src/hll/registers.rs",
+        "rtdb_value::hll::registers::register_at": "rust/crates/value/src/hll/registers.rs",
+        "rtdb_value::hll::registers::union_of": "rust/crates/value/src/hll/registers.rs",
         "rtdb_format::iid_block::SelectionWalk::from": "rust/crates/format/src/iid_block.rs",
         "rtdb_format::iid_block::SelectionWalk::holds": "rust/crates/format/src/iid_block.rs",
         "rtdb_format::iid_block::contains": "rust/crates/format/src/iid_block.rs",
@@ -52433,10 +52433,10 @@
         "rtdb_format::page_instants::LeafTimes::valid": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::enclosed": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::extremes": "rust/crates/format/src/page_instants.rs",
-        "rtdb_format::page_layout::layout_step::fixed_needs_empty_page": "rust/crates/format/src/page_layout/layout_step.rs",
-        "rtdb_format::page_layout::layout_step::fixed_page_count": "rust/crates/format/src/page_layout/layout_step.rs",
-        "rtdb_format::page_layout::layout_step::layout_pages_valid": "rust/crates/format/src/page_layout/layout_step.rs",
-        "rtdb_format::page_layout::layout_step::next_fixed_page_len": "rust/crates/format/src/page_layout/layout_step.rs",
+        "rtdb_value::page_layout::layout_step::fixed_needs_empty_page": "rust/crates/value/src/page_layout/layout_step.rs",
+        "rtdb_value::page_layout::layout_step::fixed_page_count": "rust/crates/value/src/page_layout/layout_step.rs",
+        "rtdb_value::page_layout::layout_step::layout_pages_valid": "rust/crates/value/src/page_layout/layout_step.rs",
+        "rtdb_value::page_layout::layout_step::next_fixed_page_len": "rust/crates/value/src/page_layout/layout_step.rs",
         "rtdb_format::page_limit::footprint::combined": "rust/crates/format/src/page_limit/footprint.rs",
         "rtdb_format::page_limit::footprint::fixed": "rust/crates/format/src/page_limit/footprint.rs",
         "rtdb_format::page_limit::footprint::offsets": "rust/crates/format/src/page_limit/footprint.rs",
@@ -53179,8 +53179,8 @@
           "replace": "system_from: widen(times.system_from, grain),"
         },
         "catalog_sketch_misalignment_is_told_as_a_rank_error": {
-          "function": "rtdb_format::hll::registers::union_of",
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "function": "rtdb_value::hll::registers::union_of",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "find": "return Err(Unsound::Uneven);",
           "replace": "return Err(Unsound::Rank);"
         },
@@ -55938,26 +55938,26 @@
           "replace": "count == rows && first >= low && high =="
         },
         "layout_fixed_needs_empty_page_inverted": {
-          "function": "rtdb_format::page_layout::layout_step::fixed_needs_empty_page",
-          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "function": "rtdb_value::page_layout::layout_step::fixed_needs_empty_page",
+          "file": "rust/crates/value/src/page_layout/layout_step.rs",
           "find": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count == 0\n}",
           "replace": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count != 0\n}"
         },
         "layout_fixed_page_count_zero_returns_zero": {
-          "function": "rtdb_format::page_layout::layout_step::fixed_page_count",
-          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "function": "rtdb_value::page_layout::layout_step::fixed_page_count",
+          "file": "rust/crates/value/src/page_layout/layout_step.rs",
           "find": "    if length == 0 {\n        1\n    } else {",
           "replace": "    if length == 0 {\n        0\n    } else {"
         },
         "layout_next_fixed_page_len_ignores_cap": {
-          "function": "rtdb_format::page_layout::layout_step::next_fixed_page_len",
-          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "function": "rtdb_value::page_layout::layout_step::next_fixed_page_len",
+          "file": "rust/crates/value/src/page_layout/layout_step.rs",
           "find": "    if remaining >= FIXED_PAGE_BYTES {\n        FIXED_PAGE_BYTES\n    } else {\n        remaining\n    }",
           "replace": "    remaining"
         },
         "layout_pages_valid_accepts_empty_page": {
-          "function": "rtdb_format::page_layout::layout_step::layout_pages_valid",
-          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "function": "rtdb_value::page_layout::layout_step::layout_pages_valid",
+          "file": "rust/crates/value/src/page_layout/layout_step.rs",
           "find": "    page_count > 0 && !any_page_empty\n}",
           "replace": "    page_count > 0\n}"
         }

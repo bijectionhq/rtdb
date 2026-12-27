@@ -6,7 +6,7 @@ use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_ipc::{canonical, invalid};
-use crate::page_layout::Paging;
+use rtdb_value::page_layout::Paging;
 use rtdb_value::error::Result;
 
 /// `page` encoded as one record-batch block of exactly the given metadata and body lengths, padded with zeros, so that

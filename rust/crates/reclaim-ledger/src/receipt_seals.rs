@@ -97,7 +97,7 @@ pub async fn keep_restore_opening(
     let at = address::publication_slot(database.as_u128(), db.db.as_u128(), &restore.opening.fields)
         .map(Lsn).ok_or_else(rtdb_log::seal_pack::malformed)?;
     let name = rtdb_unit_store::unit_name::UnitName::new(restore_opening_key(domain, database, at)?)?;
-    let restore = match sealing.put_unit(&name, &rtdb_format::page_layout::FIXED, restore.encode(facts)?.into()).await {
+    let restore = match sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, restore.encode(facts)?.into()).await {
         Ok(_) => restore,
         Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
             restore_opening(sealing, domain, &db, at, facts, replication).await?
@@ -112,7 +112,7 @@ pub async fn keep_restore_opening(
 
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
     let name = rtdb_unit_store::unit_name::UnitName::new(key)?;
-    sealing.put_unit(&name, &rtdb_format::page_layout::FIXED, bytes).await?;
+    sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes).await?;
     Ok(())
 }
 

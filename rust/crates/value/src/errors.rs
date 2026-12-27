@@ -137,3 +137,13 @@ pub const ENTROPY: Code = Code::new(
 pub fn entropy_failed() -> crate::error::Anomaly {
     crate::error::Anomaly::from_code(ENTROPY, errors_step::entropy_message())
 }
+
+/// A page layout has an empty page, or none that tile the object.
+pub const PAGE_LAYOUT: Code = Code::new("rtdb.layout/page-layout", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub const INVALID_HLL: Code = Code::new(
+    "rtdb.format/invalid-hll",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+/// Stored sketch registers that no writer makes.
+pub const CORRUPT_HLL: Code = Code::new("rtdb.format/corrupt-hll", Kind::Fault(FaultKind::CorruptObject));

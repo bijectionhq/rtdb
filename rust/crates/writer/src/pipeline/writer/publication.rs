@@ -145,7 +145,7 @@ impl PublicationPages {
     pub(super) async fn finish(&self) -> Result<()> {
         let payloads = std::mem::take(&mut *self.payloads.lock().unwrap_or_else(PoisonError::into_inner));
         for (name, bytes) in payloads {
-            self.output.store.put_unit(&name, &rtdb_format::page_layout::FIXED, bytes).await?;
+            self.output.store.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes).await?;
         }
         Ok(self.output.keys.publish().await?)
     }
@@ -169,7 +169,7 @@ impl PublicationPages {
             self.payloads.lock().unwrap_or_else(PoisonError::into_inner).push((UnitName::new(key)?, bytes));
             return Ok(address);
         }
-        self.output.store.put_unit(&UnitName::new(key)?, &rtdb_format::page_layout::FIXED, bytes).await?;
+        self.output.store.put_unit(&UnitName::new(key)?, &rtdb_value::page_layout::FIXED, bytes).await?;
         Ok(address)
     }
 }

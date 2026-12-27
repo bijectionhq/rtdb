@@ -3793,7 +3793,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
         let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
         let stored_data = pool.object_store().put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_format::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
         let trie = CatalogTrie::published(&publication::File {
             data: Some(publication::PhysicalObject {
@@ -3968,7 +3968,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
         let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
         let stored_data = pool.object_store().put_unit(&data_unit, &PARQUET_FILE, parquet_bytes.into()).await.unwrap();
-        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_format::page_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
         let trie_key = TrieKey::new(2, Some(CivilDate::from_epoch_day(10).unwrap()), vec![], Version(5)).unwrap();
         let descriptor = publication::File {
@@ -4115,7 +4115,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let bytes = [b"ARROW1\0\0".as_slice(), &[0xff; 8], &8i32.to_le_bytes(), b"ARROW1"].concat();
         let name: PhysicalObjectName = "~objects/00000000000040008000000000000031/01".parse().unwrap();
         let key = ObjectKey::new(name.to_string()).unwrap();
-        pool.object_store().put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes.into()).await.unwrap();
+        pool.object_store().put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes.into()).await.unwrap();
         let refused = PageReader::new(&pool, key.clone()).open(&memory).await.err().unwrap();
         assert_eq!(refused.code, crate::errors::CORRUPT_DATA_FILE.code());
         assert_eq!(refused.context.get("key"), Some(&key.to_string().into()));

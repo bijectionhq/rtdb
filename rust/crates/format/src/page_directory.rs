@@ -208,7 +208,7 @@ impl PageDirectory {
             return ZoneMapDecision::MayMatch;
         };
         if let Some(next) = zms.maps.pages.get(page_directory_step::prefetch_page(page)) {
-            crate::probe::prefetch_read_l1(next);
+            rtdb_budget::prefetch::prefetch_read_l1(next);
         }
         zms.evaluate(page, compiled)
     }

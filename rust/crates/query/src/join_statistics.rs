@@ -117,7 +117,7 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
             return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
         };
         combined = Some(match combined {
-            Some(held) => rtdb_format::catalog::entry::combine_hll_registers(&held, sketch)?,
+            Some(held) => rtdb_value::hll::combine_hll_registers(&held, sketch)?,
             None => sketch.to_vec(),
         });
     }
@@ -128,7 +128,7 @@ fn finish_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, combined: 
     let Some(combined) = combined else {
         return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
     };
-    let estimate = rtdb_format::hll::Hll::from_bytes(combined)?.estimate();
+    let estimate = rtdb_value::hll::Hll::from_bytes(combined)?.estimate();
     let Estimate::Known(rows) = table_rows_estimate(catalog, table)? else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingTable));
     };

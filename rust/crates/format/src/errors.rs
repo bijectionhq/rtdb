@@ -87,12 +87,6 @@ pub const INVALID_EVENT_DATA: Code = Code::new(
 );
 /// A stored series block or its retractions that do not decode.
 pub const CORRUPT_SERIES_BLOCK: Damage = Damage::of("rtdb.format/corrupt-series-block");
-pub const INVALID_HLL: Code = Code::new(
-    "rtdb.format/invalid-hll",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-/// Stored sketch registers that no writer makes.
-pub const CORRUPT_HLL: Damage = Damage::of("rtdb.format/corrupt-hll");
 /// Stored bytes in a format that this build does not read, whatever crate reads them.
 ///
 /// R87 X.37.1: an `Xact` share whose kind is absent (pre-cutover bytes) or names a role this build does not know. The
@@ -265,7 +259,7 @@ mod tests {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         assert_eq!(PageDirectory::decode("AAAA", |bytes| memory.reserve(bytes)).err().unwrap().kind, damage);
         assert_eq!(PageZoneMap::decode_all(&mut &[0xff; PAGE_ZONE_MAP_LEN][..], 1).unwrap_err().kind, damage);
-        assert_eq!(crate::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().kind, damage);
+        assert_eq!(rtdb_value::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().kind, damage);
         assert_eq!(crate::bloom::BloomFilter::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
         assert_eq!(crate::trie::Bloom::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
         assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode_from(&mut &[1][..]).unwrap_err().kind, damage);
@@ -283,5 +277,3 @@ mod tests {
         assert_eq!(CORRUPT_TRIE_METADATA.stored(Anomaly::from_code(READ_FAILED, "disk")).code, READ_FAILED);
     }
 }
-/// A page layout has an empty page, or none that tile the object.
-pub const PAGE_LAYOUT: Code = Code::new("rtdb.layout/page-layout", Kind::Incorrect(IncorrectKind::Invalid));

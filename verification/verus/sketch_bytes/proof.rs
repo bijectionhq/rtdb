@@ -5,10 +5,10 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 
-#[path = "../../../rust/crates/format/src/hll/register_step.rs"]
+#[path = "../../../rust/crates/value/src/hll/register_step.rs"]
 mod register_step;
 
-#[path = "../../../rust/crates/format/src/hll/registers.rs"]
+#[path = "../../../rust/crates/value/src/hll/registers.rs"]
 mod registers;
 
 mod laws;

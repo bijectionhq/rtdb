@@ -420,7 +420,7 @@ impl rtdb_effects::plan::MayStop<Anomaly> for absorb_read::Ask<ColumnSketches> {
 fn joined(mut held: ColumnSketches, read: Option<ColumnSketches>) -> Result<ColumnSketches> {
     for (name, sketch) in read.into_iter().flatten() {
         let sketch = match held.get(&name) {
-            Some(previous) => rtdb_format::catalog::entry::combine_hll_registers(previous, &sketch)?,
+            Some(previous) => rtdb_value::hll::combine_hll_registers(previous, &sketch)?,
             None => sketch,
         };
         held.insert(name, sketch);

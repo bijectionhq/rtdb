@@ -2620,8 +2620,8 @@ async fn stored_batches(
     let name = |sequence| PhysicalObjectName { database_id: database, sequence }.history_name();
     let mut objects = Vec::new();
     for (sequence, bytes, paging) in [
-        (sequence, data, &rtdb_format::ipc::pages::ARROW_FILE as &dyn rtdb_format::page_layout::Paging),
-        (sequence + 1, metadata, &rtdb_format::page_layout::FIXED),
+        (sequence, data, &rtdb_format::ipc::pages::ARROW_FILE as &dyn rtdb_value::page_layout::Paging),
+        (sequence + 1, metadata, &rtdb_value::page_layout::FIXED),
     ] {
         let unit = UnitName::new(ObjectKey::new(published_object_key(name(sequence))?)?)?;
         let stored = store.put_unit(&unit, paging, bytes.into()).await?;

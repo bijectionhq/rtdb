@@ -4,82 +4,12 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, Fields};
 use rtdb_columnar::{ColumnPresence, StoredCell};
-use crate::catalog::entry::combine_hll_registers;
-use rtdb_ipc::funded::sole_grant;
-use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use rtdb_value::hll::{Hll, DEFAULT_REGISTER_COUNT};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hll_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod register_step;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod registers;
-
-use hll_step::Estimator;
-
-pub const DEFAULT_REGISTER_COUNT: usize = 1024;
-
-/// How many hashes there are.
-const HASHES: f64 = 4_294_967_296.0;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hll { bytes: Vec<u8> }
-
-impl Hll {
-    pub fn new(register_count: usize) -> Result<Self> {
-        let length = hll_step::sketch_length(register_count, register_step::index_bits(register_count))
-            .ok_or_else(|| invalid("HLL register count must be a power of two between 2 and 1048576"))?;
-        Ok(Self { bytes: vec![0; length] })
-    }
-
-    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        registers::check(&bytes).map_err(|why| crate::errors::CORRUPT_HLL.says(why.reason()))?;
-        Ok(Self { bytes })
-    }
-
-    pub fn as_bytes(&self) -> &[u8] { &self.bytes }
-    pub fn into_bytes(self) -> Vec<u8> { self.bytes }
-
-    pub fn insert_hash(&mut self, hash: i32) {
-        let count = hll_step::register_count(self.bytes.len());
-        let bits = count.trailing_zeros();
-        let (index, rank) = register_step::place(hash as u32, bits);
-        // The index is below `2^bits`, which is the number of registers.
-        if let Some(register) = self.bytes.as_chunks_mut::<4>().0.get_mut(index as usize) {
-            *register = register_step::raise(i32::from_be_bytes(*register), rank).to_be_bytes();
-        }
-    }
-
-    /// About how many distinct values the sketch saw: a finite number, zero for none.
-    pub fn estimate(&self) -> f64 {
-        let count = hll_step::register_count(self.bytes.len()) as f64;
-        let mut accumulator = 0.0;
-        let mut zeros = 0usize;
-        for bytes in self.bytes.as_chunks::<4>().0 {
-            let register = i32::from_be_bytes(*bytes);
-            accumulator += 2.0f64.powi(-register);
-            zeros = hll_step::unseen_after(zeros, register);
-        }
-        let alpha = 0.7213 / (1.0 + 1.079 / count);
-        let estimate = alpha * count.powi(2) / accumulator;
-        match hll_step::estimator(estimate <= 2.5 * count, zeros, estimate <= HASHES / 30.0) {
-            Estimator::Unseen => count * (count / zeros as f64).ln(),
-            Estimator::Mean => estimate,
-            Estimator::Crowded => {
-                // Among so many values some share a hash. One hash counts as unseen, so that a full sketch stays finite.
-                let seen = (estimate / HASHES).min(1.0 - 1.0 / HASHES);
-                -HASHES * (1.0 - seen).ln()
-            }
-        }
-    }
-
-    pub fn combined(&self, other: &Self) -> Result<Self> { Self::from_bytes(combine_hll_registers(&self.bytes, &other.bytes)?) }
-}
-
-impl Default for Hll {
-    fn default() -> Self { Self { bytes: vec![0; DEFAULT_REGISTER_COUNT * 4] } }
-}
+use rtdb_ipc::funded::sole_grant;
+use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<Vec<u8>> {
     let mut hll = Hll::default();
@@ -235,7 +165,7 @@ fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row:
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_HLL, error.to_string())
+    Anomaly::from_code(rtdb_value::errors::INVALID_HLL, error.to_string())
 }
 
 #[cfg(test)]

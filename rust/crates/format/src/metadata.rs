@@ -490,7 +490,7 @@ fn sketch_scratch(page: &RecordBatch) -> Result<usize> {
     let DataType::Union(legs, _) = op.data_type() else { return Ok(0) };
     let Some((_, put)) = legs.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(0) };
     let DataType::Struct(columns) = put.data_type() else { return Ok(0) };
-    let register_bytes = crate::hll::DEFAULT_REGISTER_COUNT * 4;
+    let register_bytes = rtdb_value::hll::DEFAULT_REGISTER_COUNT * 4;
     columns.iter().try_fold(0usize, |bytes, column| {
         let entry = metadata_step::sketch_entry_bytes(column.name().len(), register_bytes)
             .ok_or_else(|| invalid("Page metadata reservation overflow"))?;
@@ -742,7 +742,7 @@ fn fold_sketches(sketches: &BTreeMap<String, Vec<u8>>, page: BTreeMap<String, Ve
     let mut folded = sketches.clone();
     for (name, sketch) in page {
         let joined = match folded.get(&name) {
-            Some(previous) => crate::catalog::entry::combine_hll_registers(previous, &sketch)?,
+            Some(previous) => rtdb_value::hll::combine_hll_registers(previous, &sketch)?,
             None => sketch,
         };
         folded.insert(name, joined);
@@ -906,7 +906,7 @@ impl MetadataFile {
         let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(|error| damaged(error.to_string()))?;
         encoded.into_iter().map(|(name, sketch)| {
             let bytes = STANDARD.decode(sketch).map_err(|error| damaged(error.to_string()))?;
-            Ok((name, crate::hll::Hll::from_bytes(bytes)?.into_bytes()))
+            Ok((name, rtdb_value::hll::Hll::from_bytes(bytes)?.into_bytes()))
         }).collect::<Result<_>>().map(Some)
     }
 

@@ -18073,12 +18073,12 @@ rust/crates/format/src/page_directory.rs	verify	shell	checks page membership and
 rust/crates/format/src/page_directory.rs	verify_frame	shell	checks page membership and compares the frame digest
 rust/crates/format/src/page_directory.rs	with_zone_maps	shell	attaches maps after the coverage check
 rust/crates/format/src/page_directory.rs	zone_map	shell	borrows optional zone metadata from the index
-rust/crates/format/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/format/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/format/src/page_layout.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/format/src/page_layout.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/format/src/page_layout.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/format/src/page_layout.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/value/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/value/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/value/src/page_layout.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/value/src/page_layout.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/value/src/page_layout.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/value/src/page_layout.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/format/src/page_limit.rs	add	shell	maps failure of footprint::combined to the layout anomaly
 rust/crates/format/src/page_limit.rs	between	shell	fetches both offsets and maps an inverted span from footprint::offsets to the layout anomaly
 rust/crates/format/src/page_limit.rs	cast	shell	downcasts the Arrow array or returns the layout anomaly

@@ -1,6 +1,6 @@
 use rtdb_store::ObjectRead;
 
-use rtdb_format::page_layout::FIXED;
+use rtdb_value::page_layout::FIXED;
 use {rtdb_budget::memory::MemoryBudget, rtdb_catalog::publish::Publication};
 
 use super::*;
@@ -2273,7 +2273,7 @@ async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_thr
 
 fn sketched(row_count: i64, hashes: &[i32]) -> TableMeta {
     let utf8 = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8);
-    let mut sketch = rtdb_format::hll::Hll::default();
+    let mut sketch = rtdb_value::hll::Hll::default();
     for hash in hashes { sketch.insert_hash(*hash); }
     TableMeta {
         column_types: [("name".to_owned(), utf8.clone())].into_iter().collect(),

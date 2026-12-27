@@ -645,7 +645,7 @@ async fn collection_keeps_an_outstanding_erase_upload_across_another_pass_and_wr
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&raw), DATABASE, position);
     let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;
@@ -2005,7 +2005,7 @@ async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
     let units = store.with_fork_staging(writer.clone());
     let uploads = UploadTag::writer(Arc::new(units.clone()), CHILD, WriterEpoch::GENESIS);
     let (keys, sealing) = units.confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes())).publication(uploads);
-    let refused = sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_format::page_layout::FIXED,
+    let refused = sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_value::page_layout::FIXED,
         bytes::Bytes::from_static(b"delayed staging object")).await.map(drop).unwrap_err();
     assert_eq!(rtdb_value::error::Anomaly::from(refused).code, rtdb_unit_store::errors::CLAIMS_CLOSED);
     drop(keys);
@@ -5240,7 +5240,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let domain = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()));
     let (keys, sealing) = domain.publication(uploads);
     let name = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
-    sealing.put_unit(&name, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"pending")).await.unwrap();
+    sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"pending")).await.unwrap();
     keys.publish().await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
@@ -5548,7 +5548,7 @@ async fn a_lapsed_erase_job_claim_keeps_a_landed_patch_and_reclaims_an_unlanded_
     let (_keys, sealing) = cell.storage.units().clone()
         .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes()))
         .publication(uploads);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unlanded.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"aborted")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unlanded.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"aborted")).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
     records.claim(DATABASE, Claimant::EraseJob { issuer: DATABASE, position, expires: lease_expires }, None, live_object.clone()).await.unwrap();
 
@@ -5623,7 +5623,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     let live_key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/still-live", DATABASE.simple())).unwrap();
     let live_tag = UploadTag::writer(Arc::clone(&cell.store), DATABASE, WriterEpoch(99));
     let (live_pub, sealing) = cell.storage.units().clone().confined_to(lineage).publication(live_tag);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(live_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"live")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(live_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"live")).await.unwrap();
     live_pub.publish().await.unwrap();
     let live_ring = cell.storage.units().seal_of(&live_key).await.unwrap().ring();
     let missing_on_live = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/missing-on-live", DATABASE.simple())).unwrap();
@@ -5712,7 +5712,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     let payload_key = rtdb_blob::key::ObjectKey::new(address.to_string()).unwrap();
     let tag = UploadTag::writer(Arc::clone(&cell.store), DATABASE, WriterEpoch(1));
     let (pub_keys, sealing) = cell.storage.units().clone().confined_to(lineage).publication(tag);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
     pub_keys.publish().await.unwrap();
     let seal = cell.storage.units().seal_of(&payload_key).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -5771,7 +5771,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     let payload_key = rtdb_blob::key::ObjectKey::new(address.to_string()).unwrap();
     let tag = UploadTag::writer(Arc::clone(&cell.store), DATABASE, WriterEpoch(1));
     let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
     keys.publish().await.unwrap();
     let seal = cell.storage.units().seal_of(&payload_key).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -5882,7 +5882,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     let (abandoned_keys, abandoned_store) = cell.storage.units().clone().confined_to(lineage).publication(abandoned_tag);
     abandoned_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(abandoned.clone()).unwrap(),
-        &rtdb_format::page_layout::FIXED,
+        &rtdb_value::page_layout::FIXED,
         bytes::Bytes::from_static(b"abandoned-pre-erase"),
     ).await.unwrap();
     abandoned_keys.publish().await.unwrap();
@@ -5893,7 +5893,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     let (active_keys, active_store) = cell.storage.units().clone().confined_to(lineage).publication(active_tag);
     active_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(active.clone()).unwrap(),
-        &rtdb_format::page_layout::FIXED,
+        &rtdb_value::page_layout::FIXED,
         bytes::Bytes::from_static(b"active-post-erase"),
     ).await.unwrap();
     active_keys.publish().await.unwrap();
@@ -5970,14 +5970,14 @@ async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag.clone());
         let (kept, lost) = (unit_named(DATABASE, "kept"), unit_named(DATABASE, "lost"));
-        uploads.put_unit(&kept, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"kept")).await.unwrap();
+        uploads.put_unit(&kept, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"kept")).await.unwrap();
         keys.publish().await.unwrap();
         // A claim that names no keyring holds this one, so the keyring stays.
         let holder = Claimant::WriterEpoch { epoch, projected: Version(position), expires: 500_000_000_000 };
         records.claim(DATABASE, holder, None, kept.key().clone()).await.unwrap();
         tag.release_objects(&BTreeSet::from([kept.key().clone()])).await.unwrap();
         cause.arm(&cell, lost.key());
-        assert!(uploads.put_unit(&lost, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
+        assert!(uploads.put_unit(&lost, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
         assert_eq!(cell.stored(lost.key()).await, cause != Unanswered::DiedBefore);
         if cause == Unanswered::ReplyLost { keys.publish().await.unwrap(); }
 
@@ -6014,7 +6014,7 @@ async fn an_unanswered_upload_does_not_keep_a_disposal_open() {
             .publication(UploadTag::writer(Arc::clone(&cell.store), CHILD, epoch));
         let lost = unit_named(CHILD, "lost");
         cause.arm(&cell, lost.key());
-        assert!(uploads.put_unit(&lost, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
+        assert!(uploads.put_unit(&lost, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
         if cause == Unanswered::ReplyLost { keys.publish().await.unwrap(); }
         drop(writer);
 
@@ -6052,7 +6052,7 @@ async fn an_ended_upload_goes_only_after_a_root_that_covers_it() {
         let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(register.epoch), 50_000).projected_at(Version(projected));
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
-        uploads.put_unit(&unit, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+        uploads.put_unit(&unit, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
         keys.publish().await.unwrap();
         unit
     };
@@ -6101,7 +6101,7 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
     let (keys, uploads) = cell.storage.units().clone()
         .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
     let (answered, slow) = (unit_named(DATABASE, "answered"), unit_named(DATABASE, "slow"));
-    uploads.put_unit(&answered, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"answered")).await.unwrap();
+    uploads.put_unit(&answered, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"answered")).await.unwrap();
 
     let (sending, sent) = tokio::sync::oneshot::channel();
     let (resume, resumed) = tokio::sync::oneshot::channel();
@@ -6118,7 +6118,7 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
         assert!(!records.claims(DATABASE).await.unwrap().contains_key(slow.key()));
         resume.send(()).unwrap();
     };
-    let (upload, ()) = tokio::join!(uploads.put_unit(&slow, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"slow")), collected);
+    let (upload, ()) = tokio::join!(uploads.put_unit(&slow, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"slow")), collected);
     assert_eq!(Anomaly::from(upload.unwrap_err()).code, rtdb_unit_store::retirement::ADMISSION_CLOSED);
     assert!(cell.stored(slow.key()).await, "the late bytes arrived");
     assert!(keys.publish().await.is_err());
@@ -6161,7 +6161,7 @@ async fn a_database_collects_again_after_an_unanswered_root() {
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
         let litter = unit_named(DATABASE, "litter");
-        uploads.put_unit(&litter, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"litter")).await.unwrap();
+        uploads.put_unit(&litter, &rtdb_value::page_layout::FIXED, bytes::Bytes::from_static(b"litter")).await.unwrap();
         keys.publish().await.unwrap();
 
         cell.at(5_000_000);
@@ -6284,7 +6284,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     let (census_keys, census_store) = cell.storage.units().clone().confined_to(lineage).publication(census_tag.clone());
     census_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(census_page.clone()).unwrap(),
-        &rtdb_format::page_layout::FIXED,
+        &rtdb_value::page_layout::FIXED,
         bytes::Bytes::from_static(b"census-snapshot"),
     ).await.unwrap();
     let census_ring = census_keys.ring().unwrap();
@@ -6300,7 +6300,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     let (late_keys, late_store) = cell.storage.units().clone().confined_to(lineage).publication(late_tag.clone());
     late_store.put_unit(
         &rtdb_unit_store::unit_name::UnitName::new(late_page.clone()).unwrap(),
-        &rtdb_format::page_layout::FIXED,
+        &rtdb_value::page_layout::FIXED,
         bytes::Bytes::from_static(b"late-catalog-page"),
     ).await.unwrap();
     let late_ring = late_keys.ring().unwrap();

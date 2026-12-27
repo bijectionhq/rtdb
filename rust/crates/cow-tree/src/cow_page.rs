@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use rtdb_value::object::PhysicalObjectName;
 
-use rtdb_format::probe::prefetch_read_l1;
+use rtdb_budget::prefetch::prefetch_read_l1;
 use rtdb_ipc::{arrow_tail::footer_in, block_header, file_block};
 use rtdb_value::field;
 

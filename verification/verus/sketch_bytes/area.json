@@ -8,11 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::registers::one_size": "rust/crates/format/src/hll/registers.rs",
-    "proof::registers::register_at": "rust/crates/format/src/hll/registers.rs",
-    "proof::registers::check": "rust/crates/format/src/hll/registers.rs",
-    "proof::registers::union_of": "rust/crates/format/src/hll/registers.rs",
-    "proof::register_step::unions_group": "rust/crates/format/src/hll/register_step.rs",
+    "proof::registers::one_size": "rust/crates/value/src/hll/registers.rs",
+    "proof::registers::register_at": "rust/crates/value/src/hll/registers.rs",
+    "proof::registers::check": "rust/crates/value/src/hll/registers.rs",
+    "proof::registers::union_of": "rust/crates/value/src/hll/registers.rs",
+    "proof::register_step::unions_group": "rust/crates/value/src/hll/register_step.rs",
     "proof::laws::merging_a_copy_preserves_every_byte": "verification/verus/sketch_bytes/laws.rs",
     "proof::laws::page_groups_preserve_registers": "verification/verus/sketch_bytes/laws.rs",
     "proof::laws::a_union_of_sketches_is_read": "verification/verus/sketch_bytes/laws.rs"
@@ -21,12 +21,12 @@
     "a_partial_register_is_blamed_on_a_rank": {
       "defect": "The catalog reports a rank fault for an uneven or truncated merge.",
       "mutate": [{
-        "file": "rust/crates/format/src/hll/registers.rs",
+        "file": "rust/crates/value/src/hll/registers.rs",
         "find": "return Err(Unsound::Uneven);",
         "replace": "return Err(Unsound::Rank);"
       }],
       "expect": [{
-        "file": "rust/crates/format/src/hll/registers.rs",
+        "file": "rust/crates/value/src/hll/registers.rs",
         "function": "union_of",
         "category": "postcondition not satisfied"
       }]
@@ -61,14 +61,14 @@
       "defect": "The last byte of a register is read as its first.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "find": "    (((bytes[start] as u32) << 24u32)",
           "replace": "    (((bytes[start + 3] as u32) << 24u32)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "function": "register_at",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "Bytes behind the last whole register are ignored.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "find": "    if bytes.len() % 4 != 0 { return Err(Unsound::Shape); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "function": "check",
           "category": "invariant not satisfied before loop"
         }
@@ -95,14 +95,14 @@
       "defect": "A sketch is accepted before its registers are read.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "find": "            return Err(Unsound::Rank);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "function": "check",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -112,14 +112,14 @@
       "defect": "The union forgets what only the right sketch saw.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "find": "if raise(held, other) == held { left } else { right }",
           "replace": "if raise(held, other) == held { left } else { left }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/hll/registers.rs",
+          "file": "rust/crates/value/src/hll/registers.rs",
           "function": "union_of",
           "category": "assertion failed"
         }

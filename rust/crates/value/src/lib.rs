@@ -21,6 +21,8 @@ pub use rtdb_scalar::{
 #[cfg(feature = "arrow")]
 use rtdb_scalar::whole_float;
 
+pub mod hll;
+pub mod page_layout;
 pub mod client_input;
 pub mod algebra;
 pub mod aligned;

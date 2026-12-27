@@ -13,7 +13,6 @@ verify = true
 verus = [
     "logkeeper-effects/verus",
     "rtdb-effects/verus",
-    "rtdb-format/verus",
     "rtdb-seal/verus",
     "rtdb-value/verus",
 ]
@@ -21,7 +20,6 @@ verus = [
 [dependencies]
 logkeeper-effects.workspace = true
 # The page layout alone. A crate below the storage formats links no Parquet codec.
-rtdb-format = { path = "../format", default-features = false }
 bytes.workspace = true
 rtdb-effects.workspace = true
 rtdb-seal.workspace = true

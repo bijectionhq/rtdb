@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/format/src/page_layout/layout_step.rs"]
+#[path = "../../../rust/crates/value/src/page_layout/layout_step.rs"]
 pub mod layout_step;
 
 #[path = "../../../rust/crates/identity-issuer/src/issuer_step.rs"]

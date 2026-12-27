@@ -1,25 +1,7 @@
 //! Load hints and probe orders.
-#![allow(unsafe_code)]
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe_step;
-
-/// Hint that the caller will soon read this element.
-#[inline]
-pub fn prefetch_read_l1<T>(_slot: &T) {
-    // SAFETY: the reference supplies a live address and neither hint writes memory.
-    #[cfg(target_arch = "x86_64")]
-    unsafe {
-        use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
-        _mm_prefetch::<_MM_HINT_T0>(core::ptr::from_ref(_slot).cast());
-    }
-    #[cfg(target_arch = "aarch64")]
-    // SAFETY: as above.
-    unsafe {
-        core::arch::asm!("prfm pldl1keep, [{addr}]", addr = in(reg) core::ptr::from_ref(_slot),
-            options(readonly, nostack, preserves_flags));
-    }
-}
 
 /// Original positions in key order, grouping equal keys contiguously.
 #[allow(clippy::indexing_slicing, reason = "The order holds the positions of the keys.")]

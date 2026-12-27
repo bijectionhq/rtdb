@@ -52,7 +52,6 @@ mod list_ends;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
 pub mod page_directory;
-pub mod page_layout;
 pub mod probe;
 pub mod run_index;
 pub mod float_xor;
