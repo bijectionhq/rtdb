@@ -11360,3 +11360,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(journal): separate local writer contracts from runtime effects (unverified)**
   Owes locked journal, derivation, local-log, typed-memory and embedded settlement, recovery, rotation and guard tests, plus architecture and proof ownership checks.
+- **R3 error vocabulary (2026-12-27, unverified).** IPC, format and frame evidence share the Foundation codes of the readers, values and histories they validate.
+  Owes a check against resolved workspace metadata and the targeted IPC, format and retained-page Rust tests.
