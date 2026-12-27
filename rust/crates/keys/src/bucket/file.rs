@@ -49,7 +49,7 @@ impl BucketKeyService {
     /// `root/domain.key`, created with mode 0600 if absent. Every write is
     /// fsynced and bound atomically, so keys last as long as this one disk.
     /// `qualification()` reports no replica in step.
-    pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>, effects: &rtdb_effects::Effects) -> Result<Self> {
+    pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>, policy: SyncPolicy, effects: &rtdb_effects::Effects) -> Result<Self> {
         let root = root.into();
         let runtime = effects.monotonic().clone();
         let entropy = effects.entropy().clone();
@@ -58,8 +58,8 @@ impl BucketKeyService {
             let key = root.join(KEY_FILE);
             let medium = |directory: &str, region: &str| -> Result<Medium> {
                 Ok(Medium {
-                    bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone(), entropy.clone())?),
-                    keystore: Arc::new(FileKeystore::open(&key, region, entropy.clone())?),
+                    bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone(), entropy.clone(), policy)?),
+                    keystore: Arc::new(FileKeystore::open(&key, region, entropy.clone(), policy)?),
                 })
             };
             Ok((medium("primary", PRIMARY_REGION)?, medium("replica", REPLICA_REGION)?))
@@ -71,6 +71,7 @@ impl BucketKeyService {
 
 /// A key bucket on a local directory.
 pub struct FileBucket {
+    policy: SyncPolicy,
     runtime: Arc<dyn Monotonic>,
     entropy: Arc<dyn Entropy>,
     root: PathBuf,
@@ -80,12 +81,13 @@ pub struct FileBucket {
 impl FileBucket {
     /// Creates `root` if it does not exist.
     pub fn open(
-        root: impl Into<PathBuf>, region: impl Into<String>, runtime: Arc<dyn Monotonic>, entropy: Arc<dyn Entropy>,
+        root: impl Into<PathBuf>, region: impl Into<String>, runtime: Arc<dyn Monotonic>, entropy: Arc<dyn Entropy>, policy: SyncPolicy,
     ) -> Result<Self> {
         let root = root.into();
-        ensure_directory(&root, &root).map_err(|error| io_failure("create the key directory", &error))?;
+        ensure_directory(&root, &root, policy).map_err(|error| io_failure("create the key directory", &error))?;
         Ok(Self {
             root,
+            policy,
             runtime,
             entropy,
             region: region.into(),
@@ -127,13 +129,15 @@ impl KeyBucket for FileBucket {
     }
 
     async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> {
+        let policy = self.policy;
         let (root, path, bytes, entropy) = (self.root.clone(), self.path(name)?, bytes.to_vec(), Arc::clone(&self.entropy));
-        blocking(self.runtime.as_ref(), "create a key object", move || create_file(&root, &path, &bytes, entropy.as_ref())).await
+        blocking(self.runtime.as_ref(), "create a key object", move || create_file(&root, &path, &bytes, entropy.as_ref(), policy)).await
     }
 
     async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        let policy = self.policy;
         let (root, path, bytes, entropy) = (self.root.clone(), self.path(name)?, bytes.to_vec(), Arc::clone(&self.entropy));
-        blocking(self.runtime.as_ref(), "replace a key object", move || replace_file(&root, &path, &bytes, entropy.as_ref())).await
+        blocking(self.runtime.as_ref(), "replace a key object", move || replace_file(&root, &path, &bytes, entropy.as_ref(), policy)).await
     }
 }
 
@@ -149,10 +153,10 @@ pub struct FileKeystore {
 impl FileKeystore {
     /// Reads the key file, or creates it with mode 0600 if absent. Refuses a
     /// file of the wrong size or, on Unix, one readable by group or others.
-    pub fn open(path: &Path, region: impl Into<String>, entropy: Arc<dyn Entropy>) -> Result<Self> {
+    pub fn open(path: &Path, region: impl Into<String>, entropy: Arc<dyn Entropy>, policy: SyncPolicy) -> Result<Self> {
         let held = read_key(path);
         let material = if file_step::is_missing(absence(&held)) {
-            create_key(path, entropy.as_ref())?
+            create_key(path, entropy.as_ref(), policy)?
         } else {
             held.map_err(|error| io_failure("read the domain key", &error))?
         };
@@ -195,9 +199,9 @@ fn absence<T>(done: &io::Result<T>) -> Option<bool> {
 }
 
 /// A new key at `path`, or the one that another opener created there first.
-fn create_key(path: &Path, entropy: &dyn Entropy) -> Result<DataKey> {
+fn create_key(path: &Path, entropy: &dyn Entropy, policy: SyncPolicy) -> Result<DataKey> {
     let created = random_key(entropy)?;
-    let bound = parent(path).and_then(|directory| create_file(directory, path, &*created, entropy))
+    let bound = parent(path).and_then(|directory| create_file(directory, path, &*created, entropy, policy))
         .map_err(|error| io_failure("create the domain key", &error))?;
     if file_step::adopts_other(bound) {
         read_key(path).map_err(|error| io_failure("read the domain key", &error))
@@ -229,10 +233,10 @@ fn read_key(path: &Path) -> io::Result<DataKey> {
 }
 
 /// Binds `bytes` at `path` only if nothing is bound there. `false` if taken.
-fn create_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy) -> io::Result<bool> {
+fn create_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy, policy: SyncPolicy) -> io::Result<bool> {
     let directory = parent(path)?;
-    ensure_directory(root, directory)?;
-    let (temp, staged) = write_temp(directory, path, bytes, entropy)?;
+    ensure_directory(root, directory, policy)?;
+    let (temp, staged) = write_temp(directory, path, bytes, entropy, policy)?;
     let published = staged.publish_new();
     let removed = fs::remove_file(&temp);
     let bound = published?;
@@ -240,17 +244,17 @@ fn create_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy) ->
     match bound {
         Some(published) => published.settle().map(|_| true),
         // The creator that came first may have stopped before its own sync.
-        None => sync_directory(directory, sync_policy()).map(|()| false),
+        None => sync_directory(directory, policy).map(|()| false),
     }
 }
 
 /// Replaces whatever is bound at `path`; the previous file is unlinked. A create that stopped before it removed its temp
 /// file left the old bytes under a second name, so that name goes first. A writer that still uses it fails.
-fn replace_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy) -> io::Result<()> {
+fn replace_file(root: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy, policy: SyncPolicy) -> io::Result<()> {
     let directory = parent(path)?;
-    ensure_directory(root, directory)?;
+    ensure_directory(root, directory, policy)?;
     remove_left_overs(directory, &temp_prefix(path)?)?;
-    let (temp, staged) = write_temp(directory, path, bytes, entropy)?;
+    let (temp, staged) = write_temp(directory, path, bytes, entropy, policy)?;
     let published = staged.publish().inspect_err(|_| {
         let _ = fs::remove_file(&temp);
     })?;
@@ -277,7 +281,7 @@ fn temp_prefix(path: &Path) -> io::Result<String> {
 }
 
 /// A synced file of `bytes` for the name `path`, and the temporary name that its caller removes.
-fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy) -> io::Result<(PathBuf, Synced<Disk>)> {
+fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy, policy: SyncPolicy) -> io::Result<(PathBuf, Synced<Disk>)> {
     let unique = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|error| io::Error::other(error.to_string()))?);
     let temp = directory.join(format!("{}{unique}", temp_prefix(path)?));
     let mut options = fs::OpenOptions::new();
@@ -287,7 +291,7 @@ fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut written = Disk(sync_policy()).create(&options, &temp, path)?;
+    let mut written = Disk(policy).create(&options, &temp, path)?;
     let filled = written.file().write_all(bytes);
     match filled.and_then(|()| written.sync()) {
         Ok(synced) => Ok((temp, synced)),
@@ -300,23 +304,16 @@ fn write_temp(directory: &Path, path: &Path, bytes: &[u8], entropy: &dyn Entropy
 
 /// Creates `directory` and fsyncs the parent of each entry up to `root`. A directory that stands already may come from a
 /// creator that has not synced it, so it is synced too.
-fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
+fn ensure_directory(root: &Path, directory: &Path, policy: SyncPolicy) -> io::Result<()> {
     fs::create_dir_all(directory)?;
     for ancestor in directory.ancestors().skip(1) {
         let named = if ancestor.as_os_str().is_empty() { Path::new(".") } else { ancestor };
-        sync_directory(named, sync_policy())?;
+        sync_directory(named, policy)?;
         if file_step::ends_walk(ancestor == root, ancestor.starts_with(root)) {
             break;
         }
     }
     Ok(())
-}
-
-/// `RTDB_APPLE_SYNC=fsync` selects plain `fsync` on Apple platforms, for local development. A command refuses an unknown value
-/// at its start (`rtdb_store_fs::AppleSync::from_setting`). Any other caller gets the stronger policy here.
-fn sync_policy() -> SyncPolicy {
-    let asked = std::env::var("RTDB_APPLE_SYNC").ok().map(|value| value.trim().eq_ignore_ascii_case("fsync"));
-    if file_step::syncs_plainly(asked) { SyncPolicy::Fsync } else { SyncPolicy::Full }
 }
 
 fn parent(path: &Path) -> io::Result<&Path> {
@@ -359,7 +356,7 @@ mod tests {
     #[tokio::test]
     async fn a_replace_removes_the_copy_that_a_stopped_create_left() {
         let directory = tempfile::tempdir().unwrap();
-        let bucket = FileBucket::open(directory.path(), PRIMARY_REGION, rtdb_effects::system::monotonic(), rtdb_effects::system::entropy()).unwrap();
+        let bucket = FileBucket::open(directory.path(), PRIMARY_REGION, rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), SyncPolicy::Full).unwrap();
         for name in ["keys/d/1", "keys/d/2"] {
             assert!(bucket.create(name, b"live").await.unwrap());
         }

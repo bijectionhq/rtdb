@@ -127,7 +127,7 @@ pub(super) fn medium(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<rtdb_ke
 pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
     let domain = StorageDomain::new(bound.deployment().domain())?;
     match bound.deployment() {
-        Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone(), bound.effects()).await,
+        Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone(), super::apple_sync()?.into(), bound.effects()).await,
         Deployment::Cloud(cloud) => {
             let aws = bound.aws()?;
             let ((name, key), (other, backup)) = routes(&cloud.keys);

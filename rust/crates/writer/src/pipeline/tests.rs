@@ -5631,7 +5631,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
 
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let keyrings = Arc::new(UnitKeyrings::with_clock(Arc::clone(cell.keyrings.lineages()), clock.clone()));
-    let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
+    let config = PlaintextCacheConfig { hugepages: false, memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
     let tier = PlaintextTier::On { config, budget: rtdb_budget::memory::MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };
     let node_b = open_leaf(&cell.leaf, keyrings, tier);
     let rings = unit_rings(&cell).await;

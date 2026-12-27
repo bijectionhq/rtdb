@@ -69420,7 +69420,6 @@
         "rtdb_keys::bucket::file::file_step::is_whole_key": "rust/crates/keys/src/bucket/file_step.rs",
         "rtdb_keys::bucket::file::file_step::others_may_use": "rust/crates/keys/src/bucket/file_step.rs",
         "rtdb_keys::bucket::file::file_step::read_bound": "rust/crates/keys/src/bucket/file_step.rs",
-        "rtdb_keys::bucket::file::file_step::syncs_plainly": "rust/crates/keys/src/bucket/file_step.rs",
         "rtdb_keys::bucket::make_run::MakeRun::step": "rust/crates/keys/src/bucket/make_run.rs",
         "rtdb_keys::bucket::make_run::begin": "rust/crates/keys/src/bucket/make_run.rs",
         "rtdb_keys::bucket::media_step::drift": "rust/crates/keys/src/bucket/media_step.rs",
@@ -69877,12 +69876,6 @@
           "file": "rust/crates/keys/src/bucket/file_step.rs",
           "find": "    33\n",
           "replace": "    32\n"
-        },
-        "w17_c01_file_syncs_plainly": {
-          "function": "rtdb_keys::bucket::file::file_step::syncs_plainly",
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "        Some(plain) => plain,\n        None => false,\n",
-          "replace": "        Some(plain) => plain,\n        None => true,\n"
         },
         "w17_c09_bucket_is_in_step": {
           "function": "rtdb_keys::bucket::bucket_step::is_in_step",

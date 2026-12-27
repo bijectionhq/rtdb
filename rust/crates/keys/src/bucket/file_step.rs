@@ -73,15 +73,6 @@ pub(super) fn ends_walk(is_root: bool, inside: bool) -> bool {
     is_root || !inside
 }
 
-/// Whether plain `fsync` is enough. `asked` is none where nothing was set, and else says that `fsync` was.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> asked == Some(true)))]
-pub(super) fn syncs_plainly(asked: Option<bool>) -> bool {
-    match asked {
-        Some(plain) => plain,
-        None => false,
-    }
-}
-
 /// Whether the name of a file begins as those of the temp files for one object do.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> starts(name@, prefix@)))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

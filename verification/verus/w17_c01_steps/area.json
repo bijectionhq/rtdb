@@ -29,7 +29,6 @@
     "proof::file_step::is_removed": "rust/crates/keys/src/bucket/file_step.rs",
     "proof::file_step::adopts_other": "rust/crates/keys/src/bucket/file_step.rs",
     "proof::file_step::ends_walk": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::file_step::syncs_plainly": "rust/crates/keys/src/bucket/file_step.rs",
     "proof::file_step::is_left_over": "rust/crates/keys/src/bucket/file_step.rs",
     "proof::append_step::is_stated": "rust/crates/log/src/deadline/append_step.rs",
     "proof::append_step::names_group": "rust/crates/log/src/deadline/append_step.rs",
@@ -283,23 +282,6 @@
         {
           "file": "rust/crates/keys/src/bucket/file_step.rs",
           "function": "ends_walk",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c01_file_syncs_plainly": {
-      "defect": "Takes the weaker sync where nothing was asked.",
-      "mutate": [
-        {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "find": "        Some(plain) => plain,\n        None => false,\n",
-          "replace": "        Some(plain) => plain,\n        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/keys/src/bucket/file_step.rs",
-          "function": "syncs_plainly",
           "category": "postcondition not satisfied"
         }
       ]

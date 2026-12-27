@@ -371,6 +371,7 @@ fn open_domain(
         None => PlaintextTier::Off,
         Some(cache) => PlaintextTier::enabled(
             PlaintextCacheConfig {
+                hugepages: std::env::var_os("RTDB_HUGEPAGES").as_deref() == Some(std::ffi::OsStr::new("1")),
                 memory_bytes: cache.memory_bytes,
                 spill: cache.spill_path.clone().map(|directory| SpillConfig { directory, bytes: cache.spill_bytes }),
                 swap_encrypted: cache.swap_encrypted,

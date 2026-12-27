@@ -39,6 +39,7 @@ pub(crate) struct EntryTag {
 /// How the cache is sized, where it may spill, and whether paging it out to swap is already safe.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaintextCacheConfig {
+    pub hugepages: bool,
     pub memory_bytes: usize,
     pub spill: Option<SpillConfig>,
     /// The node's swap is encrypted, so a page of plaintext swapped out is no copy at rest.
@@ -100,9 +101,7 @@ enum PlaintextAllocation {
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
 fn advise_hugepage(bytes: &mut [u8]) {
-    if !step::holds_hugepage(bytes.len())
-        || std::env::var_os("RTDB_HUGEPAGES").as_deref() != Some(std::ffi::OsStr::new("1"))
-    {
+    if !step::holds_hugepage(bytes.len()) {
         return;
     }
     // SAFETY: sysconf takes no pointers.
@@ -158,27 +157,27 @@ impl PlaintextAllocation {
         }
     }
 
-    fn locked(extent: usize, lock: &Arc<dyn PageLock>) -> Option<Self> {
+    fn locked(extent: usize, lock: &Arc<dyn PageLock>, hugepages: bool) -> Option<Self> {
         let mut mapping = MmapMut::map_anon(extent).ok()?;
-        advise_hugepage(&mut mapping);
+        if hugepages { advise_hugepage(&mut mapping); }
         lock.lock(&mapping).ok()?;
         Some(Self::Locked { mapping, lock: Arc::clone(lock) })
     }
 
-    fn encrypted_swap(length: usize) -> Self {
+    fn encrypted_swap(length: usize, hugepages: bool) -> Self {
         let mut bytes = vec![0; length].into_boxed_slice();
-        advise_hugepage(&mut bytes);
+        if hugepages { advise_hugepage(&mut bytes); }
         Self::EncryptedSwap(bytes)
     }
 }
 
 impl Plaintext {
-    fn allocate(length: usize, memory: &Arc<MemoryBudget>, lock: Option<&Arc<dyn PageLock>>) -> Option<Self> {
+    fn allocate(length: usize, memory: &Arc<MemoryBudget>, lock: Option<&Arc<dyn PageLock>>, hugepages: bool) -> Option<Self> {
         let extent = PlaintextAllocation::extent(length, lock)?;
         let charge = memory.reserve(extent).ok()?;
         let allocation = match lock {
-            Some(lock) => PlaintextAllocation::locked(extent, lock)?,
-            None => PlaintextAllocation::encrypted_swap(length),
+            Some(lock) => PlaintextAllocation::locked(extent, lock, hugepages)?,
+            None => PlaintextAllocation::encrypted_swap(length, hugepages),
         };
         Some(Self { allocation, length, _charge: charge })
     }
@@ -361,6 +360,7 @@ impl PlaintextTier {
 
 /// Passive: the opened units of one node, behind one lock.
 pub struct PlaintextCache {
+    hugepages: bool,
     capacity: usize,
     memory: Arc<MemoryBudget>,
     lock: Option<Arc<dyn PageLock>>,
@@ -387,6 +387,7 @@ impl PlaintextCache {
             })
             .transpose()?;
         Ok(Some(Arc::new(Self {
+            hugepages: config.hugepages,
             capacity: config.memory_bytes, memory, lock, spill, state: parking_lot::Mutex::default(),
         })))
     }
@@ -436,7 +437,7 @@ impl PlaintextCache {
         revocation: &Arc<()>,
     ) -> Option<Bytes> {
         let length = usize::try_from(spilled.file.len()).ok()?;
-        let mut plaintext = Plaintext::allocate(length, &self.memory, self.lock.as_ref())?;
+        let mut plaintext = Plaintext::allocate(length, &self.memory, self.lock.as_ref(), self.hugepages)?;
         if spilled.file.open().and_then(|mut reader| reader.read_exact(plaintext.bytes_mut())).is_err() {
             self.retire_unread(key, &spilled);
             return None;
@@ -484,7 +485,7 @@ impl PlaintextCache {
         for (coldest, entry) in evicted {
             self.spill_entry(insertion, coldest, entry);
         }
-        let Some(mut copy) = Plaintext::allocate(plaintext.len(), &self.memory, self.lock.as_ref()) else { return; };
+        let Some(mut copy) = Plaintext::allocate(plaintext.len(), &self.memory, self.lock.as_ref(), self.hugepages) else { return; };
         copy.bytes_mut().copy_from_slice(plaintext);
         let plaintext = Bytes::from_owner(copy);
         let (cache, object) = (Arc::downgrade(self), key.clone());
@@ -638,7 +639,7 @@ mod tests {
     }
 
     fn config(memory_bytes: usize, spill: Option<SpillConfig>, swap_encrypted: bool) -> PlaintextCacheConfig {
-        PlaintextCacheConfig { memory_bytes, spill, swap_encrypted }
+        PlaintextCacheConfig { hugepages: false, memory_bytes, spill, swap_encrypted }
     }
 
     fn tag() -> EntryTag {

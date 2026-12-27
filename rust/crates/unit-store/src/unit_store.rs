@@ -3218,7 +3218,7 @@ mod tests {
         }
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock.clone()).unwrap();
-        let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
+        let config = PlaintextCacheConfig { hugepages: false, memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
         let tier = PlaintextTier::On { config, budget: MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };
         let (raw, store) = open_at_root(keys, tier);
         (raw, store, clock)

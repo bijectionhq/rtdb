@@ -63,7 +63,7 @@ mod tests {
     async fn file_backed_bucket_key_service_passes_contract_suite() {
         let directory = tempfile::tempdir().unwrap();
         let domain = StorageDomain::new("key-service-contract").unwrap();
-        let service = BucketKeyService::files(domain, directory.path(), &rtdb_effects::system::effects())
+        let service = BucketKeyService::files(domain, directory.path(), Default::default(), &rtdb_effects::system::effects())
             .await
             .unwrap();
         exercise(&service, SpaceId::catalog(DatabaseId([1; 16]))).await;
@@ -76,7 +76,7 @@ mod tests {
         let det = DeterministicEffects::new(Seed(30), FaultPlan::empty()).unwrap();
         det.block_on(async {
             let domain = StorageDomain::new("key-service-contract").unwrap();
-            let service = BucketKeyService::files(domain, directory.path(), &rtdb_effects::system::effects())
+            let service = BucketKeyService::files(domain, directory.path(), Default::default(), &rtdb_effects::system::effects())
                 .await
                 .unwrap();
             let faulty = FaultyKeyService::new(
