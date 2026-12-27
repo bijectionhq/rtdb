@@ -530,7 +530,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 check.guards.push(sealed.guard());
                 observed.decision(runner.submit(&check).await?, expected);
             }
-            }
             Operation::Seal => {
                 assert!(matches!(expected, Expected::Done));
                 runner.seal().await?;

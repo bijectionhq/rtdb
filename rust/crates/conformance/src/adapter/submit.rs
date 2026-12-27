@@ -1,7 +1,7 @@
 use rtdb_adapter_api::{v1::tables as wire, typed};
 use rtdb_typed_model::{
     model::Defined,
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Key, Mutation, Refusal, Submit, WindowSide},
+    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal, Submit, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -79,8 +79,8 @@ impl Adapter {
                     let position = cut.told().map_err(|refused| refused.to_string())?.position;
                     let time = cut.time_micros.map(Timestamp);
                     // The writer signs one batch again as its commit advances. The span, chain and root never change.
-                    let [id, genesis, batch] = seal.batch_fields().ok_or("malformed commit proof")?;
-                    let sealed_batch = batch.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
+                    let [id, genesis, seal_bytes] = seal.batch_fields().ok_or("malformed commit proof")?;
+                    let sealed_batch = seal_bytes.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
                     let original = wire::SealEvidence {
                         proof: Some(wire::CommitProof::batch(id, genesis, sealed_batch)), kind: seal.kind,
                     };

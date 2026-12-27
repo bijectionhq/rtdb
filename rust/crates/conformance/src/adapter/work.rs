@@ -252,7 +252,7 @@ impl Adapter {
         };
         let (name, id, writer_epoch, scope) =
             (self.target.name.clone(), Bytes::copy_from_slice(&self.target.id), self.target.writer_epoch, self.scope);
-        let body = |retry: u8, guards| {
+        let body = |retry: u8, guards: Vec<wire::Guard>| {
             let mut retry_key = scope.as_bytes().to_vec();
             retry_key.push(retry);
             wire::SubmitRequest {
