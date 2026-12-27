@@ -2332,12 +2332,12 @@
       ]
     },
     "ordered_nonterminal": {
-      "defect": "An order is accepted on a standing head with no open slots.",
+      "defect": "An order is accepted on a standing head.",
       "mutate": [
         {
           "file": "rust/crates/log/src/head_annex/control.rs",
-          "find": "!ordered || (matches!(kind, ControlKind::Terminal) && !slots)",
-          "replace": "!ordered || !slots"
+          "find": "!ordered || (matches!(kind, ControlKind::Terminal))",
+          "replace": "!ordered || matches!(kind, ControlKind::Terminal | ControlKind::Standing)"
         }
       ],
       "expect": [

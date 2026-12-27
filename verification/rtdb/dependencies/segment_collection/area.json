@@ -1044,8 +1044,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let ordered = control::valid_order(kind, true, slots);",
-          "replace": "let ordered = control::valid_order(kind, false, slots);"
+          "find": "let ordered = control::valid_order(kind, true);",
+          "replace": "let ordered = control::valid_order(kind, false);"
         }
       ],
       "expect": [
@@ -2748,13 +2748,13 @@
         }
       ]
     },
-    "order_with_slots": {
-      "defect": "Allow the end order and the slots to occupy the same budget.",
+    "order_on_move": {
+      "defect": "Allow a move to carry an end order.",
       "mutate": [
         {
           "file": "rust/crates/log/src/head_annex/control.rs",
-          "find": "matches!(kind, ControlKind::Terminal) && !slots",
-          "replace": "matches!(kind, ControlKind::Terminal) || !slots"
+          "find": "!ordered || (matches!(kind, ControlKind::Terminal))",
+          "replace": "!ordered || matches!(kind, ControlKind::Terminal | ControlKind::Move)"
         }
       ],
       "expect": [

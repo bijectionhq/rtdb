@@ -2065,18 +2065,17 @@ fn control_octet(
 }
 
 /// A stored end order forces a terminal preparation even when the caller
-/// offers arbitrary control bytes. Neither a direct write nor an open slot
-/// can coexist with that order after both checks succeed.
+/// offers arbitrary control bytes. A direct write cannot carry that order.
 fn ordered_annex_requires_terminal(
-    value: u8, moving: bool, ending: bool, resuming: bool, slots: bool,
+    value: u8, moving: bool, ending: bool, resuming: bool,
 ) {
     let prepared = control_octet(value, moving, ending, resuming);
     match control::decode(value) {
         None => { assert(!prepared); },
         Some(kind) => {
-            let ordered = control::valid_order(kind, true, slots);
+            let ordered = control::valid_order(kind, true);
             assert((prepared && ordered) == (
-                value == 3 && !moving && ending && !resuming && !slots
+                value == 3 && !moving && ending && !resuming
             ));
             if prepared && ordered {
                 let direct = control::admitted(Some(kind), false, false, false);
