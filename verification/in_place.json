@@ -11884,6 +11884,7 @@
         "rtdb_cell::agent::mover::mover_step::moves_before": "rust/crates/cell/src/agent/mover_step.rs",
         "rtdb_cell::agent::mover::mover_step::retry_millis": "rust/crates/cell/src/agent/mover_step.rs",
         "rtdb_cell::agent::pass_step::begins": "rust/crates/cell/src/agent/pass_step.rs",
+        "rtdb_cell::agent::pass_step::failed_pass": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::fires": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::left_after": "rust/crates/cell/src/agent/pass_step.rs",
         "rtdb_cell::agent::pass_step::left_when": "rust/crates/cell/src/agent/pass_step.rs",
@@ -11922,6 +11923,7 @@
         "rtdb_cell::agent::residency_step::expire_stage_outcome": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::held_seat_serves": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::node_may_hold": "rust/crates/cell/src/agent/residency_step.rs",
+        "rtdb_cell::agent::residency_step::parking_due": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::plan_jobs_candidate_eligible": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::plan_jobs_epoch_still_active": "rust/crates/cell/src/agent/residency_step.rs",
         "rtdb_cell::agent::residency_step::pressure_evict_needs_plan": "rust/crates/cell/src/agent/residency_step.rs",
@@ -13707,6 +13709,12 @@
           "find": "pub(super) fn export_matches(source: bool, parent_key: bool, child_key: bool) -> bool {\n    source && parent_key && child_key\n}",
           "replace": "pub(super) fn export_matches(source: bool, parent_key: bool, child_key: bool) -> bool {\n    source && parent_key\n}"
         },
+        "cell_failed_pass": {
+          "function": "rtdb_cell::agent::pass_step::failed_pass",
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "if kept { Ok(Left::GoesOn) } else { Err(error) }",
+          "replace": "if kept { Ok(Left::Nothing) } else { Err(error) }"
+        },
         "cell_fenced_batch": {
           "function": "rtdb_cell::lifecycle::pool_heads_step::fenced_batch",
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -13802,6 +13810,12 @@
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
           "find": "pub(super) fn owns_reservation(owner: bool, request: bool) -> bool {\n    owner && request\n}",
           "replace": "pub(super) fn owns_reservation(owner: bool, request: bool) -> bool {\n    owner\n}"
+        },
+        "cell_parking_due": {
+          "function": "rtdb_cell::agent::residency_step::parking_due",
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "Some(nanos) => nanos <= 0",
+          "replace": "Some(nanos) => nanos < 0"
         },
         "cell_parking_follows_withdrawal": {
           "function": "rtdb_cell::residency::held_step::AskingNews::unentered",

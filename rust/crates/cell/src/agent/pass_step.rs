@@ -135,3 +135,13 @@ pub(super) fn fires(left: Left, once: bool, now: i64, pause: u32) -> Fires {
         Left::Until(at) => Fires::Later(if at > soonest { at } else { soonest }),
     }
 }
+
+/// A turn retained elsewhere leaves the due running. Other failures reach the asker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        kept ==> out == Ok::<Left, E>(Left::GoesOn),
+        !kept ==> out == Err::<Left, E>(error),
+))]
+pub(super) fn failed_pass<E>(error: E, kept: bool) -> Result<Left, E> {
+    if kept { Ok(Left::GoesOn) } else { Err(error) }
+}

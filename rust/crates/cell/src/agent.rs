@@ -666,6 +666,13 @@ impl Agent {
         }).await;
     }
 
+    async fn visit_due(&self, cancellation: &CancellationToken) {
+        for db_id in self.residency.take_due() {
+            if agent_step::stops_visits(cancellation.is_cancelled(), self.exit.is_cancelled()) { return; }
+            self.residency.visit(db_id).await;
+        }
+    }
+
     async fn run_writer_tick(&self, cancellation: CancellationToken) {
         let cancellation = &cancellation;
         let due = stream::unfold((), |()| async move {
@@ -685,10 +692,7 @@ impl Agent {
             }
         });
         run_passes(due, stopped_by(cancellation, &self.exit), || async move {
-            for db_id in self.residency.take_due() {
-                if agent_step::stops_visits(cancellation.is_cancelled(), self.exit.is_cancelled()) { return; }
-                self.residency.visit(db_id).await;
-            }
+            self.visit_due(cancellation).await;
         }).await;
     }
 }

@@ -5666,9 +5666,11 @@ rust/crates/cell/src/agent.rs	run	shell	enters the pool, then joins the loops of
 rust/crates/cell/src/agent.rs	run_idle_reclamation	shell	each pass reports the keeper floor and records late key births, whose age whole_minutes of the verified agent_step gives; a draining node does neither
 rust/crates/cell/src/agent.rs	run_membership	shell	builds the refresh job with its two intervals and runs it until the cancellation
 rust/crates/cell/src/agent.rs	run_unread_seats	shell	runs one pass over the unread seats after each interval, until it is stopped
+rust/crates/cell/src/agent.rs	run_writer_tick	shell	Rearms the residency deadline on rescheduling and feeds timer wakes to run_passes and visit_due.
 rust/crates/cell/src/agent.rs	runner	shell	builds the executor and the runner from the parts, and gives the births that the executor awaits
 rust/crates/cell/src/agent.rs	stop_admitting_and_park_all	shell	closes the claims and parks each database of each page of the residency; a park that fails is logged
 rust/crates/cell/src/agent.rs	sync_role	shell	passes the drain flag and the utilization to the agent; open callees: set_draining (cell/src/analytical_pool.rs)
+rust/crates/cell/src/agent.rs	visit_due	shell	Visits the due seats in order until agent_step::stops_visits observes cancellation or exit.
 rust/crates/cell/src/agent.rs	watch	shell	runs the two watches of the mover side by side; open callees: watch_standing (cell/src/agent/mover.rs), watch_store_admission (cell/src/agent/mover.rs)
 rust/crates/cell/src/agent.rs	writer_peer	shell	Membership::resolve_local_writer decides; an unknown writer or an error gives none
 rust/crates/cell/src/agent.rs	writer_standing	shell	an expired budget gives Unknown; Membership::writer_standing decides the rest
@@ -5744,6 +5746,7 @@ rust/crates/cell/src/agent/mover.rs	left_behind	shell	Moves databases through th
 rust/crates/cell/src/agent/mover.rs	local_writer	shell	names the catalog of a held writer
 rust/crates/cell/src/agent/mover.rs	maintain	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	maintain_at	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
+rust/crates/cell/src/agent/mover.rs	maintain_here	shell	Checks the claim, follows AskedPasses::begin and races the owned pass against the answer timer.
 rust/crates/cell/src/agent/mover.rs	maintenance_fire_outcome	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	move_one	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	move_stayed	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
@@ -5756,6 +5759,8 @@ rust/crates/cell/src/agent/mover.rs	plan_owed_jobs	shell	plans the jobs; the bas
 rust/crates/cell/src/agent/mover.rs	prune_parked_history	shell	passes the call to the residency; open callees: prune_parked_history (cell/src/agent/residency.rs)
 rust/crates/cell/src/agent/mover.rs	read_follower	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	remote_peer	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
+rust/crates/cell/src/agent/mover.rs	require_maintenance_claim	shell	Asks the pool timers for the named live claim and forwards absence as DUE_EXECUTOR.
+rust/crates/cell/src/agent/mover.rs	run_asked_pass	shell	Runs maintenance under its limits, translates the result through left_when or failed_pass and records any unreported failure.
 rust/crates/cell/src/agent/mover.rs	scope_job_at_home	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	scope_job_here	shell	Moves databases through the residency, the dialer and the membership; mover_step holds its pacing, order and report rules
 rust/crates/cell/src/agent/mover.rs	serve_woken	shell	passes the call to the residency; open callees: serve_woken (cell/src/agent/residency.rs or cell/src/node_dues.rs)
@@ -5802,6 +5807,7 @@ rust/crates/cell/src/agent/residency.rs	entropy	shell	gives back the entropy of 
 rust/crates/cell/src/agent/residency.rs	evict_idle_for_pressure	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	evict_one_idle_victim	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	finish_held_pass	shell	advances the receipt witness and rechecks the tenure, for left_after to judge
+rust/crates/cell/src/agent/residency.rs	finish_idle_visit	shell	Returns the parking result or logs the failed park and requests an early revisit.
 rust/crates/cell/src/agent/residency.rs	finish_park_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	finish_parked_erases	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	follow	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5854,6 +5860,7 @@ rust/crates/cell/src/agent/residency.rs	rescheduled	shell	waits for the notifica
 rust/crates/cell/src/agent/residency.rs	reseal_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	retire_expired_index_stage	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	run_hold_close	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	schedule_next_visit	shell	Rechecks seat identity under the lock and schedules next_visit, notifying the timer if needed.
 rust/crates/cell/src/agent/residency.rs	seal_handoff	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	seat_and_serve	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	seats_in_key_doubt	shell	copies the epochs and segments of the seats that in_key_doubt lists, under the lock; open callees: in_key_doubt (cell/src/residency.rs)
@@ -5869,6 +5876,7 @@ rust/crates/cell/src/agent/residency.rs	unplaced	shell	thin residency orchestrat
 rust/crates/cell/src/agent/residency.rs	use_holding_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	utilization	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	verdict	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
+rust/crates/cell/src/agent/residency.rs	visit	shell	Snapshots the holding, runs standing checks, then follows parking_due and visit_runs_maintenance for that seat.
 rust/crates/cell/src/agent/residency.rs	visit_before_park	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	visit_parked	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	visit_soon_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step

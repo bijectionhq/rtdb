@@ -393,36 +393,17 @@ impl Mover {
     pub(crate) async fn maintain_here(
         &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::MaintenanceProgress> {
-        let seats = self.residency.seats();
-        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
-        }
+        self.require_maintenance_claim(db, work, claimant).await?;
         let clock = Arc::clone(self.dialer.monotonic());
         let pass = match self.asked_passes.begin(db, work, clock.now()) {
             Begun::Running => return Ok(MaintenanceProgress::StillRunning),
             Begun::Failed(error) => return Err(error),
             Begun::Pass(pass) => pass,
         };
-        let (residency, asked, timer) = (Arc::clone(&self.residency), work.clone(), Arc::clone(&clock));
-        let (kind, subject) = (due_kind(work), format!("asked/{db}"));
-        let running = self.residency.acts().started().to_its_end(async move {
-            let ended = within_limits(clock.as_ref(), kind, &subject, async {
-                let hold = Self::hold_for_due(&residency, &clock, db).await?;
-                residency.maintain_held(hold, &asked).await
-            }).await;
-            let result = match ended.result {
-                Ok(progress) => Ok(left_when(progress.into(), ended.stopped_short).into()),
-                // It did nothing, and the due comes back as it does for a pass that goes on.
-                Err(error) if error.code == rtdb_cell_registers::errors::TURN_KEPT => Ok(MaintenanceProgress::StillRunning),
-                Err(error) => Err(error),
-            };
-            match &result {
-                Err(error) => pass.failed(asked, error.clone(), clock.now()),
-                Ok(_) => drop(pass),
-            }
-            result
-        });
+        let timer = Arc::clone(&clock);
+        let running = self.residency.acts().started().to_its_end(Self::run_asked_pass(
+            Arc::clone(&self.residency), clock, db, work.clone(), pass,
+        ));
         tokio::select! {
             biased;
             answer = running => {
@@ -431,6 +412,39 @@ impl Mover {
             }
             () = timer.sleep(PASS_ANSWERED_WITHIN) => Ok(MaintenanceProgress::StillRunning),
         }
+    }
+
+    async fn require_maintenance_claim(
+        &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
+    ) -> Result<()> {
+        let seats = self.residency.seats();
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
+        if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
+        }
+        Ok(())
+    }
+
+    async fn run_asked_pass(
+        residency: Arc<NodeServing>, clock: Arc<dyn Monotonic>, db: Db,
+        asked: rtdb_cell_due::due_runner::MaintenanceWork, pass: super::asked_passes::RunningPass,
+    ) -> Result<MaintenanceProgress> {
+        let ended = within_limits(clock.as_ref(), due_kind(&asked), &format!("asked/{db}"), async {
+            let hold = Self::hold_for_due(&residency, &clock, db).await?;
+            residency.maintain_held(hold, &asked).await
+        }).await;
+        let result = match ended.result {
+            Ok(progress) => Ok(left_when(progress.into(), ended.stopped_short).into()),
+            Err(error) => {
+                let kept = error.code == rtdb_cell_registers::errors::TURN_KEPT;
+                super::pass_step::failed_pass(error, kept).map(MaintenanceProgress::from)
+            }
+        };
+        match &result {
+            Err(error) => pass.failed(asked, error.clone(), clock.now()),
+            Ok(_) => drop(pass),
+        }
+        result
     }
 
     pub(crate) async fn serve_woken(&self, db: Db) { self.residency.serve_woken(db).await }

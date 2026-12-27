@@ -299,3 +299,14 @@ pub fn clamp_nonnegative_i64(value: u128) -> i64 {
         i64::MAX
     }
 }
+
+/// A parked or busy seat has no deadline. Zero is already due.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (remaining is Some && remaining->Some_0 <= 0),
+))]
+pub fn parking_due(remaining: Option<i64>) -> bool {
+    match remaining {
+        Some(nanos) => nanos <= 0,
+        None => false,
+    }
+}

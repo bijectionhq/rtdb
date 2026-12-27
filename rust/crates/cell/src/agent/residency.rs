@@ -1177,23 +1177,28 @@ impl NodeServing {
             (Arc::clone(&seated.seat), tenancy.usage, tenancy.erase_only.is_some(), self.park_due(&holdings, tenancy, now))
         };
         if !self.visit_before_park(db_id, db, &serving, usage, transient_erase, now).await { return; }
-        if park_due.is_some_and(|due| due <= 0) {
-            match self.park_idle_seat(db_id, &serving, transient_erase).await {
-                Ok(true) => return,
-                Ok(false) => {}
-                Err(error) => {
-                    tracing::warn!(%db_id, code = %error.code.name, "Parking an idle seat failed");
-                    self.visit_soon_for(db_id, &serving);
-                    return;
-                }
+        if residency_step::parking_due(park_due) && self.finish_idle_visit(db_id, &serving, transient_erase).await { return; }
+        if !residency_step::visit_runs_maintenance(transient_erase, usage == Usage::Parking) { return; }
+        let again = self.chores_for(db, &serving).await;
+        self.schedule_next_visit(db_id, &serving, again);
+    }
+
+    async fn finish_idle_visit(&self, db_id: DatabaseId, serving: &Arc<Seat>, transient_erase: bool) -> bool {
+        match self.park_idle_seat(db_id, serving, transient_erase).await {
+            Ok(parked) => parked,
+            Err(error) => {
+                tracing::warn!(%db_id, code = %error.code.name, "Parking an idle seat failed");
+                self.visit_soon_for(db_id, serving);
+                true
             }
         }
-        if transient_erase || usage == Usage::Parking { return; }
-        let again = self.chores_for(db, &serving).await;
+    }
+
+    fn schedule_next_visit(&self, db_id: DatabaseId, serving: &Arc<Seat>, again: bool) {
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let notify = {
             let mut holdings = self.residency.holdings.lock();
-            let Some((seated, tenancy)) = holdings.get(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, &serving)) else { return };
+            let Some((seated, tenancy)) = holdings.get(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, serving)) else { return };
             let owed = Owed {
                 roll: seated.seat.writer().status().roll_due.map(|at| nanos_from(now, at)),
                 again,
