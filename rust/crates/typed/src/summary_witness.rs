@@ -29,7 +29,7 @@ type Fields = BTreeMap<String, Value>;
 
 /// The columns that an index entry holds, compared by the bytes that they show.
 pub(crate) type Tuple = Shown<Fields>;
-pub(crate) type GroupInputs = imbl::OrdMap<(GroupKey, Tuple), i64>;
+pub(crate) type GroupInputs = rtdb_value::keyed::SharedMap<(GroupKey, Tuple), i64>;
 
 /// Only a tuple that no memory holds has no bytes.
 pub(crate) fn tuple(fields: Fields) -> Option<Tuple> {

@@ -517,7 +517,7 @@
         "rust/crates/database/src/read_tokens/custody.rs"
       ],
       "require": {
-        "Hosted custody returns the authenticated whole answer and refuses a placed manifest": "impl AnswerHolds for AnswerCustody \\{\\s*async fn redeem\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*let body = self\\.home\\.get\\(handle\\)\\.await\\?;\\s*if !RecordedAnswer::is_recorded_body\\(&body\\) \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*Ok\\(body\\)"
+        "Hosted custody returns the authenticated whole answer and refuses a placed manifest": "impl AnswerHolds for AnswerCustody \\{\\s*async fn redeem\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*let body = self\\.home\\.get\\(handle\\)\\.await\\?;\\s*if !is_recorded_body\\(&body\\) \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*Ok\\(body\\)"
       }
     },
     {

@@ -229,7 +229,7 @@ impl RegistryHistory for EmbeddedRegistryHistory<'_> {
         let definitions = state.definitions.as_ref();
         let source = super::source::MemorySections::new(self.database, cut, self.scope, state, &state.carries, self.erased);
         let (id, selection) = self.interest;
-        let observed = selection.registry_at(&source, definitions, cut, self.scope, &mut self.budget).await?;
+        let observed = rtdb_typed::interest::registry_at(selection, &source, definitions, cut, self.scope, &mut self.budget).await?;
         Ok(RegistrySnapshot::new(cut, BTreeMap::from([(id, observed)])))
     }
 }

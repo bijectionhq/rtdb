@@ -38,6 +38,7 @@ use rtdb_typed::{
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, ID, Row, TableName, ValidTime, retention_hold_definition},
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
+    planning::ShownReceipt,
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, OwnerSectionSource, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
@@ -394,7 +395,7 @@ async fn read_typed_at_mode_inner(
                 let table = defined.def.table.table_ref();
                 let visibility = scope_column_at_cut(head, &table, cut.basis);
                 let access = scope.for_table(visibility.is_some());
-                let can_record = record_answers && RecordedAnswer::can_record(query);
+                let can_record = record_answers && rtdb_typed::recorded_answer::can_record(query);
 
                 // Phase 1: Covering / index-only scans & late materialization on secondary ordered indexes.
                 if access != RowAccess::Hidden
@@ -946,7 +947,7 @@ pub(crate) async fn capture_indexed_interest(
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
     let (source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
-    selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
+    rtdb_typed::interest::capture_interest(selection, &source, &definitions, cut, head.incarnation_at(cut.basis.position()),
         scope, now, positioned, &mut admission).await
 }
 
@@ -965,7 +966,7 @@ pub(super) async fn capture_indexed_registry(
     let (source, definitions) = open_typed_sections(head, storage, scope, &names, admission).await?;
     let mut registry = BTreeMap::new();
     for (&id, selection) in selections {
-        registry.insert(id, selection.registry_at(&source, &definitions, cut, scope, admission).await?);
+        registry.insert(id, rtdb_typed::interest::registry_at(selection, &source, &definitions, cut, scope, admission).await?);
     }
     Ok(RegistrySnapshot::new(cut, registry))
 }

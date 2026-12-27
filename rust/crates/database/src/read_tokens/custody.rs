@@ -1,6 +1,6 @@
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_tx::transact::AnswerHolds;
-use rtdb_typed::recorded_answer::RecordedAnswer;
+use rtdb_typed::recorded_answer::is_recorded_body;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 use rtdb_value::error::Result;
 
@@ -14,7 +14,7 @@ pub(super) struct AnswerCustody {
 impl AnswerHolds for AnswerCustody {
     async fn redeem(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {
         let body = self.home.get(handle).await?;
-        if !RecordedAnswer::is_recorded_body(&body) {
+        if !is_recorded_body(&body) {
             return Err(AnswerReadToken::invalid());
         }
         Ok(body)

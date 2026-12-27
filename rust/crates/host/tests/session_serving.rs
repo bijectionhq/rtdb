@@ -6967,7 +6967,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
 
         let judged = AtomicI64::new(0);
         cell.purge_held_answers(id, |body| {
-            assert!(rtdb_typed::recorded_answer::RecordedAnswer::is_recorded_body(body));
+            assert!(rtdb_typed::recorded_answer::is_recorded_body(body));
             judged.fetch_add(1, Ordering::SeqCst);
             Ok(true)
         }).await.unwrap();
@@ -7269,7 +7269,6 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         instant::{Edit, Op, Sample},
         model::{ColumnDef, ColumnType},
         query::Shape,
-        recorded_answer::RecordedAnswer,
         submit::{Evidence, Mutation, Refusal},
     };
     use rtdb_value::scope::ScopeFilter;
@@ -7294,7 +7293,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     });
     query.predicate.places.clear();
     query.predicate.valid = ValidSelect::At(10);
-    assert!(!RecordedAnswer::can_record(&rtdb_typed::query::Query { shape: Shape::Count, ..query.clone() }));
+    assert!(!rtdb_typed::recorded_answer::can_record(&rtdb_typed::query::Query { shape: Shape::Count, ..query.clone() }));
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
         &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     let record = page.recorded_answers[0].clone().unwrap();

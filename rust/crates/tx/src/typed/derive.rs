@@ -2430,6 +2430,7 @@ mod tests {
 
     #[test]
     fn repaired_rankings_share_the_split_source_across_gaps_and_hidden_replacements() {
+        use rtdb_typed::query::RankQuery;
         use rtdb_typed::{
             filter::{Predicate, ValidSelect}, model::{F32, TextAnalyzer},
             query::{Answer, Nearness, Projection, Query, Shape, SpatialArea, SpatialProbe}, workspace::Workspace,
@@ -2663,7 +2664,7 @@ mod tests {
 
     #[test]
     fn vector_entries_apply_the_covered_filter_at_each_cut_before_hydration() {
-        use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::F32, query::{Projection, Query, Shape, Staged}};
+        use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::F32, query::{Projection, Query, RankQuery, Shape, Staged}};
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });

@@ -7,7 +7,7 @@ use rtdb_typed::{
     filter::Predicate,
     model::{IndexKind, TableDef, TableName},
     query::{FuseRank, Query, Shape},
-    recorded_answer::RecordedAnswer,
+    recorded_answer::recordable_page,
 };
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 use rtdb_wire::status::Status;
@@ -131,7 +131,7 @@ impl<'a> Page<'a> {
                 _ => false,
             };
         let resumed = after.is_some() && matches!(query.shape, Shape::Count | Shape::Aggregate { .. });
-        let eligible = self.record && RecordedAnswer::recordable_page(query, aggregate || resumed)
+        let eligible = self.record && recordable_page(query, aggregate || resumed)
             && !(def.valid_time() && matches!(query.shape, Shape::Spatial { .. }));
         check_record(eligible, may_stop, &wire.recorded_answer, &wire.answer_recipe)?;
         scope(wire.summary_footprint.as_ref(), &query.predicate)?;

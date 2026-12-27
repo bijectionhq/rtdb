@@ -236,31 +236,6 @@ impl SelectionBasis {
 }
 
 impl RejectionReason {
-    /// Map an authoritative algebra [`FastPathRefusal`] directly into a closed
-    /// planner [`RejectionReason`] without duplicating admissibility checks (`X16-G3`).
-    pub const fn from_fast_path_refusal(refusal: FastPathRefusal) -> Self {
-        match refusal {
-            FastPathRefusal::NotExact => Self::RequiresExactAnswer,
-            FastPathRefusal::ScopeRestricted
-            | FastPathRefusal::RowFiltered
-            | FastPathRefusal::ScopeUnbound
-            | FastPathRefusal::ScopeMismatch
-            | FastPathRefusal::EpochDrifted
-            | FastPathRefusal::CutUncovered
-            | FastPathRefusal::StandingLapsed
-            | FastPathRefusal::IncompleteCoverage => Self::DisallowedByScope,
-            FastPathRefusal::RowExclusionSensitive | FastPathRefusal::ContinuationForbidden => {
-                Self::RowExclusionSensitive
-            },
-            FastPathRefusal::ExpiryEnforced
-            | FastPathRefusal::ClockBound
-            | FastPathRefusal::TemporalAxisNotAtemporal
-            | FastPathRefusal::ValidModeMismatch => Self::ValidTimeIncompatible,
-            FastPathRefusal::OrderNotTieBroken => Self::OrderNotSatisfied,
-            FastPathRefusal::UnsupportedRankOrder => Self::UnsupportedShape,
-        }
-    }
-
     pub const fn as_str(self) -> &'static str {
         if let Some(name) = self.as_str_scope_temporal() { return name; }
         if let Some(name) = self.as_str_index_filter() { return name; }
@@ -339,6 +314,51 @@ pub struct PlanReceipt {
     pub rejected: Vec<RejectedCandidate>,
 }
 
+/// Map an authoritative algebra [`FastPathRefusal`] directly into a closed
+/// planner [`RejectionReason`] without duplicating admissibility checks (`X16-G3`).
+const fn fast_path_rejection(refusal: FastPathRefusal) -> RejectionReason {
+    match refusal {
+        FastPathRefusal::NotExact => RejectionReason::RequiresExactAnswer,
+        FastPathRefusal::ScopeRestricted
+        | FastPathRefusal::RowFiltered
+        | FastPathRefusal::ScopeUnbound
+        | FastPathRefusal::ScopeMismatch
+        | FastPathRefusal::EpochDrifted
+        | FastPathRefusal::CutUncovered
+        | FastPathRefusal::StandingLapsed
+        | FastPathRefusal::IncompleteCoverage => RejectionReason::DisallowedByScope,
+        FastPathRefusal::RowExclusionSensitive | FastPathRefusal::ContinuationForbidden => {
+            RejectionReason::RowExclusionSensitive
+        },
+        FastPathRefusal::ExpiryEnforced
+        | FastPathRefusal::ClockBound
+        | FastPathRefusal::TemporalAxisNotAtemporal
+        | FastPathRefusal::ValidModeMismatch => RejectionReason::ValidTimeIncompatible,
+        FastPathRefusal::OrderNotTieBroken => RejectionReason::OrderNotSatisfied,
+        FastPathRefusal::UnsupportedRankOrder => RejectionReason::UnsupportedShape,
+    }
+}
+
+/// A receipt as the reader of its answer may see it.
+pub trait ShownReceipt {
+    /// Drops every reason that depends on data or statistics, and any basis that does, unless the read is public and clear
+    /// (`F16-05`, `F16-12`).
+    fn sanitize_for_scope(self, access_predicate: &AccessPredicate, allow_cost_alternatives: bool) -> Self;
+}
+
+impl ShownReceipt for PlanReceipt {
+    fn sanitize_for_scope(
+        mut self,
+        access_predicate: &AccessPredicate,
+        allow_cost_alternatives: bool,
+    ) -> Self {
+        let clear = is_public_clear(access_predicate, allow_cost_alternatives);
+        self.rejected.retain(|candidate| candidate.reason.is_shown(clear));
+        self.basis = self.basis.shown(clear);
+        self
+    }
+}
+
 impl PlanReceipt {
     pub fn new(domain: PlanDomain, chosen: PhysicalStrategy, basis: SelectionBasis) -> Self {
         Self { domain, chosen, basis, rejected: Vec::new() }
@@ -362,19 +382,6 @@ impl PlanReceipt {
         if planning_step::receipt_push_admitted(self.rejected.len(), self.rejected.contains(&candidate)) {
             self.rejected.push(candidate);
         }
-    }
-
-    /// Drops every reason that depends on data or statistics, and any basis that does, unless the read is public and clear
-    /// (`F16-05`, `F16-12`).
-    pub fn sanitize_for_scope(
-        mut self,
-        access_predicate: &AccessPredicate,
-        allow_cost_alternatives: bool,
-    ) -> Self {
-        let clear = is_public_clear(access_predicate, allow_cost_alternatives);
-        self.rejected.retain(|candidate| candidate.reason.is_shown(clear));
-        self.basis = self.basis.shown(clear);
-        self
     }
 
     /// Validate structural, bound, domain-compatibility, uniqueness, and non-contradiction
@@ -2156,7 +2163,7 @@ fn plan_group_maintained_with_evidence(
     let props = inputs.properties;
     if !evidence.satisfies_group_properties(props) {
         let reason = match props.check_scoped_maintained_structure() {
-            Err(refusal) => RejectionReason::from_fast_path_refusal(refusal),
+            Err(refusal) => fast_path_rejection(refusal),
             Ok(_) => RejectionReason::DisallowedByScope,
         };
         rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, reason));
@@ -2190,7 +2197,7 @@ fn plan_group_maintained(
         return plan_group_maintained_with_evidence(inputs, evidence, rejected, allow_cost);
     }
     let reason = if let Err(refusal) = inputs.properties.can_use_maintained_answers() {
-        RejectionReason::from_fast_path_refusal(refusal)
+        fast_path_rejection(refusal)
     } else if !inputs.maintained_eligible_shape {
         RejectionReason::NotDeltaEligible
     } else {
@@ -2211,7 +2218,7 @@ fn plan_group_retained(
         return None;
     }
     if let Err(refusal) = inputs.properties.can_use_retained_pages() {
-        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, RejectionReason::from_fast_path_refusal(refusal)));
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, fast_path_rejection(refusal)));
         return None;
     }
     if !inputs.retainable_shape {
@@ -2231,7 +2238,7 @@ fn plan_group_ordered_seek(
     allow_cost: bool,
 ) -> Option<PlanChoice<GroupStrategy>> {
     if let Err(refusal) = inputs.properties.can_use_ordered_seek() {
-        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupOrderedSeek, RejectionReason::from_fast_path_refusal(refusal)));
+        rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupOrderedSeek, fast_path_rejection(refusal)));
         return None;
     }
     let Some(seek_inputs) = inputs.seek else {

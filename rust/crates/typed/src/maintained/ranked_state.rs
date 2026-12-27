@@ -4231,6 +4231,7 @@ mod tests {
 
     use super::*;
     use crate::maintained::exact_cosine_distance;
+    use crate::query::RankQuery;
     use crate::{
         filter::Compare,
         model::{ColumnDef, ColumnType, IndexDef, IndexKind},

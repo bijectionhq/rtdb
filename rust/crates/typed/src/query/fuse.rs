@@ -13,11 +13,11 @@ use fuse_step as step;
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{coord::TimedCut, error::{Anomaly, ConflictKind, Kind, Result}};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
 use crate::{read::Admission, workspace};
-use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWindow, ReadFootprint, Shape, Staged};
+use super::{Answer, Nearness, Projection, Query, RankedPage, ReadFootprint, Shape, Staged};
 use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
 use rtdb_index::router::cosine_distance;
 
@@ -117,26 +117,26 @@ pub struct FusedHit<R> {
 }
 
 /// The table, place, id and start of validity of a ranked row.
-type FuseKey<'a> = (&'a TableName, &'a [u8], &'a [u8], i64);
+pub(super) type FuseKey<'a> = (&'a TableName, &'a [u8], &'a [u8], i64);
 /// The component owners keep the complete images for observation recording.
 /// Borrow both the key and the image, comparing values even for disabled legs.
-type FuseCandidates<'a, R> = BTreeMap<FuseKey<'a>, (&'a (Row, R), ComponentRanks)>;
-type ScoredCandidate<'a, R> = (FuseKey<'a>, &'a (Row, R), F64, ComponentRanks);
+pub(super) type FuseCandidates<'a, R> = BTreeMap<FuseKey<'a>, (&'a (Row, R), ComponentRanks)>;
+pub(super) type ScoredCandidate<'a, R> = (FuseKey<'a>, &'a (Row, R), F64, ComponentRanks);
 
 /// What the ranked windows of all components hold, with one report slot per component.
-struct FuseLegs<'a, R> {
-    candidates: FuseCandidates<'a, R>,
-    footprints: Vec<ReadFootprint>,
-    served: Vec<Option<super::VectorServed>>,
-    truncated: Vec<bool>,
+pub(super) struct FuseLegs<'a, R> {
+    pub(super) candidates: FuseCandidates<'a, R>,
+    pub(super) footprints: Vec<ReadFootprint>,
+    pub(super) served: Vec<Option<super::VectorServed>>,
+    pub(super) truncated: Vec<bool>,
 }
 
-fn invalid_fuse_legs() -> Anomaly {
+pub(super) fn invalid_fuse_legs() -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE,
         "Fusion needs exactly one ranked window of the requested kind and scope per component")
 }
 
-fn collect_fuse_legs<'k, 'a: 'k, R: Clone + Eq + 'a>(
+pub(super) fn collect_fuse_legs<'k, 'a: 'k, R: Clone + Eq + 'a>(
     components: &'k [FuseComponent], mut answers: impl Iterator<Item = &'a Answer<(Row, R)>>, budget: &mut impl Admission,
 ) -> Result<FuseLegs<'k, R>> {
     let invalid = invalid_fuse_legs;
@@ -201,7 +201,7 @@ fn within_fuse_ceilings(ceilings: &[(&TableName, String, &[F32], F64)], table: &
 }
 
 /// The candidates that every ceiling of their table admits and some component scores.
-fn scored_candidates<'k, R>(
+pub(super) fn scored_candidates<'k, R>(
     components: &[FuseComponent], ceilings: &[(&TableName, String, &[F32], F64)], candidates: FuseCandidates<'k, R>,
 ) -> Result<Vec<ScoredCandidate<'k, R>>> {
     candidates.into_iter().filter_map(|(key, (image, ranks))| {
@@ -216,13 +216,13 @@ fn scored_candidates<'k, R>(
 }
 
 /// The bytes of the longest position that a page of these candidates may resume at.
-fn largest_fuse_key<R>(candidates: &[ScoredCandidate<'_, R>]) -> usize {
+pub(super) fn largest_fuse_key<R>(candidates: &[ScoredCandidate<'_, R>]) -> usize {
     candidates.iter().map(|((table, place, id, _), ..)| {
         table.schema.len() + table.name.len() + place.len() + id.len()
     }).max().unwrap_or(0)
 }
 
-fn fused_side_bytes(footprints: &[ReadFootprint], served: &[Option<super::VectorServed>], truncated: &[bool]) -> u64 {
+pub(super) fn fused_side_bytes(footprints: &[ReadFootprint], served: &[Option<super::VectorServed>], truncated: &[bool]) -> u64 {
     let held = footprints.iter()
         .try_fold(0u64, |held, footprint| fuse_w34_step::summed(held, super::checked_footprint_bytes(footprint)));
     fuse_w34_step::charged(held.and_then(|held| fuse_w34_step::summed(held, checked_fused_report_bytes(served, truncated))))
@@ -289,7 +289,7 @@ impl Query {
 
     /// The ceilings that bound the hits of each table: the stored vector column of each ceilinged vector
     /// component, resolved by `column` from the component's table and index, with its probe and ceiling.
-    fn fuse_ceilings<'q>(
+    pub(super) fn fuse_ceilings<'q>(
         components: &'q [FuseComponent], column: impl Fn(&TableName, &str) -> Option<String>,
     ) -> Result<Vec<(&'q TableName, String, &'q [F32], F64)>> {
         components.iter().filter_map(|component| {
@@ -301,17 +301,8 @@ impl Query {
         }).collect()
     }
 
-    #[cfg(test)]
-    fn fuse_rank<R: Clone + Eq>(
-        &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
-        answers: impl IntoIterator<Item = Answer<(Row, R)>>,
-    ) -> Result<Answer<(Row, R)>> {
-        let answers: Vec<_> = answers.into_iter().collect();
-        self.fuse_rank_bounded(cut, generation, column, &answers, None, |_, _| true, &mut workspace::Workspace::unlimited())
-    }
-
     /// The footprint of the fused page: the outer selection, with what the reads of all components depended on.
-    fn fused_footprint(&self, footprints: &[ReadFootprint]) -> ReadFootprint {
+    pub(super) fn fused_footprint(&self, footprints: &[ReadFootprint]) -> ReadFootprint {
         let mut final_footprint: ReadFootprint = (&self.predicate).into();
         if self.shares_fuse_selection() {
             final_footprint.derived = footprints.iter().map(|footprint| footprint.derived.clone())
@@ -321,56 +312,34 @@ impl Query {
         final_footprint.text_scores_may_be_sampled = footprints.iter().any(|footprint| footprint.text_scores_may_be_sampled);
         final_footprint
     }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn fuse_rank_bounded<'a, R: Clone + Eq + 'a>(
-        &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
-        answers: impl IntoIterator<Item = &'a Answer<(Row, R)>>,
-        max_page_bytes: Option<u64>, nullable: impl Fn(&TableName, &str) -> bool, budget: &mut impl Admission,
-    ) -> Result<Answer<(Row, R)>> {
-        let Shape::Fuse { components, limit, after } = &self.shape else { return Err(super::other_shape()) };
-        let ceilings = Self::fuse_ceilings(components, column)?;
-        let report_slot = size_of::<Option<super::VectorServed>>() + size_of::<bool>() + size_of::<ReadFootprint>();
-        budget.charge((components.len() * report_slot) as u64)?;
-        let FuseLegs { candidates, footprints, served, truncated } = collect_fuse_legs(components, answers.into_iter(), budget)?;
-        let candidates = scored_candidates(components, &ceilings, candidates)?;
-        // A byte cutoff retains a position even if the heap copies no row.
-        if max_page_bytes.is_some() { budget.charge(largest_fuse_key(&candidates) as u64)?; }
-        // Keep the original ranking digest. Each hit uses its table's projection
-        // for heap admission, independently of the digest's outer projection.
-        let projects = Projection::fused_by_table(components.iter().map(|leg| (&leg.predicate.table, &leg.project)));
-        let project = &Projection::All;
-        let mut window = match generation {
-            Some(generation) => {
-                let ranks: Vec<_> = candidates.iter().map(|(key, _, score, ranks)| (key, score, ranks)).collect();
-                let ranking = self.ranked_digest(cut, project, *limit, (3u8, components, &truncated, ranks));
-                RankedWindow::new(RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
-            }
-            None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
-        }.with_max_page_bytes(max_page_bytes);
-        for ((table, ..), (row, extra), score, ranks) in candidates {
-            window.add_fused(table, row, (table, extra, ranks), score, projects.get(table).ok_or_else(invalid_fuse_legs)?,
-                |name| nullable(table, name), budget)?;
-        }
-        let final_footprint = self.fused_footprint(&footprints);
-        let side_bytes = fused_side_bytes(&footprints, &served, &truncated);
-        let RankedPage { rows, resume, footprint, .. } = window.finish_bounded(None, Some(final_footprint), None, side_bytes)?;
-        let rows = rows.into_iter().map(|((row, (table, extra, ranks)), score)| {
-            budget.charge((table.schema.len() + table.name.len()) as u64)?;
-            Ok((FusedHit { table: table.clone(), row: (row, extra.clone()), ranks }, score))
-        }).collect::<Result<Vec<_>>>()?;
-        Ok(Answer::Fused { page: RankedPage { rows, resume, footprint, meta: None }, served, truncated, footprints })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::Value;
-    use crate::query::{RankedCursor, RankedPosition, ReadFootprint};
+    use crate::query::{RankQuery, RankedCursor, RankedPosition, ReadFootprint};
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::DerivedFootprint;
-    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    /// A fusion over whole windows, which no page bound cuts.
+    trait FuseWindows {
+        fn fuse_rank<R: Clone + Eq>(
+            &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
+            answers: impl IntoIterator<Item = Answer<(Row, R)>>,
+        ) -> Result<Answer<(Row, R)>>;
+    }
+
+    impl FuseWindows for Query {
+        fn fuse_rank<R: Clone + Eq>(
+            &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
+            answers: impl IntoIterator<Item = Answer<(Row, R)>>,
+        ) -> Result<Answer<(Row, R)>> {
+            let answers: Vec<_> = answers.into_iter().collect();
+            self.fuse_rank_bounded(cut, generation, column, &answers, None, |_, _| true, &mut crate::workspace::Workspace::unlimited())
+        }
+    }
 
     #[test]
     fn both_zeros_disable_but_every_positive_finite_weight_contributes() {

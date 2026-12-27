@@ -2505,7 +2505,7 @@ impl MemoryDatabase {
         let definitions = state.definitions.as_ref();
         let source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
         let mut budget = source::Budget::new(budget);
-        let interest = selection.capture(&source, definitions, cut, self.state.incarnation, scope, now, positioned, &mut budget).await?;
+        let interest = rtdb_typed::interest::capture_interest(selection, &source, definitions, cut, self.state.incarnation, scope, now, positioned, &mut budget).await?;
         self.admit_witness_interest(interest, scope)
     }
 

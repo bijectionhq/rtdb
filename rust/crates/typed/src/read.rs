@@ -46,7 +46,7 @@ use crate::recorded_answer::{AnswerErasure, RowEvidence};
 use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
 use crate::planning::{
     PhysicalStrategy, PlanDomain, PlanReceipt, RankKind, RankPlanInputs, RankStrategy,
-    ScanPlanInputs, SelectionBasis, plan_rank, plan_scan, scan_receipt_from_choice,
+    ScanPlanInputs, SelectionBasis, ShownReceipt, plan_rank, plan_scan, scan_receipt_from_choice,
 };
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
@@ -57,7 +57,7 @@ use crate::{
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
     page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
+    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, RankQuery, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
     seek::{self as index, Index, Posting, ReadSeek},
     text::{Document, TextRead},
     total_basis::TotalBasis,

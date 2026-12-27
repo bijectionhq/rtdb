@@ -53,6 +53,31 @@ pub enum SpatialArea {
     Knn { lon: F64, lat: F64 },
 }
 
+/// What a spatial read asks of its table's index. A query without one is refused before anything is read.
+pub(super) struct SpatialPremise<'a> {
+    column: &'a str,
+    area: Area,
+    prefixes: Vec<Vec<Value>>,
+    partitions: Vec<String>,
+    /// Whether the column stores geometries, whose shapes post their cover cells.
+    shapes: bool,
+}
+
+impl<'a> SpatialPremise<'a> {
+    pub(super) fn of(def: &'a TableDef, query: &Query) -> Result<Self, String> {
+        let Shape::Spatial { index, area, .. } = &query.shape else { return Err(super::OTHER_SHAPE.into()) };
+        let index = def.index(index).ok_or("No spatial projection")?;
+        let IndexKind::Spatial { column, .. } = &index.kind else { return Err("No spatial projection".into()) };
+        let projection = projection(def, index, &[]).ok_or("No spatial projection")?;
+        let prefixes = spatial_prefixes(&projection.partitions, query.predicate.row_filter())
+            .filter(|prefixes| prefixes.iter().all(|prefix| ordered_tuple_key(&[], prefix).is_some()))
+            .ok_or("A spatial read must fix every partition field within the prefix bound")?;
+        let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
+        let area = area.prepare()?;
+        Ok(Self { column, area, prefixes, partitions: projection.partitions, shapes })
+    }
+}
+
 /// A spatial read's bounded partition seeks and exact residual, shared by stored and staged rows.
 /// It seeks the leaf cells covering its area after each fixed partition tuple. A distance area seeks growing rings
 /// until its page is settled or its radius is reached. A region seeks its leaves in order from its continuation.
@@ -95,17 +120,9 @@ pub(crate) enum Met {
 
 impl<'a> SpatialProbe<'a> {
     pub fn new(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
-        let Shape::Spatial { index, area, .. } = &query.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let index = def.index(index).ok_or("No spatial projection")?;
-        let IndexKind::Spatial { column, .. } = &index.kind else { return Err("No spatial projection".into()) };
-        let projection = projection(def, index, &[]).ok_or("No spatial projection")?;
-        let prefixes = spatial_prefixes(&projection.partitions, query.predicate.row_filter())
-            .filter(|prefixes| prefixes.iter().all(|prefix| ordered_tuple_key(&[], prefix).is_some()))
-            .ok_or("A spatial read must fix every partition field within the prefix bound")?;
-        let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
-        let area = area.prepare()?;
+        let SpatialPremise { column, area, prefixes, partitions, shapes } = SpatialPremise::of(def, query)?;
         Ok(Self {
-            query, column, area, prefixes, partitions: projection.partitions, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
+            query, column, area, prefixes, partitions, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
         })
     }

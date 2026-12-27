@@ -23,6 +23,9 @@ use vstd::{pervasive::strictly_cloned, prelude::*, std_specs::btree::{
     btree_set_contains_ensures, btree_set_insert_ensures, btree_set_remove_ensures,
 }};
 
+/// A map whose copies share their entries, so a changed copy costs what it changes. Its laws are those stated below.
+pub type SharedMap<K, V> = imbl::OrdMap<K, V>;
+
 #[cfg(not(verus_keep_ghost))]
 mod erased {
     pub trait Shown<K, V> {}

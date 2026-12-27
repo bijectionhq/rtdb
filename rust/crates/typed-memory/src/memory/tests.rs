@@ -7050,7 +7050,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
     use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut query = Query { shape: Shape::Count, ..text() };
-    assert!(RecordedAnswer::can_record(&query));
+    assert!(rtdb_typed::recorded_answer::can_record(&query));
     query.predicate.places.clear();
     query.predicate.families.insert(b"one".to_vec());
     query.predicate.filter = Some(Filter::PlaceSet {

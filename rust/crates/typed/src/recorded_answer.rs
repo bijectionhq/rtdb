@@ -17,7 +17,7 @@ use crate::{
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName},
     query::{
-        AggregateFragment, Answer, Group, LeafOrder, Met, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe,
+        AggregateFragment, Answer, Group, LeafOrder, Met, Nearness, Query, RankQuery, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe,
         leaf_place, leaf_walk::{self, LeafHead},
     },
     read::{Admission, KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
@@ -347,28 +347,49 @@ impl crate::read::ReadResult {
     }
 }
 
+/// Whether an answer to `query` can be held. The rows of a page with system times are gathered as for a held one, and the
+/// capture then leaves the page out ([`holds`]).
+pub fn can_record(query: &Query) -> bool {
+    recordable(Asked { stamped: false, ..facts(query, query.predicate.has_membership()) }, false)
+}
+
+/// Which answers can carry a record on the wire. The enclosing read decides
+/// whether to capture it. An early storage-key page can lack a replayable bound.
+pub fn recordable_page(query: &Query, aggregate_page: bool) -> bool {
+    holds(query, query.predicate.has_membership(), aggregate_page)
+}
+
+/// Whether an answer to `query` is held. `aggregate_page` says that it is a page of an aggregate.
+pub(crate) fn holds(query: &Query, indexed: bool, aggregate_page: bool) -> bool { recordable(facts(query, indexed), aggregate_page) }
+
+/// Recognizes the envelope of a stored answer body.
+pub fn is_recorded_body(body: &[u8]) -> bool {
+    let body = body.strip_prefix(HELD_ERASURE_PREMISE).unwrap_or(body);
+    [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
+}
+
+pub fn recorded_erasure(body: &[u8]) -> Result<(TimedCut, AnswerErasure)> {
+    let (held, _) = decode_recorded_body(body)?;
+    Ok((held.witness.cut(), held.erasure))
+}
+
+/// A recognized answer with obsolete hold attachments must be retired during purge.
+pub fn recorded_erasure_for_purge(body: &[u8]) -> Result<Option<(TimedCut, AnswerErasure)>> {
+    if body.starts_with(HELD_ERASURE_PREMISE) {
+        return recorded_erasure(body).map(Some);
+    }
+    let (held, _) = decode_tagged_recorded_body(body)?;
+    if held.reads_held_images() { return Ok(None); }
+    Ok(Some((held.witness.cut(), held.erasure)))
+}
+
 impl RecordedAnswer {
-    /// Whether an answer to `query` can be held. The rows of a page with system times are gathered as for a held one, and the
-    /// capture then leaves the page out ([`Self::holds`]).
-    pub fn can_record(query: &Query) -> bool {
-        recordable(Asked { stamped: false, ..facts(query, query.predicate.has_membership()) }, false)
-    }
-
-    /// Which answers can carry a record on the wire. The enclosing read decides
-    /// whether to capture it. An early storage-key page can lack a replayable bound.
-    pub fn recordable_page(query: &Query, aggregate_page: bool) -> bool {
-        Self::holds(query, query.predicate.has_membership(), aggregate_page)
-    }
-
-    /// Whether an answer to `query` is held. `aggregate_page` says that it is a page of an aggregate.
-    fn holds(query: &Query, indexed: bool, aggregate_page: bool) -> bool { recordable(facts(query, indexed), aggregate_page) }
-
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
         let is_place_set = matches!(query.predicate.filter, Some(crate::filter::Filter::PlaceSet { .. }));
         if !recorded_answer_step::admits_place_set_dependency(is_place_set, query.predicate.families.len()) {
             return false;
         }
-        if !Self::can_record(query) { return false; }
+        if !can_record(query) { return false; }
         let selectors: Vec<_> = query.predicate.memberships()
             .map(|(family, membership)| (family, membership.registry, membership.registry.table.table_ref(), membership.selector))
             .collect();
@@ -485,12 +506,12 @@ impl RecordedAnswer {
     pub(crate) fn capture(
         cut: TimedCut, incarnation: u64, scope: &ScopeFilter, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
-        if !Self::can_record(query) { return Ok(None); }
+        if !can_record(query) { return Ok(None); }
         let Some((bounded, footprint)) = Self::capture_prepare(query, answer) else { return Ok(None); };
         let (query, early) = match &bounded { Some(q) => (q, true), None => (query, false) };
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
-        if !Self::recordable_page(query, aggregate_page) || aggregate_page && footprint.is_place_selection() { return Ok(None); }
+        if !recordable_page(query, aggregate_page) || aggregate_page && footprint.is_place_selection() { return Ok(None); }
         Self::capture_finalize(cut, incarnation, scope, query, answer, footprint, early, aggregate_page)
     }
 
@@ -1003,12 +1024,6 @@ impl RecordedAnswer {
         Ok((handle, bytes, recipe))
     }
 
-    /// Recognizes the envelope of a stored answer body.
-    pub fn is_recorded_body(body: &[u8]) -> bool {
-        let body = body.strip_prefix(HELD_ERASURE_PREMISE).unwrap_or(body);
-        [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
-    }
-
     pub fn open_recorded(handle: AnswerHandle, body: &[u8], recipe: &[u8]) -> Result<Self> {
         if recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
@@ -1032,7 +1047,7 @@ impl RecordedAnswer {
         predicate.filter = filter;
         let query = Query { predicate, shape, staged, section_after };
         let indexed = held.witness.footprint().memberships().next().is_some();
-        if !Self::holds(&query, indexed, aggregate_page) || query.predicate.has_membership() {
+        if !holds(&query, indexed, aggregate_page) || query.predicate.has_membership() {
             return Err(AnswerReadToken::invalid());
         }
         Ok(Self {
@@ -1080,21 +1095,6 @@ impl RecordedAnswer {
         }
         check_erasure(&held.erasure, held.witness.cut().basis.version())?;
         Ok(held.witness)
-    }
-
-    pub fn recorded_erasure(body: &[u8]) -> Result<(TimedCut, AnswerErasure)> {
-        let (held, _) = decode_recorded_body(body)?;
-        Ok((held.witness.cut(), held.erasure))
-    }
-
-    /// A recognized answer with obsolete hold attachments must be retired during purge.
-    pub fn recorded_erasure_for_purge(body: &[u8]) -> Result<Option<(TimedCut, AnswerErasure)>> {
-        if body.starts_with(HELD_ERASURE_PREMISE) {
-            return Self::recorded_erasure(body).map(Some);
-        }
-        let (held, _) = decode_tagged_recorded_body(body)?;
-        if held.reads_held_images() { return Ok(None); }
-        Ok(Some((held.witness.cut(), held.erasure)))
     }
 }
 
@@ -1329,25 +1329,25 @@ mod tests {
         };
         let mut old = HELD_ENCODING.to_vec();
         witness_encoding().serialize_into(&mut old, &answer).unwrap();
-        assert!(RecordedAnswer::recorded_erasure(&old).is_err());
-        assert!(RecordedAnswer::is_recorded_body(&old));
-        assert!(RecordedAnswer::recorded_erasure_for_purge(&old).unwrap().is_none());
+        assert!(recorded_erasure(&old).is_err());
+        assert!(is_recorded_body(&old));
+        assert!(recorded_erasure_for_purge(&old).unwrap().is_none());
         let former = [b"rtdb.held-answer.hold-generation\x01".as_slice(), &old].concat();
-        assert!(!RecordedAnswer::is_recorded_body(&former));
-        assert!(RecordedAnswer::recorded_erasure(&former).is_err());
+        assert!(!is_recorded_body(&former));
+        assert!(recorded_erasure(&former).is_err());
 
         let current = [HELD_ERASURE_PREMISE, &old].concat();
-        assert!(RecordedAnswer::is_recorded_body(&current));
-        let (_, erasure) = RecordedAnswer::recorded_erasure(&current).unwrap();
+        assert!(is_recorded_body(&current));
+        let (_, erasure) = recorded_erasure(&current).unwrap();
         assert!(erasure.intersects(|closed| *closed == unit, |_, _| false));
-        assert_eq!(RecordedAnswer::recorded_erasure_for_purge(&current).unwrap(), Some((cut, erasure)));
+        assert_eq!(recorded_erasure_for_purge(&current).unwrap(), Some((cut, erasure)));
     }
 
     #[test]
     fn purge_refuses_malformed_recognized_answer_bodies() {
         for body in [HELD_ENCODING.to_vec(), [HELD_ERASURE_PREMISE, HELD_ENCODING].concat()] {
-            assert!(RecordedAnswer::is_recorded_body(&body));
-            assert!(RecordedAnswer::recorded_erasure_for_purge(&body).is_err());
+            assert!(is_recorded_body(&body));
+            assert!(recorded_erasure_for_purge(&body).is_err());
         }
     }
 

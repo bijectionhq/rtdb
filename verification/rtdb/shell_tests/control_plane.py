@@ -6863,7 +6863,7 @@ class ControlPlaneShellTests(ShellCase):
         for shell in ("answer-guard", "view-cache"):
             self.check_rejected_replacements(
                 shell, "Hosted custody returns the authenticated whole answer and refuses a placed manifest",
-                "        if !RecordedAnswer::is_recorded_body(&body) {\n"
+                "        if !is_recorded_body(&body) {\n"
                 "            return Err(AnswerReadToken::invalid());\n"
                 "        }\n", ("",),
             )

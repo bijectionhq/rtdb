@@ -10,7 +10,7 @@ use rtdb_index::total::TotalFrame;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{coord::{Cut, TimedCut}, error};
+use rtdb_value::{coord::TimedCut, error};
 use serde::{Deserialize, Serialize};
 
 mod aggregate;
@@ -55,6 +55,8 @@ mod query_w35_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod names;
+mod rank_windows;
+pub use rank_windows::RankQuery;
 mod ranked;
 mod section;
 mod fuse;
@@ -87,7 +89,6 @@ pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatist
 
 use names::{Given, Held, Misgrouped, Use};
 use premise::{Asked, Author, Carried, Filtered, Inside, Kind, Refusal, Times};
-use ranked::RankOrder;
 
 /// What a function that serves one shape says of a query of another. Its caller matched the shape before.
 const OTHER_SHAPE: &str = "The query does not have the shape that this read serves";
@@ -672,7 +673,7 @@ impl Query {
             Shape::Spatial { index: name, project: projection, .. } => {
                 projection.check(def)?;
                 Self::check_index_kind(def, name, |kind| matches!(kind, IndexKind::Spatial { .. }))?;
-                SpatialProbe::new(def, self)?;
+                spatial::SpatialPremise::of(def, self)?;
                 Ok(())
             }
             _ => Ok(()),
@@ -748,74 +749,13 @@ impl Query {
         Ok(self.ranked_digest(cut, project, limit, (2u8, index, area)))
     }
 
-    pub fn spatial_window<R: Clone>(&self, cut: TimedCut, generation: [u8; 32]) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
-        let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
-        let ranking = self.spatial_ranking(cut, *limit)?;
-        RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
-    }
-
-    pub(crate) fn spatial_replay_window(&self, cut: Cut) -> rtdb_value::error::Result<RankedWindow<'_, ()>> {
-        let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
-        Ok(RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid))
-    }
-
-    pub fn text_window<R: Clone>(
-        &self, cut: TimedCut, generation: [u8; 32], candidates: [u8; 32],
-    ) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
-        let Shape::Text { index, query, project, limit, after } = &self.shape else { return Err(other_shape()) };
-        let ranking = self.ranked_digest(cut, project, *limit, (0u8, index, query, candidates));
-        RankedWindow::new(RankOrder::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
-    }
-
-    pub(crate) fn text_replay_window<R: Clone>(&self, cut: Cut) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
-        let Shape::Text { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
-        Ok(RankedWindow::replay(RankOrder::Descending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid))
-    }
-
-    fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
+    pub(super) fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
         // The probe can include every staged overlay of a fusion.
         let mut writer = crate::Sha256Writer::with_prefix(b"rtdb/ranked-cursor/v1\0");
         // The caller takes `project`, `limit` and `probe` from the shape, whose cursor holds this digest.
         let Self { predicate, shape: _, staged, section_after: _ } = self;
         writer.value(&(cut.basis, cut.system_time.0, predicate, staged, project, limit, probe));
         writer.finalize()
-    }
-
-    pub fn vector_rank<'q, R: Clone>(
-        &'q self, def: &'q TableDef, cut: TimedCut, generation: [u8; 32],
-    ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
-        self.vector_rank_in(def, cut, Some(generation))
-    }
-
-    pub(crate) fn vector_replay_rank<'q, R: Clone>(
-        &'q self, def: &'q TableDef, cut: TimedCut,
-    ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
-        self.vector_rank_in(def, cut, None)
-    }
-
-    fn vector_rank_in<'q, R: Clone>(
-        &'q self, def: &'q TableDef, cut: TimedCut, generation: Option<[u8; 32]>,
-    ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
-        let Shape::Vector { index, vector, near, project, limit, after, within } = &self.shape else { return Err(other_shape()) };
-        let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The vector query has no declared index"));
-        };
-        let mode = Nearness::resolve(*near, *recall);
-        let window = match generation {
-            Some(generation) => {
-                let cursor_layout = query_step::vector_cursor_layout(
-                    def.valid_time(), matches!(self.predicate.valid, crate::filter::ValidSelect::At(_)),
-                );
-                let ranking = self.ranked_digest(cut, project, *limit, (cursor_layout, index, vector, mode, within));
-                RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
-            }
-            None => RankedWindow::replay(RankOrder::Ascending, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
-        };
-        let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
-        Ok((candidates, VectorRanking {
-            column, probe: rtdb_index::router::CosineProbe::new(vector), predicate: &self.predicate, mode, window, examined: 0, within: *within, beyond: 0,
-            budget: if mode.requires_exact() { vector::VectorBudget::Exact } else { vector::VectorBudget::Flat },
-        }))
     }
 }
 

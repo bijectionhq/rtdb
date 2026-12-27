@@ -71,41 +71,43 @@ impl IndexedSelection {
     }
 
     pub fn predicate(&self) -> &Predicate { &self.predicate }
+}
 
-    pub async fn capture<S: SectionSource>(
-        self, source: &S, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut, incarnation: u64,
-        scope: &ScopeFilter, now: Timestamp, positioned: bool, budget: &mut S::Budget,
-    ) -> Result<WitnessInterest> {
-        let predicate = self.predicate;
-        let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
-        self.projection.check(&defined.def)?;
-        predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
-        let (places, dependencies) = read::resolve_place_set(source, definitions, &predicate, cut, scope, budget, None).await?;
-        let footprint = dependencies.into_iter().fold(DerivedFootprint::place_selection(), DerivedFootprint::with_membership);
-        let evidence = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&predicate), footprint, now);
-        let rows = if positioned { predicate.at(places).map(|rows| Selection::of(rows, self.projection)) } else { None };
-        Ok(WitnessInterest { evidence, rows })
-    }
+/// The live dependency of an indexed selection, resolved under the scope at the cut of `source`.
+#[allow(clippy::too_many_arguments)]
+pub async fn capture_interest<S: SectionSource>(
+    selection: IndexedSelection, source: &S, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut, incarnation: u64,
+    scope: &ScopeFilter, now: Timestamp, positioned: bool, budget: &mut S::Budget,
+) -> Result<WitnessInterest> {
+    let IndexedSelection { predicate, projection } = selection;
+    let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
+    projection.check(&defined.def)?;
+    predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
+    let (places, dependencies) = read::resolve_place_set(source, definitions, &predicate, cut, scope, budget, None).await?;
+    let footprint = dependencies.into_iter().fold(DerivedFootprint::place_selection(), DerivedFootprint::with_membership);
+    let evidence = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&predicate), footprint, now);
+    let rows = if positioned { predicate.at(places).map(|rows| Selection::of(rows, projection)) } else { None };
+    Ok(WitnessInterest { evidence, rows })
+}
 
-    /// Open the same scoped membership ranges as a live interest, but attest their state at this exact cut.
-    pub async fn registry_at<S: SectionSource>(
-        &self, source: &S, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
-        scope: &ScopeFilter, budget: &mut S::Budget,
-    ) -> Result<RegistrySelection> {
-        let predicate = &self.predicate;
-        let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
-        self.projection.check(&defined.def)?;
-        predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
-        let encoding = rtdb_index_witness::witness::witness_encoding();
-        let mut digest = Sha256::new_with_prefix(b"rtdb.changes.registry\x01");
-        let invalid = <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid;
-        let identity = encoding.serialize(&(predicate, &self.projection, scope.read_fingerprint())).map_err(|_| invalid())?;
-        digest.update((identity.len() as u64).to_le_bytes());
-        digest.update(identity);
-        let (places, _) = read::resolve_place_set(source, definitions, predicate, cut, scope, budget, Some(&mut digest)).await?;
-        let rows = predicate.at(places).map(|rows| Selection::of(rows, self.projection.clone()));
-        Ok(RegistrySelection { digest: digest.finalize().into(), rows })
-    }
+/// Open the same scoped membership ranges as a live interest, but attest their state at this exact cut.
+pub async fn registry_at<S: SectionSource>(
+    selection: &IndexedSelection, source: &S, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
+    scope: &ScopeFilter, budget: &mut S::Budget,
+) -> Result<RegistrySelection> {
+    let IndexedSelection { predicate, projection } = selection;
+    let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
+    projection.check(&defined.def)?;
+    predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
+    let encoding = rtdb_index_witness::witness::witness_encoding();
+    let mut digest = Sha256::new_with_prefix(b"rtdb.changes.registry\x01");
+    let invalid = <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid;
+    let identity = encoding.serialize(&(predicate, projection, scope.read_fingerprint())).map_err(|_| invalid())?;
+    digest.update((identity.len() as u64).to_le_bytes());
+    digest.update(identity);
+    let (places, _) = read::resolve_place_set(source, definitions, predicate, cut, scope, budget, Some(&mut digest)).await?;
+    let rows = predicate.at(places).map(|rows| Selection::of(rows, projection.clone()));
+    Ok(RegistrySelection { digest: digest.finalize().into(), rows })
 }
 
 pub struct RegistrySelection {
