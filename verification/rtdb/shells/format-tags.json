@@ -5,8 +5,15 @@
         "rust/crates/format/src/catalog/entry.rs"
       ],
       "require": {
-        "catalog relation names keep stable UTF16 code unit order": "fn sort_relation_names<T>\\(names: &mut \\[\\(String, T\\)\\]\\) \\{\\s*names\\.sort_by\\(\\|\\(a, _\\), \\(b, _\\)\\| a\\.encode_utf16\\(\\)\\.cmp\\(b\\.encode_utf16\\(\\)\\)\\);\\s*\\}",
-        "catalog sketch merges hand both byte slices to the register union and preserve the damage kind": "fn combine_hll_registers\\(left: &\\[u8\\], right: &\\[u8\\]\\) -> Result<Vec<u8>> \\{\\s*crate::hll::registers::union_of\\(left, right\\)\\.map_err\\(\\|why\\| crate::errors::CORRUPT_HLL\\.says\\(why\\.reason\\(\\)\\)\\)\\s*\\}"
+        "catalog relation names keep stable UTF16 code unit order": "fn sort_relation_names<T>\\(names: &mut \\[\\(String, T\\)\\]\\) \\{\\s*names\\.sort_by\\(\\|\\(a, _\\), \\(b, _\\)\\| a\\.encode_utf16\\(\\)\\.cmp\\(b\\.encode_utf16\\(\\)\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/hll.rs"
+      ],
+      "require": {
+        "catalog sketch merges hand both byte slices to the register union and preserve the damage kind": "fn combine_hll_registers\\(left: &\\[u8\\], right: &\\[u8\\]\\) -> Result<Vec<u8>> \\{\\s*crate::hll::registers::union_of\\(left, right\\)\\.map_err\\(\\|why\\| Anomaly::from_code\\(crate::errors::CORRUPT_HLL, why\\.reason\\(\\)\\)\\)\\s*\\}"
       }
     },
     {

@@ -5,9 +5,9 @@
         "rust/crates/format/src/event.rs"
       ],
       "require": {
-        "the positioned event digest includes the exact admission bytes": "if let Some\\(admission\\) = admission \\{\\s*writer\\.0\\.update\\(b\"rtdb/positioned-fact-event/v2\\\\0\"\\);\\s*serde_json::to_writer\\(&mut writer, &\\(header, origin, entity_key, document, admission\\)\\)",
-        "redacting an event revokes its admission bytes": "pub fn redact\\(&mut self, data_digest: \\[u8; 32\\], page: usize\\) \\{\\s*self\\.identify_legacy\\(data_digest, page\\);\\s*self\\.op = EventOp::Redacted;\\s*self\\.retains_admission = false;",
-        "the page encoding never returns masked admission bytes": "self\\.page\\.admissions\\.as_ref\\(\\)\\.filter\\(\\|admissions\\| self\\.retains_admission && admissions\\.is_valid\\(self\\.row\\)\\)"
+        "the positioned event digest includes the exact delete units when present": "if let Some\\(units\\) = units \\{\\s*writer\\.0\\.update\\(b\"rtdb/positioned-fact-event/v4\\\\0\"\\);\\s*serde_json::to_writer\\(&mut writer, &\\(header, origin, entity_key, document, units\\)\\)\\.map_err\\(invalid\\)\\?;\\s*\\} else \\{\\s*writer\\.0\\.update\\(b\"rtdb/positioned-fact-event/v1\\\\0\"\\);\\s*serde_json::to_writer\\(&mut writer, &\\(header, origin, entity_key, document\\)\\)\\.map_err\\(invalid\\)\\?;",
+        "redaction and masking both revoke the stored evidence": "pub fn redact\\(&mut self, data_digest: \\[u8; 32\\], page: usize\\) \\{\\s*self\\.identify_legacy\\(data_digest, page\\);\\s*self\\.op = EventOp::Redacted;\\s*self\\.retains_admission = false;\\s*\\}\\s*pub fn mask_as\\(&mut self, op: EventOp\\) \\{\\s*self\\.retains_admission = false;\\s*self\\.op = op;",
+        "the page hides masked keys and passes operation, retention and validity to the delete unit gate": "impl EncodedEvent for PageEvent \\{[\\s\\S]*?self\\.page\\.keys\\.as_ref\\(\\)\\.map\\(\\|keys\\| if self\\.retains_admission \\{ keys\\.value\\(self\\.row\\) \\} else \\{ &\\[\\] \\}\\)[\\s\\S]*?fn delete_units\\(&self\\) -> Option<&\\[u8\\]> \\{\\s*self\\.page\\.units\\.as_ref\\(\\)\\.filter\\(\\|units\\| event_step::shows_delete_units\\(self\\.op == EventOp::Delete, self\\.retains_admission, units\\.is_valid\\(self\\.row\\)\\)\\)\\s*\\.map\\(\\|units\\| units\\.value\\(self\\.row\\)\\)\\s*\\}"
       }
     },
     {
@@ -15,16 +15,24 @@
         "rust/crates/format/src/batch.rs"
       ],
       "require": {
-        "the batch encodes every admission outside the application documents": "(?s)let batch = with_event_positions\\(batch, headers\\.iter\\(\\)\\.map\\(\\|header\\| header\\.position\\), positions\\)\\?;\\s*with_write_admissions\\(batch, events, memory\\).*?for event in events \\{ builder\\.append_option\\(event\\.admission_bytes\\(\\)\\); \\}.*?fields\\.push\\(Arc::new\\(write_admission_field\\(\\)\\)\\);",
-        "decoding forbids bytes on a redacted event": "!page_rules::may_keep_admission\\(op_leg\\(view\\.header\\(row\\)\\?\\.op\\), admission\\.len\\(\\)\\)"
+        "the batch writes delete units beside the documents only for permitted operations": "let batch = with_event_positions\\(batch, headers\\.iter\\(\\)\\.map\\(\\|header\\| header\\.position\\), positions\\)\\?;\\s*Ok\\(batch\\)\\s*\\.and_then\\(\\|batch\\| with_delete_units\\(batch, events, memory\\)\\)\\s*\\.and_then\\(\\|batch\\| with_retry_horizons\\(batch, events, memory\\)\\)[\\s\\S]*?fn with_delete_units<[^{}]*\\{\\s*let bytes = events\\.iter\\(\\)\\.try_fold\\(0usize, \\|total, event\\| \\{\\s*let Some\\(units\\) = event\\.delete_units\\(\\) else \\{ return Ok\\(total\\) \\};\\s*if !page_rules::may_name_units\\(op_leg\\(event\\.header\\(\\)\\.op\\)\\) \\{ return Err\\([^;]+; \\}[\\s\\S]*?for event in events \\{ builder\\.append_option\\(event\\.delete_units\\(\\)\\); \\}\\s*let mut fields = batch\\.schema\\(\\)\\.fields\\(\\)\\.to_vec\\(\\);\\s*fields\\.push\\(Arc::new\\(delete_units_field\\(\\)\\)\\);\\s*let mut columns = batch\\.columns\\(\\)\\.to_vec\\(\\);\\s*columns\\.push\\(Arc::new\\(builder\\.finish\\(\\)\\)\\);",
+        "the reader validates every present unit list against its operation and encoding": "let view = Self \\{ batch, layout, put_type \\};\\s*view\\.validate_delete_units\\(\\)\\?;\\s*Ok\\(view\\)[\\s\\S]*?fn validate_delete_units\\(&self\\) -> Result<\\(\\)> \\{\\s*if let Some\\(units\\) = self\\.units\\(\\) \\{\\s*for \\(row, units\\) in units\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if let Some\\(units\\) = units \\{\\s*if !page_rules::may_name_units\\(op_leg\\(self\\.header\\(row\\)\\?\\.op\\)\\) \\{\\s*return Err\\([^;]+;\\s*\\}\\s*DeleteUnits::from_encoded\\(units\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/format/src/batch/layout.rs"
+        "rust/crates/format/src/batch/event_columns.rs"
       ],
       "require": {
-        "internal event projection carries the admission column": "WRITE_ADMISSION_FIELD\\s+=>\\s+EventColumn::Admission,"
+        "the stored delete units field selects the units role": "const DELETE_UNITS_FIELD: &str = \"_delete_units\";[\\s\\S]*?if name == DELETE_UNITS_FIELD \\{ return EventColumn::Units; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/projection_step.rs"
+      ],
+      "require": {
+        "internal event projection carries delete units and the retry horizon": "pub fn event_step\\(column: EventColumn\\) -> Step \\{\\s*match column \\{[^{}]*?\\| EventColumn::Units \\| EventColumn::RetryHorizon => Step::Keep,"
       }
     },
     {

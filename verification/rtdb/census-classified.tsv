@@ -17631,7 +17631,6 @@ rust/crates/format/src/batch_ipc.rs	encode_batch_with_registered_schema_inner	sh
 rust/crates/format/src/batch_ipc.rs	encode_batch_with_registered_schema_stream	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	encode_compact_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	encode_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
-rust/crates/format/src/batch_ipc.rs	flush	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	for_each_frame_range	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	fragment_arrow_error	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	fragment_decode_error	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
@@ -17640,7 +17639,6 @@ rust/crates/format/src/batch_ipc.rs	frame_slice	shell	thin IPC framing wrapper d
 rust/crates/format/src/batch_ipc.rs	from_schema_message	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	from_wire_schema	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	get	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
-rust/crates/format/src/batch_ipc.rs	into_ipc_buffer	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	invalid	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	is_empty	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	len	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
@@ -17662,7 +17660,6 @@ rust/crates/format/src/batch_ipc.rs	selected_frame_limit	shell	thin IPC framing 
 rust/crates/format/src/batch_ipc.rs	try_write_compact_spanned_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	try_write_spanned_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	wire_field	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
-rust/crates/format/src/batch_ipc.rs	write	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	write_compact_header	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	write_compact_record	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc/slice.rs	aligned	shell	passes the IPC alignment mask to slice_step
@@ -17732,7 +17729,6 @@ rust/crates/format/src/bloom.rs	to_bytes	shell	allocates a buffer and delegates 
 rust/crates/format/src/bloom.rs	value_hashes	shell	applies the two seeded hash implementations
 rust/crates/format/src/bloom.rs	value_positions	shell	adapts the value or cell hash pair to the probe API
 rust/crates/format/src/bloom.rs	write_bytes	shell	serializes the bitmap into the supplied writer
-rust/crates/format/src/catalog/entry.rs	combine_hll_registers	shell	forwards both stored arrays to union_of and represents its refusal as CORRUPT_HLL under format-tags
 rust/crates/format/src/catalog/entry.rs	sort_relation_names	shell	uses the standard stable sort with iterator comparison over the two UTF-16 names under format-tags
 rust/crates/format/src/columns.rs	column_from_type	shell	encodes the type beside the sketch it was given
 rust/crates/format/src/columns.rs	date_from_proto	shell	columns_step::date_of reads the unit; an unknown one is refused
@@ -17760,7 +17756,6 @@ rust/crates/format/src/derived.rs	as_wire	shell	gives the metadata key of a patc
 rust/crates/format/src/derived.rs	covers	shell	gathers the format and the view; derived_step::covers decides
 rust/crates/format/src/derived.rs	deserialize	shell	reads the text or number through serde and hands it to the checked constructor
 rust/crates/format/src/derived.rs	fmt	shell	writes the held text or number
-rust/crates/format/src/derived.rs	fresh	shell	draws a random uuid
 rust/crates/format/src/derived.rs	from_metadata_overlay	shell	derived_step::patched_by decides
 rust/crates/format/src/derived.rs	from_slice	shell	derived_step::build_bytes decides; words the refusal
 rust/crates/format/src/derived.rs	from_str	shell	ordered_hex parses a build id; words the refusal
@@ -17901,21 +17896,15 @@ rust/crates/format/src/held.rs	may_meet	shell	Maps each Held variant and compare
 rust/crates/format/src/hll.rs	admit_fields	shell	gives each new name a sketch, and notes the last child of a name
 rust/crates/format/src/hll.rs	admit_sketch	shell	extends the reservation by sketch_charge
 rust/crates/format/src/hll.rs	cell_hash	shell	hashes a cell that ColumnPresence shows as present
-rust/crates/format/src/hll.rs	combined	shell	combine_hll_registers makes the union
-rust/crates/format/src/hll.rs	default	shell	a sketch of the default size without a value
-rust/crates/format/src/hll.rs	estimate	shell	estimator and unseen_after choose the formula; the formulas are floats, and nothing here proves them
 rust/crates/format/src/hll.rs	event_operations	shell	takes the column of operations and refuses another type
 rust/crates/format/src/hll.rs	event_sketches	shell	folds one batch after another and takes the bytes of each sketch
 rust/crates/format/src/hll.rs	extend	shell	copies the fold under a reservation of the same size
 rust/crates/format/src/hll.rs	fold	shell	folds one batch after another
 rust/crates/format/src/hll.rs	fold_event_batch	shell	range_fits decides on the rows; takes the put leg apart and words each misfit
 rust/crates/format/src/hll.rs	fold_puts	shell	is_put and added_hash decide which rows and children count
-rust/crates/format/src/hll.rs	from_bytes	shell	registers::check decides which bytes are a sketch
 rust/crates/format/src/hll.rs	from_column	shell	adds the hash of each present cell
 rust/crates/format/src/hll.rs	from_event_batch	shell	folds one batch without a charge
-rust/crates/format/src/hll.rs	insert_hash	shell	register_step::place and register_step::raise decide the register and its value
 rust/crates/format/src/hll.rs	into_columns	shell	takes the bytes of each sketch
-rust/crates/format/src/hll.rs	invalid	shell	words a refusal
 rust/crates/format/src/hll.rs	new	shell	sketch_length decides which sizes there are; reserves nothing for a fold that begins
 rust/crates/format/src/hll.rs	put_leg	shell	finds the leg by its name
 rust/crates/format/src/iid_prefix.rs	matching_iid_rows	shell	Enumerates probes and pairs their indices with the rows returned by iid_block::rows_of, which also advances the cursor.
@@ -17974,8 +17963,6 @@ rust/crates/format/src/ipc/pages.rs	column_spans	shell	reads a message and lets 
 rust/crates/format/src/ipc/pages.rs	column_starts	shell	pages_step::summed bounds the buffers of a column, and pages_step::holds_bytes finds its first one
 rust/crates/format/src/ipc/pages.rs	footer_blocks	shell	checks each block that the footer names through FileBlock::new, and sorts them
 rust/crates/format/src/ipc/pages.rs	footer_range	shell	pages_step::holds_frame and pages_step::tail_start bound the reads, and footer_place reads the tail
-rust/crates/format/src/ipc/pages.rs	invalid	shell	Formats an existing Arrow page error with the page layout code.
-rust/crates/format/src/ipc/pages.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/format/src/ipc/pages.rs	layout	shell	Delegates the layout to arrow_pages and attaches the Arrow file diagnostic.
 rust/crates/format/src/ipc/pages.rs	layout	shell	names the object in the refusal of arrow_pages
 rust/crates/format/src/ipc/pages.rs	page_chunks	shell	takes the chunks by column of a record batch, or else the chunks of the whole page
@@ -18292,8 +18279,6 @@ rust/crates/format/src/parquet/pages.rs	column_span	shell	hands the offsets of a
 rust/crates/format/src/parquet/pages.rs	group_page	shell	gap decides the length of each chunk
 rust/crates/format/src/parquet/pages.rs	group_span	shell	columns_fit, chunk_span and next_end decide; sorts the columns by place
 rust/crates/format/src/parquet/pages.rs	group_spans	shell	next_end decides; sorts the row groups by place
-rust/crates/format/src/parquet/pages.rs	invalid	shell	Formats an existing Parquet page error with the page layout code.
-rust/crates/format/src/parquet/pages.rs	invalid	shell	wraps a message in the anomaly of a page layout
 rust/crates/format/src/parquet/pages.rs	layout	shell	Delegates the layout to parquet_pages and attaches the Parquet file diagnostic.
 rust/crates/format/src/parquet/pages.rs	layout	shell	names a refused file by its code
 rust/crates/format/src/parquet/pages.rs	never_empty	shell	puts one chunk of no bytes into an empty page
@@ -18440,7 +18425,6 @@ rust/crates/format/src/parquet/write.rs	write_page	shell	holds encoding charges 
 rust/crates/format/src/parquet/write.rs	write_parquet_file	shell	opens the reserved writer and forwards pages in order
 rust/crates/format/src/parquet/write.rs	write_parquet_pages	shell	opens the reserved writer and forwards pages in order
 rust/crates/format/src/probe.rs	permutation	shell	sorts what positions answers by the order of the keys
-rust/crates/format/src/probe.rs	prefetch_read_l1	shell	issues the load hint of the processor, which neither reads into the program nor writes
 rust/crates/format/src/run_index.rs	allocation_bound	shell	words the refusal of run_index_step::allocation_room
 rust/crates/format/src/run_index.rs	begin	shell	writes the header; run_index_step::keeps_first_format picks the format
 rust/crates/format/src/run_index.rs	block	shell	keeps a block that run_index_step::rows_fill admits, with its digest
@@ -18715,9 +18699,6 @@ rust/crates/format/src/zone_map.rs	from_indexed	shell	thin zone-map wrapper dele
 rust/crates/format/src/zone_map.rs	from_stored_events	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	indexed_batch	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	invalid	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
-rust/crates/format/src/zone_map.rs	label_bit	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
-rust/crates/format/src/zone_map.rs	label_mask	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
-rust/crates/format/src/zone_map.rs	label_stem	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	may_contain_any_erasure_unit	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	may_match	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	observe	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary

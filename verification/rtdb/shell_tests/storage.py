@@ -1230,6 +1230,25 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
+    def test_format_delete_unit_custody(self):
+        for law, original, mutant in (
+            ("the positioned event digest includes the exact delete units when present",
+             'entity_key, document, units)).map_err(invalid)?', 'entity_key, document)).map_err(invalid)?'),
+            ("redaction and masking both revoke the stored evidence",
+             'self.op = EventOp::Redacted;\n        self.retains_admission = false;', 'self.op = EventOp::Redacted;'),
+            ("the page hides masked keys and passes operation, retention and validity to the delete unit gate",
+             'self.op == EventOp::Delete, self.retains_admission, units.is_valid(self.row)', 'self.op == EventOp::Delete, true, units.is_valid(self.row)'),
+            ("the batch writes delete units beside the documents only for permitted operations",
+             'builder.append_option(event.delete_units())', 'builder.append_option(None)'),
+            ("the reader validates every present unit list against its operation and encoding",
+             'view.validate_delete_units()?;', ''),
+            ("the stored delete units field selects the units role",
+             'if name == DELETE_UNITS_FIELD { return EventColumn::Units; }', 'if name == DELETE_UNITS_FIELD { return EventColumn::Other; }'),
+            ("internal event projection carries delete units and the retry horizon",
+             'EventColumn::Units | EventColumn::RetryHorizon => Step::Keep', 'EventColumn::Units | EventColumn::RetryHorizon => Step::Skip'),
+        ):
+            self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
+
     def test_catalog_names_and_stored_sketches(self):
         for law, original, mutant in (
             ("catalog relation names keep stable UTF16 code unit order",
@@ -1239,7 +1258,7 @@ class StorageShellTests(ShellCase):
             ("catalog sketch merges hand both byte slices to the register union and preserve the damage kind",
              "registers::union_of(left, right)", "registers::union_of(left, left)"),
             ("catalog sketch merges hand both byte slices to the register union and preserve the damage kind",
-             "crate::errors::CORRUPT_HLL.says(why.reason())", "crate::errors::CORRUPT_BLOOM.says(why.reason())"),
+             "Anomaly::from_code(crate::errors::CORRUPT_HLL, why.reason())", "Anomaly::from_code(crate::errors::CORRUPT_BLOOM, why.reason())"),
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
