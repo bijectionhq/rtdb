@@ -14,7 +14,7 @@ use rtdb_typed::{
     },
     read::{AccessPath, ExactFallback, Executor},
 };
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use super::{invalid, proto};
 use work_step::TagFault;

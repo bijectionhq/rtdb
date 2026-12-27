@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use rtdb_typed::{erase::binding::BoundUnit, fence::{FenceRefusal, FenceState}, generation_floor::GenerationFloor, submit as tx};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::data::v1::{self as proto, Empty, refusal::{self, Reason}};
 use crate::status::invalid_request_status;

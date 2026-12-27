@@ -9,7 +9,7 @@ use rtdb_typed::fence::{
     FenceSpan, FenceState, FenceUpper, FenceValue, FenceWrite, LineageStamp,
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{carried, data::v1 as proto, status::{field_refused, invalid_request_status}, told::{field::present, reach::Reach}};
 

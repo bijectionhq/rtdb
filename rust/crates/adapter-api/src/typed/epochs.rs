@@ -9,7 +9,7 @@ use rtdb_value::{
     },
     timestamp::Timestamp,
 };
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::{Lack, Refused, present}};
 
@@ -200,7 +200,7 @@ mod tests {
             },
             proto::EpochExpectation { domains: vec![domain_entry("Grants", None, Some(0))], ..Default::default() },
         ] {
-            assert_eq!(expectation(Some(&malformed)).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert_eq!(expectation(Some(&malformed)).unwrap_err().code(), rtdb_wire::status::Code::InvalidArgument);
         }
     }
 
@@ -253,7 +253,7 @@ mod tests {
         wrong_order.domains.swap(0, 1);
         assert_eq!(
             observed_epochs_from_wire(&expected, &wrong_order).unwrap_err().code(),
-            tonic::Code::InvalidArgument
+            rtdb_wire::status::Code::InvalidArgument
         );
     }
 
@@ -337,21 +337,21 @@ mod tests {
         let observed = hit.observed.as_mut().unwrap();
         observed.catalog = Some(0);
         observed.domains[0].epoch = Some(0);
-        assert_eq!(epoch_mismatch_from_wire(&hit).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(epoch_mismatch_from_wire(&hit).unwrap_err().code(), rtdb_wire::status::Code::InvalidArgument);
 
         let mut unsaid = wire.clone();
         unsaid.observed.as_mut().unwrap().catalog = None;
-        assert_eq!(epoch_mismatch_from_wire(&unsaid).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(epoch_mismatch_from_wire(&unsaid).unwrap_err().code(), rtdb_wire::status::Code::InvalidArgument);
 
         let mut incomplete = wire.clone();
         incomplete.observed.as_mut().unwrap().domains[1].epoch = None;
-        assert_eq!(epoch_mismatch_from_wire(&incomplete).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(epoch_mismatch_from_wire(&incomplete).unwrap_err().code(), rtdb_wire::status::Code::InvalidArgument);
         incomplete.expected.as_mut().unwrap().domains[1].epoch = None;
         assert_eq!(epoch_mismatch_from_wire(&incomplete).unwrap().mismatch.changed, mismatch.changed);
 
         let mut missing_erasure = wire.clone();
         missing_erasure.observed.as_mut().unwrap().erasure = None;
-        assert_eq!(epoch_mismatch_from_wire(&missing_erasure).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(epoch_mismatch_from_wire(&missing_erasure).unwrap_err().code(), rtdb_wire::status::Code::InvalidArgument);
 
         let mut undated = wire.clone();
         undated.cut.as_mut().unwrap().time_micros = None;
@@ -365,7 +365,7 @@ mod tests {
         });
         assert_eq!(
             epoch_mismatch_from_wire(&bad_cut).unwrap_err().code(),
-            tonic::Code::InvalidArgument
+            rtdb_wire::status::Code::InvalidArgument
         );
     }
 }

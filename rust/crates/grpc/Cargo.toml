@@ -43,7 +43,7 @@ http.workspace = true
 http-body = "=1.1.0"
 hyper-util = { version = "=0.1.22", features = ["tokio"] }
 prost.workspace = true
-rtdb-adapter-api.workspace = true
+rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true

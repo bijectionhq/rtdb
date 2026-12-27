@@ -9,7 +9,7 @@ use rtdb_typed::{
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{coord::Version};
 use rtdb_domain::{cell::KeyHashRange};
-use tonic::Status;
+use rtdb_wire::status::Status;
 use uuid::Uuid;
 
 use super::proto;
@@ -399,7 +399,7 @@ mod tests {
         assert!(lane_edit(&wire(None, event.as_bytes().to_vec().into(), cursor.clone())).is_err());
         assert!(lane_edit(&wire(Some(3), Default::default(), cursor.clone())).is_err());
         let missing = lane_edit(&wire(Some(3), event.as_bytes().to_vec().into(), None)).unwrap_err();
-        assert_eq!(missing.code(), tonic::Code::InvalidArgument);
+        assert_eq!(missing.code(), rtdb_wire::status::Code::InvalidArgument);
         let accepted = lane_edit(&wire(Some(3), event.as_bytes().to_vec().into(), cursor)).unwrap();
         assert_eq!(accepted.commit, LaneCommit::CheckFiring {
             lane: LaneGuard { start: 0, layout_generation: Version(3), revised_at: Version(4) }, firing: event, through,

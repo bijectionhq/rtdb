@@ -2,7 +2,9 @@
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
-//! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages with gRPC clients and receipt evidence.
+//! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages, their codecs and receipt evidence.
+//!
+//! The feature `grpc` adds the gRPC clients. Without it this crate links no transport, so an embedded database takes its codecs.
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
@@ -271,6 +273,7 @@ pub mod operator {
 }
 
 pub mod carried;
+#[cfg(feature = "grpc")]
 pub mod client;
 pub mod disposal;
 pub mod evidence;
@@ -280,9 +283,11 @@ pub mod status;
 pub mod typed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod typed_step;
+#[cfg(feature = "grpc")]
 pub mod whole_stream;
 
 pub use rtdb_wire::{requirement, told};
+#[cfg(feature = "grpc")]
 pub use client::{AdminClient, CellClient, DataClient, OperatorClient, operator_paths, admin_paths, cell_paths, data_paths};
 
 /// Co-located RPC contract. Evaluators are installed only by the shard host.

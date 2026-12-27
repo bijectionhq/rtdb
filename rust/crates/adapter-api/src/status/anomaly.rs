@@ -27,7 +27,7 @@ impl proto::refusal::InvalidPredicateDetail {
         Self { code: error.diagnostic_code().to_owned(), detail: error.message.clone().unwrap_or_default() }
     }
 
-    pub fn from_status(status: tonic::Status) -> Self {
+    pub fn from_status(status: rtdb_wire::status::Status) -> Self {
         if let Ok(Some(proto::Refusal { reason: Some(Reason::InvalidPredicate(cause)), .. })) = super::decode_refusal(&status) {
             return cause;
         }
@@ -436,7 +436,7 @@ mod tests {
         use prost::Message;
         let error = Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "bounded read rejected");
         let refusal = proto::Refusal::new(reason_for_anomaly(&error), proto::RefusalEffect::NotApplied);
-        let status = tonic::Status::with_details(tonic::Code::InvalidArgument, "outer message", refusal.encode_to_vec().into());
+        let status = rtdb_wire::status::Status::with_details(rtdb_wire::status::Code::InvalidArgument, "outer message", refusal.encode_to_vec().into());
         let cause = proto::refusal::InvalidPredicateDetail::from_status(status);
         assert_eq!(cause.code, error.code.name);
         assert_eq!(cause.detail, "bounded read rejected");

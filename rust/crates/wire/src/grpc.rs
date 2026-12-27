@@ -30,6 +30,12 @@ pub fn anomaly(native: Anomaly) -> Status {
     as_status(&kind, detail(native))
 }
 
+/// The status of `error` that also carries `details`, the encoded refusal of the protocol that answers it.
+pub fn anomaly_with_details(error: Anomaly, details: bytes::Bytes) -> Status {
+    let status = anomaly(error);
+    Status::with_details_and_metadata(status.code(), status.message(), details, status.metadata().clone())
+}
+
 /// Decodes the typed `Anomaly` from `rtdb-error-bin` on a gRPC `Status`, if present.
 pub fn decode_status_anomaly(status: &Status) -> Option<Anomaly> {
     status

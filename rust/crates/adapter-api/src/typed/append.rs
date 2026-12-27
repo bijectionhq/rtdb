@@ -12,7 +12,7 @@ use rtdb_typed::{
     submit::{SUBMIT_BATCH, SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords},
 };
 use rtdb_value::error::Anomaly;
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
 use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
@@ -189,7 +189,7 @@ fn ordered_bindings(bindings: &[proto::UnitBindingRef], mutation_index: u32) -> 
     }) {
         let reason = proto::refusal::Reason::InvalidMutation(proto::refusal::InvalidMutation { mutation_index });
         let refusal = proto::Refusal::new(reason, proto::RefusalEffect::NotApplied);
-        return Err(Status::with_details(tonic::Code::InvalidArgument, "Incompatible binding intent fields",
+        return Err(Status::with_details(rtdb_wire::status::Code::InvalidArgument, "Incompatible binding intent fields",
             refusal.encode_to_vec().into()));
     }
     binding_refs(bindings).map(drop)
@@ -920,7 +920,7 @@ mod tests {
             assert_eq!(binding_ref_from_wire(&silent).unwrap_err().message(), "binding.attach_only is missing");
             reference.proposed_unit = undated.clone().into();
             let refusal = binding_ref_from_wire(&reference).unwrap_err();
-            assert_eq!(refusal.code(), tonic::Code::InvalidArgument);
+            assert_eq!(refusal.code(), rtdb_wire::status::Code::InvalidArgument);
             assert_eq!(
                 proto::Refusal::decode(refusal.details()).unwrap(),
                 proto::Refusal::new(

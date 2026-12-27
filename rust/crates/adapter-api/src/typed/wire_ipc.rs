@@ -23,7 +23,7 @@ use rtdb_typed::{
     query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged},
     read::AdapterOrigin,
 };
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use super::{invalid, proto, rows};
 

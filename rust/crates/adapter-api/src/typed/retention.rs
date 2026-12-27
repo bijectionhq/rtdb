@@ -6,7 +6,7 @@ use pin_step::{HoldingProblem, SettlementProblem, count, size};
 
 use rtdb_history::history_pin::{FeedPinRequest, HoldingPins, PinAccountOccupancy, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{
     carried::{self, PinForm},

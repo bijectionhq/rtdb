@@ -60,13 +60,14 @@ mod refusal_step;
 pub use anomaly::{absent_reason, anomaly_refusal, busy_refusal, reason_for_anomaly};
 pub use received::{anomaly_of_reason, refused};
 
+#[cfg(feature = "grpc")]
 pub mod admission;
 pub mod storage;
 pub mod verdict;
 
 use prost::Message;
 use rtdb_value::error::Anomaly;
-use tonic::{Code, Status};
+use rtdb_wire::status::{Code, Status};
 
 use crate::data::v1::{Refusal, RefusalEffect, refusal::{self, Reason}};
 use crate::evidence::retired_wire;
@@ -116,11 +117,8 @@ pub(crate) fn edep_refusal(error: Anomaly) -> Status {
         Some(feature) => Reason::Unsupported(refusal::Unsupported { feature: feature.to_owned() }),
         None => Reason::InvalidRequest(Default::default()),
     };
-    let status = rtdb_wire::grpc::anomaly(error);
     let refusal = Refusal::new(reason, RefusalEffect::MayHaveApplied);
-    Status::with_details_and_metadata(
-        status.code(), status.message(), refusal.encode_to_vec().into(), status.metadata().clone(),
-    )
+    rtdb_wire::status::anomaly_with_details(error, refusal.encode_to_vec().into())
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use rtdb_typed::{
     model::{Defined, Row, TableDef, TableName, Value},
 };
 use rtdb_value::coord::{Cut, Version};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}};
 use changes_step::{Kind, Statement, Taken};

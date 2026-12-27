@@ -15,7 +15,7 @@
         "rust/crates/adapter-api/src/status.rs"
       ],
       "require": {
-        "an unread evidence refusal preserves transport metadata and leaves the effect open": "fn edep_refusal\\(error: Anomaly\\) -> Status \\{\\s*let reason = match refusal_step::evidence_feature\\(&error\\.kind, error\\.code\\.name\\) \\{\\s*Some\\(feature\\) => Reason::Unsupported\\(refusal::Unsupported \\{ feature: feature\\.to_owned\\(\\) \\}\\),\\s*None => Reason::InvalidRequest\\(Default::default\\(\\)\\),\\s*\\};\\s*let status = rtdb_wire::grpc::anomaly\\(error\\);\\s*let refusal = Refusal::new\\(reason, RefusalEffect::MayHaveApplied\\);\\s*Status::with_details_and_metadata\\(\\s*status\\.code\\(\\), status\\.message\\(\\), refusal\\.encode_to_vec\\(\\)\\.into\\(\\), status\\.metadata\\(\\)\\.clone\\(\\),\\s*\\)"
+        "an unread evidence refusal preserves transport metadata and leaves the effect open": "fn edep_refusal\\(error: Anomaly\\) -> Status \\{\\s*let reason = match refusal_step::evidence_feature\\(&error\\.kind, error\\.code\\.name\\) \\{\\s*Some\\(feature\\) => Reason::Unsupported\\(refusal::Unsupported \\{ feature: feature\\.to_owned\\(\\) \\}\\),\\s*None => Reason::InvalidRequest\\(Default::default\\(\\)\\),\\s*\\};\\s*let refusal = Refusal::new\\(reason, RefusalEffect::MayHaveApplied\\);\\s*rtdb_wire::status::anomaly_with_details\\(error, refusal\\.encode_to_vec\\(\\)\\.into\\(\\)\\)"
       }
     },
     {

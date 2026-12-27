@@ -10,7 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
+# The gRPC clients, and the statuses of gRPC as the refusals of the codecs. Every crate that serves or calls the adapter takes it.
+grpc = ["dep:http-body", "dep:tonic", "dep:tonic-prost", "rtdb-wire/grpc"]
 verus = [
+    "grpc",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
     "rtdb-crypto/verus",
@@ -32,7 +35,7 @@ arrow-buffer.workspace = true
 arrow-ipc.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
-http-body = "=1.1.0"
+http-body = { version = "=1.1.0", optional = true }
 prost.workspace = true
 rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
@@ -42,12 +45,12 @@ rtdb-keys.workspace = true
 rtdb-trust.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true
-rtdb-wire = { workspace = true, features = ["grpc"] }
+rtdb-wire.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tonic = "=0.14.5"
-tonic-prost = "=0.14.5"
+tonic = { version = "=0.14.5", optional = true }
+tonic-prost = { version = "=0.14.5", optional = true }
 uuid.workspace = true
 
 [build-dependencies]
@@ -56,6 +59,7 @@ prost-types.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-adapter-api = { path = ".", features = ["grpc"] }
 prost-types.workspace = true
 rtdb-typed-memory.workspace = true
 base64.workspace = true

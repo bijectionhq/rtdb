@@ -7,7 +7,7 @@ use rtdb_typed::{
     query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
     submit::Guard,
 };
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::carried::{self, SelectorRow};
 use super::{
@@ -213,7 +213,7 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
     )
 }
 
-pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, tonic::Status> {
+pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, rtdb_wire::status::Status> {
     use proto::guard::Guard as Wire;
     let answer_recipe = match guard {
         Guard::Answer { recipe, .. } => Bytes::copy_from_slice(recipe),
@@ -522,7 +522,7 @@ pub fn query_to_wire(
             after: after.as_ref().map(ranked_cursor_to_wire),
         }),
         Shape::Fuse { components, limit, after } => {
-            query.check_fuse().map_err(tonic::Status::invalid_argument)?;
+            query.check_fuse().map_err(rtdb_wire::status::Status::invalid_argument)?;
             q::Shape::Fuse(q::Fuse {
                 components: components.iter().map(component_to_wire).collect::<Result<_, _>>()?,
                 limit: *limit, after: after.as_ref().map(ranked_cursor_to_wire),

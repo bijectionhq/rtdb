@@ -13,7 +13,7 @@ bytes.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 prost.workspace = true
-rtdb-adapter-api.workspace = true
+rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-client-api.workspace = true
 rtdb-domain.workspace = true
 rtdb-history.workspace = true

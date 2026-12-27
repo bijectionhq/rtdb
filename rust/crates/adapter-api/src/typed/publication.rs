@@ -13,7 +13,7 @@ use rtdb_typed::{instant, model::{TableDef, TableName}, submit::{
 }};
 use rtdb_value::coord::{DatabaseId, LogId};
 use rtdb_typed::submit::order::{self, Lane, Placement};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use super::{invalid, proto, retry_key_to_wire, submit, table_to_wire};
 use contribution::{Indexed, shared_guards};

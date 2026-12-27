@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_typed::{wakeup::{self, WakeupAddress}, model::Row};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use super::{guard_to_wire, invalid, proto, rows, table_to_wire};
 

@@ -3,20 +3,22 @@
 //! `rtdb_wire::fields` has the walk, and this file has the rules of the adapter's protocols and their refusals.
 //! The same walk sums what Prost may allocate for a request, so that its codec charges the memory before it decodes.
 
-use std::{collections::HashMap, marker::PhantomData, sync::LazyLock};
+use std::{collections::HashMap, sync::LazyLock};
 
-use bytes::Buf;
 use prost::{Message, Name};
-use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
-use tonic_prost::{ProstCodec, ProstEncoder};
 
 use rtdb_typed::model::MAX_QUERIES;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
 pub use rtdb_wire::fields::Walked;
-use rtdb_wire::fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES};
+use rtdb_wire::{fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES}, status::Status};
 
 use super::retired_wire_step::{Check, admit_evidence, query_limit, request_memory, unread_effect_unknown};
 use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
+
+#[cfg(feature = "grpc")]
+mod codec;
+#[cfg(feature = "grpc")]
+pub use codec::{CheckedReply, CheckedReplyCodec};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
@@ -74,13 +76,11 @@ fn unread(message: &str, number: u32, mode: Check) -> Status {
     if !unread_effect_unknown(mode) {
         return request;
     }
-    let status = rtdb_wire::grpc::anomaly(Anomaly::from_code(UNREAD_ANSWER, request.message()).with_prior_use_unknown());
+    let error = Anomaly::from_code(UNREAD_ANSWER, request.message()).with_prior_use_unknown();
     let refusal = data::Refusal::new(Reason::InvalidRequest(InvalidRequest {
         unread: Some(UnreadField { message: message.to_owned(), number }), ..Default::default()
     }), data::RefusalEffect::MayHaveApplied);
-    Status::with_details_and_metadata(
-        status.code(), status.message(), refusal.encode_to_vec().into(), status.metadata().clone(),
-    )
+    rtdb_wire::status::anomaly_with_details(error, refusal.encode_to_vec().into())
 }
 
 fn malformed_reply(error: prost::DecodeError) -> Status {
@@ -118,54 +118,6 @@ pub fn decode_refusal(bytes: &[u8]) -> Result<data::Refusal, Status> {
     data::Refusal::decode(bytes).map_err(malformed_reply)
 }
 
-/// The codec of a client. An answer with a field that this build does not have is refused, and never taken without it.
-pub struct CheckedReplyCodec<W, R> {
-    prost: ProstCodec<W, R>,
-}
-
-impl<W, R> Default for CheckedReplyCodec<W, R> {
-    fn default() -> Self { Self::new() }
-}
-
-impl<W, R> CheckedReplyCodec<W, R> {
-    pub fn new() -> Self {
-        Self { prost: ProstCodec::new() }
-    }
-}
-
-impl<W: Message + Send + 'static, R: Name + Default + Send + 'static> Codec for CheckedReplyCodec<W, R> {
-    type Encode = W;
-    type Decode = R;
-    type Encoder = ProstEncoder<W>;
-    type Decoder = CheckedReply<R>;
-
-    fn encoder(&mut self) -> Self::Encoder { self.prost.encoder() }
-
-    fn decoder(&mut self) -> Self::Decoder {
-        CheckedReply {
-            schema: schema::<R>(),
-            message: PhantomData,
-        }
-    }
-}
-
-pub struct CheckedReply<R> {
-    schema: Result<&'static MessageSchema, Status>,
-    message: PhantomData<R>,
-}
-
-impl<R: Message + Default> Decoder for CheckedReply<R> {
-    type Item = R;
-    type Error = Status;
-
-    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> Result<Option<R>, Status> {
-        let bytes = frame.copy_to_bytes(frame.remaining());
-        let schema = self.schema.as_ref().map_err(Clone::clone)?;
-        check(&bytes, schema, Check::Reply)?;
-        R::decode(bytes).map(Some).map_err(malformed_reply)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,7 +146,7 @@ mod tests {
     }
 
     fn assert_unread(status: Status, message: &str, number: u32, effect: data::RefusalEffect) {
-        assert_eq!(status.code(), tonic::Code::InvalidArgument);
+        assert_eq!(status.code(), rtdb_wire::status::Code::InvalidArgument);
         let refusal = status::decode_refusal(&status).unwrap().unwrap();
         assert_eq!(refusal, data::Refusal::new(Reason::InvalidRequest(InvalidRequest {
             unread: Some(UnreadField { message: message.into(), number }), ..Default::default()
@@ -217,7 +169,7 @@ mod tests {
     }
 
     fn assert_unsupported_cut(status: Status) {
-        assert_eq!(status.code(), tonic::Code::Unimplemented);
+        assert_eq!(status.code(), rtdb_wire::status::Code::Unimplemented);
         assert_eq!(
             status::decode_refusal(&status).unwrap().unwrap().reason,
             Some(Reason::Unsupported(data::refusal::Unsupported { feature: UNSUPPORTED_CUT_EXTENSION.name.to_owned() })),
@@ -304,7 +256,7 @@ mod tests {
         let mut reply = Vec::new();
         encode(2, &bytes, &mut reply);
         assert_unsupported_cut(check_request_fields::<data::ReadReply>(&reply).unwrap_err());
-        let details = Status::with_details(tonic::Code::InvalidArgument, "Refused", bytes.into());
+        let details = Status::with_details(rtdb_wire::status::Code::InvalidArgument, "Refused", bytes.into());
         assert_unsupported_cut(status::decode_refusal(&details).unwrap_err());
     }
 
@@ -315,7 +267,7 @@ mod tests {
         let mut reply = Vec::new();
         encode(1, &b"pool-a".to_vec(), &mut reply);
         for schema in [schema::<GrantRootSet>().unwrap(), schema::<GrantRootsEdited>().unwrap()] {
-            assert_eq!(check(&reply, schema, Check::Reply).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert_eq!(check(&reply, schema, Check::Reply).unwrap_err().code(), rtdb_wire::status::Code::InvalidArgument);
         }
     }
 
@@ -342,7 +294,7 @@ mod tests {
     fn retired_shard_movement_is_refused_before_relay() {
         let mut refusal = Vec::new();
         encode(127, &Vec::new(), &mut refusal);
-        assert_eq!(decode_refusal(&refusal).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(decode_refusal(&refusal).unwrap_err().code(), rtdb_wire::status::Code::InvalidArgument);
     }
 
     #[test]
@@ -464,7 +416,7 @@ mod placed_wire_tests {
         let mut bytes = Vec::new();
         prost::encoding::bytes::encode(tag, &Vec::new(), &mut bytes);
         let refused = check_request_fields::<M>(&bytes).unwrap_err();
-        assert_eq!(refused.code(), tonic::Code::Unimplemented);
+        assert_eq!(refused.code(), rtdb_wire::status::Code::Unimplemented);
         let reason = crate::status::decode_refusal(&refused).unwrap().unwrap().reason;
         assert_eq!(reason, Some(data::refusal::Reason::Unsupported(data::refusal::Unsupported {
             feature: super::super::certificate::UNSUPPORTED_CUT_EXTENSION.name.to_owned(),
@@ -479,7 +431,7 @@ mod placed_wire_tests {
 
         assert!(check_request_fields::<data::ChangesCommand>(&[10, 0]).is_ok());
         let refusal = check_request_fields::<data::ChangesCommand>(&command).unwrap_err();
-        assert_eq!(refusal.code(), tonic::Code::InvalidArgument);
+        assert_eq!(refusal.code(), rtdb_wire::status::Code::InvalidArgument);
         assert!(refusal.message().contains("rtdb.data.v1.ChangesOpen"));
     }
 

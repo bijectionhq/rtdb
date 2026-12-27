@@ -18,7 +18,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
 use rtdb_typed::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 pub use rtdb_typed::submit::ColumnarSubmitBatch as SubmitBatch;
 
@@ -349,21 +349,21 @@ fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut 
 /// A copy that this budget can never hold ends the read for good, and one that finds no room now can be asked for again.
 pub(super) fn encode_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let (batch, _charges) = rtdb_columnar::rows_only_paid(batch, memory)
-        .map_err(|error| rtdb_wire::grpc::anomaly(rtdb_budget::memory::end_of_read(error, false)))?;
+        .map_err(|error| rtdb_wire::status::anomaly(rtdb_budget::memory::end_of_read(error, false)))?;
     write_batch(&batch, Some(memory))
 }
 
 /// The stream of a batch whose columns were built in this crate, row by row. They hold nothing but their rows, so nothing is
 /// copied. A batch that holds more is refused. `memory`, where the stream is a reply, pays for its bytes.
 pub(super) fn encode_built(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<Bytes, Status> {
-    if !rtdb_columnar::page_holds_only_rows(batch).map_err(rtdb_wire::grpc::anomaly)? {
+    if !rtdb_columnar::page_holds_only_rows(batch).map_err(rtdb_wire::status::anomaly)? {
         return Err(Status::internal("typed rows hold more than their values"));
     }
     write_batch(batch, memory)
 }
 
 fn write_batch(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<Bytes, Status> {
-    let over = |error| rtdb_wire::grpc::anomaly(rtdb_budget::memory::end_of_read(error, false));
+    let over = |error| rtdb_wire::status::anomaly(rtdb_budget::memory::end_of_read(error, false));
     let mut bytes = ReplyBytes::new(memory).map_err(over)?;
     let written = StreamWriter::try_new(&mut bytes, batch.schema_ref()).and_then(|mut writer| {
         writer.write(batch)?;
@@ -687,7 +687,7 @@ mod tests {
         let names: ArrayRef = Arc::new(StringArray::from(vec!["a".repeat(4096), "b".repeat(4096)]));
         let row = RecordBatch::try_from_iter([("name", names)]).unwrap().slice(0, 1);
         let refused = |memory: &Arc<MemoryBudget>| {
-            rtdb_wire::grpc::decode_status_anomaly(&encode_batch(&row, memory).unwrap_err()).unwrap().kind
+            rtdb_wire::status::decode_status_anomaly(&encode_batch(&row, memory).unwrap_err()).unwrap().kind
         };
         let node = MemoryBudget::new(1 << 20);
         assert_eq!(refused(&node.scope_of_read(64)), READ_OVER_MEMORY.kind);

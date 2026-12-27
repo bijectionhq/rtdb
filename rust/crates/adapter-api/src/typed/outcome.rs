@@ -11,7 +11,7 @@ use rtdb_typed::submit::{
     erasure_bytes,
 };
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version}, id::TableRef, timestamp::Timestamp};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use super::{bound_group, fences, invalid};
 use crate::{data::v1 as proto, status::field_refused};

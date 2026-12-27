@@ -28,7 +28,7 @@ verus = [
 
 [dependencies]
 bijection-effects.workspace = true
-rtdb-adapter-api.workspace = true
+rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-database.workspace = true
 rtdb-auth.workspace = true
 rtdb-principal.workspace = true

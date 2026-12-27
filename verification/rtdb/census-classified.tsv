@@ -309,16 +309,16 @@ rust/crates/adapter-api/src/evidence/request.rs	publish_digest	shell	Names every
 rust/crates/adapter-api/src/evidence/request.rs	signed_key	shell	Decodes the wire key and refuses what whole_key does not return.
 rust/crates/adapter-api/src/evidence/request.rs	submit	shell	Takes key, digest and requirement out of one Submit request.
 rust/crates/adapter-api/src/evidence/request.rs	submit_digest	shell	Names every field of the request, the attempt fields blank, and hashes the literal.
+rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	decode	shell	copies one tonic frame and requires the Reply walk before Prost decoding
+rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	decoder	shell	packages the descriptor lookup with the reply type
+rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	default	shell	constructs the checked reply codec through new
+rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	encoder	shell	returns the underlying Prost encoder
+rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	new	shell	wraps a new Prost codec
 rust/crates/adapter-api/src/evidence/retired_wire.rs	check	shell	passes admit_evidence to Schemas::walk and translates its typed faults
 rust/crates/adapter-api/src/evidence/retired_wire.rs	check_reply_fields	shell	passes Reply to check and discards the walk accounting
 rust/crates/adapter-api/src/evidence/retired_wire.rs	check_request_fields	shell	projects the field walk and retained bytes into request_memory
-rust/crates/adapter-api/src/evidence/retired_wire.rs	decode	shell	copies one tonic frame and requires the Reply walk before Prost decoding
 rust/crates/adapter-api/src/evidence/retired_wire.rs	decode_refusal	shell	checks the refusal frame before delegating decoding to Prost
-rust/crates/adapter-api/src/evidence/retired_wire.rs	decoder	shell	packages the descriptor lookup with the reply type
-rust/crates/adapter-api/src/evidence/retired_wire.rs	default	shell	constructs the checked reply codec through new
-rust/crates/adapter-api/src/evidence/retired_wire.rs	encoder	shell	returns the underlying Prost encoder
 rust/crates/adapter-api/src/evidence/retired_wire.rs	malformed_reply	shell	maps a Prost decoding error to invalid_argument
-rust/crates/adapter-api/src/evidence/retired_wire.rs	new	shell	wraps a new Prost codec
 rust/crates/adapter-api/src/evidence/retired_wire.rs	schema	shell	looks up the message descriptor and maps absence to a tonic status
 rust/crates/adapter-api/src/evidence/retired_wire.rs	unread	shell	encodes the request or uncertain response selected by unread_effect_unknown
 rust/crates/adapter-api/src/evidence/routes.rs	below_retention	shell	projects pool and floor of an expired cursor; expiry_valid decides

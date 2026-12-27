@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use rtdb_typed::owner_counter::{Add, Address, Key, Outcome, Settlement};
 use rtdb_value::coord::Version;
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{status::field_refused, told::field::{Lack, Refused}};
 use super::{invalid_request_status, proto};

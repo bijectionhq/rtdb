@@ -12,7 +12,7 @@ use rtdb_typed::{
     },
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
 };
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{carried, status::field_refused, told::field::present, typed as typed_wire};
 use super::{FootprintWitness, SealedSectionCursor, invalid, proto, rows as typed_rows};

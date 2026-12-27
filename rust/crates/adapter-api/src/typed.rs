@@ -13,7 +13,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
 use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, scope::ScopeTagColumn};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{
     carried::{self, series_span, span_message, FootprintRow, SelectorRow, SpanForm, TotalForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
@@ -790,7 +790,7 @@ fn invalid_membership_intervals() -> Status {
     let detail = "Membership intervals must be nonempty, ordered and disjoint";
     let cause = InvalidPredicateDetail { code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: detail.into() };
     let refusal = Refusal::new(Reason::InvalidPredicate(cause), RefusalEffect::NotApplied);
-    Status::with_details(tonic::Code::InvalidArgument, detail, refusal.encode_to_vec().into())
+    Status::with_details(rtdb_wire::status::Code::InvalidArgument, detail, refusal.encode_to_vec().into())
 }
 
 fn membership_registry(set: &proto::filter::PlaceSet) -> Result<MembershipRegistry, Status> {
@@ -1192,7 +1192,7 @@ fn finish_decoded_query(query: &proto::Query, shape: Shape) -> Result<DecodedQue
     };
     let staged_val = match query.staged.as_ref().map(staged).transpose()? { Some(s) => s, None => Staged::default() };
     let decoded = Query { predicate: representative, shape, staged: staged_val, section_after: None };
-    if matches!(decoded.shape, Shape::Fuse { .. }) { decoded.check_fuse().map_err(tonic::Status::invalid_argument)?; }
+    if matches!(decoded.shape, Shape::Fuse { .. }) { decoded.check_fuse().map_err(rtdb_wire::status::Status::invalid_argument)?; }
     Ok(DecodedQuery { query: decoded, section_after })
 }
 
@@ -1451,7 +1451,7 @@ fn check_cursor_cut_selector(at: ReadAt, cuts: &CursorCuts) -> Result<Option<Cut
         ReadAt::Exact(position) => {
             cuts.require_exact(Version(position)).map_err(|error| {
                 if error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)) {
-                    rtdb_wire::grpc::anomaly(error)
+                    rtdb_wire::status::anomaly(error)
                 } else {
                     invalid(CUT_AGREEMENT)
                 }
@@ -1486,7 +1486,7 @@ mod tests {
             let mut bytes = honest.to_vec();
             bytes[at..at + 8].copy_from_slice(&stated.to_le_bytes());
             let refused = staged(&wire(bytes)).unwrap_err();
-            assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{stated}");
+            assert_eq!(refused.code(), rtdb_wire::status::Code::InvalidArgument, "{stated}");
         }
     }
 
@@ -1543,7 +1543,7 @@ mod tests {
         let keyset = |side| proto::Filter { filter: Some(Wire::Keyset(proto::filter::KeysetBound {
             order: Vec::new(), key: Some(proto::Keyset { values: vec![value_to_wire(&Value::Int64(7))] }), side,
         })) };
-        let refused = |wire: &proto::Filter| filter(wire).unwrap_err().code() == tonic::Code::InvalidArgument;
+        let refused = |wire: &proto::Filter| filter(wire).unwrap_err().code() == rtdb_wire::status::Code::InvalidArgument;
         assert!(filter(&compare(Some(proto::CompareOp::Ge as i32))).is_ok());
         assert!(filter(&keyset(Some(proto::KeysetSide::Through as i32))).is_ok());
         assert!(refused(&compare(Some(6))));
@@ -1701,13 +1701,13 @@ mod tests {
             assert!(pin_typed_read(&mut request).is_err());
             request.selector = ReadAt::Exact(22).to_wire();
             let stale = pin_typed_read(&mut request).unwrap_err();
-            let error = rtdb_wire::grpc::decode_status_anomaly(&stale).unwrap();
+            let error = rtdb_wire::status::decode_status_anomaly(&stale).unwrap();
             use rtdb_value::error::{ConflictKind, Kind, OutcomeEffect};
             assert_eq!(error.kind, Kind::Conflict(ConflictKind::RankedContinuationStale));
             assert_eq!(error.effect(), OutcomeEffect::NotApplied);
             request.identity = Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&[9; 16])));
             let invalid = pin_typed_read(&mut request).unwrap_err();
-            assert_eq!(invalid.code(), tonic::Code::InvalidArgument);
+            assert_eq!(invalid.code(), rtdb_wire::status::Code::InvalidArgument);
             let refusal = proto::Refusal::decode(invalid.details()).unwrap();
             assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))));
         }

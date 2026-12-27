@@ -17,7 +17,7 @@ use rtdb_typed::{
         join_chain::MAX_RELATIONSHIPS,
     },
 };
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use super::{
     invalid, proto, table, table_to_wire,

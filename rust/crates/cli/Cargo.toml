@@ -34,7 +34,7 @@ verus = [
 [dependencies]
 rtdb-head-look.workspace = true
 rtdb-net.workspace = true
-rtdb-adapter-api.workspace = true
+rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
 rtdb-host.workspace = true

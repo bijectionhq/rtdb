@@ -435,6 +435,7 @@ The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb
 Request origin and the per-connection answer-egress fence travel as separate request extensions.
 Data, Native and Flight SQL require the fence before dispatch.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
+`rtdb-wire::status` is what a codec answers for a message that it refuses: the status of gRPC with the feature `grpc`, and a plain value of the same parts without it.
 Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-server::cell::service` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
@@ -451,7 +452,7 @@ The service schemas publicly import their domain messages from `rust/proto/data/
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
 Its client-side row codec writes self-contained Arrow IPC streams directly with `arrow_ipc::writer::StreamWriter`.
 The adapter server reuses the same codec for typed row pages.
-`rtdb-adapter-api` owns the gRPC clients and their path tables, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
+`rtdb-adapter-api` owns the gRPC clients and their path tables behind its feature `grpc`, which every server and client of the adapter enables and `rtdb-ffi` does not, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.
 `rtdb-native-api` owns RPC translation for `rtdb.v1` over tonic.
 It checks the fields of every request with `rtdb-adapter-api::evidence::retired_wire`, which reads the schemas of `rtdb-wire` too, and its client checks every answer with it.

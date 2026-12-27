@@ -1597,7 +1597,7 @@ class StorageShellTests(ShellCase):
              "let (batch, _charges) = rtdb_columnar::rows_only_paid(batch, memory)",
              "let (batch, _charges) = Ok::<_, Anomaly>((Cow::Borrowed(batch), Vec::new()))"),
             ("typed rows that are built here are refused if they hold more",
-             "if !rtdb_columnar::page_holds_only_rows(batch).map_err(rtdb_wire::grpc::anomaly)? {",
+             "if !rtdb_columnar::page_holds_only_rows(batch).map_err(rtdb_wire::status::anomaly)? {",
              "if false {"),
             ("a sum with a null keeps no addend",
              "let result = rtdb_columnar::column_rows_only(result)?;",

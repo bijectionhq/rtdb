@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 mod step;
 
 use serde::{Deserialize, Serialize};
-use tonic::Status;
+use rtdb_wire::status::Status;
 use uuid::Uuid;
 
 use crate::{operator::v1::{AdminReply, AdminRequest}, status::invalid_request_status};

@@ -128,7 +128,7 @@ rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
-rtdb-adapter-api = { workspace = true, optional = true }
+rtdb-adapter-api = { workspace = true, features = ["grpc"], optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
@@ -200,7 +200,7 @@ logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 prost-types.workspace = true
 rcgen = "=0.14.10"
-rtdb-adapter-api.workspace = true
+rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-adapter-server.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }

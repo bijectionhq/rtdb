@@ -25,7 +25,7 @@ hyper = { version = "=1.12.0", features = ["http2", "server"] }
 hyper-util = { version = "=0.1.22", features = ["tokio"] }
 parking_lot.workspace = true
 prost.workspace = true
-rtdb-adapter-api.workspace = true
+rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-auth.workspace = true
 rtdb-principal.workspace = true
 rtdb-budget.workspace = true

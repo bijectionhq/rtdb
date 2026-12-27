@@ -12,7 +12,7 @@ use rtdb_domain::key_home::KeyHomeKind;
 use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, PurgeReport, Retirement, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
-use tonic::Status;
+use rtdb_wire::status::Status;
 
 use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
