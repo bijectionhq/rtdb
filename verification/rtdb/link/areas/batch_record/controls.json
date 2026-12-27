@@ -5,5 +5,12 @@
     "find": "Some(payload) => Some((payload, objects)),",
     "replace": "Some(payload) => None,",
     "theorem": "link_batch_fields_spec"
+  },
+  {
+    "name": "discard_object_references",
+    "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+    "find": "Some(payload) => Some((payload, objects)),",
+    "replace": "Some(payload) => Some((payload, Seq::empty())),",
+    "theorem": "link_batch_fields_spec"
   }
 ]
