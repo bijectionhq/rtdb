@@ -16,7 +16,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use super::{Membership, PoolView};
 use crate::{peer_protocol::{read_frame, write_frame}, rank::Candidate};
-use rtdb_cell_records::records::{ControlRecords, MembershipDelta, MembershipSummaryRecord};
+use rtdb_cell_registers::records::{ControlRecords, MembershipDelta, MembershipSummaryRecord};
 
 #[path = "exchange_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -196,7 +196,7 @@ async fn write_bodies(stream: &mut (impl AsyncWrite + Unpin), summary: &Bytes, l
 }
 
 fn unavailable(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::MEMBERSHIP_GOSSIP, error.to_string())
+    Anomaly::from_code(rtdb_cell_registers::errors::MEMBERSHIP_GOSSIP, error.to_string())
 }
 
 #[cfg(test)]
@@ -209,7 +209,7 @@ mod tests {
 
     use super::*;
     use crate::membership::COMPACT_EVERY;
-    use rtdb_cell_records::{records::{MemberRecord, MemberRole}, registers::Registers};
+    use rtdb_cell_registers::{records::{MemberRecord, MemberRole}, registers::Registers};
 
     async fn listen(
         listener: Box<dyn BoundListener>, monotonic: Arc<dyn Monotonic>, identity: NodeIdentity,
@@ -298,7 +298,7 @@ mod tests {
             panic!("a follower within the peer's retained log advances by its entries");
         };
         assert_eq!((second.version, second.through()), (node.pool(&pool).unwrap().version, 2));
-        assert_eq!(second.log.since(1).unwrap()[0].changes, vec![rtdb_cell_records::records::MemberChange::Advertised(joined.advert())]);
+        assert_eq!(second.log.since(1).unwrap()[0].changes, vec![rtdb_cell_registers::records::MemberChange::Advertised(joined.advert())]);
         assert_eq!(second.records().len(), 514);
 
         assert!(client.follow(&Pool::new("wrong-pool"), &target, None, wall.as_ref()).await.is_err());
@@ -322,7 +322,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let serving = tokio::spawn(listen(listener, network.monotonic().clone(), identity, Arc::clone(&wall), stale, cancel.clone()));
         let error = client.follow(&pool, &target, Some(&second), wall.as_ref()).await.err().unwrap();
-        assert_eq!(error.code, rtdb_cell_records::errors::MEMBERSHIP_GOSSIP);
+        assert_eq!(error.code, rtdb_cell_registers::errors::MEMBERSHIP_GOSSIP);
         assert_eq!(error.message.as_deref(), Some("Peer membership is stale"));
 
         cancel.cancel();

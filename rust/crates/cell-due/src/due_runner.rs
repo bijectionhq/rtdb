@@ -40,7 +40,7 @@ use rtdb_attachment::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_dues::{DueReporter, RowDeadlineDue};
 use crate::due_queue::{Attempt, DueKind, DueMarker, QueueScan, DueBucket, DueWork, RangeRevisions};
 use rtdb_cell_membership::membership::Membership;
-use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords};
+use rtdb_cell_registers::records::{ApplyReportOutcome, ControlRecords};
 use crate::due_store::DueStore;
 pub use claims::DueClaims;
 pub use claim_step::FireOutcome;
@@ -82,12 +82,12 @@ pub enum Disposal {
     NotOwner,
 }
 
-pub fn drop_deadline_retained_through(record: &rtdb_cell_records::records::DropRecord) -> i64 {
-    let retry_micros = runner_step::clamp_micros_i64(rtdb_cell_records::timing::RETRY_FOR.as_micros());
+pub fn drop_deadline_retained_through(record: &rtdb_cell_registers::records::DropRecord) -> i64 {
+    let retry_micros = runner_step::clamp_micros_i64(rtdb_cell_registers::timing::RETRY_FOR.as_micros());
     runner_step::drop_retained_through(record.unreadable_by_micros, retry_micros)
 }
 
-pub fn drop_expiry_at(record: &rtdb_cell_records::records::DropRecord) -> rtdb_store::register::Millis {
+pub fn drop_expiry_at(record: &rtdb_cell_registers::records::DropRecord) -> rtdb_store::register::Millis {
     runner_step::drop_expiry_millis(drop_deadline_retained_through(record))
 }
 
@@ -239,10 +239,10 @@ impl DueRunnerConfig {
         clock_bounds: rtdb_log::ClockBounds,
     ) -> Result<Self> {
         if escalation_ceiling.is_zero() || initial_backoff.is_zero() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_CONFIG, "DueRunner backoff and escalation ceiling must be non-zero"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_CONFIG, "DueRunner backoff and escalation ceiling must be non-zero"));
         }
         if !clock_bounds.is_valid() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_CONFIG, "DueRunner clock_bounds must be valid"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_CONFIG, "DueRunner clock_bounds must be valid"));
         }
         Ok(Self {
             max_attempts: runner_step::clamp_min_one_u32(max_attempts),
@@ -449,7 +449,7 @@ async fn arm_after_erase(
 ) -> Result<()> {
     use rtdb_attachment::due::AfterErasePurpose;
     if !runner_step::due_issuer_matches(issuer.0.as_u128(), after.issuer().as_u128()) {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The erase follow-up report names another issuer"));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "The erase follow-up report names another issuer"));
     }
     let due = [DatabaseDue::follow_up(pool, after, armed_by)?];
     match &after.purpose {
@@ -472,7 +472,7 @@ async fn arm_scope_job(
     let due = DatabaseDue::close_hold(pool, at_micros, scope, armed_by)?;
     let matches = due.marker.db().is_some_and(|db| runner_step::due_issuer_matches(issuer.0.as_u128(), db.0.as_u128()));
     if !matches {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its report database"));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "The hold close issuer differs from its report database"));
     }
     registers.arm_database_dues(cell, asker, Some(pool), &[due]).await.map(drop)
 }
@@ -713,7 +713,7 @@ impl DirectorDesk<'_> {
         self.apply_range_revisions(revisions);
         match shards {
             Ok(shards) => {
-                let now = rtdb_cell_records::timing::wall_millis(runner.wall.as_ref());
+                let now = rtdb_cell_registers::timing::wall_millis(runner.wall.as_ref());
                 Some(shards.into_iter().filter(|(shard, _)| runner.takes(&shard.rank_key(&runner.pool), now)).collect())
             }
             Err(error) => {
@@ -739,7 +739,7 @@ impl DirectorDesk<'_> {
     /// not the worker panics.
     async fn serve(&self, shard: &DueBucket, grant: BucketGrant, slot: Slot, hints: Rotation) -> Rotation {
         let runner = self.runner;
-        let now = rtdb_cell_records::timing::wall_millis(runner.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(runner.wall.as_ref());
         if !runner.takes(&shard.rank_key(&runner.pool), now) { return hints; }
         let lease = Arc::new(WorkerLease { _director: Arc::clone(&self.director), _slot: slot });
         let mut worker = JoinSet::new();
@@ -794,7 +794,7 @@ impl DueRunner {
 
     /// How late the row dues of this node's shards are, and whether the shards are worked on. It reads no storage.
     pub fn row_dues(&self) -> late::RowDueReading {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         self.late.reading(now, |shard| self.takes(&shard.rank_key(&self.pool), now))
     }
 
@@ -843,12 +843,12 @@ impl DueRunner {
     /// was put back meanwhile: what else waits can then stand too far ahead.
     async fn until_wall(&self, at: Option<Millis>) {
         let Some(at) = at else { return std::future::pending().await };
-        let mut now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let mut now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         loop {
             let nap = crate::wait_step::nap(at, now, millis(NAP));
             if !runner_step::until_wall_should_sleep(nap) { return; }
             self.monotonic.sleep(Duration::from_millis(nap.unsigned_abs())).await;
-            let woke = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            let woke = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
             if runner_step::wall_clock_went_backwards(woke, now) { return; }
             now = woke;
         }
@@ -927,7 +927,7 @@ impl DueReporter for CellDueReporter {
         Box::pin(async move {
             let marker = DueMarker::index_expiry(self.pool.clone(), Db(database), &expiry);
             let name = serde_json::to_string(&expiry)
-                .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, error.to_string()))?;
+                .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, error.to_string()))?;
             self.arm(database, DatabaseDue::named(marker, &self.armed_by, name)).await
         })
     }
@@ -960,7 +960,7 @@ impl DueReporter for CellDueReporter {
 
     /// The code says that the due itself is wrong: its database is of another cell. Each other refusal can end, and one of
     /// another pool's node says nothing of why.
-    fn refuses_for_good(&self, error: &Anomaly) -> bool { error.code == rtdb_cell_records::errors::DUE_KEY }
+    fn refuses_for_good(&self, error: &Anomaly) -> bool { error.code == rtdb_cell_registers::errors::DUE_KEY }
 
     fn arm_restore(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {

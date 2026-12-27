@@ -5,7 +5,7 @@
 //! optional equality checks, restore-change and quarantine-access predicates, resuming-order
 //! and retired-move matching, and annex encode/decode validation.
 //!
-//! `verification/verus/w11_cchb_steps` mounts this file and `rust/crates/cell-records` verifies it in place.
+//! `verification/verus/w11_cchb_steps` mounts this file and `rust/crates/cell-registers` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

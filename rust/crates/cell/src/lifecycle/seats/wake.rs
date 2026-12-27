@@ -212,7 +212,7 @@ impl Seats {
                     }
                 };
                 let Sealed::Hot { head, writer } = sealed else {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, "A seat installed a head that is not Hot"));
+                    return Err(Anomaly::from_code(rtdb_cell_registers::errors::SEAT, "A seat installed a head that is not Hot"));
                 };
                 // A wake, a failover and a handoff each begin a tenure, whose epoch is the version of its seal.
                 match SealedTenure::select(head.version.0, order.floor, order.resuming) {
@@ -320,14 +320,14 @@ impl Seats {
         rtdb_log::checked_head(&log, &previous)?;
         let won = match previous {
             Head::Sealed { .. } => {
-                let root = parked.ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::OPEN, "The root of a parked head was not read back"))?;
+                let root = parked.ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::OPEN, "The root of a parked head was not read back"))?;
                 continues_parked(&won.value, &root)?;
                 Won { log, writer, version: won.version, root, tail: Vec::new() }
             }
             Head::Open { .. } => {
                 self.failed_over(db, log, writer, won, Some(&way)).await?
             }
-            Head::Ended { .. } => return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "An ended head has no writer to open")),
+            Head::Ended { .. } => return Err(Anomaly::from_code(rtdb_cell_registers::errors::OPEN, "An ended head has no writer to open")),
         };
         self.open_won(db, database, won, grant).await
     }
@@ -535,7 +535,7 @@ fn unseated(db: Db, order: Order, why: Unseated<Anomaly>) -> Anomaly {
         Unseated::Moved(found) => head_moved(db, format!("expected version {}, found {found}", order.expected)),
         Unseated::OtherResume => head_moved(db, "the recorded Resume epoch differs from its selection"),
         Unseated::Outside(epoch) => sealed_outside(db, order, epoch),
-        Unseated::Unsettled => Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s seat answered another one")),
+        Unseated::Unsettled => Anomaly::from_code(rtdb_cell_registers::errors::SEAT, format!("A step of {db}'s seat answered another one")),
     }
 }
 
@@ -543,14 +543,14 @@ fn unseated(db: Db, order: Order, why: Unseated<Anomaly>) -> Anomaly {
 fn sealed_outside(db: Db, order: Order, epoch: u64) -> Anomaly {
     match seating_step::outside_of(order.resuming) {
         Outside::OtherSelection => head_moved(db, "the sealed Resume epoch differs from its selection"),
-        Outside::Retired => Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!(
+        Outside::Retired => Anomaly::from_code(rtdb_cell_registers::errors::SEAT_EPOCH, format!(
             "{db}: the seat landed at writer epoch {epoch}, below the retired floor's successor {}", order.floor)),
     }
 }
 
 /// Refuses a `writer` that does not write the segment that the head `won` names.
 fn opens_on(won: &Head, writer: &dyn LogWriter) -> Result<()> {
-    let refused = |said: &'static str| Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, said));
+    let refused = |said: &'static str| Err(Anomaly::from_code(rtdb_cell_registers::errors::OPEN, said));
     match seating_step::gate_of(won.segment().map(|segment| segment.id == writer.segment().id)) {
         Gate::Opens => Ok(()),
         Gate::NoSegment => refused("A writer opens only on a Hot head"),
@@ -579,7 +579,7 @@ fn rolled_to(db: Db, end: std::result::Result<End, Unfinished<Anomaly>>, gap: Ga
         Ok(End::Reseated) => Ok(Rolled::Reseated(gap.held.unwrap_or_else(|| Box::new(())))),
         Err(Unfinished::Failed(error)) => Err(error),
         Err(Unfinished::Unsettled) =>
-            Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s roll answered another one"))),
+            Err(Anomaly::from_code(rtdb_cell_registers::errors::SEAT, format!("A step of {db}'s roll answered another one"))),
     }
 }
 
@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn a_lost_writer_is_owed_only_where_this_node_still_serves_the_database() {
-        use rtdb_cell_records::standing::{Quarantine, SuspensionParty};
+        use rtdb_cell_registers::standing::{Quarantine, SuspensionParty};
 
         let cut = SuspensionCut { head_version: 5, head_position: 9, cut_version: rtdb_value::coord::Version(9), time_micros: None, frame_digest: None };
         let marked = Quarantine { evidence_digest: [1; 32], verified_through: None };

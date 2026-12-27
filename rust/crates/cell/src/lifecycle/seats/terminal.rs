@@ -23,7 +23,7 @@ use rtdb_value::error::{Anomaly, MovedHead, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
-use rtdb_cell_records::records::{SplitChildRefusal, TerminalSealEvidenceRecord};
+use rtdb_cell_registers::records::{SplitChildRefusal, TerminalSealEvidenceRecord};
 
 fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected: Version) -> Option<RecordedCut> {
     let translated = line.version(observed.head.value.recorded()).ok().map(|version| version.0);
@@ -47,7 +47,7 @@ pub(in crate::lifecycle) fn counters_unread(db: Db, mut error: Anomaly) -> Anoma
 }
 
 pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
+    Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_COUNTERS_PENDING,
         format!("{db} still owes owner counters, which nobody would deliver after its end. A drop gives them up with `owed_counters_abandoned`"))
 }
 
@@ -60,14 +60,14 @@ async fn served_head(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
     };
     rtdb_log::checked_head(log, &head.value)?;
     if !terminal_w34_step::may_serve(matches!(&head.value, Head::Ended { .. }), log.holds_pool(&head)) { return Ok(None); }
-    let unbound = rtdb_cell_records::standing::Standing::read_live(log, &head).await?.is_unbound();
+    let unbound = rtdb_cell_registers::standing::Standing::read_live(log, &head).await?.is_unbound();
     Ok((!unbound).then_some(head))
 }
 
 /// The branch that the signed birth under `head` states, if it leads from `parent` to `child`.
 async fn signed_branch(log: &DatabaseLog, head: &Head, parent: Db, child: Db) -> Result<Option<rtdb_history::lineage::ForkPoint>> {
     let birth = log.fork_birth_evidence(head).await?.ok_or_else(|| {
-        Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The published child's signed birth is unavailable")
+        Anomaly::from_code(rtdb_cell_registers::errors::FORK_BIRTH_PENDING, "The published child's signed birth is unavailable")
     })?;
     let birth = birth.forked(log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
     let branch = birth.branch().map(|point| (u128::from_be_bytes(point.cut.basis.database.0), point));
@@ -198,7 +198,7 @@ impl Seats {
                 successor.0,
             )
             .await?;
-            let wrong = || Anomaly::from_code(rtdb_cell_records::errors::NOT_FORKED_AT,
+            let wrong = || Anomaly::from_code(rtdb_cell_registers::errors::NOT_FORKED_AT,
                 format!("{successor} is not a live published whole fork of {db} at version {}", evidence.cut_version.0));
             match birth {
                 ChildBirth::Forked { at, as_of } if forks_at(at, as_of, version.0, evidence.cut_time_micros) => {}

@@ -226,10 +226,10 @@ A row can name several functions that ask one question.
 | `cell/src/lifecycle/node_heads.rs`, `acts/terminal.rs`, `acts/restoration.rs` | `basis_view`, `loss_standing`, `settle_hidden_restore` | `REFUSED_BUSY` as a branch | Does a pending restore hide the head? | safe | The restore is settled, or its basis is read. The act then reads the head again, and other errors propagate or are met there. |
 | `cell/src/control.rs` | the order `Drop` | `REFUSED_BUSY` as an ordinary scope | Is the head quarantined? | safe | A pending restore hides the head, and no quarantined head carries one. The act compares the scope with the head that it finds under its turn. |
 | `cell/src/lifecycle/desk/admission.rs` | `freeze_for_drop` | `Suspended` as the fence | Is the database frozen already? | safe | Only a refusal that carries the epoch and the fence counts. The Drop compares both with the head again. |
-| `cell-records/src/standing/mod.rs` | `SuspensionId::admit_resume` | another epoch as `Gone` | Did the named suspension end for good? | fixed | `Gone` is said only of an epoch that a resume or a restore retired. Before, every other epoch than the standing one was `Gone`. Now it is `Suspended` with the epoch that stands. |
+| `cell-registers/src/standing/mod.rs` | `SuspensionId::admit_resume` | another epoch as `Gone` | Did the named suspension end for good? | fixed | `Gone` is said only of an epoch that a resume or a restore retired. Before, every other epoch than the standing one was `Gone`. Now it is `Suspended` with the epoch that stands. |
 | `cell/src/lifecycle/desk/operations.rs` | `not_carried` | five refusals as a question | Must this move stay refused? | safe | The source judges its standing under the turn and records the refusal first. Otherwise the first error is returned. |
 | `cell/src/agent/key_watch.rs` | `look_at_key`, `leave_without_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, read the segment key? | safe | The seat is given up only when the successor proved that it can. |
-| `cell-records/src/records/names.rs` | `bound_database` | a name without a binding as "ended" | Did the database of this name end? | fixed | An operator's drop in a birth, before the name was bound, answered `Done` over a live database. `gone_answer` asks for the End or for the absence of the birth record. |
+| `cell-registers/src/records/names.rs` | `bound_database` | a name without a binding as "ended" | Did the database of this name end? | fixed | An operator's drop in a birth, before the name was bound, answered `Done` over a live database. `gone_answer` asks for the End or for the absence of the birth record. |
 | `cell/src/pool_reads.rs` | `admit` | a name that this pool does not bind as "gone" | Is the database gone? | fixed | The name can have moved or be not bound yet. An admitted caller hears `Moved` or a retry, and anybody else hears what an unknown name is told. |
 | `cell/src/head_evidence.rs`, `head_access.rs`, `head_access/row_deadlines.rs` | `told`, `headless` | a missing route, name or head as "gone" | Did it end? | fixed | `NameGone::UnderWay` while the birth record stands. A caller asks again. |
 | `writer/src/pipeline/grant.rs`, `cell/src/lifecycle/seats/parking.rs`, `acts/suspension.rs` | `retired_suspension` | a retired epoch as "gone" | Does the database live? | fixed | The refusal carries the scope in force. |
@@ -241,24 +241,24 @@ A row can name several functions that ask one question.
 
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
-| `cell-records/src/records.rs`, `records/drop.rs` | the delete settlements | `Err(_) => OUTCOME_UNKNOWN` | Did the delete land? | safe | The outcome stays unknown. |
-| `cell-records/src/records.rs` | `retire_membership` | `parse().ok()` | Which version does this key name? | safe | The key is kept. |
-| `cell-records/src/records.rs` | `scan_member_advertisements` | `.is_ok_and` | Is this a canonical member key? | safe | The scan does not call itself exhaustive. |
-| `cell-records/src/records.rs` | `named_databases` | `try_parse(..).ok()` | Which databases have a name? | cannot fail | Only this module writes the keys, with a database id. |
-| `cell-records/src/records/authority_cut.rs` | `open_authority_epoch` | `.is_ok()` | Did this node begin the cut? | safe | The register is read again, then `unavailable`. |
-| `cell-records/src/records/principal_receipt_births.rs`, `receipt_reclamation.rs` | `authority_matches`, `receipt_authority_matches` | `.is_ok_and` | Is the authority still the same? | safe | "No" stops the sweep. |
-| `cell-records/src/records/principal_receipt_births.rs`, `receipt_reclamation.rs` | the page sweeps | `let Ok else`, `Err(_)` | May this row go? | safe | The row stays and the pass counts as incomplete. |
-| `cell-records/src/records/terminal_evidence_cutover.rs` | both checks | `.is_err()`, `.ok()` | Is every record versioned? | safe | Refused. |
+| `cell-registers/src/records.rs`, `records/drop.rs` | the delete settlements | `Err(_) => OUTCOME_UNKNOWN` | Did the delete land? | safe | The outcome stays unknown. |
+| `cell-registers/src/records.rs` | `retire_membership` | `parse().ok()` | Which version does this key name? | safe | The key is kept. |
+| `cell-registers/src/records.rs` | `scan_member_advertisements` | `.is_ok_and` | Is this a canonical member key? | safe | The scan does not call itself exhaustive. |
+| `cell-registers/src/records.rs` | `named_databases` | `try_parse(..).ok()` | Which databases have a name? | cannot fail | Only this module writes the keys, with a database id. |
+| `cell-registers/src/records/authority_cut.rs` | `open_authority_epoch` | `.is_ok()` | Did this node begin the cut? | safe | The register is read again, then `unavailable`. |
+| `cell-registers/src/records/principal_receipt_births.rs`, `receipt_reclamation.rs` | `authority_matches`, `receipt_authority_matches` | `.is_ok_and` | Is the authority still the same? | safe | "No" stops the sweep. |
+| `cell-registers/src/records/principal_receipt_births.rs`, `receipt_reclamation.rs` | the page sweeps | `let Ok else`, `Err(_)` | May this row go? | safe | The row stays and the pass counts as incomplete. |
+| `cell-registers/src/records/terminal_evidence_cutover.rs` | both checks | `.is_err()`, `.ok()` | Is every record versioned? | safe | Refused. |
 | `seal_history.rs` | `links` | `.is_ok()` | Do the segments link? | safe | Refused. |
-| `cell-records/src/timing.rs` | `receipt_watermark_cutoff` | `Err(_) => BeforeEpoch` | Up to when may receipts go? | safe | None goes. |
-| `cell-records/src/records/receipts.rs`, `records/routes.rs` | the key decoders | `.ok()?` | What does this key name? | safe | Refused by the caller. |
+| `cell-registers/src/timing.rs` | `receipt_watermark_cutoff` | `Err(_) => BeforeEpoch` | Up to when may receipts go? | safe | None goes. |
+| `cell-registers/src/records/receipts.rs`, `records/routes.rs` | the key decoders | `.ok()?` | What does this key name? | safe | Refused by the caller. |
 | `cell-due/src/due_queue.rs` | `from_index`, `from_parts`, the subjects | `.ok()?` | Which due is this? | safe | A malformed one is refused. |
 | `cell-due/src/due_queue.rs` | `holds_after_erase_claim` | `from_str(..).ok()` | Is the claim held? | safe | Not held, so the act that needs it does not run. |
 | `cell-due/src/due_runner/firing.rs` | `fire_marker` | `.ok()` | Which fork does the marker name? | safe | A malformed marker is an error. The marker stays. |
 | `cell-due/src/due_runner/row_deadlines.rs` | `reconcile_timers` | `from_str(..).ok()` | May this timer be cleared? | safe | An unreadable timer stays. |
 | `cell-due/src/due_runner/row_deadlines.rs` | `clear_ended_copies` | `Err(NotFound or RetiredUnborn) => None` | Is there a head? | safe | Copies are forgotten without a head only on a record that nothing reads the database again. Otherwise the answer is `Stored` and the erase waits. |
-| `cell-records/src/records/routes.rs` | `recover_moves_page` | error as `None` | Is this move unfinished? | safe | The move stays in its slot, and the next pass reads it again. |
-| `cell-records/src/records/routes.rs` | `open_attaches_page` | error as `None` | Is this attach unfinished, or ended and not forgotten? | safe | The record stays, and the next scan reads it again. |
+| `cell-registers/src/records/routes.rs` | `recover_moves_page` | error as `None` | Is this move unfinished? | safe | The move stays in its slot, and the next pass reads it again. |
+| `cell-registers/src/records/routes.rs` | `open_attaches_page` | error as `None` | Is this attach unfinished, or ended and not forgotten? | safe | The record stays, and the next scan reads it again. |
 
 ### Maintenance
 
@@ -357,12 +357,12 @@ These are the files that the rule leaves out and that have no row above.
 | `fold-persisted/src/index.rs` | the probe of a file | `if let Ok` | Is there a decoded copy? | safe | The file is read as usual. |
 | `budget/src/memory.rs` | `replay_overdraft_in_turn` | `.ok()` | Is it this replay's turn? | cannot fail | The semaphore is never closed. |
 | `cell-membership/src/membership.rs` | the zone probe | `unwrap_or(Incomplete)` | Did the probe see every member? | safe | `Incomplete` is its own answer. |
-| `cell-records/src/records.rs` | the settle of a deleted row | `unwrap_or(Told::Pending)` | Did the delete land? | safe | `Pending` is its own answer, and the row is asked for again. |
+| `cell-registers/src/records.rs` | the settle of a deleted row | `unwrap_or(Told::Pending)` | Did the delete land? | safe | `Pending` is its own answer, and the row is asked for again. |
 | `cell/src/edge/ingress.rs` | `offer_to` | a timeout as no answer | Does this node take the client? | safe | The next node is asked. No node at all is refused as unavailable. |
 | `cell/src/lifecycle/started.rs` | `run` | `if let Ok` | Did the act tell its end? | safe | Its task is asked, and otherwise the outcome is unknown. |
 | `s3/src/blob_store.rs` | `erase` | `if let Ok` | Does a retention hold refuse this delete? | safe | Without an answer the refusal of the delete is returned. |
 | `s3/src/blob_store.rs` | `missing_response`, `head_with_operation` | a bare `404` | Is the object missing, or its bucket? | fixed | A `404` counts only under a code that names the thing. The answer to a `HEAD` has no body, so the bucket is asked before the object is told as missing. |
 | `pgwire/src/connection.rs` | the reader task | `unwrap_or(Ok(()))` | Did the reader stop by itself? | cannot fail | Only its own cancellation ends it early. |
-| `cell-records/src/records/members.rs` | `schemas` | `serde(default)` | Which schemas does a member serve? | safe | None, so it is given no work that needs one. |
+| `cell-registers/src/records/members.rs` | `schemas` | `serde(default)` | Which schemas does a member serve? | safe | None, so it is given no work that needs one. |
 | `erase-ledger/src/retirement.rs` | `windows` | `serde(default)` | When were the retired erases due? | safe | `unknown_history` is its own answer. |
 | `grpc/src/admission.rs`, `identity/src/network_caps/members.rs`, `cell/src/row_deadline_tests.rs`, `writer/src/speculation.rs`, `writer/src/pipeline/writer/tests.rs`, `writer/src/pipeline/test_support/cell.rs` | tests | several | | cannot fail | Test code. |

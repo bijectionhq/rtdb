@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
-use rtdb_cell_records::{
+use rtdb_cell_registers::{
     name::DatabaseName,
     records::{Db, ScopeRef},
 };

@@ -41,8 +41,8 @@ use crate::lifecycle::OwnWrite;
 use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, PreparedFork};
-use rtdb_cell_records::standing::Standing;
-use rtdb_cell_records::records::{AdmittedRestore, ParkedSeal, TerminalSealEvidenceRecord};
+use rtdb_cell_registers::standing::Standing;
+use rtdb_cell_registers::records::{AdmittedRestore, ParkedSeal, TerminalSealEvidenceRecord};
 
 /// How long a birth's edge on the parent may stay open before its due item or collection closes it, when the node
 /// that opened it did not. Bound is measured in keeper time (`expires_at = keeper_upper + FORK_EDGE_BOUND`), never
@@ -72,7 +72,7 @@ struct Preparing<'a> {
 }
 
 fn evidence_mismatch() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
+    Anomaly::from_code(rtdb_cell_registers::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
 }
 
 fn conflict() -> Anomaly {
@@ -82,7 +82,7 @@ fn conflict() -> Anomaly {
 /// Refuses a fork that names itself as its parent, and a continuation that takes a filter.
 fn require_fork_shape(child: Db, fork: &PreparedFork) -> Result<()> {
     let parent = fork.parent;
-    let refused = |message| Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, message));
+    let refused = |message| Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK, message));
     match fork_shape(parent == child, fork.purpose == ForkPurpose::Continue, fork.filter.is_some()) {
         ForkShape::Admitted => {}
         ForkShape::OwnParent => return refused("A fork requires a distinct child database"),
@@ -96,7 +96,7 @@ fn admitted_selection(fork: &PreparedFork) -> Result<Option<(ForkScopeFilter, u6
     fork.filter.as_ref().map(|filter| {
         rtdb_history::fork_scope::admit_fork_filter(filter)?;
         let time_micros = fork.cut.time_micros.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time")
+            Anomaly::from_code(rtdb_cell_registers::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time")
         })?;
         Ok::<_, Anomaly>((filter.clone(), fork.cut.position, time_micros))
     }).transpose()
@@ -158,7 +158,7 @@ impl Seats {
         &self, parent: Db, log: &DatabaseLog, version: Version,
     ) -> Result<(rtdb_log::scoped_head::HeadObservation, bool)> {
         let observed = self.observe(parent).await?.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
+            Anomaly::from_code(rtdb_cell_registers::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
         let moving = self.require_fork_parent(log, &observed, version, None).await?;
         let head = match decide::place(&observed.head, self.me, &self.pool)? {
@@ -199,7 +199,7 @@ impl Seats {
         let parent = fork.parent;
         require_fork_shape(child, fork)?;
         let feed_key = FeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK, "The fork feed key is invalid"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::FORK, "The fork feed key is invalid"))?;
         let version = Version(fork.cut.position);
         let seal = &fork.evidence;
         let selection = admitted_selection(fork)?;
@@ -357,7 +357,7 @@ impl Seats {
     /// edge even if a delayed open lands after the due item fired. `loss` is whether `child` succeeds `parent` after a
     /// declared loss, whose retry bears the same id at any later time.
     pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db, loss: bool) -> Result<ArmedForkEdge> {
-        let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+        let witness = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
         let (lo, hi) = (witness.lo_micros(), witness.hi_micros());
         let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let expires_at = fork_step::fork_edge_expires_at(hi, bound_micros);
@@ -458,7 +458,7 @@ impl Seats {
     }
 
     async fn require_fork_disposition_open(&self, child: Db) -> Result<()> {
-        use rtdb_cell_records::records::ForkDisposition;
+        use rtdb_cell_registers::records::ForkDisposition;
         let closed = self.records.fork_disposition(&self.pool, child).await?.is_some_and(|row| matches!(
             row.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. }
         ));
@@ -491,7 +491,7 @@ impl Seats {
         if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms(), &observed.head).await?
             && self.born_for(child, &observed, fork.purpose).await?)
         {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }
         if occupied { crate::lifecycle::may_stand(); }
         Ok(observed)
@@ -543,7 +543,7 @@ impl Seats {
         if Self::prepared_fork_matches_cold(fork, &cold)? {
             return Ok(Some(cold));
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
     }
 
     pub(super) async fn registered_fork_image(&self, child: Db, image: &RootImage) -> Result<RegisteredForkBirth> {
@@ -772,7 +772,7 @@ impl Seats {
         if Self::prepared_filtered_matches_cold(storage, parent, child, filter, position, time_micros, terms, &cold).await? {
             return Ok(Some(cold));
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
     }
 
     async fn publish_staged_fork_birth(
@@ -869,13 +869,13 @@ impl Seats {
         let Some(until) = evidence.and_then(|evidence| evidence.retain_until_micros) else {
             return Ok(false);
         };
-        let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+        let witness = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
         // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
         if rtdb_domain::lapse::lapsed(Timestamp(until), Some(witness.safe_lower())) {
             return Ok(false);
         }
         if !rtdb_domain::lapse::before(Timestamp(until), witness.safe_upper()) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
         if cut < Version(floor.position) {
@@ -974,7 +974,7 @@ impl Seats {
         let CheckpointEvidence::Committed { batch_seal, .. } = &checkpoint.evidence else { return Ok(None) };
         if let Some(ParkedSeal::Exact { sealed, .. }) = self.records.parked_seal(&self.cell, db).await? {
             let kept = WriterSeal::decode(&sealed)
-                .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARKED_SEAL, "A kept parked seal does not decode"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::PARKED_SEAL, "A kept parked seal does not decode"))?;
             if kept.opens_checkpoint(checkpoint, at) {
                 return Ok(Some(kept));
             }
@@ -1149,7 +1149,7 @@ impl Seats {
                 let time_micros = match fixed_parent {
                     Some(observed) => self.cut_time_at(parent, observed, Version(cut_position)).await?,
                     None => self.cut_time(parent, Version(cut_position)).await?,
-                }.ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
+                }.ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
                 let cut = TimedCut { basis: Cut::new(*parent.0.as_bytes(), cut_position), system_time: Timestamp(time_micros) };
                 Some((filter.clone(), cut))
             }
@@ -1165,8 +1165,8 @@ impl Seats {
         let attempt = crate::fresh_uuid(entropy)?;
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
-        let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-        let keeper_deadline = fork_w29_step::staging_deadline_ms(hi.div_euclid(1_000), rtdb_cell_records::timing::millis(STAGING_BOUND));
+        let hi = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
+        let keeper_deadline = fork_w29_step::staging_deadline_ms(hi.div_euclid(1_000), rtdb_cell_registers::timing::millis(STAGING_BOUND));
         let wall = fork_step::non_negative_wall_ms(self.databases.opener().settings().wall.now().as_millis());
         let mut due = DueMarker::of_db(self.pool.clone(), cleanup_at(wall, hi, STAGING_BOUND), DueKind::ForkStaging, child);
         due.id = format!("{child}.{token}");
@@ -1222,7 +1222,7 @@ impl Seats {
     /// with exact `policy_floor` and fleet `effective_bounds`, checked against this cell under
     /// cluster consistency and the pool's clock bounds: fork expiry and cell-level idle
     /// reclamation rely on it without needing any held database.
-    pub async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    pub async fn fork_time(&self, minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
         fork_time(&self.own, minimum).await
     }
 }
@@ -1244,21 +1244,21 @@ fn require_sealed_cut(exact: &WriterSeal, asked: &WriterSeal, at: Lsn) -> Result
 /// is held to the keepers' upper end, so it cannot put the timer off for as long as it is wrong. The timer that fires early
 /// finds that its deadline has not passed for the keepers' lower end, and waits again.
 pub(super) fn cleanup_at(wall_ms: i64, hi_micros: i64, bound: Duration) -> rtdb_store::register::Millis {
-    fork_step::cleanup_deadline_ms(wall_ms, hi_micros.div_euclid(1_000), rtdb_cell_records::timing::millis(bound))
+    fork_step::cleanup_deadline_ms(wall_ms, hi_micros.div_euclid(1_000), rtdb_cell_registers::timing::millis(bound))
 }
 
 /// The time of `pool`'s keepers, which every pool-level timer of a birth is armed and fired by.
 pub async fn fork_time(
-    pool: &rtdb_log::PoolLog, minimum: rtdb_cell_records::timing::ValidatedClockBounds,
-) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    pool: &rtdb_log::PoolLog, minimum: rtdb_cell_registers::timing::ValidatedClockBounds,
+) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
     let witnessed = rtdb_log::KeeperTime::new(&pool.database(uuid::Uuid::nil()))
         .witness_scope_for_policy(minimum.into_inner())
         .await
         .map_err(|error| {
             Anomaly::from_code(
-                rtdb_cell_records::errors::WITNESS_UNCHECKED,
+                rtdb_cell_registers::errors::WITNESS_UNCHECKED,
                 format!("The keepers' time witness for fork expiry does not check ({error}); retry"),
             )
         })?;
-    rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)
+    rtdb_cell_registers::timing::ForkTimeWitness::from_witnessed(witnessed)
 }

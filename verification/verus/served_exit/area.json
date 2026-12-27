@@ -9,14 +9,14 @@
   ],
   "caller_sources": [
     "rust/crates/cell/src/logkeeper_logs/leaving.rs",
-    "rust/crates/cell-records/src/records/served_logs.rs",
+    "rust/crates/cell-registers/src/records/served_logs.rs",
     "rust/crates/log/src/probe.rs"
   ],
   "required_functions": {
     "proof::give_up::begin": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
     "proof::give_up::GiveUp::on": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
     "proof::give_up::GiveUp::step": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
-    "proof::exit_limit::exit": "rust/crates/cell-records/src/records/exit_limit.rs",
+    "proof::exit_limit::exit": "rust/crates/cell-registers/src/records/exit_limit.rs",
     "proof::pace::reply": "rust/crates/cell/src/probe/pace.rs",
     "proof::laws::a_log_that_is_back_keeps_its_node": "verification/verus/served_exit/laws.rs",
     "proof::laws::old_words_keep_the_node": "verification/verus/served_exit/laws.rs",
@@ -166,14 +166,14 @@
       "defect": "Every node of the pool leaves as soon as it sees the row of the one before.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/exit_limit.rs",
+          "file": "rust/crates/cell-registers/src/records/exit_limit.rs",
           "find": "0 <= at && at <= now && now - at >= EXIT_EVERY_MILLIS",
           "replace": "0 <= at && at <= now"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/exit_limit.rs",
+          "file": "rust/crates/cell-registers/src/records/exit_limit.rs",
           "function": "exit",
           "category": "postcondition not satisfied"
         }

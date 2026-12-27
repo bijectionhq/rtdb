@@ -37,7 +37,7 @@ async fn each_answered_birth_contributes_a_window_to_the_footprint_batch() {
 #[tokio::test]
 async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use proto::retained_footprint_entry::Outcome;
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{

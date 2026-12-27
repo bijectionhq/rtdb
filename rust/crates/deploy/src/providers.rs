@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use rtdb_cell_records::registers::Registers;
+use rtdb_cell_registers::registers::Registers;
 use logkeeper_effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_effects::Effects;
 use rtdb_host::{KeyHomeMedia, LogKeyMedia};
@@ -135,7 +135,7 @@ async fn node_providers(
     let deployment = bound.deployment();
     let effects = bound.effects().clone();
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
-    let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
+    let records = rtdb_cell_registers::records::ControlRecords::new(registers.clone());
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let log_keys = log_key_home(bound).await?;
     let segment_keys = log_keys.segment_keys().await?;
@@ -179,7 +179,7 @@ async fn worker_providers(bound: &Bound<'_>) -> Result<Providers> {
     let effects = bound.effects().clone();
     let (identity, certification) = identity(bound).await?;
     let registers = register_store(bound).await?;
-    let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
+    let records = rtdb_cell_registers::records::ControlRecords::new(registers.clone());
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let storage = worker_storage_media(bound, &key_home, &identity.scope()).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
@@ -202,7 +202,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     let scale = follower.scale()?;
     let (identity, certification) = identity(bound).await?;
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
-    let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
+    let records = rtdb_cell_registers::records::ControlRecords::new(registers.clone());
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let log_keys = log_key_home(bound).await?;
     let segment_keys = log_keys.segment_keys().await?;
@@ -447,9 +447,9 @@ pub async fn log_key_home(bound: &Bound<'_>) -> Result<LogKeyMedia> {
 /// The key home of `scope`'s pool, opened only where the pool is bound to the domain and the media this deployment names.
 /// Media under another name can be empty, and a process over an empty store finds nothing owed and records it as done.
 async fn bound_key_home(
-    bound: &Bound<'_>, records: &rtdb_cell_records::records::ControlRecords, scope: &PoolAddress,
+    bound: &Bound<'_>, records: &rtdb_cell_registers::records::ControlRecords, scope: &PoolAddress,
 ) -> Result<KeyHomeMedia> {
-    let pool = rtdb_cell_records::pool_name::data_pool(scope.pool.as_str())?;
+    let pool = rtdb_cell_registers::pool_name::data_pool(scope.pool.as_str())?;
     records.confirm_pool_domain(&pool, &bound.deployment().binding()?).await?;
     key_home(bound).await
 }

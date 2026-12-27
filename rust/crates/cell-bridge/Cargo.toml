@@ -12,7 +12,7 @@ verify = true
 
 [features]
 verus = [
-    "rtdb-cell-records/verus",
+    "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
     "rtdb-history/verus",
     "rtdb-log/verus",
@@ -24,7 +24,7 @@ verus = [
 
 [dependencies]
 async-trait.workspace = true
-rtdb-cell-records.workspace = true
+rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
 rtdb-history.workspace = true
 rtdb-lineage.workspace = true

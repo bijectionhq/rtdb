@@ -1,4 +1,4 @@
-// The last write of a founder entry (`rust/crates/cell-records/src/settlement.rs`, Lean `RTDB.Cell.Settlement`).
+// The last write of a founder entry (`rust/crates/cell-registers/src/settlement.rs`, Lean `RTDB.Cell.Settlement`).
 // `ControlRecords::settle_founder` asks the step at each read.
 use crate::settlement::entry_settles;
 use vstd::prelude::*;

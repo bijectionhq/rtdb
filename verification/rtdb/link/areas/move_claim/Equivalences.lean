@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.System.Multi.MoveClaim
 
-/-! `cell-records/src/records/move_claim.rs`: the specifications that Verus area `move_claim` holds `claim` to are the
+/-! `cell-registers/src/records/move_claim.rs`: the specifications that Verus area `move_claim` holds `claim` to are the
 decisions of Lean `RTDB.System.Multi.MoveClaim`. -/
 
 namespace RTDB.Link.move_claim

@@ -112,7 +112,7 @@ impl DatabaseDue {
     /// What to ask for in the place of this due. `None` for one that the head of its database names.
     pub(crate) fn asked(&self) -> Result<Option<AskedWork>> {
         let work = asked_dues_step::request_for(self.marker.kind).map_err(|()| Anomaly::from_code(
-            rtdb_cell_records::errors::DUE_KEY, format!("{} does not follow its database", self.marker.key()),
+            rtdb_cell_registers::errors::DUE_KEY, format!("{} does not follow its database", self.marker.key()),
         ))?;
         Ok(match work {
             Some(Work::Erase) => Some(AskedWork::Erase),
@@ -133,7 +133,7 @@ impl DatabaseDue {
     /// One item keyed by the erase, what is owed and its owner, with its payload in the body (SHARD-v2 R52, R53).
     pub fn follow_up(pool: &Pool, after: &AfterErase, armed_by: &str) -> Result<Self> {
         let payload = serde_json::to_string(after).map_err(|error| Anomaly::from_code(
-            rtdb_cell_records::errors::DUE_KEY, format!("An erase follow-up does not encode: {error}"),
+            rtdb_cell_registers::errors::DUE_KEY, format!("An erase follow-up does not encode: {error}"),
         ))?;
         Ok(Self::named(DueMarker::after_erase(pool.clone(), Db(after.database), after), armed_by, payload))
     }
@@ -141,7 +141,7 @@ impl DatabaseDue {
     /// The invitation of an issuer to judge its standing holds. An earlier time replaces a later one.
     pub fn close_hold(pool: &Pool, at_micros: i64, scope: &ScopeJobDue, armed_by: &str) -> Result<Self> {
         let payload = serde_json::to_string(scope).map_err(|error| Anomaly::from_code(
-            rtdb_cell_records::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}"),
+            rtdb_cell_registers::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}"),
         ))?;
         let marker = DueMarker::scope_job(pool.clone(), crate::pacing::pacing_millis(at_micros), scope);
         Ok(Self::named(marker, armed_by, payload).advancing())

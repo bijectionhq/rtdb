@@ -14,7 +14,7 @@ Production correspondence (`shells/membership.json`):
   Since be1c9003b7 a readback that finds this process's own record (same node and instance, e.g. a renewal whose CAS
   applied but whose reply was lost) adopts that record's tag and rewrites over it (`ConflictOwnPresent`); only a present
   foreign record displaces.
-- `rust/crates/cell-records/src/records/control_members.rs`: `MemberStanding::update_control` admits an absent-tag registration
+- `rust/crates/cell-registers/src/records/control_members.rs`: `MemberStanding::update_control` admits an absent-tag registration
   over an expired control lease and requires the exact tag for a live lease or a tagged renewal.
 - `rust/crates/cell-membership/src/membership.rs`: `Membership::replace` and `PoolView::{is_fresh, by_writer_key, by_node}`
   (`install`, `fresh`, `lookup`); `PoolMembership` was deleted as a duplicate monitor of the same view.

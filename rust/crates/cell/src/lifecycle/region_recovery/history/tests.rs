@@ -158,12 +158,12 @@ impl PartnerNode for StagedNode {
 
     async fn give_up(&self, _: &ReleaseOrder) -> Result<Option<Uuid>> { unreachable!("no test of the birth records frees a source") }
 
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_records::records::ServingScope> {
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope> {
         assert_eq!(source, TimedCut { basis: Cut::new(SOURCE.into_bytes(), 10), system_time: Timestamp(13) });
         assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
         assert_eq!(terms.statement, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
-        Ok(rtdb_cell_records::records::ServingScope {
-            r#ref: rtdb_cell_records::records::ScopeRef { database_id: Db(replacement), writer_epoch: 1 },
+        Ok(rtdb_cell_registers::records::ServingScope {
+            r#ref: rtdb_cell_registers::records::ScopeRef { database_id: Db(replacement), writer_epoch: 1 },
             cell: Cell::new("partner"), pool: self.opened_pool.lock().clone(),
         })
     }
@@ -214,7 +214,7 @@ async fn fixture() -> Fixture {
     let records = ControlRecords::new(opened.registers.clone());
     let (units, _) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).unwrap();
     let units = Arc::new(units.with_statement_roots(Arc::new(
-        rtdb_cell_records::records::ControlStatementCheck::new(records.clone(), Cell::new("partner")),
+        rtdb_cell_registers::records::ControlStatementCheck::new(records.clone(), Cell::new("partner")),
     )));
     let families = rtdb_lineage::birth_records::family_secrets(Arc::clone(&units), Arc::clone(units.keys().lineages()));
     let root = Arc::new(CountingRoot { units: Arc::clone(&units), born: Mutex::new(BTreeSet::new()) });
@@ -491,7 +491,7 @@ async fn an_immutable_lineage_is_never_succeeded_from_regional_history() {
     let fixture = fixture().await;
     let image = image(ImageLineage::Immutable, ImageAccess::Open).await;
     let refused = fixture.bear(birth(&image), &intent()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::IMMUTABLE_LINEAGE);
     assert_eq!(fixture.root.births(), 0);
 }
 
@@ -589,7 +589,7 @@ async fn another_named_birth_with_the_same_source_and_access_cannot_publish() {
         birth_access: Some(TenantAccess::Open), succeeds: Some(Db(SOURCE)), ..NamedRecord::new("other", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     };
     let refused = fixture.records.create_named(&cell, db, &other).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::CLAIMED_ID_TAKEN);
     assert!(fixture.records.named(&cell, db).await.unwrap().is_none(), "the refused birth leaves no record");
     fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     assert!(fixture.records.read_route(&cell, db).await.unwrap().is_some());

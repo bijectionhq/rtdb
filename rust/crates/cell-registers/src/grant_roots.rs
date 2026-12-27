@@ -5,7 +5,7 @@
 
 use rtdb_blob::RegisterSpace;
 use rtdb_store::register::{CasOutcome, Cell, Expected, Pool, RegisterStore, Tag, Tagged, decode_envelope, encode_envelope};
-use crate::records::ControlFamily;
+use rtdb_cell_records::records::ControlFamily;
 use rtdb_trust::{
     access::AssignmentRoot,
     admin::{Genesis, Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},

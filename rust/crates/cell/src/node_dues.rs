@@ -36,7 +36,7 @@ use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
-use rtdb_cell_records::standing::{Service, Standing, SuspensionId, TerminalDecision};
+use rtdb_cell_registers::standing::{Service, Standing, SuspensionId, TerminalDecision};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_due_step;
@@ -692,7 +692,7 @@ pub(crate) fn ledger_says<T>(read: Result<Option<T>>) -> Result<LedgerSays<T>> {
 }
 
 fn scope_job_pending(what: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::SCOPE_JOB_PENDING, format!("A scoped-erase job waits: {what}"))
+    Anomaly::from_code(rtdb_cell_registers::errors::SCOPE_JOB_PENDING, format!("A scoped-erase job waits: {what}"))
 }
 
 fn router_retirement_pending() -> Anomaly {
@@ -717,7 +717,7 @@ impl PoolDueWork for NodePoolDueWork {
             self.log.wake_retirements(db.0)?;
         }
         let peers = self.family_peers.as_ref().ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
+            Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
         })?;
         peers.maintain(db, work).await
     }
@@ -767,7 +767,7 @@ impl PoolDueWork for NodePoolDueWork {
         let settled_below = if is_reviewed && !has_windows { self.archive_frontier_below(issuer, position).await? } else { false };
         if node_dues_step::archive_owes_collection(matches!(visit, ArchiveVisit::Pending), is_reviewed, has_windows, settled_below) {
             let reporter = opener.due_reporter().ok_or_else(|| {
-                Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
+                Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
             })?;
             reporter.arm_erase_collection(issuer.0).await?;
         }
@@ -821,7 +821,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     /// Nothing contributes an application due to a node's databases, so one that fires is not known here and stays.
     async fn run_app_due(&self, db: Db, app: &AppDue) -> Result<FireOutcome> {
-        Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR,
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR,
             format!("No application runs the due of {db} at {}", app.at_micros)))
     }
 
@@ -972,7 +972,7 @@ impl PoolDueWork for NodePoolDueWork {
         }
         // A claimed discard must finish under its own order, including birth verification.
         // Attached children and attempts without a disposition confer no head-drop authority.
-        if let Some(rtdb_cell_records::records::ForkDisposition::Discarding { order, target }) =
+        if let Some(rtdb_cell_registers::records::ForkDisposition::Discarding { order, target }) =
             self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value)
         {
             self.acts.discard_fork(child, order, target).await?;
@@ -981,7 +981,7 @@ impl PoolDueWork for NodePoolDueWork {
             && let Some(source) = named.fork_source
             && matches!(
                 self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value),
-                Some(rtdb_cell_records::records::ForkDisposition::Discarded { .. })
+                Some(rtdb_cell_registers::records::ForkDisposition::Discarded { .. })
             )
         {
             self.close_fork_edge(source.parent, child).await?;
@@ -1164,7 +1164,7 @@ impl NodeDueExecutor {
 
     async fn maybe_hand_on_lost_rewrite(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
         if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
-            && let Some(rtdb_cell_records::records::DatabaseEnd::Lost(loss)) = self.acts.heads().database_end(issuer).await?
+            && let Some(rtdb_cell_registers::records::DatabaseEnd::Lost(loss)) = self.acts.heads().database_end(issuer).await?
         {
             let taken = AfterErase::rewrite_condemned(*erased_by, after.position, loss.successor.0, cell.clone(), *due);
             self.hand_on_rewrite(loss.successor, &taken).await?;
@@ -1188,7 +1188,7 @@ impl NodeDueExecutor {
                     ArchiveVisit::Reviewed => {
                         // A loss link alone can reopen the member set. Keep one occurrence until retirement or disposal.
                         const ARCHIVE_REVIEW_MS: Millis = 3_600_000;
-                        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
                         FireOutcome::Later { at: now.saturating_add(ARCHIVE_REVIEW_MS) }
                     }
                 }))
@@ -1273,7 +1273,7 @@ impl NodeDueExecutor {
     /// settles what it left (H.19 U7). A lost issuer has no writer to visit, and its collection pass settles it.
     async fn fire_hold_fence_close(&self, issuer: Db, due: HoldFenceClose) -> Result<FireOutcome> {
         if issuer != Db(due.0) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its due database"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "The hold close issuer differs from its due database"));
         }
         match self.classify_head(issuer).await? {
             HeadFireState::EndDropped | HeadFireState::EndMoved => return Ok(FireOutcome::Superseded),
@@ -1356,7 +1356,7 @@ impl NodeDueExecutor {
 
     async fn look_at_unended(&self, db: Db, since: Millis) -> Result<FireOutcome> {
         let Some(view) = self.acts.heads().head_view(db).await? else { return Ok(FireOutcome::Superseded) };
-        let elapsed = rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(since);
+        let elapsed = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()).saturating_sub(since);
         let waited = node_dues_step::dispose_waited_since(since, elapsed);
         match unended(&view.standing, waited) {
             Unended::Wait => {}
@@ -1379,7 +1379,7 @@ impl NodeDueExecutor {
     async fn look_at_suspension(&self, db: Db) -> Result<()> {
         let Some(view) = self.acts.heads().head_view(db).await? else { return Ok(()) };
         let Standing::Live { service: Service::Suspended { identity, fence, .. }, .. } = &view.standing else { return Ok(()) };
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let Some(began) = identity.began_at(fence, now) else { return Ok(()) };
         let Some(window) = self.work.parked_window(db).await? else { return Ok(()) };
         if outlasts(began, now, window) {
@@ -1411,7 +1411,7 @@ impl NodeDueExecutor {
             tracing::warn!(database = %db, code = %error.code.name, "Could not tell how long the database is suspended; the next pass looks again");
         }
         // The rest of the pass waits for the resume, and another erase can come before it.
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         Ok(FireOutcome::Later { at: now.saturating_add(SUSPENDED_PASS_EVERY) })
     }
 
@@ -1420,7 +1420,7 @@ impl NodeDueExecutor {
         let lo = if ended {
             0
         } else {
-            self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros()
+            self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros()
         };
         match node_dues_step::pin_expiry_action(ended, lo, at_micros) {
             PinExpiryAction::Superseded => Ok(FireOutcome::Superseded),
@@ -1431,7 +1431,7 @@ impl NodeDueExecutor {
 
     async fn fire_unbound(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
         if at_micros > 0 {
-            let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+            let lower = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
             if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
                 return Ok(FireOutcome::NotYet);
             }
@@ -1448,13 +1448,13 @@ impl NodeDueExecutor {
             UnboundEnd::Settled => FireOutcome::Superseded,
             // The timer stays armed. So the pool cannot close over the birth, and a drain ends it at the next review.
             UnboundEnd::Awaited { .. } | UnboundEnd::Held => FireOutcome::Later {
-                at: rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::UNBORN_REVIEW)),
+                at: rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()).saturating_add(rtdb_cell_registers::timing::millis(crate::lifecycle::UNBORN_REVIEW)),
             },
         })
     }
 
     async fn fire_fork(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
-        let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+        let lower = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
         if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
             return Ok(FireOutcome::NotYet);
         }
@@ -1462,7 +1462,7 @@ impl NodeDueExecutor {
     }
 
     async fn fire_fork_edge(&self, db: Db, parent: Uuid, attempt: Uuid, at_micros: i64) -> Result<FireOutcome> {
-        let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+        let lower = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
         if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
             return Ok(FireOutcome::NotYet);
         }
@@ -1489,7 +1489,7 @@ impl NodeDueExecutor {
     }
 
     async fn fire_late_birth(&self, db: Db, at_micros: i64, import: bool) -> Result<FireOutcome> {
-        let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+        let lower = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
         if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
             return Ok(FireOutcome::NotYet);
         }
@@ -1575,7 +1575,7 @@ impl NodeDueExecutor {
             DuePurpose::ReceiptReclamation { .. } => self.maintain(db, &MaintenanceWork::Pass).await,
             DuePurpose::HeldCopies => self.maintain(db, &MaintenanceWork::HeldCopies).await,
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner")),
+            _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner")),
         }
     }
     fn classify_maintenance(state: HeadFireState, work: &MaintenanceWork) -> MaintenanceAction {
@@ -1590,7 +1590,7 @@ impl NodeDueExecutor {
         match purpose {
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
-                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
                 Ok(match collected.revisit.map(|at| rtdb_cell_due::pacing::pacing_millis(at.0)) {
                     _ if collected.pending != 0 => FireOutcome::NotYet,
                     None => FireOutcome::Done,
@@ -1616,7 +1616,7 @@ impl DueExecutor for NodeDueExecutor {
             Err(Refusal::NotFound) => return Ok(DuePlace::Here),
             Err(error) => return Err(log_error(error)),
         };
-        let holder = rtdb_cell_records::pool_name::holder(&head)?;
+        let holder = rtdb_cell_registers::pool_name::holder(&head)?;
         if holder == self.pool {
             let moving = log.move_control(&head).await.map_err(log_error)?.is_some();
             return Ok(if moving { DuePlace::Held } else { DuePlace::Here });
@@ -1648,14 +1648,14 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp> {
-        let witness = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+        let witness = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
         Ok(rtdb_value::timestamp::Timestamp(witness.lo_micros()))
     }
 
     async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome> {
         let ended = self.end_restore(db).await;
         if let Err(error) = &ended {
-            let waited = rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(due_since);
+            let waited = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()).saturating_sub(due_since);
             if waited >= RESTORE_UNFINISHED_AFTER {
                 if node_dues_step::restore_incident_due(waited, RESTORE_UNFINISHED_AFTER) {
                     // The detail is logged, so it names the error by its code alone.
@@ -1700,7 +1700,7 @@ mod tests {
 
     #[test]
     fn only_a_judged_drop_that_stopped_is_told_and_a_refused_one_leaves_no_due() {
-        use rtdb_cell_records::standing::{SuspensionCut, SuspensionParty};
+        use rtdb_cell_registers::standing::{SuspensionCut, SuspensionParty};
 
         let identity = SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_version: 5, head_position: 9, cut_version: rtdb_value::coord::Version(9), time_micros: None, frame_digest: None };
@@ -1827,7 +1827,7 @@ mod tests {
     #[tokio::test]
     async fn refused_report_before_move_is_rediscovered_by_the_destination() {
         use logkeeper_contract::Lsn;
-        use rtdb_cell_records::records::NameRecord;
+        use rtdb_cell_registers::records::NameRecord;
         use rtdb_reclaim_ledger::collection::CollectionRecords;
 
         let store = rtdb_unit_store::memory::units();
@@ -1839,7 +1839,7 @@ mod tests {
         control.claim_route(&cell, "orders", &from, db, true).await.unwrap();
         let result = rtdb_writer::flush::register_segment_for_collection(
             &records, db.0, SegmentId(7), Lsn(3), Lsn(5),
-            |_| async { Err::<(), _>(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Missing reporter")) },
+            |_| async { Err::<(), _>(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Missing reporter")) },
         ).await;
         assert!(result.is_err());
         control.put_name(&to, "orders", None, &NameRecord::bound(db)).await.unwrap();
@@ -1984,7 +1984,7 @@ mod tests {
         let base = AfterErase::router_retirement(issuer.0, 9);
         let other = AfterErase::router_retirement(Uuid::from_u128(2), 9);
         assert!(require_base_erase_follow_up(issuer, &base).is_ok());
-        assert_eq!(require_base_erase_follow_up(issuer, &other).unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
+        assert_eq!(require_base_erase_follow_up(issuer, &other).unwrap_err().code, rtdb_cell_registers::errors::DUE_KEY);
     }
 
     #[test]
@@ -2006,7 +2006,7 @@ fn require_base_erase_follow_up(target: Db, after: &AfterErase) -> Result<()> {
     if node_dues_step::follow_up_uuid_matches(target_hi, target_lo, after_hi, after_lo) {
         return Ok(());
     }
-    Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The erase follow-up belongs to another database"))
+    Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "The erase follow-up belongs to another database"))
 }
 
 mod register_disposal;

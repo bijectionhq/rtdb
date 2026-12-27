@@ -16,10 +16,10 @@ use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 
 use crate::outcome::Outcome;
 use crate::dispatch::DispatchBudget;
-use rtdb_cell_records::timing::millis;
+use rtdb_cell_registers::timing::millis;
 use crate::membership::{DispatchQuery, DispatchResolution, HomeWriter, Membership, WriterPeer};
-use rtdb_cell_records::records::{NameRecord, RouteRecord};
-use rtdb_cell_records::registers::Registers;
+use rtdb_cell_registers::records::{NameRecord, RouteRecord};
+use rtdb_cell_registers::registers::Registers;
 
 pub use crate::rank::Candidate;
 
@@ -93,14 +93,14 @@ impl CellRouter {
         if rtdb_buggify::buggify!("cell_membership.routing.yield_before_resolve", 100_000) {
             rtdb_effects::yield_now().await;
         }
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if routing_step::read_cache(rtdb_buggify::buggify!("cell_membership.routing.bypass_route_cache", 120_000))
             && let Some(route) = self.fresh(self.routes.lock().get_mut(name), now)
         {
             return Ok(route);
         }
         let Some(route) = self.registers.control_records().read_named_route(&self.cell, name).await? else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_NAME, format!("{name} has no route")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::UNKNOWN_NAME, format!("{name} has no route")));
         };
         self.routes
             .lock()
@@ -112,7 +112,7 @@ impl CellRouter {
     /// node told the caller: a cached route below it is read again.
     pub async fn home(&self, database: DatabaseId, told: Option<u64>) -> Result<Option<Pool>> {
         let database = Db(database.uuid());
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if routing_step::read_cache(rtdb_buggify::buggify!("cell_membership.routing.bypass_home_cache", 120_000))
             && let Some(route) = self.fresh(self.homes.lock().get_mut(&database), now)
             && routing_step::reaches(route.generation.0, told)
@@ -149,7 +149,7 @@ impl CellRouter {
                 Binding::Stop => break,
             }
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_NAME, format!("{name} does not exist")))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::UNKNOWN_NAME, format!("{name} does not exist")))
     }
 
     pub fn membership(&self) -> &Arc<Membership> {
@@ -175,7 +175,7 @@ impl CellRouter {
         self.membership
             .pool(&Pool::new(name))
             .into_iter()
-            .flat_map(|snapshot| snapshot.rank(key, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
+            .flat_map(|snapshot| snapshot.rank(key, rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
     }
 
     pub async fn resolve_dispatch(&self, pool: &Pool, key: &str, budget: &DispatchBudget) -> DispatchResolution {
@@ -197,7 +197,7 @@ impl CellRouter {
                 &self.registers.control_records(), &self.cell, pool, *writer, self.wall.as_ref(), deadline,
             ).await? {
                 HomeWriter::Live(candidate) => Ok(Next::To(candidate)),
-                HomeWriter::Unknown => Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"))),
+                HomeWriter::Unknown => Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"))),
             },
             Outcome::Elsewhere { .. } => {
                 self.forget(name);
@@ -221,14 +221,14 @@ impl RouteControl {
         let records = self.registers.control_records();
         let serving = records.name(pool, name).await?.and_then(|observed| observed.value.serving());
         let Ok(db) = routing_step::route_target(serving) else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ROUTE, format!("{name} is not bound in {pool}")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ROUTE, format!("{name} is not bound in {pool}")));
         };
         records.route_name_to(&self.cell, name, pool, db).await
     }
 
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
         self.registers.control_records().read_named_route(&self.cell, name).await?.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_NAME, format!("{name} has no route"))
+            Anomaly::from_code(rtdb_cell_registers::errors::UNKNOWN_NAME, format!("{name} has no route"))
         })
     }
 }

@@ -33,7 +33,7 @@ rtdb-auth.workspace = true
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
-rtdb-cell-records.workspace = true
+rtdb-cell-registers.workspace = true
 rtdb-columnar.workspace = true
 rtdb-history.workspace = true
 rtdb-host = { workspace = true, default-features = false, features = ["test-fixtures"] }

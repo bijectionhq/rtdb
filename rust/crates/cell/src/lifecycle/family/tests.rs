@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use rtdb_cell_records::{
+use rtdb_cell_registers::{
     records::{DropCounters, DropBasis, DropOrigin, DropCoverage, DropStatement},
     standing::Standing,
 };
@@ -130,9 +130,9 @@ async fn a_tree_with_a_member_of_another_pool_is_refused_before_anything_ends() 
 
     let refused = require_here(&tree).await.unwrap_err();
 
-    assert_eq!(refused.code, rtdb_cell_records::errors::FAMILY_ELSEWHERE);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::FAMILY_ELSEWHERE);
     assert!(tree.ended().is_empty());
-    assert_eq!(end(&tree, &root_drop(true)).await.unwrap_err().code, rtdb_cell_records::errors::FAMILY_ELSEWHERE,
+    assert_eq!(end(&tree, &root_drop(true)).await.unwrap_err().code, rtdb_cell_registers::errors::FAMILY_ELSEWHERE,
         "a member that moved after the decision keeps the drop open");
     tree.members.lock().remove(&db(3));
     require_here(&tree).await.unwrap();

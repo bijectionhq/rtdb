@@ -11,7 +11,7 @@ pub mod register {
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/cell-records/src/records/quarantine/step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/quarantine/step.rs"]
 mod step;
 
 mod laws;

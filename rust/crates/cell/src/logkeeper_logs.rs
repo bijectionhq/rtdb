@@ -4,7 +4,7 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use crate::PoolLogs;
 use crate::lifecycle::LifecycleLogs;
-use rtdb_cell_records::feed_keys::BirthFeedKeys;
+use rtdb_cell_registers::feed_keys::BirthFeedKeys;
 use crate::pool_feed::{AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
     RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{PoolId, Scope}};
@@ -104,7 +104,7 @@ pub struct LogkeeperLogs {
     head_objects: Arc<dyn logkeeper::Objects>,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
-    records: rtdb_cell_records::records::ControlRecords,
+    records: rtdb_cell_registers::records::ControlRecords,
     append_capacity: Arc<AppendCapacity>,
     recovery: Option<SegmentShipper>,
     /// This host's wall clock against the keepers of every pool it addresses.
@@ -323,7 +323,7 @@ impl LogkeeperLogs {
         storage_domain: &rtdb_domain::storage_domain::StorageDomain,
         keepers: KeeperBoundary,
         heads: Arc<dyn logkeeper::Objects>,
-        feed_keys: rtdb_cell_records::records::ControlRecords,
+        feed_keys: rtdb_cell_registers::records::ControlRecords,
         limits: CellLimits,
         scale: Scale,
         verifier: Arc<dyn EvidenceVerifier>,
@@ -397,14 +397,14 @@ impl LogkeeperLogs {
 fn placement(identity: &NodeIdentity, storage_domain: &rtdb_domain::storage_domain::StorageDomain) -> Result<(CellName, PoolId)> {
     let scope = identity.scope();
     if !scope.is_data() {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL, "Only a data-pool certificate names a Logkeeper client"));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::POOL, "Only a data-pool certificate names a Logkeeper client"));
     }
     let cell = CellName::try_from(scope.cell.to_owned())
         .map_err(|_| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let domain = DomainName::try_from(storage_domain.as_str().to_owned())
-        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::POOL_DOMAIN, "The pool's storage domain has no valid name"))?;
+        .map_err(|_| Anomaly::from_code(rtdb_cell_registers::errors::POOL_DOMAIN, "The pool's storage domain has no valid name"))?;
     let name = PoolName::try_from(scope.pool.as_str().to_owned())
-        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
+        .map_err(|_| Anomaly::from_code(rtdb_cell_registers::errors::POOL, "The node certificate names no valid pool"))?;
     Ok((cell, PoolId::new(domain, name)))
 }
 
@@ -441,7 +441,7 @@ fn claim_keeper(
 /// What a node serves from unended tails is kept in its own served log, the same database across restarts. Its probe log
 /// is another one, and a row names the node before either is born.
 fn served_claims(
-    tier: &LogTier, identity: &NodeIdentity, records: &rtdb_cell_records::records::ControlRecords,
+    tier: &LogTier, identity: &NodeIdentity, records: &rtdb_cell_registers::records::ControlRecords,
     limits: rtdb_log::CellLimits,
 ) -> Result<Claims> {
     let roles = tier.log().map_err(tier_error)?;

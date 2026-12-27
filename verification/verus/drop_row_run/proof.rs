@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/drop_row_run.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/drop_row_run.rs"]
 mod drop_row_run;
 
 mod laws;

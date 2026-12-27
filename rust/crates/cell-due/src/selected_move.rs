@@ -8,7 +8,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selected_move_step;
 
-use rtdb_cell_records::records::MoveGuard;
+use rtdb_cell_registers::records::MoveGuard;
 use rtdb_log::{DatabaseLog, log_error};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -60,7 +60,7 @@ impl<'a> SelectedMove<'a> {
     pub async fn check(&self) -> Result<()> {
         self.guard.check().await?;
         if self.head.selects().await? { return Ok(()); }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT,
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_CONFLICT,
             format!("The head of {} no longer selects this move", self.guard.database())))
     }
 

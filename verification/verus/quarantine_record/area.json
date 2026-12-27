@@ -1,7 +1,7 @@
 {
   "summary": "Which equivocation the quarantine record of a database keeps. An open incident is never written over, an incident that was accepted is not opened again for the same segment, and another segment takes the place of an accepted one.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records/quarantine.rs"
+    "rust/crates/cell-registers/src/records/quarantine.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -11,8 +11,8 @@
     "laws"
   ],
   "required_functions": {
-    "proof::step::recording": "rust/crates/cell-records/src/records/quarantine/step.rs",
-    "proof::step::QuarantineRecord::active": "rust/crates/cell-records/src/records/quarantine/step.rs",
+    "proof::step::recording": "rust/crates/cell-registers/src/records/quarantine/step.rs",
+    "proof::step::QuarantineRecord::active": "rust/crates/cell-registers/src/records/quarantine/step.rs",
     "proof::laws::an_open_incident_keeps_its_evidence": "verification/verus/quarantine_record/laws.rs",
     "proof::laws::an_accepted_segment_stays_accepted": "verification/verus/quarantine_record/laws.rs"
   },
@@ -21,14 +21,14 @@
       "defect": "A report is written over an open incident.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
           "find": "            if held.active() { return Ruling::Keep; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
           "function": "recording",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "A report of an accepted segment opens the incident again.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
           "find": "                Ordering::Equal => Ruling::Keep,\n",
           "replace": "                Ordering::Equal => Ruling::Write(incident),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
           "function": "recording",
           "category": "postcondition not satisfied"
         }
@@ -55,7 +55,7 @@
       "defect": "The contract does not say which record gives way.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
           "find": "        &&& held matches Some(held) ==> held.status is Accepted && held.genesis@ != incident.genesis@\n",
           "replace": ""
         }
@@ -77,14 +77,14 @@
       "defect": "An accepted incident still counts as open.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
           "find": "QuarantineStatus::Accepted { .. } => false,",
           "replace": "QuarantineStatus::Accepted { .. } => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
           "function": "active",
           "category": "postcondition not satisfied"
         }

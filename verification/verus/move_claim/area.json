@@ -1,8 +1,8 @@
 {
   "summary": "What an order to move a database hears from the route. It has lost only where the generation that it names is used up or another move is using it up, so an order that was told so is never selected later, and before that it asks again. It takes the route only at the exact pool and generation, and carries on only its own move. A balance move that the route holds is left alone only while the work of its pool class names it, and any other is finished or brought back.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records/names.rs",
-    "rust/crates/cell-records/src/records/routes.rs",
+    "rust/crates/cell-registers/src/records/names.rs",
+    "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/cell/src/control/balancer.rs"
   ],
   "flags": [
@@ -11,22 +11,22 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::claim": "rust/crates/cell-records/src/records/move_claim.rs",
-    "proof::production::left_move": "rust/crates/cell-records/src/records/move_claim.rs"
+    "proof::production::claim": "rust/crates/cell-registers/src/records/move_claim.rs",
+    "proof::production::left_move": "rust/crates/cell-registers/src/records/move_claim.rs"
   },
   "controls": {
     "an_order_for_a_later_generation_hears_that_it_lost": {
       "defect": "An order whose generation the route has not reached is recorded as lost and selected later.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "        Place::At { generation, here } => {\n            if generation < named { return Claim::Wait; }\n",
           "replace": "        Place::At { generation, here } => {\n            if generation < named { return Claim::Lost; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "claim",
           "category": "postcondition not satisfied"
         }
@@ -36,14 +36,14 @@
       "defect": "An order planned over a published move that is not released yet is recorded as lost and selected later.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "        Place::Leaving { generation, here, own } => {\n            if generation < named { return Claim::Wait; }\n",
           "replace": "        Place::Leaving { generation, here, own } => {\n            if generation < named { return Claim::Lost; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "claim",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +53,14 @@
       "defect": "An order over a route that was never published is recorded as lost.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "        Place::Unborn => Claim::Wait,\n        Place::At { generation, here } => {\n",
           "replace": "        Place::Unborn => Claim::Lost,\n        Place::At { generation, here } => {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "claim",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +70,14 @@
       "defect": "An order moves a database out of a pool that it does not name.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "if generation > named || !here { return Claim::Lost; }",
           "replace": "if generation > named { return Claim::Lost; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "claim",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +87,14 @@
       "defect": "An order acts under the reservation of another order.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "if generation > named || !here || !own { return Claim::Lost; }",
           "replace": "if generation > named || !here { return Claim::Lost; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "claim",
           "category": "postcondition not satisfied"
         }
@@ -104,14 +104,14 @@
       "defect": "An order whose receipt expired reserves the route.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "if opens { Claim::Take } else { Claim::Wait }",
           "replace": "Claim::Take"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "claim",
           "category": "postcondition not satisfied"
         }
@@ -121,14 +121,14 @@
       "defect": "The work of a pool class waits for good for a database that is gone.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "Place::Absent | Place::Replaced => Claim::Lost,",
           "replace": "Place::Absent | Place::Replaced => Claim::Wait,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "claim",
           "category": "postcondition not satisfied"
         }
@@ -138,14 +138,14 @@
       "defect": "The recovery runs a move that the class work still carries on.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "    if named { return LeftMove::Leave; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "left_move",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "A published move is sent through the fence and the adoption again.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "find": "if published { LeftMove::Finish } else { LeftMove::CarryOn }",
           "replace": "LeftMove::CarryOn"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/move_claim.rs",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
           "function": "left_move",
           "category": "postcondition not satisfied"
         }

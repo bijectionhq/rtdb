@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use logkeeper_contract::{HeadVersion, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
-use rtdb_cell_records::records::ScopeRef;
-use rtdb_cell_records::standing::{Quarantine, Service, StandingEvent, SuspensionCut, SuspensionId};
+use rtdb_cell_registers::records::ScopeRef;
+use rtdb_cell_registers::standing::{Quarantine, Service, StandingEvent, SuspensionCut, SuspensionId};
 use crate::test_support::hosted_cell::HostedCell;
 use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -74,7 +74,7 @@ async fn suspension_fixture(log: &DatabaseLog, key: &[u8]) -> (Versioned<Head>, 
         time_micros: fence.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::read_live(log, &observed.head).await.unwrap().suspend_at(
-        SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None,
+        SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") }, cut, None,
     ).unwrap();
     (fixture_standing(log, observed.into_head(), &standing).await, fence, scope)
 }
@@ -134,7 +134,7 @@ async fn a_database_without_a_head_is_gone_only_without_its_birth_record() {
     let (cell, unborn) = (Cell::new("cell"), Db(Uuid::from_u128(77)));
     let records = fixture.access.registers.control_records();
     let birth = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
-    records.create_named(&cell, unborn, &rtdb_cell_records::records::NamedRecord::new("unborn", birth)).await.unwrap();
+    records.create_named(&cell, unborn, &rtdb_cell_registers::records::NamedRecord::new("unborn", birth)).await.unwrap();
     assert!(matches!(fixture.access.serving_epoch("pool", AdmittedDatabase::unasked(unborn.0)).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::UnderWay)));
     records.forget_named(&cell, unborn).await.unwrap();
     assert!(matches!(fixture.access.serving_epoch("pool", AdmittedDatabase::unasked(unborn.0)).await.unwrap(), crate::head_access::Served::Gone(crate::head_evidence::NameGone::Unknown)));
@@ -321,7 +321,7 @@ async fn an_awake_census_waits_for_the_writer_to_commit_an_inherited_erase() {
     fixture.cell.past_lease();
 
     let census = || fixture.access.table_storage_totals("pool", AdmittedDatabase::unasked(child), None, Some(&fixture.inventory));
-    assert_eq!(census().await.unwrap_err().code, rtdb_cell_records::errors::MASKS_CHANGED);
+    assert_eq!(census().await.unwrap_err().code, rtdb_cell_registers::errors::MASKS_CHANGED);
     assert!(child_writer.apply_lineage_masks().await.unwrap());
     let StorageTotals::At(TotalsAt { contents: TotalsContents::Exact(aggregate), .. }) = census().await.unwrap().split().0
         else { panic!("expected exact census totals") };
@@ -417,7 +417,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
     use crate::{databases::WriterDatabases, residency::Residency};
     use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
     use crate::seat::SeatKind;
-    use rtdb_cell_records::{feed_keys::BirthFeedKeys, name::DatabaseName, records::LifecycleOutcome};
+    use rtdb_cell_registers::{feed_keys::BirthFeedKeys, name::DatabaseName, records::LifecycleOutcome};
 
     struct MovePools(BTreeMap<Pool, PoolLog>);
     #[async_trait::async_trait]
@@ -518,28 +518,28 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
     drop(seat);
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch.0;
-    let first = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![4; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let first = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![4; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first).await.unwrap()
         else { panic!("expected a suspension"); };
     assert!(source_seats.held(db).is_none());
     assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     let expected = cut.told();
-    let resume_order = rtdb_cell_records::standing::ResumeOrder {
-        key: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
+    let resume_order = rtdb_cell_registers::standing::ResumeOrder {
+        key: rtdb_cell_registers::standing::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
         fingerprint: [2; 32], retry_key: vec![1; 16],
     };
-    registers.control_records().begin_receipt(&from, &resume_order.key, &rtdb_cell_records::records::ReceiptRecord {
+    registers.control_records().begin_receipt(&from, &resume_order.key, &rtdb_cell_registers::records::ReceiptRecord {
         request_fingerprint: resume_order.fingerprint, planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None, issued_at_millis: 1,
     }).await.unwrap().unwrap();
-    assert!(matches!(source.resume(db, &rtdb_cell_records::standing::ResumeTarget {
-        writer_epoch: epoch, retry_key: vec![4; 16], by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+    assert!(matches!(source.resume(db, &rtdb_cell_registers::standing::ResumeTarget {
+        writer_epoch: epoch, retry_key: vec![4; 16], by: rtdb_cell_registers::standing::SuspensionParty::caller("owner"),
     }, expected, resume_order).await.unwrap(), LifecycleOutcome::Resumed { .. }));
 
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch.0;
     let retry_key = vec![5; 16];
-    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: retry_key.clone(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: retry_key.clone(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity).await.unwrap()
         else { panic!("expected a second suspension"); };
     let parked = from_db.head().await.unwrap();
@@ -553,12 +553,12 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
     let before_aggregate = before_aggregate.clone();
     let before_totals = assert_docs(before, &parked, 2);
 
-    use rtdb_cell_records::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation, RouteGeneration};
+    use rtdb_cell_registers::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation, RouteGeneration};
     let records = registers.control_records();
     let cell_name = Cell::new("cell");
     let order = Relocation::Balance(Uuid::from_u128(45));
-    records.create_named(&cell_name, db, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
-    records.bind_name(&Cell::new("cell"), &from, "orders", db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
+    records.create_named(&cell_name, db, &rtdb_cell_registers::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.bind_name(&Cell::new("cell"), &from, "orders", db, rtdb_cell_registers::records::RouteClaim::Claim).await.unwrap();
     let MoveReservation::Selected(stamp) = records.reserve_route_move(
         &cell_name, &from, &to, db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
     ).await.unwrap() else { panic!("expected a selected move") };

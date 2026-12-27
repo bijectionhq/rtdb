@@ -15,7 +15,7 @@ pub mod node_dues_step;
 #[path = "../../../rust/crates/cell/src/control/control_step.rs"]
 pub mod control_step;
 
-#[path = "../../../rust/crates/cell-records/src/records/names/names_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/names/names_step.rs"]
 pub mod names_step;
 
 #[path = "../../../rust/crates/eval/src/parameters_step.rs"]

@@ -41,7 +41,7 @@ impl ExtensionProtocol for Maintenance {
         let stream = Connection(channel.into_stream(), control);
         tonic::transport::Server::builder().max_concurrent_streams(1).add_service(WholeAnswers::of(self.clone()))
             .serve_with_incoming(tokio_stream::once(Ok::<_, std::io::Error>(stream))).await
-            .map_err(|error| rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, error.to_string()))
+            .map_err(|error| rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, error.to_string()))
     }
 }
 

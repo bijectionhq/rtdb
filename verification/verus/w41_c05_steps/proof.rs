@@ -6,7 +6,7 @@ mod hold_w41_step;
 mod sealed_frame_w41_step;
 #[path = "../../../rust/crates/value/src/zone_label/zone_label_w41_step.rs"]
 mod zone_label_w41_step;
-#[path = "../../../rust/crates/cell-records/src/records/records_w41_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/records_w41_step.rs"]
 mod records_w41_step;
 #[path = "../../../rust/crates/host/src/meters/key_home/key_home_w41_step.rs"]
 mod key_home_w41_step;

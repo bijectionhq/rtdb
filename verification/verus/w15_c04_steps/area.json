@@ -4,7 +4,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
     "rust/crates/database/src/ordered_reads.rs",
     "rust/crates/sql-indexes/src/common.rs",
-    "rust/crates/cell-records/src/records/principal_receipt_births.rs",
+    "rust/crates/cell-registers/src/records/principal_receipt_births.rs",
     "rust/crates/telemetry/src/metrics/histogram.rs",
     "rust/crates/cell/src/control/balancer/pressure.rs",
     "rust/crates/cell/src/control/balancer.rs"
@@ -48,19 +48,19 @@
     "proof::common_step::row_bytes": "rust/crates/sql-indexes/src/common/common_step.rs",
     "proof::common_step::nomination_bytes": "rust/crates/sql-indexes/src/common/common_step.rs",
     "proof::common_step::growth": "rust/crates/sql-indexes/src/common/common_step.rs",
-    "proof::births_step::hex_digit": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::hex_byte": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::hex_decoded": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::names_a_feed": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::page_bound": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::asks_nothing": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::birth_turn": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::another_pass": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::raises_floor": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::may_rest": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::keeps_tenure": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::lease_stands": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
-    "proof::births_step::tries_again": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::hex_digit": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::hex_byte": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::hex_decoded": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::names_a_feed": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::page_bound": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::asks_nothing": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::birth_turn": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::another_pass": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::raises_floor": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::may_rest": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::keeps_tenure": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::lease_stands": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::tries_again": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
     "proof::histogram_step::exponent_at": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
     "proof::histogram_step::mantissa": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
     "proof::histogram_step::raw_exponent": "rust/crates/telemetry/src/metrics/histogram/histogram_step.rs",
@@ -639,14 +639,14 @@
       "defect": "Reads an upper-case digit as if the letters began at zero.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "} else if byte <= 70 {\n        Some(byte - 55)",
           "replace": "} else if byte <= 70 {\n        Some(byte - 65)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "hex_digit",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "Drops the first digit of a byte.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "Some(high * 16 + low),",
           "replace": "Some(low),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "hex_byte",
           "category": "postcondition not satisfied"
         }
@@ -673,14 +673,14 @@
       "defect": "Answers no bytes for a name that spells some.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "    Some(bytes)\n}",
           "replace": "    Some(Vec::new())\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "hex_decoded",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "Accepts a birth with an empty feed key.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "    !nil && key > 0 && key <= longest\n",
           "replace": "    !nil && key <= longest\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "names_a_feed",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "Reads a page of any size that a caller asks for.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "if asked < most { asked } else { most }",
           "replace": "asked"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "page_bound",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "Lists bindings for a page that may delete none.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "-> bool {\n    listed == 0 || deleted == 0\n",
           "replace": "-> bool {\n    listed == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "asks_nothing",
           "category": "postcondition not satisfied"
         }
@@ -741,14 +741,14 @@
       "defect": "Deletes one binding more than the page may.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "} else if deleted >= limit {",
           "replace": "} else if deleted > limit {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "birth_turn",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "Forgets a row that the pass left unjudged.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "incomplete || done < floor",
           "replace": "done < floor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "another_pass",
           "category": "postcondition not satisfied"
         }
@@ -775,14 +775,14 @@
       "defect": "Raises the floor by a witness that the policy does not cover.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "    covered && offered > held\n",
           "replace": "    offered > held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "raises_floor",
           "category": "postcondition not satisfied"
         }
@@ -792,14 +792,14 @@
       "defect": "Rests before the bindings below the floor are swept.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "-> bool {\n    !raises && swept\n",
           "replace": "-> bool {\n    !raises\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "may_rest",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "Keeps an old tenure where a new one was asked for.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "-> bool {\n    !fresh && own && swept\n",
           "replace": "-> bool {\n    own && swept\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "keeps_tenure",
           "category": "postcondition not satisfied"
         }
@@ -826,14 +826,14 @@
       "defect": "Goes on under a lease whose tenure passed to another owner.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "-> bool {\n    same_tag && same_write && same_tenure\n",
           "replace": "-> bool {\n    same_tag && same_write\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "lease_stands",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "Attempts once more than the budget holds.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "find": "budget - attempt > 1",
           "replace": "budget - attempt >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
           "function": "tries_again",
           "category": "postcondition not satisfied"
         }

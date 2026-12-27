@@ -11,7 +11,7 @@ use rtdb_cell::agent::Agent;
 use rtdb_cell::agent::residency::{InUse, WakeKind};
 use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::Verdict;
-use rtdb_cell_records::records::ServingScope;
+use rtdb_cell_registers::records::ServingScope;
 use rtdb_cell_due::due_store::DueStore;
 #[cfg(feature = "servers")]
 use rtdb_adapter_server::cell::lifecycle::{DatabaseLifecycle, PoolLifecycle};
@@ -151,7 +151,7 @@ impl HostHandle {
     /// Attaches the database `name`, creating it in this node's pool when the name is unbound, and holds it in use on
     /// this node. Control admits a create only after the node publishes its membership.
     pub async fn attach(&self, name: &str) -> Result<Attachment> {
-        rtdb_cell_records::name::DatabaseName::parse(name)?;
+        rtdb_cell_registers::name::DatabaseName::parse(name)?;
         let node = self.attaching()?;
         self.lifecycle().serving().await?;
         let agent = &node.agent;
@@ -196,7 +196,7 @@ fn no_node() -> Anomaly { Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a
 fn has_capacity(
     membership: &rtdb_cell_membership::membership::Membership, pool: &Pool, wall: &dyn logkeeper_effects::WallClock,
 ) -> bool {
-    let now = rtdb_cell_records::timing::wall_millis(wall);
+    let now = rtdb_cell_registers::timing::wall_millis(wall);
     matches!(membership.placement_capacity(pool, now), rtdb_cell_membership::pool_envelope::PlacementCapacity::Available(_))
 }
 

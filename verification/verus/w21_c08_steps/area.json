@@ -6,7 +6,7 @@
     "rust/crates/database/src/scope_filter.rs",
     "rust/crates/index-witness/src/footprint.rs",
     "rust/crates/typed/src/ordered_merge.rs",
-    "rust/crates/cell-records/src/records/keeper_release.rs",
+    "rust/crates/cell-registers/src/records/keeper_release.rs",
     "rust/crates/plan/src/rules/equalities.rs"
   ],
   "flags": [
@@ -57,8 +57,8 @@
     "proof::candidate::first_of_key": "rust/crates/typed/src/ordered_merge/candidate.rs",
     "proof::candidate::tied": "rust/crates/typed/src/ordered_merge/candidate.rs",
     "proof::laws::a_candidate_and_its_source_exist_together": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::release_step::holds_any": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
-    "proof::release_step::covering_statement": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+    "proof::release_step::holds_any": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
+    "proof::release_step::covering_statement": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
     "proof::equality_step::exact_scalar": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::column_first": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::typed_position": "rust/crates/plan/src/rules/equalities/equality_step.rs",
@@ -443,14 +443,14 @@
       "defect": "Lets a pool retire over the segments of one database.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
           "find": "    listed > 0\n",
           "replace": "    listed > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
           "function": "holds_any",
           "category": "postcondition not satisfied"
         }
@@ -460,14 +460,14 @@
       "defect": "Takes a statement on one store for its replacement.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
           "find": "    if covers { statement } else { None }\n",
           "replace": "    statement\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
+          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
           "function": "covering_statement",
           "category": "postcondition not satisfied"
         }

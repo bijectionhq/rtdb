@@ -1,7 +1,7 @@
 {
   "summary": "Spatial traversal and planner visibility at a recorded cut, and the authenticated scans for authority families.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records/authority_cut.rs",
+    "rust/crates/cell-registers/src/records/authority_cut.rs",
     "rust/crates/typed/src/read.rs"
   ],
   "flags": [
@@ -12,7 +12,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::authority_cut_w42_step::scan_for": "rust/crates/cell-records/src/records/authority_cut/authority_cut_w42_step.rs",
+    "proof::authority_cut_w42_step::scan_for": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs",
     "proof::read_w42_step::access_flags": "rust/crates/typed/src/read/read_w42_step.rs",
     "proof::read_w42_step::empty_replay": "rust/crates/typed/src/read/read_w42_step.rs",
     "proof::read_w42_step::spatial_scan": "rust/crates/typed/src/read/read_w42_step.rs",
@@ -25,14 +25,14 @@
       "defect": "Uses the routed birth scan for a terminal revocation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/authority_cut_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs",
           "find": "        Family::Revocations => scans.revocations,\n        Family::Receipts => scans.receipts,\n        Family::RevocationFolds",
           "replace": "        Family::Revocations => scans.born,\n        Family::Receipts => scans.receipts,\n        Family::RevocationFolds"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/authority_cut_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs",
           "function": "scan_for",
           "category": "postcondition not satisfied"
         }

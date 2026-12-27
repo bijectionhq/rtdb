@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/pool_kek.rs"
+        "rust/crates/cell-registers/src/records/pool_kek.rs"
       ],
       "require": {
         "only a new pool key order installs its checked successor": "(?s)let successor = successor\\(replaced\\)\\.ok_or_else\\(.*?\\)\\?;\\s*let order = PoolKekOrder \\{\\s*pool: pool\\.clone\\(\\), replaced, successor, ordered: OperatorRequest \\{ by: by\\.to_owned\\(\\), at \\}, settled: None,\\s*\\};\\s*let key = key\\(cell, pool, replaced\\)\\?;\\s*let outcome = self\\.pool_kek_orders\\(\\)\\.exchange\\(&key, Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\), \\|held\\| \\{\\s*ordering\\(held\\.is_some\\(\\)\\)\\.map\\(\\|\\(\\)\\| order\\.clone\\(\\)\\)",

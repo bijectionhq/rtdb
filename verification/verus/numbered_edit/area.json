@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/store/src/register.rs",
     "rust/crates/identity/src/issuer_records/accounts.rs",
-    "rust/crates/cell-records/src/records/reservation_limits.rs",
-    "rust/crates/cell-records/src/records/store_admission.rs"
+    "rust/crates/cell-registers/src/records/reservation_limits.rs",
+    "rust/crates/cell-registers/src/records/store_admission.rs"
   ],
   "flags": [
     "--no-external-by-default",

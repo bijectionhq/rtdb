@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-records/src/records/receipt_clock_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/receipt_clock_step.rs"]
 mod receipt_clock_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/lineage_mask_step.rs"]
 mod lineage_mask_step;

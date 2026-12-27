@@ -5,7 +5,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod store_admission_step;
 
-use rtdb_cell_records::records::{StoreAdmissionEdit, StoreAdmissionRecord};
+use rtdb_cell_registers::records::{StoreAdmissionEdit, StoreAdmissionRecord};
 use rtdb_domain::revision::RevisionSet;
 
 use super::*;

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the journal of a derived copy, nullable byte fields, fork ids, roots read back, series searches and failover orders.",
   "caller_sources": [
     "rust/crates/client-api/src/archive/journal.rs",
-    "rust/crates/cell-records/src/byte_text.rs",
+    "rust/crates/cell-registers/src/byte_text.rs",
     "rust/crates/adapter-server/src/protocol/decode/admin.rs",
     "rust/crates/log/src/proven_root.rs",
     "rust/crates/typed/src/read/series/range.rs",
@@ -19,7 +19,7 @@
     "proof::journal_step::may_store": "rust/crates/client-api/src/archive/journal/journal_step.rs",
     "proof::journal_step::refused_by": "rust/crates/client-api/src/archive/journal/journal_step.rs",
     "proof::journal_step::upkeep": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-    "proof::byte_text_step::nullable": "rust/crates/cell-records/src/byte_text/byte_text_step.rs",
+    "proof::byte_text_step::nullable": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
     "proof::admin_step::makes_another": "rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs",
     "proof::proven_root_step::judged": "rust/crates/log/src/proven_root/proven_root_step.rs",
     "proof::proven_root_step::covers": "rust/crates/log/src/proven_root/proven_root_step.rs",
@@ -93,14 +93,14 @@
       "defect": "Reads a malformed text as null.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/byte_text/byte_text_step.rs",
+          "file": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
           "find": "        None => None,\n",
           "replace": "        None => Some(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/byte_text/byte_text_step.rs",
+          "file": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
           "function": "nullable",
           "category": "postcondition not satisfied"
         }

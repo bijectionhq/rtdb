@@ -73,12 +73,13 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork, RestoreOrder};
 use rtdb_cell::lifecycle::desk::{ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
 use rtdb_cell::lifecycle::seats::Seats;
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{
-    ControlFamily, DropRecord, DueReportRecord, LifecycleOutcome, RestoreBasis, RestoreReceipt, RestoreStatement,
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_records::records::ControlFamily;
+use rtdb_cell_registers::records::{
+    DropRecord, DueReportRecord, LifecycleOutcome, RestoreBasis, RestoreReceipt, RestoreStatement,
     ScopeRef, ServingScope,
 };
-use rtdb_cell_records::standing::{ReceiptKey, SuspensionId};
+use rtdb_cell_registers::standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::{self, Verdict, node::NodeHandler, pool_dues::{AskedWindows, PeerPoolDues}};
 use rtdb_value::coord::{DatabaseId, TerminalCut};
@@ -341,7 +342,7 @@ impl ForkDesk {
     }
 
     pub async fn attach(
-        &self, child: Db, name: &str, reservation_receipt: ReceiptKey, source: rtdb_cell_records::records::ForkSource, feed_key: &[u8],
+        &self, child: Db, name: &str, reservation_receipt: ReceiptKey, source: rtdb_cell_registers::records::ForkSource, feed_key: &[u8],
     ) -> Result<LifecycleOutcome> {
         let order = self.order();
         self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::Attach {
@@ -512,7 +513,7 @@ impl Cell {
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let operator = rtdb_adapter_server::admin::root_admin::OperatorDialer::new(
             network.clone(), self.authority.operator(rtdb_identity::OperatorSubject::new(CELL, "tester")?)?,
-            rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
+            rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         );
         let spec = ProcessSpec { probe: None, role: Role::Control(ControlSections {
             peer: "[::1]:0".parse().unwrap(), operator: "[::1]:0".parse().unwrap(),
@@ -585,7 +586,7 @@ impl Cell {
     pub async fn fork_desk(&self, node: &Node) -> Result<ForkDesk> {
         let pool = node.pool();
         let records = self.registers.control_records();
-        let class = rtdb_cell_records::pool_class::PoolClass::parse("standard")?;
+        let class = rtdb_cell_registers::pool_class::PoolClass::parse("standard")?;
         records.bind_pool_class(&pool, &class).await?;
         let domain = rtdb_identity::issuer_records::StorageBinding::in_memory(node.storage().domain_name());
         records.bind_pool_domain(&pool, &domain).await?;
@@ -603,7 +604,7 @@ impl Cell {
 
     /// Move the named database through the Control lifecycle desk and read
     /// the landed route at the generation returned to the operator.
-    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell_records::records::RouteRecord> {
+    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell_registers::records::RouteRecord> {
         use rtdb_cell::admin::{Reply, Request};
 
         let control = self.control.get().ok_or_else(|| Anomaly::from_code(MOVE, "The test cell has no Control process"))?;
@@ -622,7 +623,7 @@ impl Cell {
         let Reply::Routed { name: moved, pool, route_generation } = reply else {
             return Err(Anomaly::from_code(MOVE, format!("Control did not land {name}: {reply:?}")));
         };
-        let route = self.registers.control_records().read_route(&rtdb_cell_records::records::Cell::new(CELL), db).await?
+        let route = self.registers.control_records().read_route(&rtdb_cell_registers::records::Cell::new(CELL), db).await?
             .map(|record| record.value)
             .filter(|record| moved == name && record.pool == pool && pool == to.pool() && record.generation == route_generation)
             .ok_or_else(|| Anomaly::from_code(MOVE, format!("Control did not publish the returned route for {name}")))?;
@@ -723,7 +724,7 @@ impl Cell {
         // As a process has it: a node writes its own pool's queue and asks the others.
         let other_pools = PeerPoolDues::new(
             rtdb_store::register::Cell::new(CELL), pool.clone(), logs.of(&pool).await?, self.registers.control_records(),
-            peer::Dialer::new(network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+            peer::Dialer::new(network.clone(), identity.clone(), rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         );
         let registers = self.registers.clone().with_peers(Arc::new(other_pools));
         let (opener, collection, jobs, keyrings) = self.domain(&registers, &memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone(), &logs).await?;
@@ -1075,7 +1076,7 @@ impl RawKeeper {
 }
 
 fn fixture_scope(pool: &str) -> Result<Scope> {
-    rtdb_cell_records::pool_name::data_pool(pool)?;
+    rtdb_cell_registers::pool_name::data_pool(pool)?;
     Ok(Scope { cell: CELL.to_owned().try_into()?, pool: PoolId::new(DOMAIN.to_owned().try_into()?, pool.to_owned().try_into()?) })
 }
 
@@ -1527,7 +1528,7 @@ impl Node {
     /// Drops `db` bound to `name`.
     pub async fn drop_db(&self, db: Db, name: &str) -> Result<LifecycleOutcome> {
         let db_name = DatabaseName::parse(name)?;
-        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
         self.acts().drop_database(db, &db_name, record, DropScope::Ordinary, None).await
     }
 
@@ -1555,7 +1556,7 @@ impl Node {
         match self.acts().restore(db, RestoreOrder {
             target: TerminalCut { position: target_position, time_micros: None },
             statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit } },
-            sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+            sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
             keep_as: None, window: None, retry_digest: digest, custody_edep: None,
         }).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
@@ -1581,7 +1582,7 @@ impl Node {
                 version,
                 rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
                 evidence,
-                rtdb_cell_records::records::LossStated {
+                rtdb_cell_registers::records::LossStated {
                     stated_by: "operator.e2e.alice".into(),
                     stated_at_millis: 1_000,
                 },

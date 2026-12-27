@@ -8,7 +8,7 @@ use rtdb_log::{RootBasis, succession::Successor, terminal::LogEnding};
 use rtdb_log::served::ServedClaim;
 use crate::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
-use rtdb_cell_records::records::{MemberRecord, MemberRole};
+use rtdb_cell_registers::records::{MemberRecord, MemberRole};
 use logkeeper_contract::RetirementInventory as _;
 use rtdb_log::lost_end::{LostSegment, Survivor};
 use rtdb_store::register::RegisterStore;
@@ -86,7 +86,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     let clock = Arc::new(Moved::new());
     let job = EndedNodes {
         logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
-        membership: pool_of(&node_of(&stays), &pool, rtdb_cell_records::timing::wall_millis(wall.as_ref())),
+        membership: pool_of(&node_of(&stays), &pool, rtdb_cell_registers::timing::wall_millis(wall.as_ref())),
         cell: Cell::new("cell"), pool: pool.clone(), node: node_of(&stays), wall, clock: clock.clone(),
     };
     let logs = stays.ended_node_logs(&node).unwrap();
@@ -178,7 +178,7 @@ async fn a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_
     drop((served, gone));
 
     let wall = rtdb_effects::system::wall();
-    let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+    let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
     let clock = Arc::new(Moved::new());
     let job = EndedNodes {
         logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
@@ -221,7 +221,7 @@ async fn a_refused_node_retains_its_row_and_waits_for_a_new_decision_or_turn() {
     let (cell, pool, node) = (Cell::new("cell"), Pool::new("pool"), NodeId::new("invalid"));
     records.record_served_log(&pool, &node).await.unwrap();
     let wall = rtdb_effects::system::wall();
-    let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+    let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
     let clock = Arc::new(Moved::new());
     let job = EndedNodes {
         logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),

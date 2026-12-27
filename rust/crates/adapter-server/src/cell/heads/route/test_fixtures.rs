@@ -8,7 +8,7 @@ use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{PoolLogs, head_access::HeadAccess};
-use rtdb_cell_records::records::{NameRecord, NamedRecord};
+use rtdb_cell_registers::records::{NameRecord, NamedRecord};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_domain::placement::{DbRef, PoolId, Scope};
 use rtdb_fold_persisted::durable_roots::{ColdImage, put_birth_root};
@@ -370,7 +370,7 @@ impl Fixture {
                 Pool::new("pool"), pool_log, opener, rtdb_budget::memory::MemoryBudget::new(64 << 20), 1 << 20, 64,
             )));
         }
-        let source = rtdb_cell_records::grant_roots::GrantSource::new(registers.directory().shared().clone(), Cell::new("cell"), Pool::new("pool"));
+        let source = rtdb_cell_registers::grant_roots::GrantSource::new(registers.directory().shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
         let watch = PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
@@ -459,7 +459,7 @@ pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpac
 pub(super) async fn chains_within(
     fixture: &Fixture, store: rtdb_blob::RegisterSpace, ceiling: RightSet,
 ) -> impl Fn(rtdb_trust::capability::Coverage, RightSet) -> Arc<Principal> {
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};

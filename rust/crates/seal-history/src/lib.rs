@@ -22,7 +22,7 @@ pub enum HistoryError {
     Retired(u64),
     Undone(rtdb_history::lineage::RestoreMark),
     /// The database left the pool read: the route's pool and generation (round 28 G3).
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
     Unsealable,
     Discontinuous,
     Read(Anomaly),
@@ -49,7 +49,7 @@ pub trait SealHistory: Send + Sync {
         &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
     ) -> Result<Vec<SealedFrames>, HistoryError>;
     async fn restore_chain(
-        &self, log: &DatabaseLog, registers: &rtdb_cell_records::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
+        &self, log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
         from_marker: Option<u64>, max: usize,
     ) -> Result<RestoreChainPage, HistoryError>;
     /// The signed opening of the `Restored` that `version`, a restore's predecessor, names (engine audit A9), at its own home LSN,

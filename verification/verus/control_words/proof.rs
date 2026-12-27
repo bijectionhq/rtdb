@@ -8,11 +8,11 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/roster_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/roster_step.rs"]
 mod roster_step;
-#[path = "../../../rust/crates/cell-records/src/records/admission_floor_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/admission_floor_step.rs"]
 mod admission_floor_step;
-#[path = "../../../rust/crates/cell-records/src/records/kek_order_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/kek_order_step.rs"]
 mod kek_order_step;
 
 mod laws;

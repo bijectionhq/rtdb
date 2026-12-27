@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut};
 use rtdb_dr_recovery::family_head::recovery::{cell::KeeperClock, witness::{ParkBinding, RecoveryWitness}};
 use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};

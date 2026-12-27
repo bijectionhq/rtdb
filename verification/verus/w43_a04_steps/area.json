@@ -2,7 +2,7 @@
   "summary": "Instant series catalog header edits, single-record restore and the closing cut of a suspension.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/records.rs",
-    "rust/crates/cell-records/src/standing/mod.rs"
+    "rust/crates/cell-registers/src/standing/mod.rs"
   ],
   "flags": [
     "--edition",
@@ -14,7 +14,7 @@
   "required_functions": {
     "proof::records_w43_step::header_edit": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::single_record": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
-    "proof::standing_w43_step::closing_cut": "rust/crates/cell-records/src/standing/standing_w43_step.rs",
+    "proof::standing_w43_step::closing_cut": "rust/crates/cell-registers/src/standing/standing_w43_step.rs",
     "proof::laws::changed_header_has_one_record_iff_written": "verification/verus/w43_a04_steps/laws.rs",
     "proof::laws::header_excludes_payload": "verification/verus/w43_a04_steps/laws.rs",
     "proof::laws::parking_keeps_the_closing_cut": "verification/verus/w43_a04_steps/laws.rs"
@@ -58,14 +58,14 @@
       "defect": "Drops the original closing fence as soon as the suspension is parked.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_w43_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_w43_step.rs",
           "find": "ServiceCut::Suspending { cut } => Some(cut),\n        ServiceCut::Suspended { fence } => Some(fence),\n    }",
           "replace": "ServiceCut::Suspending { cut } => Some(cut),\n        ServiceCut::Suspended { .. } => None,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_w43_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_w43_step.rs",
           "function": "closing_cut",
           "category": "postcondition not satisfied"
         }

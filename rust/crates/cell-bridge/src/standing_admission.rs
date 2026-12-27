@@ -1,6 +1,6 @@
 //! What the standing of a database admits of the calls to its writer.
 
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::standing::Standing;
 use rtdb_domain::placement::DbRef;
 use rtdb_log::ScopeRef;
 use rtdb_store::register::Db;
@@ -40,7 +40,7 @@ mod step;
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::standing::{ParkedCut, Quarantine, Service, StandingEvent, SuspensionId, SuspensionParty};
+    use rtdb_cell_registers::standing::{ParkedCut, Quarantine, Service, StandingEvent, SuspensionId, SuspensionParty};
     use rtdb_domain::placement::{PoolId, Scope};
     use rtdb_log::EvidenceDigest;
     use rtdb_store::register::{Cell, Pool};

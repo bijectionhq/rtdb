@@ -183,7 +183,7 @@ fn a_seat_that_waits_for_silence_looks_once_at_the_same_head() {
         let mut waits = 0;
         let opened = loop {
             match database.seats.seat(DB, hot.version.0, absent(&hot), 0, &standing, &mut kept).await {
-                Err(refused) if refused.code == rtdb_cell_records::errors::WRITER_NOT_SILENT && waits < 100 => waits += 1,
+                Err(refused) if refused.code == rtdb_cell_registers::errors::WRITER_NOT_SILENT && waits < 100 => waits += 1,
                 answer => break answer,
             }
             assert_eq!(taken.load(Ordering::SeqCst), 1, "a later try reads nothing again");

@@ -156,12 +156,12 @@ impl MemberWorkers {
     }
 
     fn worker_peers(&self) -> Vec<WorkerPeer> {
-        self.membership.resolve_workers(&self.dialer.scope(), rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
+        self.membership.resolve_workers(&self.dialer.scope(), rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()))
     }
 
     async fn request_to(&self, worker: &WorkerPeer, request: &JobRequest, renewals: &mut Renewals<'_>) -> Result<JobReply> {
         let mut channel = self.dialer.open(worker.target()).await.map_err(worker_unreachable)?;
-        if !self.membership.still_routes_worker(worker, rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {
+        if !self.membership.still_routes_worker(worker, rtdb_cell_registers::timing::wall_millis(self.wall.as_ref())) {
             return Err(worker_unreachable(format!("Worker {} no longer matches the published membership", worker.node())));
         }
         let reply = request_job(&mut channel, request, renewals).await;
@@ -192,7 +192,7 @@ impl JobWorkers for MemberWorkers {
 }
 
 fn worker_unreachable(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::WORKER_UNREACHABLE, message.to_string())
+    Anomaly::from_code(rtdb_cell_registers::errors::WORKER_UNREACHABLE, message.to_string())
 }
 
 #[cfg(test)]
@@ -222,7 +222,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_job_frame_requires_the_selected_worker_and_fresh_membership() {
-        use rtdb_cell_records::records::{MemberRecord, MemberRole};
+        use rtdb_cell_registers::records::{MemberRecord, MemberRole};
         let now = rtdb_effects::system::wall().now();
         let micros = Arc::new(AtomicI64::new(now.as_micros()));
         let wall = rtdb_effects::manual::SharedWall::over(micros.clone());
@@ -282,7 +282,7 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         publish(1, now, refresh_by, writer_id);
-        assert_eq!(workers.request(writer_id, &request, &mut unrenewed(), &cancel).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request(writer_id, &request, &mut unrenewed(), &cancel).await.unwrap_err().code, rtdb_cell_registers::errors::WORKER_UNREACHABLE);
 
         publish(2, now, refresh_by, worker_id);
         let [selected]: [WorkerPeer; 1] = membership.resolve_workers(&scope, now).try_into().ok().unwrap();
@@ -290,7 +290,7 @@ mod tests {
         micros.store(refresh_by * 1_000, Ordering::SeqCst);
         assert!(workers.worker_peers().is_empty());
         publish(3, refresh_by, now + 60_000, worker_id);
-        assert_eq!(workers.request_to(&selected, &request, &mut unrenewed()).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request_to(&selected, &request, &mut unrenewed()).await.unwrap_err().code, rtdb_cell_registers::errors::WORKER_UNREACHABLE);
         let domain = StorageDomain::new("pool").unwrap();
         assert_eq!(workers.workers(&domain).await.unwrap(), [worker_id]);
         assert!(matches!(workers.request(worker_id, &request, &mut unrenewed(), &cancel).await.unwrap(), JobReply::NotOffered));
@@ -301,6 +301,6 @@ mod tests {
 }
 
 /// Bind the writer's census fence to the same control records as the cell.
-pub fn census_fence_reader(records: rtdb_cell_records::records::ControlRecords) -> Arc<dyn rtdb_writer::CensusFenceReader> {
+pub fn census_fence_reader(records: rtdb_cell_registers::records::ControlRecords) -> Arc<dyn rtdb_writer::CensusFenceReader> {
     Arc::new(WriterPorts::new(records))
 }

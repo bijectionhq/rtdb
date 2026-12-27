@@ -12,7 +12,7 @@ pub mod plan {
 #[path = "../../../rust/crates/cell/src/logkeeper_logs/give_up.rs"]
 mod give_up;
 
-#[path = "../../../rust/crates/cell-records/src/records/exit_limit.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/exit_limit.rs"]
 mod exit_limit;
 
 #[path = "../../../rust/crates/cell/src/probe/pace.rs"]

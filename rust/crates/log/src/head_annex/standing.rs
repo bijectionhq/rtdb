@@ -23,7 +23,7 @@ enum Suspension {
     Ended(IgnoredAny),
 }
 
-/// `rtdb_cell_records::standing::Service`, as far as it names a fence.
+/// `rtdb_cell_registers::standing::Service`, as far as it names a fence.
 #[derive(Deserialize)]
 enum Held {
     Serving(IgnoredAny),

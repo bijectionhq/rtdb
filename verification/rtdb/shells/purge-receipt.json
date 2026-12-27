@@ -85,7 +85,7 @@
   {
     "paths": [
       "rust/crates/cell/src/**/*.rs",
-      "rust/crates/cell-records/src/**/*.rs",
+      "rust/crates/cell-registers/src/**/*.rs",
       "rust/crates/cell-membership/src/**/*.rs",
       "rust/crates/cell-due/src/**/*.rs",
       "rust/crates/writer/src/**/*.rs",

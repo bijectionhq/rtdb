@@ -42,7 +42,7 @@ use crate::passes::{Due, Job, Ticked, every, run_job, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
 use rtdb_cell_due::{due_runner::{DueClaims, DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
-use rtdb_cell_records::{records::MemberRole, registers::ring_position};
+use rtdb_cell_registers::{records::MemberRole, registers::ring_position};
 use rtdb_maintenance::jobs::JobDispatcher;
 
 use admission::AdmissionOptions;
@@ -68,7 +68,7 @@ fn paced(period: Duration) -> Duration {
 pub const KEY_BIRTHS_LATE_TOTAL: &str = "rtdb_key_births_late_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, rtdb_value::error::Code); 1] = [(KEY_BIRTHS_LATE_TOTAL, rtdb_cell_records::errors::DUE_EXECUTOR)];
+pub const METRICS: [(&str, rtdb_value::error::Code); 1] = [(KEY_BIRTHS_LATE_TOTAL, rtdb_cell_registers::errors::DUE_EXECUTOR)];
 
 /// Control sweeps every 30 seconds, and a key lives an hour at most.
 const KEY_BIRTHS_LATE: Duration = Duration::from_secs(3_600);
@@ -192,7 +192,7 @@ impl NodePresence {
         self.sync_role(utilization);
         let state = self.agent.renew_once().await;
         if matches!(state, PresenceState::Displaced) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::MEMBER_DISPLACED, "Member key conflicted with a foreign tag"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::MEMBER_DISPLACED, "Member key conflicted with a foreign tag"));
         }
         Ok(state)
     }
@@ -338,7 +338,7 @@ pub struct AgentOptions {
     /// The create and fork timers' bound, and the `awake` cover.
     pub timing: Timing,
     /// Per-pool history window cap and default (Pass C §3.1, T6).
-    pub history_policy: rtdb_cell_records::records::HistoryPolicy,
+    pub history_policy: rtdb_cell_registers::records::HistoryPolicy,
     /// The member record's `cache`, `serves_cache` and `client` (`process::start_node` fills them).
     pub cache: Option<String>,
     pub serves_cache: bool,
@@ -356,7 +356,7 @@ impl Default for AgentOptions {
             reseal_every: Duration::from_secs(1),
             idle_park: Duration::from_secs(60),
             timing: Timing::default(),
-            history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
+            history_policy: rtdb_cell_registers::records::HistoryPolicy::default(),
             cache: None,
             serves_cache: false,
             client: None,
@@ -492,12 +492,12 @@ impl Agent {
         let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX).with_attachments(Arc::clone(&attachments)));
         let route_control = Arc::new(crate::peer::control_client::ControlLifecycleClient::new(
             registers.control_records(),
-            crate::peer::Dialer::new(network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(&wall))?,
+            crate::peer::Dialer::new(network.clone(), identity.clone(), rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(&wall))?,
             Arc::clone(&wall),
         ));
         // Complete registration before installing any pool acts, serving traffic or
         // advertising membership. A binding alone carries no clock authority.
-        let policy = rtdb_cell_records::timing::ValidatedClockBounds::new(log.policy_floor())?;
+        let policy = rtdb_cell_registers::timing::ValidatedClockBounds::new(log.policy_floor())?;
         route_control.register_receipt_policy(policy).await?;
         let asked_passes = Arc::new(asked_passes::AskedPasses::default());
         let residency = Arc::new_cyclic(|me| {
@@ -512,7 +512,7 @@ impl Agent {
             let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), cell_id.clone(), pool.clone(), presence.node().as_str());
             let acts = Arc::new(LifecycleActs::new(Arc::clone(&monotonic),
                 cell_id.clone(), pool.clone(), Arc::clone(&tenancies),
-                registers.control_records().with_route_control(Arc::clone(&route_control) as Arc<dyn rtdb_cell_records::records::RoutePublication>), reporter, node_heads,
+                registers.control_records().with_route_control(Arc::clone(&route_control) as Arc<dyn rtdb_cell_registers::records::RoutePublication>), reporter, node_heads,
                 databases.opener().legal_erasure_bound(),
             ));
             NodeServing::new(
@@ -642,7 +642,7 @@ impl Agent {
             if behind > KEY_BIRTHS_LATE {
                 let detail = format!("The expired key births of the cell are not known to be deleted for {} minutes", agent_step::whole_minutes(behind.as_secs()));
                 self.residency.incidents().record(rtdb_observe::Incident::new(
-                    KEY_BIRTHS_LATE_TOTAL, rtdb_cell_records::errors::DUE_EXECUTOR.name, detail,
+                    KEY_BIRTHS_LATE_TOTAL, rtdb_cell_registers::errors::DUE_EXECUTOR.name, detail,
                 ));
             }
         }).await;
@@ -651,7 +651,7 @@ impl Agent {
     async fn report_keeper_floor(&self) -> Result<()> {
         let log = self.residency.seats().pool_log().database(uuid::Uuid::nil());
         let witnessed = rtdb_log::KeeperTime::new(&log).witness_scope().await?;
-        let witness = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed)?;
+        let witness = rtdb_cell_registers::timing::ForkTimeWitness::from_witnessed(witnessed)?;
         self.residency.control().reclaim_expired_receipt_births(witness, IDLE_RECLAIM_LIMIT).await.map(drop)
     }
 

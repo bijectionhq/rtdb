@@ -17,7 +17,7 @@ use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 use rtdb_cell_due::due_queue::DueMarker;
 use rtdb_cell_membership::membership::{ControlQuery, ControlRank, Membership};
 use crate::peer::{Answer, Dialer, Request};
-use rtdb_cell_records::registers::Registers;
+use rtdb_cell_registers::registers::Registers;
 
 use rtdb_cell_due::due_runner::Disposal;
 
@@ -58,12 +58,12 @@ impl RegisterDisposal for ControlRegisterDisposal {
                 Ok(Answer::Done) => return Ok(Disposal::Disposed),
                 Ok(Answer::Refused(refusal)) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => return Ok(Disposal::NotOwner),
                 Ok(Answer::Refused(refusal)) => return Err(refusal),
-                Ok(other) => return Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER,
+                Ok(other) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::UNEXPECTED_ANSWER,
                     format!("Unexpected answer to register disposal: {other:?}"))),
                 Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer register disposal"),
             }
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No live control replica answered the register disposal {}", claimed.key())))
     }
 }

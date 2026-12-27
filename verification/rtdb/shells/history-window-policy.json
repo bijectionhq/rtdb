@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "a requested history window is refused exactly where the verified bounds refuse it": "pub\\s+fn\\s+check\\(\\&self,\\s+window:\\s+Duration\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!history_window::window_admitted\\(\\s+DEFAULT_MAX_RETRY_WINDOW\\.as_nanos\\(\\),\\s+self\\.max_window\\.as_nanos\\(\\),\\s+window\\.as_nanos\\(\\),\\s+\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]{0,500}?\\)\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",

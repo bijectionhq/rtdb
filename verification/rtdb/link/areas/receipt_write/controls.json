@@ -1,35 +1,35 @@
 [
   {
     "name": "a_store_failure_is_a_format_refusal",
-    "file": "rust/crates/cell-records/src/records/damaged/step.rs",
+    "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
     "find": "else if unsupported { Some(Undecoded::OtherFormat) } else { None }",
     "replace": "else { Some(Undecoded::OtherFormat) }",
     "theorem": "link_decode_failure"
   },
   {
     "name": "a_later_stamp_replaces_the_original",
-    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
     "find": "out == (decoded == recorded)",
     "replace": "out == (decoded <= recorded)",
     "theorem": "link_same_fork_stamp"
   },
   {
     "name": "a_non_fork_grants_a_child",
-    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
     "find": "out == (recorded == Some(requested))",
     "replace": "out == (recorded == Some(requested) || recorded == None)",
     "theorem": "link_reserved_child"
   },
   {
     "name": "a_different_request_can_finish",
-    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
     "find": "out == (same_request && !finished)",
     "replace": "out == (!finished)",
     "theorem": "link_unfinished_of"
   },
   {
     "name": "a_finished_receipt_can_be_removed",
-    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
     "find": "out == (same_request && !finished)",
     "replace": "out == same_request",
     "theorem": "link_unfinished_of"

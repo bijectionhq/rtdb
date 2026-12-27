@@ -67,7 +67,7 @@ impl<T> HostLifecycleRead<T> {
 
 pub struct NodeHandler {
     pub node: Arc<crate::agent::Agent>,
-    pub records: rtdb_cell_records::records::ControlRecords,
+    pub records: rtdb_cell_registers::records::ControlRecords,
     pub wall: Arc<dyn logkeeper_effects::WallClock>,
     pub extension_protocols: Vec<Arc<dyn peer::ExtensionProtocol>>,
     /// The pool-member protocols this node serves on its peer listener: its zone peer cache, when it serves one.
@@ -95,7 +95,7 @@ pub struct NodeHandler {
 impl NodeHandler {
     async fn open_served_claims(&self) -> Result<()> {
         let own = self.served.claims().own().ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "This node keeps no served log")
+            Anomaly::from_code(rtdb_cell_registers::errors::SERVED_CLAIMS, "This node keeps no served log")
         })?;
         own.open().await.map(|_| ())
     }
@@ -103,7 +103,7 @@ impl NodeHandler {
     /// How many milliseconds ago the roll began that shows that the keepers take a segment, rounded up.
     async fn probe_keepers(&self) -> Result<u64> {
         let probe = self.keeper_probe.as_ref().ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "This node keeps no log of its own")
+            Anomaly::from_code(rtdb_cell_registers::errors::SERVED_CLAIMS, "This node keeps no log of its own")
         })?;
         Ok(node_step::age_millis(probe.ask().await?.as_nanos()))
     }
@@ -139,16 +139,16 @@ impl NodeHandler {
 /// What the sender of a request hears that its standing does not admit.
 fn refusal(asks: Asks) -> Anomaly {
     match asks {
-        Asks::Handoff { .. } => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff"),
+        Asks::Handoff { .. } => Anomaly::from_code(rtdb_cell_registers::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff"),
         Asks::Act { .. } | Asks::Read => {
-            Anomaly::from_code(rtdb_cell_records::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")
+            Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")
         }
         Asks::Records | Asks::Routes => for_control(),
         Asks::KeepClaims | Asks::PoolWork | Asks::Dues | Asks::Roots { .. } | Asks::Recovery | Asks::PoolKey | Asks::Image => peer::unauthenticated(),
     }
 }
 
-fn for_control() -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process") }
+fn for_control() -> Anomaly { Anomaly::from_code(rtdb_cell_registers::errors::NOT_CONTROL, "This request goes to a control process") }
 
 /// The refusal of a request for dues, which the log of this node tells too.
 fn unarmed(peer: &Certified, asked: &rtdb_cell_due::asked_dues::AskedDues, error: &Anomaly) {
@@ -168,7 +168,7 @@ impl Handler for NodeHandler {
         if let Some(ingress) = node_step::offered(self.node.admits_pool_node(peer).await?, self.grpc.clone()) {
             return Ok(AdapterSession { ingress, relay: None });
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::ADAPTER_RELAY, "This member cannot relay gRPC"))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::ADAPTER_RELAY, "This member cannot relay gRPC"))
     }
 
     fn extension_protocols(&self) -> &[Arc<dyn peer::ExtensionProtocol>] { &self.extension_protocols }
@@ -387,11 +387,11 @@ impl Handler for FollowerHandler {
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
         if let Some(ingress) = node_step::offered(self.pool_nodes.admits_pool_node(peer).await?, self.grpc.clone()) {
             let permit = self.relays.admit().ok_or_else(|| {
-                Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
+                Anomaly::from_code(rtdb_cell_registers::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
             })?;
             return Ok(AdapterSession { ingress, relay: Some(permit) });
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
     }
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
@@ -404,7 +404,7 @@ impl Handler for FollowerHandler {
                 Err(error) => Answer::refused(&error),
             },
             FollowerAction::ReadsOnly => {
-                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
+                Answer::refused(&Anomaly::from_code(rtdb_cell_registers::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             FollowerAction::Control => Answer::refused(&for_control()),
         };
@@ -424,7 +424,7 @@ impl Handler for AnalyticalReaderHandler {
         let answer = match node_w42_step::analytical_refusal(action) {
             AnalyticalRefusal::ReadsOnly => {
                 Answer::refused(&Anomaly::from_code(
-                    rtdb_cell_records::errors::FOLLOWER_READS,
+                    rtdb_cell_registers::errors::FOLLOWER_READS,
                     "A stateless analytical reader serves only Flight SQL reads at pinned cuts",
                 ))
             }

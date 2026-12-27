@@ -5,7 +5,7 @@
 mod reads_step;
 use reads_step as step;
 
-use rtdb_cell_records::records::RecordReads;
+use rtdb_cell_registers::records::RecordReads;
 
 use super::*;
 
@@ -53,5 +53,5 @@ impl DeskReads {
 }
 
 fn other_answer() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
+    Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
 }

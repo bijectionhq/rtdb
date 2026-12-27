@@ -26,15 +26,15 @@ use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell::lifecycle::seats::Rolled;
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::standing::ReceiptKey;
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::standing::ReceiptKey;
+use rtdb_cell_registers::records::{
     ControlRecords, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, HistoryPolicy,
     LifecycleOutcome, NamedRecord, QuarantineEvidenceRecord, RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
-use rtdb_cell_records::standing::{Standing, SuspensionId, TerminalDecision};
+use rtdb_cell_registers::standing::{Standing, SuspensionId, TerminalDecision};
 use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -111,7 +111,7 @@ impl DueReporter for FakeHeads {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         self.events.lock().push(format!("report:v{}:cover={}", position.head_version, position.is_cover()));
         if !position.is_cover() && std::mem::take(&mut *self.fail_next_exact_report.lock()) {
-            return Box::pin(async { Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The exact report was interrupted")) });
+            return Box::pin(async { Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The exact report was interrupted")) });
         }
         Box::pin(async { Ok(()) })
     }
@@ -130,7 +130,7 @@ impl HeadAuthority for FakeHeads {
     async fn settle_standing_restore(&self, db: Db) -> Result<()> {
         let mut hidden = self.hidden_dbs.lock();
         if hidden.get(&db) == Some(&false) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The keepers of the restore do not answer"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The keepers of the restore do not answer"));
         }
         hidden.remove(&db);
         Ok(())
@@ -167,8 +167,8 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
-    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_registers::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, rtdb_cell::lifecycle::acts::Unsealed> {
@@ -190,12 +190,12 @@ impl HeadAuthority for FakeHeads {
                 assert_eq!(entry.0, expected_version);
                 assert_eq!(entry.2, identity.writer_epoch);
                 entry.0 += 1;
-                let cut = rtdb_cell_records::standing::SuspensionCut {
+                let cut = rtdb_cell_registers::standing::SuspensionCut {
                     head_position: entry.1, cut_version: rtdb_value::coord::Version(entry.1), head_version: entry.0, time_micros: None, frame_digest: None,
                 };
-                entry.3 = entry.3.step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
-                    .and_then(|standing| standing.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
-                    .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+                entry.3 = entry.3.step(rtdb_cell_registers::standing::StandingEvent::BeginSuspend { identity: identity.clone(), cut })
+                    .and_then(|standing| standing.step(rtdb_cell_registers::standing::StandingEvent::CompleteSuspend { identity, cut, fence_sealed: None }))
+                    .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
             }
             SealOp::Seat { next_standing, writer_epoch, .. } => {
                 entry.0 += 1;
@@ -248,8 +248,8 @@ impl HeadAuthority for FakeHeads {
             }
             SealOp::RecordQuarantine { mark } => {
                 entry.0 += 1;
-                entry.3 = entry.3.step(rtdb_cell_records::standing::StandingEvent::RecordQuarantine(mark))
-                    .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+                entry.3 = entry.3.step(rtdb_cell_registers::standing::StandingEvent::RecordQuarantine(mark))
+                    .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
             }
             SealOp::PrepareMove { .. } => {
                 let (version, lsn, writer_epoch, _) = entry;
@@ -275,7 +275,7 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn prepare_fork(
-        &self, child: Db, _: rtdb_cell_records::records::Rebuildable, fork: PreparedFork,
+        &self, child: Db, _: rtdb_cell_registers::records::Rebuildable, fork: PreparedFork,
         record: futures::future::BoxFuture<'_, Result<()>>,
     ) -> Result<Born> {
         if self.retired_unborn.lock().contains(&child) { return Err(Anomaly::gone("fenced")); }
@@ -297,9 +297,9 @@ impl HeadAuthority for FakeHeads {
             || matches!(self.heads.lock().get(&child), Some((_, _, _, Standing::Ended(TerminalDecision::Dropped { .. })))))
     }
 
-    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
+    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> {
         Ok(match self.heads.lock().get(&db) {
-            Some((_, _, _, Standing::Ended(decision))) => Some(rtdb_cell_records::records::DatabaseEnd::decided(decision, None)),
+            Some((_, _, _, Standing::Ended(decision))) => Some(rtdb_cell_registers::records::DatabaseEnd::decided(decision, None)),
             _ => None,
         })
     }
@@ -314,7 +314,7 @@ impl HeadAuthority for FakeHeads {
 
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         if self.heads.lock().contains_key(&db) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "used"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "used"));
         }
         Ok(())
     }
@@ -357,14 +357,14 @@ impl HeadAuthority for FakeHeads {
         Ok(self.births.lock().get(&child).cloned())
     }
 
-    async fn fork_time(&self, _minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    async fn fork_time(&self, _minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
         let lo = *self.fork_time_lo.lock();
         let lo = if lo == 0 { 100 } else { lo };
-        rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+        rtdb_cell_registers::timing::ForkTimeWitness::from_validated(
             lo,
             lo + 100,
-            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
         )
     }
     async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
@@ -430,19 +430,19 @@ impl HeadAuthority for FakeHeads {
             .copied()
             .unwrap_or(LossSuccessorStatus::Superseded))
     }
-    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> { Ok(0) }
+    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_registers::records::MoveAuthority) -> Result<u64> { Ok(0) }
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
-    async fn retire_moved_dues(&self, _: &rtdb_cell_records::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
+    async fn retire_moved_dues(&self, _: &rtdb_cell_registers::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}
     async fn fence_for_move(&self, _db: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
     async fn base_under_lost_restore(&self, _: Db, _: Option<&rtdb_cell::decide::LossEvidence>, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
-    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }
+    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> { Ok(None) }
     async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
     async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
@@ -527,11 +527,11 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let parent = Db(Uuid::from_u128(100));
     records.publish_unnamed_route(&Cell::new("c1"), &Pool::new("p1"), parent).await.unwrap();
     let child = Db(Uuid::from_u128(101));
-    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_registers::records::NamedRecord {
         birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::for_local(
             rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         ).unwrap()),
-        ..rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        ..rtdb_cell_registers::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     heads.insert_live(parent, 3, 12, 1);
 
@@ -564,7 +564,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let mut whole = bad_prepare.clone();
     let LifecycleRequest::PrepareFork { cut, purpose, .. } = &mut whole else { unreachable!() };
     (*cut, *purpose) = (timed, rtdb_history::lineage::ForkPurpose::Continue);
-    assert_eq!(desk.admit(&caller, &fork_key, 1_000, whole).await.unwrap_err().code, rtdb_cell_records::errors::FORK);
+    assert_eq!(desk.admit(&caller, &fork_key, 1_000, whole).await.unwrap_err().code, rtdb_cell_registers::errors::FORK);
     assert!(dispatcher.dispatches.lock().is_empty());
 
     // Valid filtered prepare succeeds, creates NamedRecord, and leaves pool name unbound.
@@ -625,7 +625,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let exceeds_source = LifecycleRequest::Attach { child, source, feed_key, name, pool, placement, reservation_receipt, audience: excluded, ceilings: Default::default() };
     let excluded_receipt = ReceiptKey { key: "att-denied".into(), ..attach_key.clone() };
     assert_eq!(desk.admit(&caller, &excluded_receipt, 1_020, exceeds_source).await.unwrap_err().code,
-        rtdb_cell_records::errors::ACCESS_DENIED);
+        rtdb_cell_registers::errors::ACCESS_DENIED);
     assert!(records.binding(&Cell::new("c1"), child).await.unwrap().unwrap().access.is_hidden());
     let attached = desk.admit(&caller, &attach_key, 1_020, attach_req.clone()).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, writer_epoch: 2, .. } if database == child));
@@ -672,9 +672,9 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let parent = Db(Uuid::from_u128(110));
     records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     let child = Db(Uuid::from_u128(111));
-    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_registers::records::NamedRecord {
         birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
-        ..rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        ..rtdb_cell_registers::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
@@ -724,7 +724,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     };
     for field in ["parent", "position", "time", "feed"] {
         let wrong = mismatched(attach.clone(), field);
-        assert_eq!(desk.admit(&caller, &retry, 1_030, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_RESERVATION_MISSING);
+        assert_eq!(desk.admit(&caller, &retry, 1_030, wrong).await.unwrap_err().code, rtdb_cell_registers::errors::FORK_RESERVATION_MISSING);
         assert!(records.fork_disposition(&pool, child).await.unwrap().is_none());
         assert!(records.read_route(&cell, child).await.unwrap().is_none());
         assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden());
@@ -734,14 +734,14 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let after_attach = dispatcher.dispatches.lock().len();
     for field in ["parent", "position", "time", "feed"] {
         let wrong = mismatched(attach.clone(), field);
-        assert_eq!(desk.admit(&caller, &retry, 1_031, wrong.clone()).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
+        assert_eq!(desk.admit(&caller, &retry, 1_031, wrong.clone()).await.unwrap_err().code, rtdb_cell_registers::errors::RETRY_CONFLICT);
         let retry_again = ReceiptKey { key: format!("again-{field}"), ..retry.clone() };
-        assert_eq!(desk.admit(&caller, &retry_again, 1_031, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_RESERVATION_MISSING);
+        assert_eq!(desk.admit(&caller, &retry_again, 1_031, wrong).await.unwrap_err().code, rtdb_cell_registers::errors::FORK_RESERVATION_MISSING);
     }
     assert_eq!(desk.admit(&caller, &retry, 1_031, attach).await.unwrap(), outcome);
     assert_eq!(dispatcher.dispatches.lock().len(), after_attach);
     let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
-    assert_eq!(route.position, rtdb_cell_records::records::RoutePosition(2));
+    assert_eq!(route.position, rtdb_cell_registers::records::RoutePosition(2));
     assert_eq!(route.database, child);
     let binding = records.binding(&cell, child).await.unwrap().unwrap();
     assert_eq!(binding.birth.name, None);
@@ -763,12 +763,12 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
             None,
         ).unwrap(), ceilings: Default::default(),
     };
-    assert_eq!(desk.admit(&other_caller, &other, 1_031, forged).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    assert_eq!(desk.admit(&other_caller, &other, 1_031, forged).await.unwrap_err().code, rtdb_cell_registers::errors::RETRY_CONFLICT);
 }
 
 #[tokio::test]
 async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
-    use rtdb_cell_records::errors::{FORK_AUDIENCE, FORK_STATEMENT};
+    use rtdb_cell_registers::errors::{FORK_AUDIENCE, FORK_STATEMENT};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{AccountIncarnation, TenantSelectors}};
     use rtdb_history::lineage::{Audience, BirthStatement};
@@ -848,8 +848,8 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
 /// fences nothing.
 #[tokio::test]
 async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more() {
-    use rtdb_cell_records::errors::{FORK_ID_SPENT, LINEAGE_POLICY_UNRECORDED};
-    use rtdb_cell_records::records::ForkSource;
+    use rtdb_cell_registers::errors::{FORK_ID_SPENT, LINEAGE_POLICY_UNRECORDED};
+    use rtdb_cell_registers::records::ForkSource;
 
     #[derive(Clone, Copy, Debug)]
     enum Case { Open, Closed, ClosedWithoutRecord, OtherBirth, OtherFork, ImageStands, HeadStands, ChildDropped }
@@ -907,7 +907,7 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
                 if fenced {
                     assert_eq!(replayed.unwrap_err().code, FORK_ID_SPENT, "{case:?}: nothing was ever born");
                 } else {
-                    let ended = LifecycleReadAnswer::ForkEnded { end: rtdb_cell_records::records::DatabaseEnd::Dropped, birth: None, unread: false };
+                    let ended = LifecycleReadAnswer::ForkEnded { end: rtdb_cell_registers::records::DatabaseEnd::Dropped, birth: None, unread: false };
                     assert_eq!(replayed.unwrap(), ended, "{case:?}: a fork that was born and dropped is told as that");
                 }
                 assert_eq!(heads.retired_unborn.lock().contains(&child), fenced, "{case:?}");
@@ -916,7 +916,7 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
             Case::ImageStands => {
                 assert!(matches!(&lost, Ok(LifecycleOutcome::Forked { child: born, .. }) if *born == child), "a born child is adopted");
                 assert_eq!(retried.unwrap(), lost.unwrap());
-                assert_eq!(renewed.unwrap_err().code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
+                assert_eq!(renewed.unwrap_err().code, rtdb_cell_registers::errors::CLAIMED_ID_BOUND);
                 assert!(heads.retired_unborn.lock().is_empty());
             }
             Case::Open | Case::OtherBirth | Case::OtherFork | Case::HeadStands => {
@@ -938,8 +938,8 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
 /// An id that was spent on a birth of another origin is a taken one, whichever record still names that origin.
 #[tokio::test]
 async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_spent() {
-    use rtdb_cell_records::errors::{CLAIMED_ID_TAKEN, FORK_ID_SPENT};
-    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkSource};
+    use rtdb_cell_registers::errors::{CLAIMED_ID_TAKEN, FORK_ID_SPENT};
+    use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkSource};
 
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
@@ -986,7 +986,7 @@ async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_s
 
 #[tokio::test]
 async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_collection() {
-    use rtdb_cell_records::errors::{CLAIMED_ID_TAKEN, RETRY_CONFLICT};
+    use rtdb_cell_registers::errors::{CLAIMED_ID_TAKEN, RETRY_CONFLICT};
     use rtdb_history::lineage::ForkPurpose;
 
     let (records, heads, _, dispatcher, desk) = harness();
@@ -1041,7 +1041,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
     assert_eq!(desk.resolve_fork_expiry(&caller, &other_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
     assert_eq!(desk.resolve_fork_expiry(&bob, &bob_key, 1_001, &request).await.unwrap_err().code, CLAIMED_ID_TAKEN);
     assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &filtered).await.unwrap_err().code, CLAIMED_ID_TAKEN);
-    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+    use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     let birth = records.named(&cell, child).await.unwrap().unwrap().value;
     let access = EndedAccess::of(child, &pool, &rtdb_attachment::access::AttachmentAccess::Closed);
     records.record_end(&cell, child, &EndedDatabase::of(child, &birth, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
@@ -1052,7 +1052,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
 /// Neither the caller's clock nor an empty pool can establish that a fork will never publish.
 #[tokio::test]
 async fn resolving_fork_expiry_reads_the_entire_placement_history_without_starting_an_order() {
-    use rtdb_cell_records::records::RouteClaim;
+    use rtdb_cell_registers::records::RouteClaim;
     let (records, heads, _, dispatcher, desk) = harness();
     let (cell, pool, prior) = (Cell::new("c1"), Pool::new("p1"), Pool::new("prior"));
     let (parent, child) = (Db(Uuid::from_u128(245)), Db(Uuid::from_u128(246)));
@@ -1087,7 +1087,7 @@ async fn resolving_fork_expiry_reads_the_entire_placement_history_without_starti
     *destination = later.clone();
     let there = CallerScope::Pool { principal: "alice".into(), pool: later.clone() };
     let refused = desk.admit(&there, &key, 1_001, moved).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::RECEIPT_EXPIRED);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::RECEIPT_EXPIRED);
     assert!(records.receipts().read(&records.receipt_key(&later, &key).unwrap()).await.unwrap().is_none());
     assert!(dispatcher.dispatches.lock().is_empty());
     assert!(records.named(&cell, child).await.unwrap().is_none());
@@ -1097,7 +1097,7 @@ async fn resolving_fork_expiry_reads_the_entire_placement_history_without_starti
 /// A replay needs evidence beyond an absent head and receipt.
 #[tokio::test]
 async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
-    use rtdb_cell_records::records::ForkSource;
+    use rtdb_cell_registers::records::ForkSource;
 
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
@@ -1146,7 +1146,7 @@ async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
 /// the id up, the next refusal spends it.
 #[tokio::test]
 async fn a_refused_fork_never_fences_an_id_that_an_import_holds() {
-    use rtdb_cell_records::errors::{CLAIMED_ID_TAKEN, FORK_ID_SPENT};
+    use rtdb_cell_registers::errors::{CLAIMED_ID_TAKEN, FORK_ID_SPENT};
 
     let (records, heads, _, _, desk) = harness();
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
@@ -1177,7 +1177,7 @@ async fn a_refused_fork_never_fences_an_id_that_an_import_holds() {
 /// The timer of an attempt that stopped ends the reservation. The move that asked for it then learns to take another id.
 #[tokio::test]
 async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spent() {
-    use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_ID_SPENT};
+    use rtdb_cell_registers::errors::{FORK_DISCARD_SELECTED, FORK_ID_SPENT};
 
     let (records, heads, acts, _, desk) = harness();
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
@@ -1228,7 +1228,7 @@ async fn prepare_fork_refuses_an_immutable_lineage_and_discarded_child_and_attac
         feed_key: Vec::new(),
         history_window: None,
     };
-    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
+    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell_registers::errors::IMMUTABLE_LINEAGE);
 
     // If a child ends between bind and re-check in attach, attach unbinds its name and refuses.
     let child = Db(Uuid::from_u128(202));
@@ -1308,7 +1308,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, rtdb_cell_records::errors::TERMINAL_RETENTION);
+    assert_eq!(err.code, rtdb_cell_registers::errors::TERMINAL_RETENTION);
     assert!(matches!(err.remedy(), Some(rtdb_value::error::Remedy::RetentionTooLong { greatest_seconds }) if greatest_seconds < 999_999));
     let receipt_key = records.receipt_key(&pool, &ret_key).unwrap();
     assert!(records.receipts().read(&receipt_key).await.unwrap().is_none());
@@ -1378,7 +1378,7 @@ async fn quarantine_blocks_split_terminal_seal() {
             1,
             Standing::Live {
                 service: Default::default(),
-                quarantine: Some(rtdb_cell_records::standing::Quarantine { evidence_digest: [5; 32], verified_through: None }),
+                quarantine: Some(rtdb_cell_registers::standing::Quarantine { evidence_digest: [5; 32], verified_through: None }),
                 retired_move: None, unbound: false,
             },
         ),
@@ -1421,7 +1421,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 db,
                 target: TerminalCut { position: 15, time_micros: None },
                 statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit: 15 } },
-                sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+                sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
                 keep_as: None,
                 history_window: None,
             },
@@ -1449,7 +1449,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 db,
                 target: TerminalCut { position: 8, time_micros: None },
                 statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit: 15 } },
-                sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+                sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
                 keep_as: None,
                 history_window: None,
             },
@@ -1470,11 +1470,11 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
 
     // A suspended database takes only the restore that names its suspension.
     let suspended_db = Db(Uuid::from_u128(401));
-    let id = rtdb_cell_records::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
+    let id = rtdb_cell_registers::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
+    let cut = rtdb_cell_registers::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
     let standing = Standing::default()
-        .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
-        .and_then(|s| s.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
+        .step(rtdb_cell_registers::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
+        .and_then(|s| s.step(rtdb_cell_registers::standing::StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
         .unwrap();
     heads.heads.lock().insert(suspended_db, (2, 5, 1, standing));
     records.create_named(&Cell::new("c1"), suspended_db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
@@ -1486,7 +1486,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         db: suspended_db,
         target: TerminalCut { position: 2, time_micros: None },
         statement: RestoreStatement { restored: suspended_db, basis },
-        sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,
     };
@@ -1498,7 +1498,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         writer_epoch: 1, retry_key: b"s".to_vec(), fence: TerminalCut { position: 5, time_micros: None },
     });
     let named_key = ReceiptKey { issued_at_millis: 4_030, principal: "alice".into(), key: "rest-named".into() };
-    let unavailable = rtdb_cell_records::errors::ACT_OUTCOME;
+    let unavailable = rtdb_cell_registers::errors::ACT_OUTCOME;
     assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap_err().code, unavailable, "no route says which pool took the order");
     records.claim_route(&Cell::new("c1"), "orders", &Pool::new("p1"), suspended_db, true).await.unwrap();
     assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap(), None, "a replay starts no restore");
@@ -1518,8 +1518,8 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
     let (records, heads, _, _, desk) = harness();
     let db = Db(Uuid::from_u128(403));
     records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
-    let id = SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
+    let id = SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
+    let cut = rtdb_cell_registers::standing::SuspensionCut { head_position: 5, cut_version: rtdb_value::coord::Version(5), head_version: 2, time_micros: None, frame_digest: None };
     heads.heads.lock().insert(db, (2, 5, 1, Standing::default().suspend_at(id, cut, None).unwrap()));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let order = |position, named: &[u8]| LifecycleRequest::Restore {
@@ -1531,14 +1531,14 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
         statement: RestoreStatement { restored: db, basis: RestoreBasis::Suspension {
             writer_epoch: 1, retry_key: named.to_vec(), fence: TerminalCut { position: 5, time_micros: None },
         } },
-        sender: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+        sender: rtdb_cell_registers::standing::SuspensionParty::caller("owner"),
         keep_as: None,
         history_window: None,
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: key.into() };
 
     let first = desk.admit(&caller, &key("past"), 4_000, order(9, b"s")).await.unwrap_err();
-    assert_eq!((first.code.clone(), first.is_without_effect()), (rtdb_cell_records::errors::RESTORE_TARGET, true));
+    assert_eq!((first.code.clone(), first.is_without_effect()), (rtdb_cell_registers::errors::RESTORE_TARGET, true));
     for now in [4_001, 5_000] {
         let again = desk.admit(&caller, &key("past"), now, order(9, b"s")).await.unwrap_err();
         let given_up = rtdb_writer::errors::RESTORE_GIVEN_UP.kind;
@@ -1551,14 +1551,14 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
     assert!(stopped.is_without_effect());
     heads.given_up_restores.lock().clear();
     let repeat = desk.admit(&caller, &key("stopped"), 4_001, order(9, b"s")).await.unwrap_err();
-    assert_eq!((repeat.code.clone(), repeat.is_without_effect()), (rtdb_cell_records::errors::RESTORE_TARGET, true));
+    assert_eq!((repeat.code.clone(), repeat.is_without_effect()), (rtdb_cell_registers::errors::RESTORE_TARGET, true));
 
     // Another suspension stands than the order names. That refusal is not recorded, and a repeat stays open.
     let before = heads.given_up_restores.lock().len();
     desk.admit(&caller, &key("other"), 4_000, order(2, b"later")).await.unwrap_err();
     records.claim_route(&Cell::new("c1"), "orders", &Pool::new("p1"), db, true).await.unwrap();
     let begun = desk.replay_restore(&caller, &key("other"), &order(2, b"later")).await.unwrap_err();
-    assert_eq!(begun.code, rtdb_cell_records::errors::ACT_OUTCOME, "the order began, and its receipt has no outcome");
+    assert_eq!(begun.code, rtdb_cell_registers::errors::ACT_OUTCOME, "the order began, and its receipt has no outcome");
     let other = desk.admit(&caller, &key("other"), 4_001, order(2, b"later")).await.unwrap_err();
     assert!(!other.is_without_effect());
     assert_eq!(heads.given_up_restores.lock().len(), before);
@@ -1569,7 +1569,7 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
 
     records.receipt_watermarks().create(&records.receipt_watermark_key(&Pool::new("p1")).unwrap(), &4_000).await.unwrap();
     let expired = desk.replay_restore(&caller, &key("never"), &order(2, b"never")).await.unwrap_err();
-    assert_eq!(expired.code, rtdb_cell_records::errors::receipt_expired().code, "the receipt of an expired key may be gone");
+    assert_eq!(expired.code, rtdb_cell_registers::errors::receipt_expired().code, "the receipt of an expired key may be gone");
 }
 
 #[tokio::test]
@@ -1587,14 +1587,14 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
         db,
         target: TerminalCut { position: 8, time_micros: None },
         statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit: 15 } },
-        sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,
     };
     heads.insert_live(db, 4, 15, 3);
     *heads.fail_next_exact_report.lock() = true;
     let lost = desk.admit(&caller, &key, 4_000, request.clone()).await.unwrap_err();
-    assert_eq!(lost.code, rtdb_cell_records::errors::ACT_OUTCOME);
+    assert_eq!(lost.code, rtdb_cell_registers::errors::ACT_OUTCOME);
     let stored_key = records.receipt_key(&pool, &key).unwrap();
     let pending = records.receipts().read(&stored_key).await.unwrap().unwrap().value;
     assert!(pending.outcome.is_none());
@@ -1602,7 +1602,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
     let recorded = desk.replay_restore(&caller, &key, &request).await.unwrap();
     assert!(matches!(recorded, Some(LifecycleOutcome::Restored { writer_epoch: 4, .. })), "the record answers a repeat whose reply was lost");
 
-    let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     assert!(matches!(acts.suspend(db, id).await.unwrap(), LifecycleOutcome::Suspended { .. }));
     let suspended_head = heads.heads.lock()[&db].clone();
     let replayed = desk.admit(&caller, &key, 4_001, request).await.unwrap();
@@ -1898,7 +1898,7 @@ async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
     let purpose = DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer.0)), at_micros: 0 };
     *work.scope_left.lock() = Some(HoldCloseOutcome::Elsewhere);
 
-    assert_eq!(runner.fire_purpose(sibling, &purpose).await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
+    assert_eq!(runner.fire_purpose(sibling, &purpose).await.unwrap_err().code, rtdb_cell_registers::errors::DUE_KEY);
     assert!(heads.wakes.lock().is_empty());
     assert_eq!(runner.fire_purpose(issuer, &purpose).await.unwrap(), FireOutcome::Later { at: 5_000 });
     assert_eq!(runner.fire_purpose(issuer, &purpose).await.unwrap(), FireOutcome::Done);
@@ -1990,7 +1990,7 @@ struct NoControlProcess;
 #[async_trait::async_trait]
 impl rtdb_cell::node_dues::RegisterDisposal for NoControlProcess {
     async fn dispose(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell_due::due_runner::Disposal> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this harness", claimed.key())))
     }
 }
@@ -2065,13 +2065,13 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
     let (_records, heads, _acts, _work, executor, runner) =
         due_harness_recording(rtdb_cell_due::due_store::DueStore::in_memory(), Arc::clone(&incidents));
-    let now = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+    let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     let [waited, left] = [609, 610].map(|id| Db(Uuid::from_u128(id)));
     for db in [waited, left] { heads.insert_live(db, 2, 10, 1); }
 
     heads.hidden_dbs.lock().insert(waited, false);
     let refused = executor.head_state(waited).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::ACT_OUTCOME);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::ACT_OUTCOME);
     assert!(heads.hidden_dbs.lock().contains_key(&waited), "nothing is guessed while the keepers are silent");
     assert!(executor.settle_restore(waited, now - 3_000_000).await.is_err());
     assert!(incidents.take().is_empty(), "nobody is told within the first hour");
@@ -2080,7 +2080,7 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
     let [unfinished] = told.as_slice() else { panic!("one incident: {told:?}") };
     assert_eq!(unfinished.kind, rtdb_cell::node_dues::RESTORE_UNFINISHED_TOTAL);
     assert_eq!(unfinished.database, Some(waited.to_string()));
-    assert!(unfinished.detail.contains(rtdb_cell_records::errors::ACT_OUTCOME.name), "the last error is the cause: {}", unfinished.detail);
+    assert!(unfinished.detail.contains(rtdb_cell_registers::errors::ACT_OUTCOME.name), "the last error is the cause: {}", unfinished.detail);
     heads.hidden_dbs.lock().insert(waited, true);
     assert_eq!(executor.settle_restore(waited, 0).await.unwrap(), FireOutcome::Done);
     assert!(heads.hidden_dbs.lock().is_empty());
@@ -2099,7 +2099,7 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
 #[tokio::test]
 async fn a_due_finishes_the_resume_that_its_caller_left() {
     use rtdb_cell_due::due_runner::{DueExecutor, HeadFireState};
-    use rtdb_cell_records::standing::{ResumeOrder, ResumeSelection, Service, SuspensionCut, SuspensionParty};
+    use rtdb_cell_registers::standing::{ResumeOrder, ResumeSelection, Service, SuspensionCut, SuspensionParty};
 
     let (_records, heads, _acts, _work, executor, _runner) = due_harness();
     let db = Db(Uuid::from_u128(611));
@@ -2132,7 +2132,7 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
 async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     use rtdb_attachment::due::DuePurpose;
     use rtdb_cell_due::due_runner::{DueExecutor, FireOutcome, HeadFireState};
-    use rtdb_cell_records::standing::{StandingEvent, SuspensionCut, SuspensionId};
+    use rtdb_cell_registers::standing::{StandingEvent, SuspensionCut, SuspensionId};
 
     let (_records, heads, _acts, _work, executor, runner) = due_harness();
     let cold_db = Db(Uuid::from_u128(601));
@@ -2147,7 +2147,7 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     heads.insert_live(hot_db, 2, 10, 1);
     heads.hot_dbs.lock().insert(hot_db);
 
-    let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let cut = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 2, time_micros: None, frame_digest: None };
     let suspended = Standing::default()
         .step(StandingEvent::BeginSuspend { identity: id.clone(), cut })
@@ -2185,7 +2185,7 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
 async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound_cleanup() {
     use rtdb_attachment::due::{AppDue, DuePurpose};
     use rtdb_cell_due::due_runner::FireOutcome;
-    use rtdb_cell_records::records::{ForkSource, RouteClaim};
+    use rtdb_cell_registers::records::{ForkSource, RouteClaim};
 
     let (records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(701));
@@ -2251,7 +2251,7 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
 async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_never_spends_its_id() {
     use rtdb_attachment::due::DuePurpose;
     use rtdb_cell_due::due_runner::FireOutcome;
-    use rtdb_cell_records::records::{Provisioned, RetryId, RouteClaim};
+    use rtdb_cell_registers::records::{Provisioned, RetryId, RouteClaim};
 
     let (records, heads, _acts, _work, _executor, runner) = due_harness();
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
@@ -2315,7 +2315,7 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
 async fn the_unbound_timer_leaves_a_birth_that_another_pool_reserved_to_that_pool() {
     use rtdb_attachment::due::DuePurpose;
     use rtdb_cell_due::due_runner::FireOutcome;
-    use rtdb_cell_records::records::{Provisioned, RetryId};
+    use rtdb_cell_registers::records::{Provisioned, RetryId};
 
     let (records, heads, _acts, _work, _executor, runner) = due_harness();
     let (cell, timer) = (Cell::new("c1"), DuePurpose::Unbound { at_micros: 0 });
@@ -2437,7 +2437,7 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     heads.insert_live(unpublished, 1, 5, 1);
     work.import_windows.lock().insert(unpublished, images);
     let enrolled = records.reserve_import(&cell, &pool, unpublished).await.unwrap();
-    let born = rtdb_cell_records::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
+    let born = rtdb_cell_registers::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
     records.create_imported(&cell, unpublished, &born, &enrolled).await.unwrap().applied().unwrap();
     for keepers in [8_000, 9_000] {
         *heads.fork_time_lo.lock() = keepers;

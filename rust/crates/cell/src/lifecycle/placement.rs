@@ -7,7 +7,7 @@ mod placement_step;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::LifecycleOutcome, standing::ReceiptKey};
+use rtdb_cell_registers::{name::DatabaseName, pool_class::PoolClass, records::LifecycleOutcome, standing::ReceiptKey};
 use rtdb_history::lineage::{BirthStatement, LineagePolicy};
 use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 use rtdb_store::register::{Db, NodeId, Pool};
@@ -25,7 +25,7 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     pub custody_edep: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale_work_bound_micros: Option<u64>,
-    pub ordering: rtdb_cell_records::records::DatabaseOrdering,
+    pub ordering: rtdb_cell_registers::records::DatabaseOrdering,
     pub pool_class: PoolClass,
     pub name: DatabaseName,
     pub database: Db,
@@ -78,7 +78,7 @@ impl DatabaseCreate {
         }
         let principal = rtdb_trust::actor::administrator_principal(&self.actor);
         if matches!(self.actor, TenantSelector::CapabilityKey { .. }) || order.principal != principal {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The administration authority is unavailable"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "The administration authority is unavailable"));
         }
         let records = desk.records();
         let cell = desk.cell();
@@ -109,7 +109,7 @@ impl DatabaseCreate {
 #[serde(deny_unknown_fields)]
 pub struct PlacedAttach {
     pub child: Db,
-    pub source: rtdb_cell_records::records::ForkSource,
+    pub source: rtdb_cell_registers::records::ForkSource,
     pub feed_key: Vec<u8>,
     pub name: Option<DatabaseName>,
     pub reservation: ReceiptKey,

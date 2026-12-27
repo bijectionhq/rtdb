@@ -433,7 +433,7 @@ impl Seats {
     pub(super) async fn suspension_cut(
         &self, db: Db, current: &rtdb_log::scoped_head::HeadObservation, parked: ParkedCut, settled: Option<&SealedFrame>,
     ) -> Result<(SuspensionCut, Option<EvidenceDigest>)> {
-        let unsealed = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The suspension fence has no exact frame");
+        let unsealed = || Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED, "The suspension fence has no exact frame");
         let log = self.log(db);
         let at = Lsn(parked.head_position);
         if at == Lsn(0) {
@@ -452,7 +452,7 @@ impl Seats {
     }
 
     pub(super) async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {
-        let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARKED_SEAL, "A parked seal carries no seal"))?;
+        let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::PARKED_SEAL, "A parked seal carries no seal"))?;
         keep_parked_seal(&self.registers, &self.cell, db, &ParkedSeal::Exact { writer_epoch, sealed }).await
     }
 
@@ -462,7 +462,7 @@ impl Seats {
     async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
         let Head::Sealed { .. } = &parked.value else { return Ok(()) };
         let coverage = parked.value.checkpoint()
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
         let log = self.own.database(log_address::database_id(segment.log_ref().log));
         let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
         reader.drop_parked_history(&log, segment, coverage).await
@@ -470,7 +470,7 @@ impl Seats {
 }
 
 fn unsettled(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::SEAT, format!("A step of {db}'s park answered another one"))
+    Anomaly::from_code(rtdb_cell_registers::errors::SEAT, format!("A step of {db}'s park answered another one"))
 }
 
 /// Stops the writer of `ready` and cuts its root under a fence.

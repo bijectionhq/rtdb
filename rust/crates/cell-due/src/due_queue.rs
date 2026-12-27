@@ -547,7 +547,7 @@ impl DueWork {
 }
 
 fn invalid_key(key: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("Not a timer key: {key}"))
+    Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, format!("Not a timer key: {key}"))
 }
 
 /// A key of the time index that this build cannot read, as the due of a newer build has one. It stays where it is, and an
@@ -660,7 +660,7 @@ struct DueBucketSummary {
 impl DueBucketSummary {
     fn advance(&mut self) -> Result<()> {
         self.revision = self.revision.checked_add(1)
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::SHARD_GENERATION, "Timer summary revisions exhausted"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::SHARD_GENERATION, "Timer summary revisions exhausted"))?;
         Ok(())
     }
 
@@ -880,7 +880,7 @@ impl DueRegisters<'_> {
 
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
         if marker.kind.follows_database() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY,
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY,
                 format!("{} follows its database, so its route decides the pool", marker.key())));
         }
         self.arm_in_pool(marker, armed_by, name).await
@@ -1249,7 +1249,7 @@ impl DueRegisters<'_> {
         for (key, &at) in suffix.chain(prefix).take(REPAIR_PAGE) {
             announcement_after.clone_from(key);
             if let Err(error) = self.repair_announcement(pool, shard, key, at).await {
-                if error.code == rtdb_cell_records::errors::DUE_KEY {
+                if error.code == rtdb_cell_registers::errors::DUE_KEY {
                     strays.push(StrayKey::of(&prefix_of_shard, key));
                     continue;
                 }
@@ -1307,7 +1307,7 @@ impl DueRegisters<'_> {
                 due_step::SplitCheck::Proceed => {}
             }
             map.generation = map.generation.checked_add(1)
-                .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::SHARD_GENERATION, "Timer shard generations exhausted"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::SHARD_GENERATION, "Timer shard generations exhausted"))?;
             map.splits.insert(shard.clone(), Split { generation: map.generation, merging: false });
             if cas_env(self.store, Expected::at(&key, observed.as_ref().map(|map| &map.tag))?, &map, BUCKET_MAP_FORMAT)
                 .await?.applied().is_some()
@@ -2020,7 +2020,7 @@ mod tests {
     use super::*;
     use rtdb_attachment::due::{HoldFenceClose, ScopeJobDue};
     use crate::due_store::DueStore;
-    use rtdb_cell_records::records::MoveGuard;
+    use rtdb_cell_registers::records::MoveGuard;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
         StagePayload, StorageRoot, Tag, UploadToken, key::ObjectKey, error::Result as StoreResult, memory::MemoryBlobStore,
@@ -2056,7 +2056,7 @@ mod tests {
             ("scope_job", "z0000000000000000-s00000001-0000000000000007-00000000000000000000000000000009"),
         ] {
             let stored = key(at, kind, issuer, token, generation);
-            assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, rtdb_cell_records::errors::DUE_KEY);
+            assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, rtdb_cell_registers::errors::DUE_KEY);
         }
         for stored in [
             key("0", "after_erase", issuer, purge, generation),
@@ -2065,7 +2065,7 @@ mod tests {
             key(at, "after_erase", issuer, "0000000000000011-q-s00000001-0000000000000007", generation),
             key(at, "scope_job", issuer, "h0000000000000000-s00000000-00000000000000000000000000000009", generation),
         ] {
-            assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, rtdb_cell_records::errors::DUE_KEY);
+            assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, rtdb_cell_registers::errors::DUE_KEY);
         }
     }
 
@@ -2487,7 +2487,7 @@ mod tests {
                 Ok(())
             }
         }
-        let registers = DueStore::on(rtdb_cell_records::registers::Registers::in_memory(),
+        let registers = DueStore::on(rtdb_cell_registers::registers::Registers::in_memory(),
             std::sync::Arc::new(Sequence(1.into())), None);
         let pool = Pool::new("p");
         let timers = registers.timers();
@@ -2552,13 +2552,13 @@ mod tests {
         let (home, other) = (db(1), db(3));
         let cell = rtdb_store::register::Cell::new("c1");
         let records = registers.control_records();
-        let order = rtdb_cell_records::records::Relocation::Balance(uuid::Uuid::from_u128(99));
+        let order = rtdb_cell_registers::records::Relocation::Balance(uuid::Uuid::from_u128(99));
         records.publish_unnamed_route(&cell, &from, home).await.unwrap();
-        let rtdb_cell_records::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
-            &cell, &from, &to, home, rtdb_cell_records::records::RouteGeneration::FIRST, &order,
-            rtdb_cell_records::records::MoveAdmission::Order { name: None },
+        let rtdb_cell_registers::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
+            &cell, &from, &to, home, rtdb_cell_registers::records::RouteGeneration::FIRST, &order,
+            rtdb_cell_registers::records::MoveAdmission::Order { name: None },
         ).await.unwrap() else { panic!("expected a selected move") };
-        let authority = rtdb_cell_records::records::MoveAuthority::Route(stamp);
+        let authority = rtdb_cell_registers::records::MoveAuthority::Route(stamp);
         let head = FixedHead(std::sync::atomic::AtomicBool::new(false));
         let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
         let unbound = DueMarker::of_db(from.clone(), 20, DueKind::Unbound, home);
@@ -2572,7 +2572,7 @@ mod tests {
         let claimed = timers.retime(&work, 0, 100, Attempt::Claim { by: &owner }).await.unwrap().unwrap();
         assert_eq!(records.publish_route_move(&cell, &from, home, &order).await.unwrap(), Some(stamp));
         let guard = MoveGuard::new(
-            &records, &cell, home, &from, &to, &authority, rtdb_cell_records::records::MovePhase::MarkSource,
+            &records, &cell, home, &from, &to, &authority, rtdb_cell_registers::records::MovePhase::MarkSource,
         );
         let guard = SelectedMove::new(&guard, &head);
         // The route still admits a move that its head no longer selects. What the pool holds then is not the move's.

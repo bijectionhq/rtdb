@@ -8,7 +8,7 @@ use rtdb_adapter_server::cell::heads::{
 use rtdb_adapter_server::protocol::decode::data::DecodedSealedChanges;
 use rtdb_adapter_server::verbs;
 use rtdb_cell::{PoolLogs, head_access::HeadAccess};
-use rtdb_cell_records::records::{NameRecord, NamedRecord};
+use rtdb_cell_registers::records::{NameRecord, NamedRecord};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_crypto::{ConnectionProof, signed::Signed};
 use logkeeper_effects::{WallClock, WallTime};

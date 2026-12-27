@@ -1,161 +1,161 @@
 [
   {
     "name": "the_stream_predecessor_is_published",
-    "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "find": "ensures out == (1 <= version)",
     "replace": "ensures out == (2 <= version)",
     "theorem": "link_is_published"
   },
   {
     "name": "the_predecessor_may_carry_roots",
-    "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "find": "version == 0 ==> count == 0",
     "replace": "version == 0 ==> count <= 1",
     "theorem": "link_admits_snapshot"
   },
   {
     "name": "an_absent_stream_confirms_a_create",
-    "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "find": "out == (held == Some(requested))",
     "replace": "out == (held != Some(requested))",
     "theorem": "link_installed_epoch"
   },
   {
     "name": "a_cut_has_no_successor_owner",
-    "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
     "find": "witnessed && owners > 0 && sorted",
     "replace": "witnessed && sorted",
     "theorem": "link_plan_stands_spec"
   },
   {
     "name": "activation_installs_another_roster",
-    "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
     "find": "same_inventory && disposed && same_owners && installed",
     "replace": "same_inventory && disposed && installed",
     "theorem": "link_closure_stands"
   },
   {
     "name": "a_nonempty_scan_bootstraps",
-    "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
     "find": "out == (legacy_count == 0 && sole_grant_root && empty_scans)",
     "replace": "out == (legacy_count == 0 && sole_grant_root)",
     "theorem": "link_can_bootstrap"
   },
   {
     "name": "another_caller_lifts_a_freeze",
-    "file": "rust/crates/cell-records/src/records/restore_step.rs",
+    "file": "rust/crates/cell-registers/src/records/restore_step.rs",
     "find": "by_cell || (!cell_freeze && !relied && same_caller)",
     "replace": "by_cell || (!cell_freeze && !relied)",
     "theorem": "link_lift_allowed"
   },
   {
     "name": "a_hosted_restore_ends_a_relied_on_freeze",
-    "file": "rust/crates/cell-records/src/records/restore_step.rs",
+    "file": "rust/crates/cell-registers/src/records/restore_step.rs",
     "find": "by_cell || (!cell_freeze && !relied)\n",
     "replace": "by_cell || !cell_freeze\n",
     "theorem": "link_undo_allowed"
   },
   {
     "name": "a_failed_birth_read_names_a_feed",
-    "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "file": "rust/crates/cell-registers/src/feed_keys/step.rs",
     "find": "None => false,\n        Some(present) => !present,",
     "replace": "None => true,\n        Some(present) => !present,",
     "theorem": "link_use_database_id"
   },
   {
     "name": "a_denied_birth_read_retries",
-    "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "file": "rust/crates/cell-registers/src/feed_keys/step.rs",
     "find": "!denied && !unknown && busy",
     "replace": "!unknown && busy",
     "theorem": "link_busy_read"
   },
   {
     "name": "a_doubtful_birth_read_retries_as_busy",
-    "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "file": "rust/crates/cell-registers/src/feed_keys/step.rs",
     "find": "!denied && !unknown && busy",
     "replace": "!denied && busy",
     "theorem": "link_busy_read"
   },
   {
     "name": "a_fold_loses_its_revocation",
-    "file": "rust/crates/cell-records/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
     "find": "Family::RevocationFolds => how == Disposed::CarriedOn,",
     "replace": "Family::RevocationFolds => how != Disposed::Fenced,",
     "theorem": "link_disposal_permitted"
   },
   {
     "name": "a_holder_may_be_retired",
-    "file": "rust/crates/cell-records/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
     "find": "Family::Lifecycle => how == Disposed::Fenced,",
     "replace": "Family::Lifecycle => how != Disposed::CarriedOn,",
     "theorem": "link_disposal_permitted"
   },
   {
     "name": "a_missing_proof_covers_the_cut",
-    "file": "rust/crates/cell-records/src/records/witness_step.rs",
+    "file": "rust/crates/cell-registers/src/records/witness_step.rs",
     "find": "    proved && match family {",
     "replace": "    true && match family {",
     "theorem": "link_disposal_permitted"
   },
   {
     "name": "a_second_confirmation_changes_the_order",
-    "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
     "find": "Some(told) => !told,",
     "replace": "Some(told) => true,",
     "theorem": "link_pending_key_order"
   },
   {
     "name": "a_foreign_exit_releases_the_node",
-    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "file": "rust/crates/cell-registers/src/records/roster_step.rs",
     "find": "    Some(own) => own,",
     "replace": "    Some(own) => true,",
     "theorem": "link_settled_for_node"
   },
   {
     "name": "admission_discards_keeper_delay",
-    "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+    "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
     "find": "    else { hi_micros as int + term_micros as int + behind_micros as int }\n",
     "replace": "    else { hi_micros as int + term_micros as int }\n",
     "theorem": "link_last_acceptance"
   },
   {
     "name": "admission_closes_at_equality",
-    "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+    "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
     "find": "ensures out == (closes < lo_micros)",
     "replace": "ensures out == (closes <= lo_micros)",
     "theorem": "link_wait_complete"
   },
   {
     "name": "another_registration_counts_as_own",
-    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "file": "rust/crates/cell-registers/src/records/roster_step.rs",
     "find": "if names_one { seat.named } else { seat.expires_at_millis <= now_millis }",
     "replace": "if names_one { true } else { seat.expires_at_millis <= now_millis }",
     "theorem": "link_seat_admitted"
   },
   {
     "name": "an_old_registration_claims_an_absent_seat",
-    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "file": "rust/crates/cell-registers/src/records/roster_step.rs",
     "find": "        None => !names_one,\n        Some(seat) => if names_one",
     "replace": "        None => true,\n        Some(seat) => if names_one",
     "theorem": "link_seat_admitted"
   },
   {
     "name": "expired_seats_stay",
-    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "file": "rust/crates/cell-registers/src/records/roster_step.rs",
     "find": "out == (expires_at_millis > now_millis)",
     "replace": "out == (expires_at_millis >= now_millis)",
     "theorem": "link_stays"
   },
   {
     "name": "expiry_still_protects_the_logs",
-    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "file": "rust/crates/cell-registers/src/records/roster_step.rs",
     "find": "Some(expiry) => now < expiry,",
     "replace": "Some(expiry) => now <= expiry,",
     "theorem": "link_lease_held"
   },
   {
     "name": "withdrawn_write_is_applied",
-    "file": "rust/crates/cell-records/src/records/due_reports_step.rs",
+    "file": "rust/crates/cell-registers/src/records/due_reports_step.rs",
     "find": "written && !ended",
     "replace": "written || !ended",
     "theorem": "link_told_spec"

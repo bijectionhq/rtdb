@@ -2,7 +2,7 @@
   "summary": "Pure decisions for founder authority, wall time, owner counters, family erase retries and place selectors. A nonempty batch of whole-place ranges yields exactly the distinct places, while one partial range refuses the batch.",
   "caller_sources": [
     "rust/crates/value/src/errors.rs",
-    "rust/crates/cell-records/src/founder_declaration.rs",
+    "rust/crates/cell-registers/src/founder_declaration.rs",
     "rust/crates/effects/src/lib.rs",
     "rust/crates/effects/src/panics.rs",
     "rust/crates/effects/src/act.rs",
@@ -19,14 +19,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::founder_authority_step::bound_field": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::founder_authority_step::read_bound": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::founder_authority_step::entry_fields": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::founder_authority_step::founder_bytes": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::founder_authority_step::names_database": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::founder_authority_step::signing_capacity": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::founder_authority_step::signing_prefix": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
-    "proof::founder_authority_step::signed_body": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::bound_field": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::read_bound": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::entry_fields": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::founder_bytes": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::names_database": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::signing_capacity": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::signing_prefix": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
+    "proof::founder_authority_step::signed_body": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
     "proof::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::fraction_micros": "rust/crates/effects/src/effects_step.rs",
@@ -428,14 +428,14 @@
       "defect": "Signs an undeclared bound as an explicit zero.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "        StaleWorkBound::Undeclared => None,\n",
           "replace": "        StaleWorkBound::Undeclared => Some(0),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "bound_field",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "Opens a missing declaration as a bound of zero.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "        None => StaleWorkBound::Undeclared,\n",
           "replace": "        None => StaleWorkBound::Declared(0),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "read_bound",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "Signs every edit as revision one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "    (bound_field(bound), revision)\n",
           "replace": "    (bound_field(bound), 1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "entry_fields",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +479,14 @@
       "defect": "Replaces the founder identity with one byte.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "    field.extend_from_slice(database);\n",
           "replace": "    field.push(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "founder_bytes",
           "category": "postcondition not satisfied"
         }
@@ -496,14 +496,14 @@
       "defect": "Admits the reserved all-zero identity.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "    id != 0\n",
           "replace": "    id == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "names_database",
           "category": "postcondition not satisfied"
         }
@@ -513,14 +513,14 @@
       "defect": "Omits the eight bytes of the trust revision from the size.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "        domain + 8 + body\n",
           "replace": "        domain + body\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "signing_capacity",
           "category": "postcondition not satisfied"
         }
@@ -530,14 +530,14 @@
       "defect": "Binds the signature to revision zero.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "    bytes.extend_from_slice(&big_endian::encode(revision));\n",
           "replace": "    bytes.extend_from_slice(&big_endian::encode(0));\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "signing_prefix",
           "category": "postcondition not satisfied"
         }
@@ -547,14 +547,14 @@
       "defect": "Signs the domain twice and leaves out the body.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "find": "    bytes.extend_from_slice(body);\n",
           "replace": "    bytes.extend_from_slice(domain);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
           "function": "signed_body",
           "category": "postcondition not satisfied"
         }

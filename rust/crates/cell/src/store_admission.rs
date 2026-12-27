@@ -1,7 +1,7 @@
 //! Whether this process's own RTDB build may still write in its cell.
 //!
 //! [`StoreAdmission`] is the node's [`CellWriteFence`]. It compares the commit compiled into this process with the
-//! record Control owns ([`rtdb_cell_records::records::StoreAdmissionRecord`]), never with what a caller accepts.
+//! record Control owns ([`rtdb_cell_registers::records::StoreAdmissionRecord`]), never with what a caller accepts.
 //! A seat checks it before each keeper send and before it releases the acknowledgement, so work admitted, relayed or
 //! queued under an earlier generation meets the current one at the append.
 //!
@@ -13,7 +13,7 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_effects::{Monotonic, Tick};
 use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
-use rtdb_cell_records::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
+use rtdb_cell_registers::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
 use rtdb_domain::names::CellName;
 use rtdb_log::{KeeperTime, database_scope::CellWriteFence};
 use rtdb_store::register::Cell;

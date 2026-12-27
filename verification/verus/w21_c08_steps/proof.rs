@@ -31,7 +31,7 @@ mod reply_step;
 mod scope_filter_step;
 #[path = "../../../rust/crates/index-witness/src/footprint/footprint_step.rs"]
 mod footprint_step;
-#[path = "../../../rust/crates/cell-records/src/records/keeper_release/release_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/keeper_release/release_step.rs"]
 mod release_step;
 #[path = "../../../rust/crates/plan/src/rules/equalities/equality_step.rs"]
 mod equality_step;

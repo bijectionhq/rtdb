@@ -8,7 +8,7 @@ mod listed_deadlines_step;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::standing::Standing;
 use rtdb_database::{delivery::cleared::Judged, read_progress::InflightBasis};
 use rtdb_history::row_deadline::{RowAddress, Slot};
 use rtdb_history::row_deadline::RowDeadlineRoots;
@@ -49,7 +49,7 @@ impl<D> StandingDeadlines<D> {
     /// The page of a request that cannot name what it leaves out: refused when a fork was past the page's bound.
     pub fn within_bound(self) -> Result<Self> {
         if listed_deadlines_step::within_limit(self.beyond.len()) { return Ok(self); }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::DEADLINE_PAGE_FORKS,
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::DEADLINE_PAGE_FORKS,
             "The page would open too many fork databases; retry with a smaller limit")
             .with_context("bound", (FORK_OPENS_PER_PAGE as u64).into()))
     }
@@ -232,7 +232,7 @@ impl HeadAccess {
         if log.move_control(&observed.head).await.map_err(keeper_refusal)?.is_some() { return Ok(Judgement::Unjudged); }
         let live = Standing::read_live(log, &observed.head).await;
         let status = live.as_ref().map(|state| state.is_quarantined())
-            .map_err(|error| error.code == rtdb_cell_records::standing::errors::STANDING_STATE);
+            .map_err(|error| error.code == rtdb_cell_registers::standing::errors::STANDING_STATE);
         if listed_deadlines_step::skip_fork(status) { return Ok(Judgement::Unjudged); }
         live?;
         let followed = self.pool_reads.get().and_then(std::sync::Weak::upgrade);

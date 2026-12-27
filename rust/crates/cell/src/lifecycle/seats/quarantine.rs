@@ -4,7 +4,7 @@
 
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentGenesis, SegmentRef, Versioned, WriteError};
 use rtdb_log::{log_error, no_head, write_error};
-use rtdb_cell_records::standing::quarantined;
+use rtdb_cell_registers::standing::quarantined;
 use rtdb_store::register::Db;
 use rtdb_value::counter::follows;
 use rtdb_value::error::{Anomaly, Result};
@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::Seats;
 use crate::decide::{self, Place};
 use crate::lifecycle::{OwnWrite, incident::continues_held, quarantine_bound::reaches_acknowledged};
-use rtdb_cell_records::records::QuarantineEvidenceRecord;
+use rtdb_cell_registers::records::QuarantineEvidenceRecord;
 
 #[path = "quarantine_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -102,11 +102,11 @@ impl Seats {
 }
 
 fn corrupt() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE, "The quarantine evidence is malformed")
+    Anomaly::from_code(rtdb_cell_registers::errors::QUARANTINE_EVIDENCE, "The quarantine evidence is malformed")
 }
 
 fn outside_bound(db: Db, through: Lsn) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND, format!("Logkeeper cannot install an exact successor of {db} at the verified bound {}", through.0))
+    Anomaly::from_code(rtdb_cell_registers::errors::QUARANTINE_OUTSIDE_BOUND, format!("Logkeeper cannot install an exact successor of {db} at the verified bound {}", through.0))
     .with_context("through", through.0.into())
 }
 
@@ -173,7 +173,7 @@ mod tests {
 
         let rival = BatchSeal { chain: [9; 32], ..held };
         let refused = seats.install_quarantine_successor(db, &evidence(&rival), &bytes(&rival), version).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND);
+        assert_eq!(refused.code, rtdb_cell_registers::errors::QUARANTINE_OUTSIDE_BOUND);
         assert_eq!(log.observe_head().await.unwrap().head, before, "a Clear over a Cold head seals nothing before it clears");
     }
 }

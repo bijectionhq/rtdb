@@ -5,7 +5,7 @@ use rtdb_store::register::{Millis, NodeId, Tag, Tagged};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use rtdb_cell_records::records::{ControlRecords, MemberRecord, MemberTag};
+use rtdb_cell_registers::records::{ControlRecords, MemberRecord, MemberTag};
 
 use super::Membership;
 
@@ -86,7 +86,7 @@ impl Membership {
         records: &ControlRecords, wall: &dyn WallClock, query: ControlQuery<'_>,
     ) -> Result<Vec<ControlMember>> {
         let Some(roster) = records.read_control_roster().await? else { return Ok(Vec::new()); };
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         // Bracket the lease test with the same authoritative roster revision. A
         // delayed first read must not combine an old ranking with a later clock.
         if matches!(query, ControlQuery::Ranked(ControlRank::Reclamation(_)))
@@ -106,7 +106,7 @@ mod tests {
     use rtdb_effects::manual::FixedWall;
     use rtdb_store::register::{Pool, RegisterStore};
 
-    use rtdb_cell_records::records::MemberRole;
+    use rtdb_cell_registers::records::MemberRole;
 
     use super::*;
 

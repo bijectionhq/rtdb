@@ -1,6 +1,6 @@
 //! Whether an order may begin a suspension.
 //!
-//! `verification/verus/w41_c07_steps` mounts this file and `rust/crates/cell-records` verifies it in place.
+//! `verification/verus/w41_c07_steps` mounts this file and `rust/crates/cell-registers` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

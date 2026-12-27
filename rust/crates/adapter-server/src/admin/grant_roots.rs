@@ -2,7 +2,7 @@ use rtdb_grpc::status;
 use rtdb_trust::capability::{PoolRoots, RootCeiling, RootRule, RootSet, RootTransition};
 use rtdb_domain::names::RootId;
 use tonic::Status;
-use rtdb_cell_records::records::Pool;
+use rtdb_cell_registers::records::Pool;
 use rtdb_adapter_api::{data::v1::{Empty, Refusal, refusal::Reason}, evidence::pool_signer::POOL_SIGNER_ROOT, status::invalid_request_status};
 use crate::protocol::{Verb, anomaly_refusal, status::{RefusalVerbExt, WriteRefused}};
 

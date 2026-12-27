@@ -2,7 +2,7 @@
 //! command refuses the observation, without undoing any ordered effects.
 
 use std::sync::Arc;
-use rtdb_cell_records::records::ServingScope;
+use rtdb_cell_registers::records::ServingScope;
 use rtdb_typed::{
     instant::{Edit, Op, Sample},
     model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
@@ -77,7 +77,7 @@ impl Seats {
         let segment = self.observed_seat(scope, &seat).await?;
         let db = scope.r#ref.database_id.0;
         let reporter = self.databases.opener().due_reporter().ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Missing writer collection reporter")
+            Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Missing writer collection reporter")
         })?;
         let records = self.databases.collection().simulated_records();
         let (hit, reached) = tokio::sync::oneshot::channel();
@@ -93,10 +93,10 @@ impl Seats {
             biased;
             result = registration => {
                 result?;
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Registration escaped the arm cut"));
+                return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Registration escaped the arm cut"));
             }
             result = reached => result.map_err(|_| {
-                Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Registration missed the arm cut")
+                Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Registration missed the arm cut")
             })?,
         }
         self.observed_seat(scope, &seat).await?;

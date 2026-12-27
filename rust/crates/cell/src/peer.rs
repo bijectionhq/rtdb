@@ -18,7 +18,7 @@ use std::time::Duration;
 
 #[cfg(test)]
 use rtdb_identity::KEEPERS_POOL;
-use rtdb_cell_records::pool_name::data_pool;
+use rtdb_cell_registers::pool_name::data_pool;
 use rtdb_budget::shares::Shares;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
 use logkeeper_effects::WallClock;
@@ -91,7 +91,7 @@ pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
 /// pool or the keepers'. Database-serving processes use this check before advertising membership.
 pub fn own_pool(scope: &PoolAddress) -> Result<rtdb_store::register::Pool> {
     if scope.is_control() {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_CERTIFICATE, "This process needs a data pool certificate, not the control pool's"));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_CERTIFICATE, "This process needs a data pool certificate, not the control pool's"));
     }
     data_pool(scope.pool())
 }
@@ -114,7 +114,7 @@ fn advertised_host(host: &str, port: u16) -> Option<String> {
 pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
     bound.require_member_family()?;
     let NetAddress::Tcp(bound) = bound else { return Ok(bound.to_string()) };
-    let invalid = || Anomaly::from_code(rtdb_cell_records::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
+    let invalid = || Anomaly::from_code(rtdb_cell_registers::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
     let endpoint = match host {
         None if !bound.ip().is_unspecified() => bound.to_string(),
         Some(host) => advertised_host(host, bound.port()).ok_or_else(invalid)?,
@@ -144,10 +144,10 @@ pub enum Request {
     DisposeRegisters { key: String },
     /// The pool's due owner reports a superseded upstream lease that it released.
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
-    AppendRoutes { pool: Pool, request: rtdb_cell_records::records::JournalRequest },
-    CreateDatabase { order: rtdb_cell_records::standing::ReceiptKey, request: crate::lifecycle::placement::DatabaseCreate },
+    AppendRoutes { pool: Pool, request: rtdb_cell_registers::records::JournalRequest },
+    CreateDatabase { order: rtdb_cell_registers::standing::ReceiptKey, request: crate::lifecycle::placement::DatabaseCreate },
     CreatePlaced {
-        order: rtdb_cell_records::standing::ReceiptKey,
+        order: rtdb_cell_registers::standing::ReceiptKey,
         request: crate::lifecycle::placement::PlacedCreate,
         proof: crate::lifecycle::placed_caller::CallerProof,
     },
@@ -164,7 +164,7 @@ pub enum Request {
     /// A pool node asks which database its caller's retry key is bound to.
     ReadReceiptBirth { caller: KeyCaller, key: BoundedIdentity },
     /// A pool node binds its caller's retry key to a database of its pool.
-    BindReceiptBirth { caller: KeyCaller, key: BoundedIdentity, birth: rtdb_cell_records::records::ReceiptBirth },
+    BindReceiptBirth { caller: KeyCaller, key: BoundedIdentity, birth: rtdb_cell_registers::records::ReceiptBirth },
     /// A starting read follower or analytical reader asks whether this node of its pool can keep its served claims.
     OpenServedClaims,
     /// A read follower or analytical reader is about to serve `db` from the unended `segment` through `position`, and asks
@@ -173,9 +173,9 @@ pub enum Request {
     /// A node whose served log is broken asks another node of its pool whether the keepers take a new segment.
     ProbeKeepers,
     /// A certified node joins its own pool policy before publishing presence.
-    RegisterReceiptPolicy(rtdb_cell_records::timing::ValidatedClockBounds),
+    RegisterReceiptPolicy(rtdb_cell_registers::timing::ValidatedClockBounds),
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
-    ReclaimReceiptBirths { witness: rtdb_cell_records::timing::ForkTimeWitness, limit: u32 },
+    ReclaimReceiptBirths { witness: rtdb_cell_registers::timing::ForkTimeWitness, limit: u32 },
     /// A node of another data pool asks this pool to arm work of a database that it holds ([`pool_dues`]).
     ArmDues(rtdb_cell_due::asked_dues::AskedDues),
     /// The control process asks a node for the newest KEK generation of the node's own pool, or to replace it.
@@ -206,7 +206,7 @@ pub struct NodeRef { pub node: String, pub addr: Option<String> }
 #[serde(deny_unknown_fields)]
 pub enum Verdict {
     /// This node writes the database at the scope's writer epoch, and holds that tenure's seat.
-    Accept { scope: rtdb_cell_records::records::ServingScope },
+    Accept { scope: rtdb_cell_registers::records::ServingScope },
     /// Try `to`, or, without one, the next candidate.
     Redirect { to: Option<NodeRef> },
     /// Refused before any effect: try the next candidate.
@@ -214,7 +214,7 @@ pub enum Verdict {
     /// The log ended, or its name binds another database: re-resolve the name.
     Gone,
     /// The database left this pool: `pool` holds it now, at RTDB's route generation `route_generation`.
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
 }
 
 /// The base results of a hold-close visit.
@@ -281,15 +281,15 @@ pub enum Answer {
     /// A quorum of the pool's keepers created an empty segment for this node. That began `age_millis` before this answer.
     KeepersTook { age_millis: u64 },
     Done,
-    Acted(rtdb_cell_records::records::LifecycleOutcome),
+    Acted(rtdb_cell_registers::records::LifecycleOutcome),
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Refused(Anomaly),
-    RoutesAppended(rtdb_cell_records::records::JournalReply),
+    RoutesAppended(rtdb_cell_registers::records::JournalReply),
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerAnswer),
     RecoveryImageShipped(rtdb_recovery_proof::cell::DatabaseCut),
     Maintenance { progress: MaintenanceProgress },
     ScopeJob(HoldCloseOutcome),
-    ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
+    ReceiptBirth(Option<rtdb_cell_registers::records::ReceiptBirth>),
     ReceiptBirthsReclaimed { deleted: u64, swept_through_micros: Option<i64> },
     PoolKek(crate::pool_kek::PoolKekAnswer),
     /// A birth or an attach was refused, and no attempt under its key had taken effect until then. `Refused` leaves that open.
@@ -426,8 +426,8 @@ impl Dialer {
 
         let addr = member.addr();
         let channel = budget.run(self.dial(addr)).await.ok_or_else(dispatch_unavailable)??;
-        if !member.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_MOVING, "The selected member changed; retry"));
+        if !member.authenticates(channel.peer(), rtdb_cell_registers::timing::wall_millis(self.wall())) {
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_MOVING, "The selected member changed; retry"));
         }
         if budget.expired() { return Err(dispatch_unavailable()); }
         budget.run(self.exchange(channel, addr, request)).await
@@ -436,7 +436,7 @@ impl Dialer {
     }
 
     pub(crate) async fn request_control_member(
-        &self, records: &rtdb_cell_records::records::ControlRecords, member: &rtdb_cell_membership::membership::ControlMember, request: &Request,
+        &self, records: &rtdb_cell_registers::records::ControlRecords, member: &rtdb_cell_membership::membership::ControlMember, request: &Request,
     ) -> Result<Answer> {
         use rtdb_cell_membership::membership::{ControlQuery, Membership};
 
@@ -444,11 +444,11 @@ impl Dialer {
         let channel = self.dial(addr).await?;
         let peer = channel.peer();
         if peer.role != PoolRole::Control || !peer.scope.is_control() || peer.node.to_string() != member.node().as_str() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
         }
         let current = Membership::resolve_control(records, self.wall(), ControlQuery::Exact(member.node())).await?;
-        if !current.first().is_some_and(|current| member.same_registration(current) && current.live_at(rtdb_cell_records::timing::wall_millis(self.wall()))) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The control registration changed during peer admission"));
+        if !current.first().is_some_and(|current| member.same_registration(current) && current.live_at(rtdb_cell_registers::timing::wall_millis(self.wall()))) {
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The control registration changed during peer admission"));
         }
         self.exchange(channel, addr, request).await
     }
@@ -477,7 +477,7 @@ impl Dialer {
     ) -> Result<CellChannel> {
         let addr = member.addr();
         let channel = budget.run(self.dial_alpn(addr, ADAPTER_ALPN)).await.ok_or_else(|| unreachable(addr))??;
-        if !channel.peer().scope.same_pool(&self.identity().scope()) || !member.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
+        if !channel.peer().scope.same_pool(&self.identity().scope()) || !member.authenticates(channel.peer(), rtdb_cell_registers::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         budget.run(self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }))
@@ -490,12 +490,12 @@ impl Dialer {
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
     ) -> Result<CellChannel> {
-        if !follower.live_at(rtdb_cell_records::timing::wall_millis(self.wall())) {
+        if !follower.live_at(rtdb_cell_registers::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         let addr = follower.addr();
         let channel = self.dial_alpn(addr, ADAPTER_ALPN).await?;
-        if !follower.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
+        if !follower.authenticates(channel.peer(), rtdb_cell_registers::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
@@ -511,7 +511,7 @@ impl Dialer {
         if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member
             || peer.node.to_string() != member.record.node.as_str() || member.record.writer_key() != Some(peer.key)
         {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }
         Ok(channel)
     }
@@ -521,7 +521,7 @@ impl Dialer {
         Arc::make_mut(&mut config).alpn_protocols = vec![alpn.as_bytes().to_vec()];
         let channel = self.dial_with(addr, config).await?;
         if channel.alpn_protocol() != Some(alpn.as_bytes()) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::PROTOCOL_MISMATCH, format!("The peer did not negotiate {alpn}")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::PROTOCOL_MISMATCH, format!("The peer did not negotiate {alpn}")));
         }
         Ok(channel)
     }
@@ -565,7 +565,7 @@ pub trait Handler: Send + Sync + 'static {
     fn serves_adapter(&self) -> bool { false }
 
     async fn admit_adapter(&self, _peer: &Certified) -> Result<node::AdapterSession> {
-        Err(Anomaly::from_code(rtdb_cell_records::errors::ADAPTER_RELAY, "This peer listener does not serve the adapter"))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::ADAPTER_RELAY, "This peer listener does not serve the adapter"))
     }
 
     fn extension_protocols(&self) -> &[Arc<dyn ExtensionProtocol>] { &[] }
@@ -698,7 +698,7 @@ pub async fn serve(
                     let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut channel))
                         .await.ok_or_else(unauthenticated)??;
                     if !admits(&identity.scope(), channel.peer(), &request) {
-                        let refusal = Anomaly::from_code(rtdb_cell_records::errors::PEER_SCOPE, "This peer's pool may not send this request");
+                        let refusal = Anomaly::from_code(rtdb_cell_registers::errors::PEER_SCOPE, "This peer's pool may not send this request");
                         return write_frame(&mut channel, &Answer::refused(&refusal)).await;
                     }
                     handler.handle(request, channel).await;
@@ -731,7 +731,7 @@ async fn answer_open<T: Send>(stream: &mut (impl AsyncWrite + Unpin + Send), alp
 }
 
 fn open_forbidden() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::PEER_SCOPE, "This certificate is not admitted for this peer service")
+    Anomaly::from_code(rtdb_cell_registers::errors::PEER_SCOPE, "This certificate is not admitted for this peer service")
 }
 
 pub fn unauthenticated() -> Anomaly {
@@ -788,7 +788,7 @@ mod tests {
 
     #[test]
     fn receipt_birth_binding_is_only_a_live_pool_to_control_request() {
-        use rtdb_cell_records::records::ReceiptBirth;
+        use rtdb_cell_registers::records::ReceiptBirth;
         use rtdb_domain::{names::CellName, tenant::TenantSelector};
         use rtdb_value::id::Place;
 
@@ -936,7 +936,7 @@ mod tests {
         let mut frame = Vec::new();
         let retired = serde_json::json!({ "Takeover": { "db_id": DatabaseId::from_log_number(7) } });
         write_frame(&mut frame, &retired).await.unwrap();
-        assert_eq!(read_frame::<Request>(&mut frame.as_slice()).await.unwrap_err().code, rtdb_cell_records::errors::PEER_MALFORMED_FRAME);
+        assert_eq!(read_frame::<Request>(&mut frame.as_slice()).await.unwrap_err().code, rtdb_cell_registers::errors::PEER_MALFORMED_FRAME);
     }
 
     #[test]
@@ -944,7 +944,7 @@ mod tests {
         let own = PoolAddress::new("cell-a", "pool-b").unwrap();
         let db = rtdb_store::register::Db(uuid::Uuid::from_u128(7));
         let request = Request::Act(crate::lifecycle::desk::LifecycleAct::ClearQuarantine {
-            name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), db, seal: vec![1],
+            name: rtdb_cell_registers::name::DatabaseName::parse("orders").unwrap(), db, seal: vec![1],
         });
         assert!(admits(&own, &certified(CONTROL_POOL), &request));
         assert!(!admits(&own, &certified("pool-b"), &request), "a node of the pool forwards no act");
@@ -1031,9 +1031,9 @@ mod tests {
 
     #[test]
     fn birth_placement_peers_require_the_canonical_tenant_audience() {
-        use rtdb_cell_records::standing::ReceiptKey;
+        use rtdb_cell_registers::standing::ReceiptKey;
         use crate::lifecycle::placement::{PlacedAttach, PlacedAttachAudience, PlacedCreate};
-        use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass};
+        use rtdb_cell_registers::{name::DatabaseName, pool_class::PoolClass};
         use rtdb_history::lineage::LineagePolicy;
         use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 
@@ -1048,14 +1048,14 @@ mod tests {
         };
         let create = Request::CreatePlaced { order: order.clone(), proof: proof.clone(), request: PlacedCreate {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            custody_edep: None, ordering: rtdb_cell_records::records::DatabaseOrdering::Shared,
+            custody_edep: None, ordering: rtdb_cell_registers::records::DatabaseOrdering::Shared,
             stale_work_bound_micros: Some(2_592_000_000_000),
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
             custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, audience: audience.clone(), feed_key: Vec::new(), ceilings: Default::default(),
         } };
         let attach = Request::AttachPlaced(PlacedAttach {
             child: database, name: Some(name), reservation: order,
-            source: rtdb_cell_records::records::ForkSource {
+            source: rtdb_cell_registers::records::ForkSource {
                 parent: Db(uuid::Uuid::from_u128(2)), cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: Some(1) },
             },
             feed_key: database.0.as_bytes().to_vec(),
@@ -1139,7 +1139,7 @@ mod tests {
         for retired in [serde_json::json!("Waiting"), serde_json::json!({ "Until": 500_000 })] {
             write_frame(&mut tx, &serde_json::json!({ "ScopeJob": retired })).await.unwrap();
             let refusal = read_frame::<Answer>(&mut rx).await.unwrap_err();
-            assert_eq!(refusal.code, rtdb_cell_records::errors::PEER_MALFORMED_FRAME);
+            assert_eq!(refusal.code, rtdb_cell_registers::errors::PEER_MALFORMED_FRAME);
         }
     }
 
@@ -1211,7 +1211,7 @@ mod tests {
     async fn a_wrong_authenticated_member_receives_no_request_frame() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use rtdb_cell_membership::{membership::{Membership, PoolView}, dispatch::DispatchBudget};
-        use rtdb_cell_records::records::{MemberRecord, MemberRole};
+        use rtdb_cell_registers::records::{MemberRecord, MemberRole};
         use rtdb_store::register::Cell;
 
         #[derive(Default)]
@@ -1232,7 +1232,7 @@ mod tests {
 
             async fn admit_adapter(&self, _: &Certified) -> Result<node::AdapterSession> {
                 self.adapter.fetch_add(1, Ordering::SeqCst);
-                Err(Anomaly::from_code(rtdb_cell_records::errors::ADAPTER_RELAY, "The test records the opening"))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::ADAPTER_RELAY, "The test records the opening"))
             }
         }
 
@@ -1266,7 +1266,7 @@ mod tests {
         let key = server.key().digest();
         let request = Request::RootsRotated { version: 1 };
         let budget = &DispatchBudget::within(&rtdb_effects::system::monotonic(), REQUEST_WITHIN);
-        let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
         let candidate = |pool: &Pool, node: &rtdb_store::register::NodeId, writer_key| {
             let membership = Membership::default();
             let member = MemberRecord {
@@ -1286,7 +1286,7 @@ mod tests {
         ] {
             let wrong = candidate(&pool, node, writer_key);
             let error = dialer.request_writer_peer(&wrong, &request, budget).await.unwrap_err();
-            assert_eq!(error.code, rtdb_cell_records::errors::WRITER_MOVING);
+            assert_eq!(error.code, rtdb_cell_registers::errors::WRITER_MOVING);
             assert!(adapter.open_writer_adapter(&wrong, rtdb_crypto::ConnectionProof::Anonymous, None, budget).await.is_err());
         }
         let selected = candidate(&pool, &node, key);
@@ -1296,7 +1296,7 @@ mod tests {
         assert_eq!(received.adapter.load(Ordering::SeqCst), 0);
         let Err(refusal) = adapter.open_writer_adapter(&selected, rtdb_crypto::ConnectionProof::Anonymous, None, budget).await
         else { panic!("the recorder always refuses after an opening") };
-        assert_eq!(refusal.kind, rtdb_cell_records::errors::ADAPTER_RELAY.kind);
+        assert_eq!(refusal.kind, rtdb_cell_registers::errors::ADAPTER_RELAY.kind);
         assert_eq!(refusal.message.as_deref(), Some("The test records the opening"));
         assert_eq!(received.adapter.load(Ordering::SeqCst), 1);
 

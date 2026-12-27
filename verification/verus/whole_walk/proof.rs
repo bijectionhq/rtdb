@@ -12,7 +12,7 @@ mod span_walk;
 mod listing;
 #[path = "../../../rust/crates/blob/src/object/listing_walk.rs"]
 mod listing_walk;
-#[path = "../../../rust/crates/cell-records/src/records/key_page.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/key_page.rs"]
 mod key_page;
 #[path = "../../../rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs"]
 mod unit_order;

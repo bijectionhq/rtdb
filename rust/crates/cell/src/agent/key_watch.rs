@@ -345,7 +345,7 @@ impl Mover {
 }
 
 fn no_proof(reason: &'static str) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, reason)
+    Anomaly::from_code(rtdb_cell_registers::errors::TAKEOVER, reason)
 }
 
 #[cfg(test)]

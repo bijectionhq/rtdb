@@ -25,12 +25,12 @@ use rtdb_identity::network_caps::MemberAddress;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tag, Tagged};
 use crate::dispatch::DispatchBudget;
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::records::{
     CensusCoverage, ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberCensusRequest, MemberChange, MemberRecord, MembershipDelta,
     MembershipSummaryRecord, ProbeCoverage, membership_view_bucket,
 };
-use rtdb_cell_records::registers::Registers;
-use rtdb_cell_records::registers::ring_position;
+use rtdb_cell_registers::registers::Registers;
+use rtdb_cell_registers::registers::ring_position;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names};
 use tokio_util::sync::CancellationToken;
@@ -368,7 +368,7 @@ impl RetainedLog {
     fn push(&mut self, delta: MembershipDelta) -> Result<()> {
         if delta.version != self.through() + 1 {
             return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::MEMBERSHIP_LOG,
+                rtdb_cell_registers::errors::MEMBERSHIP_LOG,
                 format!("Membership log entry {} does not follow {}", delta.version, self.through()),
             ));
         }
@@ -452,7 +452,7 @@ impl PoolView {
     fn new(tag: Tag, summary: MembershipSummaryRecord, adverts: Adverts, mut log: RetainedLog) -> Result<Self> {
         if !membership_step::summary_log_consistent(log.through(), summary.through, summary.log_floor, summary.checkpoint) {
             return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::MEMBERSHIP_LOG,
+                rtdb_cell_registers::errors::MEMBERSHIP_LOG,
                 format!(
                     "Membership summary {} (floor {}, checkpoint {}, through {}) does not match its log at {}",
                     summary.version, summary.log_floor, summary.checkpoint, summary.through, log.through(),
@@ -509,11 +509,11 @@ impl PoolView {
         let (mut nodes, mut workers, mut followers, mut analytical_readers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for record in records {
             match record.role {
-                rtdb_cell_records::records::MemberRole::Node { .. } => nodes.push(Candidate::of(record.clone())),
-                rtdb_cell_records::records::MemberRole::Worker { .. } => workers.push(record.clone()),
-                rtdb_cell_records::records::MemberRole::Follower { .. } => followers.push(Candidate::of(record.clone())),
-                rtdb_cell_records::records::MemberRole::AnalyticalReader { .. } => analytical_readers.push(record.clone()),
-                rtdb_cell_records::records::MemberRole::Control { .. } => {}
+                rtdb_cell_registers::records::MemberRole::Node { .. } => nodes.push(Candidate::of(record.clone())),
+                rtdb_cell_registers::records::MemberRole::Worker { .. } => workers.push(record.clone()),
+                rtdb_cell_registers::records::MemberRole::Follower { .. } => followers.push(Candidate::of(record.clone())),
+                rtdb_cell_registers::records::MemberRole::AnalyticalReader { .. } => analytical_readers.push(record.clone()),
+                rtdb_cell_registers::records::MemberRole::Control { .. } => {}
             }
         }
         (nodes, workers, followers, analytical_readers)
@@ -766,7 +766,7 @@ fn certificate(peer: &rtdb_identity::Certified) -> Certificate {
 }
 
 fn recorded(member: &MemberRecord, peer: &rtdb_identity::Certified) -> Recorded {
-    use rtdb_cell_records::records::MemberRole;
+    use rtdb_cell_registers::records::MemberRole;
     match &member.role {
         MemberRole::Node { writer_key, .. } => Recorded::Writer { same_key: *writer_key == peer.key },
         MemberRole::Worker { .. } => Recorded::Worker,
@@ -784,7 +784,7 @@ impl Membership {
     ) -> Option<WriterPeer> {
         if deadline.expired() { return None; }
         if let Some(view) = self.pool(pool)
-            && let MemberStatus::Live(record) = view.by_node(node, rtdb_cell_records::timing::wall_millis(wall))
+            && let MemberStatus::Live(record) = view.by_node(node, rtdb_cell_registers::timing::wall_millis(wall))
         {
             let valid_before = view.refresh_by().min(record.expires_at_millis);
             return WriterPeer::observed(cell, pool, &record, valid_before);
@@ -792,7 +792,7 @@ impl Membership {
         let advertisement = deadline.run(records.read_member(pool, node)).await?.ok()??;
         let record = advertisement.value;
         let valid_before = record.expires_at_millis;
-        if deadline.expired() || rtdb_cell_records::timing::wall_millis(wall) >= valid_before {
+        if deadline.expired() || rtdb_cell_registers::timing::wall_millis(wall) >= valid_before {
             return None;
         }
         WriterPeer::observed(cell, pool, &record, valid_before)
@@ -806,7 +806,7 @@ impl Membership {
     ) -> NamedWriter {
         if deadline.expired() { return NamedWriter::Unknown; }
         if let Some(view) = self.pool(pool)
-            && matches!(view.by_writer_key(subject.writer, rtdb_cell_records::timing::wall_millis(wall)), MemberStatus::Live(_))
+            && matches!(view.by_writer_key(subject.writer, rtdb_cell_registers::timing::wall_millis(wall)), MemberStatus::Live(_))
         {
             return NamedWriter::Live;
         }
@@ -825,13 +825,13 @@ impl Membership {
         if !membership_step::subject_in_scope(subject.db.pool.name.as_str() == pool.as_str(), subject.db.cell.as_str() == cell.as_str()) {
             return NamedWriter::Unknown;
         }
-        let settle_by = deadline.capped(rtdb_cell_records::records::MEMBER_READ_WITHIN);
+        let settle_by = deadline.capped(rtdb_cell_registers::records::MEMBER_READ_WITHIN);
         if settle_by.expired() { return NamedWriter::Unknown; }
-        let read_start = rtdb_cell_records::timing::wall_millis(wall);
+        let read_start = rtdb_cell_registers::timing::wall_millis(wall);
         let read = settle_by.run(records.read_member_settled(pool, &subject.node)).await;
         let advertised = match read {
-            Some(Ok(rtdb_cell_records::records::SettledMember::CertifiedMiss)) => Advertised::CertifiedMiss,
-            Some(Ok(rtdb_cell_records::records::SettledMember::Advertised(record))) => Advertised::Named {
+            Some(Ok(rtdb_cell_registers::records::SettledMember::CertifiedMiss)) => Advertised::CertifiedMiss,
+            Some(Ok(rtdb_cell_registers::records::SettledMember::Advertised(record))) => Advertised::Named {
                 same_writer: record.writer_key() == Some(subject.writer), expires_at_millis: record.expires_at_millis,
             },
             Some(Err(_)) | None => return NamedWriter::Unknown,
@@ -856,7 +856,7 @@ impl Membership {
         wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
         if deadline.expired() { return Ok(HomeWriter::Unknown); }
-        if let Some(peer) = self.published_writer_peer(cell, pool, writer, rtdb_cell_records::timing::wall_millis(wall)) {
+        if let Some(peer) = self.published_writer_peer(cell, pool, writer, rtdb_cell_registers::timing::wall_millis(wall)) {
             return Ok(HomeWriter::Live(peer));
         }
         Self::resolve_home_writer(records, cell, pool, pool, writer, wall, deadline).await
@@ -872,7 +872,7 @@ impl Membership {
         };
         let member = member.value;
         if member.writer_key() != Some(target.writer) || member.addr() == target.addr()
-            || !member.is_candidate(rtdb_cell_records::timing::wall_millis(wall), schemas)
+            || !member.is_candidate(rtdb_cell_registers::timing::wall_millis(wall), schemas)
         {
             return Ok(None);
         }
@@ -885,7 +885,7 @@ impl Membership {
         writer: rtdb_log::physical::KeyDigest, wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
         if deadline.expired() { return Ok(HomeWriter::Unknown); }
-        let clock = || rtdb_cell_records::timing::wall_millis(wall);
+        let clock = || rtdb_cell_registers::timing::wall_millis(wall);
         let resolve = async {
             if pool == local_pool {
                 let record = records.member_by_writer(pool, writer, clock, deadline.register_deadline()).await?;
@@ -993,7 +993,7 @@ impl Membership {
             return Ok(false);
         }
         let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         Ok(advertisement.is_some_and(|member| {
             admits(admit, certificate, recorded(&member.value, peer), member.value.expires_at_millis > now)
         }))
@@ -1010,7 +1010,7 @@ impl Membership {
             return Ok(false);
         }
         let Some(view) = Self::published(records, &pool).await? else { return Ok(false) };
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         Ok(match view.by_node(&NodeId::new(peer.node.to_string()), now) {
             MemberStatus::Live(member) => admits(AdmitAs::Writer, certificate, recorded(&member, peer), true),
             MemberStatus::Absent | MemberStatus::Unknown => false,
@@ -1046,7 +1046,7 @@ impl Membership {
         }
         let node = NodeId::new(peer.node.to_string());
         let members = Self::resolve_control(records, wall, ControlQuery::Exact(&node)).await?;
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         Ok(members.first()
             .filter(|member| admits(AdmitAs::Control, certificate, Recorded::Control, member.live_at(now)))
             .map(ControlMember::expires_at))
@@ -1109,7 +1109,7 @@ impl Membership {
     }
 
     fn live_dispatch_peers(&self, query: &DispatchQuery<'_>, wall: &dyn WallClock, budget: &DispatchBudget) -> Option<Vec<WriterPeer>> {
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         let peers = self.ranked_writer_peers(query.cell, query.pool, query.key, now, query.schemas);
         (!peers.is_empty() && !budget.expired()).then_some(peers)
     }
@@ -1120,7 +1120,7 @@ impl Membership {
         settlement: Option<ProbeCoverage>, wall: &dyn WallClock, query: &DispatchQuery<'_>,
         budget: &DispatchBudget, retry: &mut bool,
     ) -> Option<DispatchResolution> {
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         let view = self.pool(query.pool);
         if let Some(resolved) = Self::check_probe_live(view.as_deref(), observed, query, now, budget) {
             return Some(resolved);
@@ -1270,7 +1270,7 @@ impl Membership {
             return view.advanced(tag, summary, deltas);
         }
         let retired = || Anomaly::from_code(
-            rtdb_cell_records::errors::MEMBERSHIP_LOG,
+            rtdb_cell_registers::errors::MEMBERSHIP_LOG,
             format!("Membership checkpoint {} of {pool} was retired while it was read", summary.checkpoint),
         );
         let checkpoint = records.read_membership_view(pool, summary.checkpoint).await?.ok_or_else(retired)?;
@@ -1350,7 +1350,7 @@ impl Membership {
         let now = wall.now().as_millis().max(0);
         if let Some(view) = current.as_deref() && membership_step::should_skip_publish(
             view.is_fresh(now), view.coverage().is_complete(), view.refresh_by(), now,
-            rtdb_cell_records::timing::millis(heartbeat),
+            rtdb_cell_registers::timing::millis(heartbeat),
             view.refreshers(pool, now).next().is_some_and(|first| first.key.node == *node),
         ) {
             return Ok(());
@@ -1417,7 +1417,7 @@ impl Membership {
             checkpoint = through;
         }
         let refresh_by = membership_step::next_refresh_deadline(
-            now, rtdb_cell_records::timing::millis(heartbeat), prior.map(|summary| summary.refresh_by_millis),
+            now, rtdb_cell_registers::timing::millis(heartbeat), prior.map(|summary| summary.refresh_by_millis),
         );
         let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();
         leases.sort_by(|a, b| a.node.cmp(&b.node));
@@ -1593,7 +1593,7 @@ impl PoolView {
 #[cfg(test)]
 mod tests {
     use rtdb_identity::local::LocalAuthority;
-    use rtdb_cell_records::records::MemberRole;
+    use rtdb_cell_registers::records::MemberRole;
 
     use rtdb_store::register::Expected;
 
@@ -2166,7 +2166,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_certificate_opens_only_the_record_of_its_own_role() {
-        use rtdb_cell_records::records::MemberRole;
+        use rtdb_cell_registers::records::MemberRole;
         use rtdb_identity::{Certified, PoolAddress, PoolRole};
 
         let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));

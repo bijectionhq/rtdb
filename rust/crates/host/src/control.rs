@@ -4,15 +4,15 @@ mod control_step;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_cell_records::timing::ACT_TIMEOUT;
+use rtdb_cell_registers::timing::ACT_TIMEOUT;
 use rtdb_cell::control::{ControlHandler, ControlPlane};
 use rtdb_cell_membership::membership::{
     MembershipClient,
     agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain},
 };
 use rtdb_cell::peer::{self, Dialer};
-use rtdb_cell_records::records::{ControlRecords, MemberRole};
-use rtdb_cell_records::registers::Registers;
+use rtdb_cell_registers::records::{ControlRecords, MemberRole};
+use rtdb_cell_registers::registers::Registers;
 #[cfg(feature = "servers")]
 use rtdb_adapter_server::admin::grant_roots::{GrantRootAdmin, GrantRootReads};
 use rtdb_net::listen::AcceptMetrics;
@@ -89,7 +89,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     } = sections;
     let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
     if !identity.scope().is_control() {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
     let cell = Cell::new(identity.scope().cell.to_string());
     let records = ControlRecords::new(store.clone());
@@ -136,11 +136,11 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         home_account,
     )?;
     let active = match plane.open_authority_epoch().await? {
-        rtdb_cell_records::records::AuthorityEpoch::Active(incarnation) => {
+        rtdb_cell_registers::records::AuthorityEpoch::Active(incarnation) => {
             tracing::info!(%incarnation, "The cell's root authority epoch is active");
             true
         }
-        rtdb_cell_records::records::AuthorityEpoch::LegacyClosed => {
+        rtdb_cell_registers::records::AuthorityEpoch::LegacyClosed => {
             tracing::warn!("The cell holds legacy authority without a closed cut; root authority stays closed");
             false
         }

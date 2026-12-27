@@ -14,6 +14,7 @@ verify = true
 verus = ["logkeeper-effects/verus", "rtdb-attachment/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
+rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-delivery.workspace = true
 rtdb-schema-vocab.workspace = true
@@ -35,7 +36,7 @@ rtdb-auth.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
-rtdb-cell-records.workspace = true
+rtdb-cell-registers.workspace = true
 rtdb-crypto.workspace = true
 rtdb-database.workspace = true
 rtdb-effects.workspace = true
@@ -80,7 +81,7 @@ rtdb-catalog.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-database = { workspace = true, features = ["test-support"] }
-rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
+rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-erase-ledger.workspace = true
 rtdb-fold-core.workspace = true

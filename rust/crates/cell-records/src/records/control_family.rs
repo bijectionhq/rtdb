@@ -31,7 +31,7 @@ pub enum MembershipHistory {
     Checkpoint,
 }
 
-/// Every control-plane register family owned by `rtdb-cell` (T2, T46).
+/// Every control-plane register family listed by `rtdb-cell-records` (T2, T46).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 pub enum ControlFamily {

@@ -198,7 +198,7 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
     assert_ne!(DueMarker::after_erase(pool.clone(), issuer, &AfterErase::router_retirement(issuer.0, 0x2b)).id, marker.id);
     let foreign = AfterErase::router_retirement(Uuid::from_u128(91), after.position);
     assert!(!marker.names_after_erase(issuer, &foreign));
-    assert_eq!(reporter.arm_after_erase(issuer.0, foreign, issuer.0).await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
+    assert_eq!(reporter.arm_after_erase(issuer.0, foreign, issuer.0).await.unwrap_err().code, rtdb_cell_registers::errors::DUE_KEY);
 
     let timers = registers.timers();
     let armed: Vec<_> = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
@@ -293,11 +293,11 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
         runner.fire_work(&stale, false).await.unwrap();
 
         assert!(timers.split(&pool, &marker.prefix()).await.unwrap());
-        assert_eq!(runner.fire_work(&work, true).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
+        assert_eq!(runner.fire_work(&work, true).await.unwrap_err().code, rtdb_cell_registers::errors::EXTENSION_UNSUPPORTED);
         assert!(timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().contains(&work));
         assert_eq!(timers.invitation(&marker).await.unwrap(), Invitation::Armed { claim: None });
         assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap_err().code,
-            rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
+            rtdb_cell_registers::errors::EXTENSION_UNSUPPORTED);
         assert!(exec.row_fires.lock().is_empty());
     }
 
@@ -314,7 +314,7 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
         timers.arm_in_pool(&marker, "n", Some(&payload.to_string())).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap()
             .into_iter().find(|work| work.marker == marker).unwrap();
-        assert_eq!(runner.fire_work(&work, false).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
+        assert_eq!(runner.fire_work(&work, false).await.unwrap_err().code, rtdb_cell_registers::errors::EXTENSION_UNSUPPORTED);
         assert_eq!(timers.invitation(&marker).await.unwrap(), Invitation::Armed { claim: None });
     }
     assert!(exec.row_fires.lock().is_empty());
@@ -450,7 +450,7 @@ async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_cl
     let successor = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop()
         .expect("a dropped fire leaves its claim's successor queued");
     let ceiling = i64::try_from(DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap().escalation_ceiling.as_millis()).unwrap();
-    let now = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+    let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     assert!(successor.at > now + ceiling / 2, "the successor comes due only when the claim lapses");
     let rebuilt = registers.timers().repair_page(&Pool::new("p"), &successor.prefix(), None, QueueScan::Acquire, &mut String::new()).await.unwrap().work;
     let next = rebuilt.into_iter().find(|work| work.marker == successor).expect("the next owner reconciles it from its shard");
@@ -501,7 +501,7 @@ async fn a_drain_gives_back_a_claim_whose_act_does_not_end() {
     drop(gate);
 
     let free = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop().unwrap();
-    assert!(free.at <= rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref()), "another node finds it due at once");
+    assert!(free.at <= rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref()), "another node finds it due at once");
     assert_eq!(counted(&runner), 0);
 }
 
@@ -528,7 +528,7 @@ async fn an_act_that_fails_because_its_node_drains_is_given_back_and_not_counted
     firing.await.unwrap();
 
     let free = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop().unwrap();
-    assert!(free.at <= rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref()));
+    assert!(free.at <= rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref()));
     assert_eq!(counted(&runner), 0);
 }
 
@@ -738,7 +738,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     assert_eq!(recovered, [claim.work.clone()]);
     restarted.fire_work(&old, false).await.unwrap();
     assert!(exec.fired.lock().is_empty());
-    let next = rtdb_cell_records::timing::wall_millis(restarted.wall.as_ref()) + 3_600_000;
+    let next = rtdb_cell_registers::timing::wall_millis(restarted.wall.as_ref()) + 3_600_000;
     *exec.outcome.lock() = FireOutcome::Later { at: next };
     restarted.fire_work(&claim.work, false).await.unwrap();
     let mut dispatched = archive.clone();
@@ -887,7 +887,7 @@ async fn the_due_of_a_lost_writer_backs_off_while_its_open_is_refused_and_ends_w
     let db = Db(Uuid::from_u128(96));
     let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Awake, db);
     registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
-    let now = || rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+    let now = || rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     let mut waits = Vec::new();
     for _ in 0..4 {
         let before = now();
@@ -1052,7 +1052,7 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
     let (registers, runner) = runner(exec.clone());
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(95));
-    let wanted = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref()) + 3_600_000;
+    let wanted = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref()) + 3_600_000;
     *exec.outcome.lock() = FireOutcome::Later { at: wanted };
     let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
     registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
@@ -1065,7 +1065,7 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
     let ceiling = millis(DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap().escalation_ceiling);
     for waiting in [FireOutcome::Deferred, FireOutcome::NotYet, FireOutcome::NotYet] {
         *exec.outcome.lock() = waiting;
-        let before = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+        let before = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
         marker = fired_once(&registers, &runner, &marker).await;
         assert!(marker.at >= before + ceiling, "a deferred or not-yet item is re-checked at the ceiling");
         assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
@@ -1154,7 +1154,7 @@ async fn a_clock_that_is_ahead_and_one_that_is_behind_do_not_change_when_a_fork_
 async fn a_due_that_cannot_be_claimed_is_counted_and_forgotten_once_it_fires() {
     let (_registers, runner) = runner(Arc::new(MockExecutor::default()));
     let due = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, Db(Uuid::from_u128(97)));
-    let refused = Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "no payload");
+    let refused = Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "no payload");
     let counted = || runner.failures().totals().filter(|(kind, _, _)| *kind == "collect").map(|(_, _, total)| total).sum::<u64>();
     runner.refusals(&due, Some(&refused));
     runner.refusals(&due, Some(&refused));
@@ -1252,7 +1252,7 @@ async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_r
     let db = Db(Uuid::from_u128(96));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
-    let before = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+    let before = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     let rerouted = fired_once(&registers, &runner, &marker).await;
     assert_eq!(exec.disposals.lock().len(), 1);
     assert!(rerouted.at >= before + millis(BUCKET_REVIEW_EVERY));
@@ -1290,7 +1290,7 @@ async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_th
     let held = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     assert_eq!(held.len(), 1);
     assert!(held[0].at > first.at, "the claim was renewed past its first lapse");
-    let now = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+    let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     assert!(held[0].at > now, "a renewed claim never comes due while its act runs");
     let crate::due_queue::Invitation::Armed { claim: Some(claim) } = registers.timers().invitation(&held[0]).await.unwrap() else {
         panic!("the renewed successor keeps its claim");
@@ -1462,7 +1462,7 @@ fn retired_scope_and_router_markers_refuse_at_queue_selection() {
         (crate::due_queue::DueKind::AfterErase, "0000000000000011-p-s00000001-0000000000000007"),
     ] {
         let marker = DueMarker { pool: pool.clone(), at: 42, kind, id: format!("{issuer}.{token}") };
-        assert_eq!(DueMarker::parse(&marker.key()).unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
+        assert_eq!(DueMarker::parse(&marker.key()).unwrap_err().code, rtdb_cell_registers::errors::DUE_KEY);
     }
 }
 

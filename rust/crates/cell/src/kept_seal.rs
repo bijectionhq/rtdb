@@ -1,6 +1,6 @@
 //! The seals that a standing names by their digest. Each is an object of its own beside the head of its database.
 
-use rtdb_cell_records::standing::KeptSeal;
+use rtdb_cell_registers::standing::KeptSeal;
 use rtdb_log::{DatabaseLog, EvidenceDigest, EvidenceKind, log_error, write_error};
 use rtdb_value::error::Result;
 

@@ -13,7 +13,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_writer_peer\\([\\s\\S]*?let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), rtdb_cell_records::timing::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await"
+        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_writer_peer\\([\\s\\S]*?let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), rtdb_cell_registers::timing::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await"
       }
     },
     {
@@ -144,7 +144,7 @@
       ],
       "require": {
         "a named writer's advertisement key comes only from its verified writer binding (PC-D37 N1)": "let rtdb_log::physical::Head::Open \\{ segment, writer, genesis \\} = &head\\.value else \\{ return None \\};\\s*if !log\\.holds_pool\\(head\\) \\|\\| genesis\\.log_ref != log\\.log_ref\\(\\) \\|\\| genesis\\.writer != \\*writer\\s*\\|\\| !genesis\\.verify_kept_writer_binding\\(log\\.verifier\\.as_ref\\(\\)\\)\\s*\\{\\s*return None;\\s*\\}\\s*let node = names::NodeId::new\\(uuid::Uuid::from_u128\\(genesis\\.writer_node\\.0\\)\\)\\.ok\\(\\)\\?;",
-        "a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)": "let settle_by = deadline\\.capped\\(rtdb_cell_records::records::MEMBER_READ_WITHIN\\);\\s*if settle_by\\.expired\\(\\) \\{ return NamedWriter::Unknown; \\}\\s*let read_start = rtdb_cell_records::timing::wall_millis\\(wall\\);\\s*let read = settle_by\\.run\\(records\\.read_member_settled\\(pool, &subject\\.node\\)\\)\\.await;",
+        "a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)": "let settle_by = deadline\\.capped\\(rtdb_cell_registers::records::MEMBER_READ_WITHIN\\);\\s*if settle_by\\.expired\\(\\) \\{ return NamedWriter::Unknown; \\}\\s*let read_start = rtdb_cell_registers::timing::wall_millis\\(wall\\);\\s*let read = settle_by\\.run\\(records\\.read_member_settled\\(pool, &subject\\.node\\)\\)\\.await;",
         "a matching lease live at read start defeats the negative and an unsettled read is unknown (PC-D37 R1)": "SettledMember::Advertised\\(record\\)\\)\\) => Advertised::Named \\{\\s*same_writer: record\\.writer_key\\(\\) == Some\\(subject\\.writer\\), expires_at_millis: record\\.expires_at_millis,\\s*\\},\\s*Some\\(Err\\(_\\)\\) \\| None => return NamedWriter::Unknown,\\s*\\};\\s*match absence_step::exact_negative\\(advertised, read_start\\) \\{\\s*Some\\(settled\\) => NamedWriter::Absent\\(WriterAbsence \\{ subject, read_start, settled \\}\\),\\s*None => NamedWriter::Live,\\s*\\}"
       },
       "forbid": {
@@ -153,7 +153,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "an exact member miss counts only under the provider's tagged-absence guarantee": "Some\\(tagged\\) => Ok\\(SettledMember::Advertised\\(tagged\\.value\\)\\),\\s*None if self\\.store\\.space\\(\\)\\.certifies_tagged_absence\\(\\) => Ok\\(SettledMember::CertifiedMiss\\),\\s*None => Err\\("

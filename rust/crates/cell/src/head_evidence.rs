@@ -4,10 +4,10 @@ use logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, DurablePoint,
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, head_end}, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_cell_records::registers::Registers;
+use rtdb_cell_registers::registers::Registers;
 use rtdb_attachment::access::AttachmentAccess;
-use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
-use rtdb_cell_records::records::NameRecord;
+use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
+use rtdb_cell_registers::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
     rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
@@ -49,7 +49,7 @@ pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, a
     let log = pool.database(db.0);
     log.require_not_moving(&observed.head).await.map_err(log_error)?;
     if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
-    rtdb_cell_records::standing::Standing::read_live(&log, &observed.head).await?
+    rtdb_cell_registers::standing::Standing::read_live(&log, &observed.head).await?
         .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }
 
@@ -96,7 +96,7 @@ pub struct Binding {
     pub name: Option<String>,
     pub pool: rtdb_store::register::Pool,
     /// RTDB's route generation of the route that named `pool`.
-    pub route_generation: rtdb_cell_records::records::RouteGeneration,
+    pub route_generation: rtdb_cell_registers::records::RouteGeneration,
     pub feed_key: Vec<u8>,
 }
 
@@ -119,7 +119,7 @@ pub enum NameGone {
     /// The name serves another database. That says nothing of how this one ended, or whether the other one continues it.
     Rebound([u8; 16]),
     /// The database left the addressed pool: the route's pool and generation (round 28 G3).
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
     /// `surviving` is absent when nobody recorded the shared prefix in time.
     Lost { predecessor: [u8; 16], successor: [u8; 16], surviving: Option<SurvivingCut> },
 }
@@ -256,7 +256,7 @@ pub(crate) async fn admitted_birth(
     records: &ControlRecords, cell: &Cell, db: Db, admits: impl FnOnce(&AttachmentAccess) -> bool,
     may_read: impl FnOnce(Option<&str>) -> Result<bool>,
 ) -> Result<std::result::Result<NamedRecord, BindingRefusal>> {
-    let Some(rtdb_cell_records::records::DatabaseBinding { birth, access }) = records.binding(cell, db).await? else {
+    let Some(rtdb_cell_registers::records::DatabaseBinding { birth, access }) = records.binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
     if access.is_hidden() || !admits(&access) {
@@ -291,7 +291,7 @@ async fn name_refusal(records: &ControlRecords, cell: &Cell, db: Db, pool: &Pool
     match name_standing(matches!(state, Some(NameRecord::Moved { .. })), own) {
         Standing::Serves => Ok(None),
         Standing::Moving =>
-            Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry"))),
+            Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry"))),
         Standing::Gone => {
             let loss = records.loss_record(cell, db).await?;
             let dropped = records.dropped(pool, db).await?.is_some() || drop_kept(records, cell, db).await?;
@@ -334,7 +334,7 @@ pub enum ConfirmedKind {
         restorable_floor: FloorEvidence,
     },
     /// The database left the pool read: the route's pool and generation.
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
     Retired,
 }
 
@@ -375,8 +375,8 @@ async fn departed(
     registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db, observed: &HeadObservation,
 ) -> Result<ConfirmedKind> {
     Ok(match registers.control_records().departure(cell, pool, db, &observed.head).await? {
-        rtdb_cell_records::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
-        rtdb_cell_records::records::Departure::Gone => ConfirmedKind::Retired,
+        rtdb_cell_registers::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
+        rtdb_cell_registers::records::Departure::Gone => ConfirmedKind::Retired,
     })
 }
 

@@ -8,11 +8,11 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/control_members/control_members_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/control_members/control_members_step.rs"]
 mod standing;
-#[path = "../../../rust/crates/cell-records/src/records/roster_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/roster_step.rs"]
 mod roster_step;
-#[path = "../../../rust/crates/cell-records/src/records/member_end_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/member_end_step.rs"]
 mod member_end_step;
 mod control_members_step;
 

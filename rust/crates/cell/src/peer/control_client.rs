@@ -8,7 +8,7 @@ use rtdb_cell_membership::{
     dispatch::DispatchBudget,
     membership::{ControlQuery, ControlRank, Membership},
 };
-use rtdb_cell_records::{
+use rtdb_cell_registers::{
     records::{ControlRecords, LifecycleOutcome, ReceiptBirth},
     standing::ReceiptKey,
     timing::{ForkTimeWitness, ValidatedClockBounds},
@@ -97,7 +97,7 @@ impl ControlLifecycleClient {
     /// that it holds never shrink. A statement that is missing, narrower or cannot be read decides nothing.
     pub(crate) async fn register_receipt_policy(&self, bounds: ValidatedClockBounds) -> Result<()> {
         let scope = self.dialer.identity().scope();
-        let pool = rtdb_cell_records::pool_name::data_pool(scope.pool())?;
+        let pool = rtdb_cell_registers::pool_name::data_pool(scope.pool())?;
         let cell = scope.cell;
         let stated = match self.records.stated_pool_clock(&Cell::new(cell.to_string()), &pool).await {
             Ok(stated) => stated,
@@ -189,7 +189,7 @@ impl ControlLifecycleClient {
             doubt = left;
             if let Some(served) = served(heard, answer, member.node().as_str()) { return served; }
         }
-        let none = Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request");
+        let none = Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request");
         Err(unanswered(none, doubt, false))
     }
 }
@@ -256,11 +256,11 @@ fn birth_key(issued_key: &RetryIdentity) -> Result<BoundedIdentity> {
 }
 
 fn unexpected_control_answer(answer: &Answer) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, format!("Unexpected answer from the control lifecycle desk: {answer:?}"))
+    Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, format!("Unexpected answer from the control lifecycle desk: {answer:?}"))
 }
 
 #[async_trait::async_trait]
-impl rtdb_cell_records::records::RoutePublication for ControlLifecycleClient {
+impl rtdb_cell_registers::records::RoutePublication for ControlLifecycleClient {
     async fn claim_route(&self, name: Option<&str>, db: Db, vacant: bool) -> Result<()> {
         let key = db.to_string();
         match self.ask(&key, peer::Request::ClaimRoute { name: name.map(str::to_owned), db, vacant }).await? {

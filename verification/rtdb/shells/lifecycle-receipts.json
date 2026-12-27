@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/receipts.rs"
+        "rust/crates/cell-registers/src/records/receipts.rs"
       ],
       "require": {
         "only a fork outcome supplies the recorded child for attachment": "pub fn admits_fork\\(&self, child: Db\\) -> bool \\{\\s*let recorded = if let Self::Forked \\{ child, \\.\\. \\} = self \\{ Some\\(child\\.0\\.as_u128\\(\\)\\) \\} else \\{ None \\};\\s*receipt_write_step::reserved_child\\(recorded, child\\.0\\.as_u128\\(\\)\\)\\s*\\}",
@@ -76,7 +76,7 @@
         "a key reused for another request conflicts and a recorded outcome replays without dispatching": "ReceiptAdmissionStep::Expired\\s*=>[\\s\\S]*?ReceiptAdmissionStep::Conflict\\s*=>[\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s*=>\\s*return\\s+Ok\\(outcome\\),",
         "a failure to record a done order leaves it open": "async fn complete_receipt\\([^)]*\\) -> AfterApply<LifecycleOutcome> \\{",
         "a dispatched outcome is recorded on the key's receipt": "match work\\(created_fresh, selected\\)\\.await \\{\\s*Ok\\(outcome\\) => return Ok\\(self\\.complete_receipt\\(pool, receipt_key, now_millis, fingerprint, outcome\\)\\.await\\?\\),[\\s\\S]*?let\\s+finish\\s*=\\s*self\\s*\\.records\\s*\\.finish_receipt\\(pool,\\s*receipt_key,\\s*fingerprint,\\s*outcome\\.clone\\(\\)\\)\\s*\\.await\\?;[\\s\\S]*?let\\s+recorded_view\\s*=\\s*recorded\\.as_ref\\(\\)\\.map\\(\\|record\\|\\s*ExistingReceipt\\s*\\{\\s*fingerprint_matches:\\s*record\\.request_fingerprint\\s*==\\s*fingerprint,\\s*outcome:\\s*record\\.outcome\\.clone\\(\\),\\s*\\}\\);\\s*match\\s+finish_receipt_step\\(outcome,\\s*applied,\\s*recorded_view\\.as_ref\\(\\)\\)\\s*\\{\\s*FinishReceiptStep::Recorded\\(recorded\\)\\s*\\|\\s*FinishReceiptStep::ReplayWinner\\(recorded\\)\\s*=>\\s*\\{\\s*Ok\\(recorded\\)\\s*\\}",
-        "a receipt the refused admission created is cleaned up after the confirming read": "ReceiptAdmissionStep::Expired\\s*=>\\s*\\{\\s*if\\s+created_fresh\\s*&&\\s*!matches!\\(claim, ReceiptClaim::Move\\(_\\)\\)\\s*\\{\\s*let\\s+_\\s*=\\s*self\\.records\\.delete_unfinished_receipt\\(pool,\\s*receipt_key,\\s*fingerprint\\)\\.await;\\s*\\}\\s*return\\s+Err\\(rtdb_cell_records::errors::receipt_expired\\(\\)\\.into\\(\\)\\);\\s*\\}\\s*ReceiptAdmissionStep::FutureSkew\\s*=>\\s*\\{\\s*if\\s+created_fresh\\s*&&\\s*!matches!\\(claim, ReceiptClaim::Move\\(_\\)\\)\\s*\\{\\s*let\\s+_\\s*=\\s*self\\.records\\.delete_unfinished_receipt\\(pool,\\s*receipt_key,\\s*fingerprint\\)\\.await;\\s*\\}\\s*return\\s+Err\\(",
+        "a receipt the refused admission created is cleaned up after the confirming read": "ReceiptAdmissionStep::Expired\\s*=>\\s*\\{\\s*if\\s+created_fresh\\s*&&\\s*!matches!\\(claim, ReceiptClaim::Move\\(_\\)\\)\\s*\\{\\s*let\\s+_\\s*=\\s*self\\.records\\.delete_unfinished_receipt\\(pool,\\s*receipt_key,\\s*fingerprint\\)\\.await;\\s*\\}\\s*return\\s+Err\\(rtdb_cell_registers::errors::receipt_expired\\(\\)\\.into\\(\\)\\);\\s*\\}\\s*ReceiptAdmissionStep::FutureSkew\\s*=>\\s*\\{\\s*if\\s+created_fresh\\s*&&\\s*!matches!\\(claim, ReceiptClaim::Move\\(_\\)\\)\\s*\\{\\s*let\\s+_\\s*=\\s*self\\.records\\.delete_unfinished_receipt\\(pool,\\s*receipt_key,\\s*fingerprint\\)\\.await;\\s*\\}\\s*return\\s+Err\\(",
         "a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark": "UpdateOutcome::Unchanged\\(existing\\)\\s*=>\\s*\\(false,\\s*existing\\.map\\(\\|t\\|\\s*t\\.value\\)\\),\\s*UpdateOutcome::Contended\\s*=>\\s*\\{\\s*let\\s+latest\\s*=\\s*self\\s*\\.records\\s*\\.receipts\\(\\)\\s*\\.read\\(&self\\.records\\.receipt_key\\(pool,\\s*receipt_key\\)\\?\\)\\s*\\.await\\?\\s*\\.map\\(\\|t\\|\\s*t\\.value\\);\\s*\\(false,\\s*latest\\)\\s*\\}[\\s\\S]*?FinishReceiptStep::Unavailable\\s*=>\\s*\\{\\s*let\\s+latest_watermark\\s*=\\s*self\\s*\\.records\\s*\\.receipt_watermarks\\(\\)\\s*\\.read\\(&self\\.records\\.receipt_watermark_key\\(pool\\)\\?\\)\\s*\\.await\\?\\s*\\.map_or\\(i64::MIN,\\s*\\|t\\|\\s*t\\.value\\);\\s*check_receipt_admission\\(receipt_key,\\s*now_millis,\\s*self\\.max_future_skew_millis,\\s*latest_watermark\\)\\?;",
         "a second attempt marks the receipt before it acts": "if !created_fresh \\{\\s*match self\\.records\\.order_again\\(pool, receipt_key, fingerprint\\)\\.await\\? \\{\\s*UpdateOutcome::Applied\\(_\\) \\| UpdateOutcome::Unchanged\\(_\\) => \\{\\}\\s*UpdateOutcome::Contended =>\\s*return Err\\([\\s\\S]*?\\}\\s*\\}[\\s\\S]*?match work\\(created_fresh, selected\\)\\.await \\{",
         "the first attempt looks for a second one after its refusal": "match work\\(created_fresh, selected\\)\\.await \\{[\\s\\S]*?self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await \\{[\\s\\S]*?None => \\(true, !record\\.value\\.ordered_again\\),[\\s\\S]*?Ok\\(_\\) \\| Err\\(_\\) => \\(false, false\\),[\\s\\S]*?nothing_recorded\\(created_fresh, for_certain, unfinished, alone, only_here\\)",
@@ -85,7 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/raise_step.rs"
+        "rust/crates/cell-registers/src/records/raise_step.rs"
       ],
       "require": {
         "the watermark only advances": "Some\\(held\\) if \\*held >= at => Ruling::Keep,\\s*_ => Ruling::Write\\(at\\),"
@@ -93,7 +93,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "the receipt watermark of a pool changes only by the raising step": "async fn advance_receipt_watermark\\([\\s\\S]*?self\\.receipt_watermarks\\(\\)\\s*\\.exchange\\(&key, Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\), \\|held\\| raise_step::raising\\(held, through_millis\\)\\)",
@@ -104,7 +104,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "a key at or below the watermark or beyond the skew is refused": "match key_time\\(key\\.issued_at_millis, now_millis, max_future_skew_millis, expired_through\\) \\{\\s*KeyTime::Admitted => Ok\\(\\(\\)\\),\\s*KeyTime::Expired => Err\\(crate::errors::receipt_expired\\(\\)\\),\\s*KeyTime::Ahead => Err\\(crate::errors::receipt_skew\\(\\)\\),\\s*\\}"
@@ -125,7 +125,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the installed order supplies authorization and canonical bytes before the receipt wrapper": "if matches!\\(request, LifecycleRequest::Extension \\{ \\.\\. \\}\\) \\{\\s*return Err\\(rtdb_cell_records::extension::unsupported\\(\\)\\);[\\s\\S]*?let mut fingerprint = request\\.fingerprint\\(\\)\\?;"
+        "the installed order supplies authorization and canonical bytes before the receipt wrapper": "if matches!\\(request, LifecycleRequest::Extension \\{ \\.\\. \\}\\) \\{\\s*return Err\\(rtdb_cell_registers::extension::unsupported\\(\\)\\);[\\s\\S]*?let mut fingerprint = request\\.fingerprint\\(\\)\\?;"
       }
     },
     {
@@ -144,7 +144,7 @@
         "a loss key belongs to one statement and its plan is recorded before the first act": "let\\s+scope\\s+=\\s+Pool::new\\(rtdb_identity::CONTROL_POOL\\);[\\s\\S]*?let\\s+held\\s+=\\s+self\\.records\\.receipts\\(\\)\\.read\\(key\\)\\.await\\?\\.map\\(\\|record\\|\\s+record\\.value\\);\\s+let\\s+plan\\s+=\\s+match\\s+recorded_plan\\(held,\\s+fingerprint\\)\\?\\s+\\{\\s+Some\\(plan\\)\\s+=>\\s+plan,\\s+None\\s+=>\\s+\\{\\s+let\\s+Some\\(\\(pool,\\s+database\\)\\)\\s+=\\s+locate\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+self\\.plan_loss\\(caller,\\s+pool,\\s+database,\\s+now_millis,\\s+budget\\)\\.await\\?\\s+\\}\\s+\\};[\\s\\S]*?self\\.with_receipt\\(&scope,\\s+receipt,\\s+now_millis,\\s+fingerprint,\\s+ReceiptHome::Pool,\\s+ReceiptClaim::Loss\\(plan\\),\\s+move\\s+\\|_,\\s+_\\|\\s+async\\s+move\\s+\\{",
         "every call under a loss key dispatches the recorded successor and head version": "move\\s+\\|_,\\s+_\\|\\s+async\\s+move\\s+\\{[\\s\\S]*?let\\s+held\\s+=\\s+self\\.records\\.receipts\\(\\)\\.read\\(key\\)\\.await\\?\\.map\\(\\|record\\|\\s+record\\.value\\);\\s+let\\s+LossPlan\\s+\\{\\s+database,\\s+pool,\\s+successor,\\s+expected_version,\\s+window,\\s+stated\\s+\\}\\s+=\\s+recorded_plan\\(held,\\s+fingerprint\\)\\?\\.ok_or_else\\(plan_unavailable\\)\\?;[\\s\\S]*?self\\.dispatch\\(&pool,\\s+LifecycleAct::DeclareLost\\s+\\{\\s+custody_edep,\\s+successor:\\s+\\(name\\.clone\\(\\),\\s+successor\\),\\s+name,\\s+db:\\s+database,\\s+expected_version,\\s+window,\\s+evidence,\\s+stated,\\s+\\},\\s+budget\\)\\.await",
         "a new loss key for a sealed loss plans the sealed successor and version": "Some\\(HeadView\\s+\\{\\s+version,\\s+standing:\\s+Standing::Ended\\(TerminalDecision::Lost\\s+\\{\\s+successor,\\s+\\.\\.\\s+\\}\\),\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+\\(Db\\(successor\\),\\s+version\\.checked_sub\\(1\\)\\.ok_or_else\\(ended\\)\\?\\)\\s+\\}",
-        "a loss key of another form is refused before anything is read": "if issued_at_millis <= 0 \\|\\| issued_at_millis > now_millis\\.saturating_add\\(max_future_skew_millis\\) \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::LOSS_RETRY_KEY,[\\s\\S]*?let receipt = &loss_receipt\\(retry_key, now_millis, self\\.max_future_skew_millis\\)\\?;[\\s\\S]*?self\\.records\\.receipts\\(\\)\\.read\\(key\\)",
+        "a loss key of another form is refused before anything is read": "if issued_at_millis <= 0 \\|\\| issued_at_millis > now_millis\\.saturating_add\\(max_future_skew_millis\\) \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::LOSS_RETRY_KEY,[\\s\\S]*?let receipt = &loss_receipt\\(retry_key, now_millis, self\\.max_future_skew_millis\\)\\?;[\\s\\S]*?self\\.records\\.receipts\\(\\)\\.read\\(key\\)",
         "a loss key refuses another statement": "None\\s+=>\\s+LossRecord::Absent,\\s+Some\\(record\\)\\s+if\\s+record\\.request_fingerprint\\s+!=\\s+fingerprint\\s+=>\\s+LossRecord::Other,[\\s\\S]*?match\\s+\\(loss_call\\(held,\\s+LostHead::Unread\\),\\s+record\\.and_then\\(\\|record\\|\\s+record\\.loss_plan\\)\\)\\s+\\{\\s+\\(LossCall::Record,\\s+_\\)\\s+=>\\s+Ok\\(None\\),\\s+\\(LossCall::Dispatch\\s+\\{\\s+successor,\\s+version\\s+\\},\\s+Some\\(plan\\)\\)\\s+=>\\s+\\{\\s+Ok\\(Some\\(LossPlan\\s+\\{\\s+successor:\\s+Db\\(uuid::Uuid::from_u128\\(successor\\)\\),\\s+expected_version:\\s+version,\\s+\\.\\.plan\\s+\\}\\)\\)\\s+\\}",
         "operators share the retry record of a loss": "Ok\\(ReceiptKey\\s+\\{\\s+issued_at_millis,\\s+principal:\\s+LOSS_PRINCIPAL\\.to_owned\\(\\),\\s+key:\\s+rtdb_value::ordered_hex::hex_bytes\\(retry_key\\),\\s+\\}\\)"
       }
@@ -162,12 +162,12 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "an installed order is opened and admitted before any writer wake, then returns an opaque outcome inside the common writer turn": "LifecycleAct::Extension \\{ \\.\\. \\} => Err\\(rtdb_cell_records::extension::unsupported\\(\\)\\),"
+        "an installed order is opened and admitted before any writer wake, then returns an opaque outcome inside the common writer turn": "LifecycleAct::Extension \\{ \\.\\. \\} => Err\\(rtdb_cell_registers::extension::unsupported\\(\\)\\),"
       }
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/errors.rs"
+        "rust/crates/cell-registers/src/errors.rs"
       ],
       "require": {
         "Cell declares a named typed refusal for an unsupported extension": "pub const EXTENSION_UNSUPPORTED: Code =\\s*Code::new\\(\"rtdb\\.cell/extension-unsupported\", Kind::Unsupported\\(UnsupportedKind::Unsupported\\)\\);",
@@ -176,7 +176,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/extension.rs"
+        "rust/crates/cell-registers/src/extension.rs"
       ],
       "require": {
         "the retired extension envelope carries the exact payload as standard base64": "(?s)pub struct ExtensionPayload \\{\\s*family: String,\\s*#\\[serde\\(with = \"base64_payload\"\\)\\]\\s*payload: Vec<u8>,\\s*\\}.*?mod base64_payload \\{\\s*use base64::\\{Engine as _, engine::general_purpose::STANDARD\\};.*?fn serialize<S: Serializer>\\(bytes: &\\[u8\\], serializer: S\\) -> Result<S::Ok, S::Error> \\{\\s*serializer\\.serialize_str\\(&STANDARD\\.encode\\(bytes\\)\\)\\s*\\}",
@@ -197,7 +197,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "an expired fork reservation leaves prior use indeterminate": "if reservation_receipt\\.issued_at_millis <= watermark \\{\\s*return Err\\(rtdb_cell_records::errors::receipt_expired\\(\\)\\);\\s*\\}"
+        "an expired fork reservation leaves prior use indeterminate": "if reservation_receipt\\.issued_at_millis <= watermark \\{\\s*return Err\\(rtdb_cell_registers::errors::receipt_expired\\(\\)\\);\\s*\\}"
       }
     },
     {
@@ -228,7 +228,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/standing/mod.rs"
+        "rust/crates/cell-registers/src/standing/mod.rs"
       ],
       "require": {
         "a lifecycle retry key without an issue time is refused, never given one": "pub\\s+fn\\s+issued\\(principal:\\s+\\&str,\\s+retry_key:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+match\\s+retry_key\\.split_first_chunk::<8>\\(\\)\\.map\\(\\|\\(issued,\\s+_\\)\\|\\s+i64::from_be_bytes\\(\\*issued\\)\\)\\s+\\{\\s+Some\\(issued_at_millis\\)\\s+if\\s+issued_at_millis\\s+>\\s+0\\s+=>\\s+Ok\\(Self\\s+\\{[\\s\\S]*?_\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::RETRY_KEY_TIME,"
@@ -244,7 +244,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/errors.rs"
+        "rust/crates/cell-registers/src/errors.rs"
       ],
       "require": {
         "an expired lifecycle key answers KeyExpired": "pub\\s+const\\s+RECEIPT_EXPIRED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.multi/receipt\\-expired\",\\s+Kind::NotFound\\(NotFoundKind::KeyExpired\\)\\);"
@@ -269,7 +269,7 @@
     {
       "paths": [
         "rust/crates/cell/src/lifecycle/desk/reads.rs",
-        "rust/crates/cell-records/src/records/reads.rs"
+        "rust/crates/cell-registers/src/records/reads.rs"
       ],
       "require": {
         "the read view of the desk keeps the desk to itself": "pub struct DeskReads\\(Arc<LifecycleDesk>\\);",
@@ -284,7 +284,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "only a receipt of the same order answers a caller whose database was disposed of, and a key whose receipt can be gone is expired": "if capability\\.is_some_and\\(\\|capability\\| !capability\\.may_cover_database\\(database\\.0\\.into_bytes\\(\\)\\)\\) \\{\\s*return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);\\s*\\}\\s*match self\\.reads\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s*Err\\(Reason::Forbidden\\(_\\)\\) => self\\.require_own_order\\(key, order\\)\\.await,\\s*answer => answer,[\\s\\S]*?match self\\.desk\\.outsider\\(&self\\.pool, key, order\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\? \\{\\s*OutsiderStep::Replay => Ok\\(\\(\\)\\),\\s*OutsiderStep::Expired => Err\\(refusal\\(&rtdb_cell_records::errors::receipt_expired\\(\\)\\)\\),\\s*OutsiderStep::NeverAdmitted => Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\),",
+        "only a receipt of the same order answers a caller whose database was disposed of, and a key whose receipt can be gone is expired": "if capability\\.is_some_and\\(\\|capability\\| !capability\\.may_cover_database\\(database\\.0\\.into_bytes\\(\\)\\)\\) \\{\\s*return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);\\s*\\}\\s*match self\\.reads\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s*Err\\(Reason::Forbidden\\(_\\)\\) => self\\.require_own_order\\(key, order\\)\\.await,\\s*answer => answer,[\\s\\S]*?match self\\.desk\\.outsider\\(&self\\.pool, key, order\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\? \\{\\s*OutsiderStep::Replay => Ok\\(\\(\\)\\),\\s*OutsiderStep::Expired => Err\\(refusal\\(&rtdb_cell_registers::errors::receipt_expired\\(\\)\\)\\),\\s*OutsiderStep::NeverAdmitted => Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\),",
         "a hosted suspension checks the audience before the desk, and records who began it": "Request::Suspend\\(req\\) => self\\.dispatch_suspend\\(caller, creator, capability, acts, req\\)\\.await,[\\s\\S]*?async fn dispatch_suspend\\([^)]*\\) -> Ordered<Done> \\{\\s*let before = Refused::before_order;\\s*let scope = req\\.scope;\\s*let identity = SuspensionId \\{[^}]*began_by: sender\\(caller, acts\\),\\s*\\};\\s*let \\(now, key\\) = self\\.receipt_key\\(caller, &req\\.retry_key\\)\\.map_err\\(before\\)\\?;\\s*let cell_req = LifecycleRequest::Suspend \\{[^}]*\\};\\s*self\\.require_reach_or_own_order\\(capability, creator, scope\\.database_id, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\.map_err\\(before\\)\\?;\\s*match self\\.desk\\.admit\\(",
         "a hosted resume checks the audience before the desk, and lifts only what its own caller began": "Request::Resume\\(req\\) => self\\.dispatch_resume\\(caller, creator, capability, acts, req\\)\\.await,[\\s\\S]*?async fn dispatch_resume\\([^)]*\\) -> Ordered<Done> \\{\\s*let before = Refused::before_order;\\s*let scope = req\\.scope;\\s*let \\(now, key\\) = self\\.receipt_key\\(caller, &req\\.retry_key\\)\\.map_err\\(before\\)\\?;\\s*let cell_req = LifecycleRequest::Resume \\{[\\s\\S]*?retry_key: req\\.suspension_retry_key\\.to_vec\\(\\),\\s*by: sender\\(caller, acts\\),\\s*\\},[^}]*\\};\\s*self\\.require_reach_or_own_order\\(capability, creator, scope\\.database_id, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\.map_err\\(before\\)\\?;\\s*match self\\.desk\\.admit\\(",
         "only a caller without a capability ends the suspension of somebody else": "fn of\\(capability: Option<&AdmittedCapability>\\) -> Self \\{\\s*match capability \\{\\s*Some\\(_\\) => Self::Custodian,\\s*None => Self::Operator,[\\s\\S]*?fn sender\\(caller: &CallerScope, acts: Acts\\) -> SuspensionParty \\{\\s*match acts \\{\\s*Acts::Custodian => SuspensionParty::caller\\(caller\\.principal\\(\\)\\),\\s*Acts::Operator => SuspensionParty::operator\\(caller\\.principal\\(\\)\\),[\\s\\S]*?async fn account_acts\\([\\s\\S]*?AttachmentAccess::Restricted \\{ \\.\\. \\}\\)\\s*&& actor\\.member_in\\(&realm\\)\\.is_some_and\\(\\|member\\| binding\\.access\\.admits\\(Some\\(member\\)\\)\\);[\\s\\S]*?\\(false, Custody::Managed\\) => Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\),",
@@ -317,7 +317,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/standing/mod.rs"
+        "rust/crates/cell-registers/src/standing/mod.rs"
       ],
       "require": {
         "a beginner is known by its lifecycle principal": "Self::Caller \\{ principal \\} => Party::Caller\\(principal\\.as_bytes\\(\\)\\),\\s*Self::Operator \\{ \\.\\. \\} \\| Self::Control \\{ \\.\\. \\} => Party::Cell,[\\s\\S]*?admit_resume\\(held, self\\.began_by\\.judged\\(\\), relied_on, named, target\\.by\\.judged\\(\\), retired_through\\)"
@@ -336,7 +336,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a drop is judged before the suspension is marked, so a refused one leaves it as it was": "async fn rely_for_drop\\([\\s\\S]*?let committed = self\\.expect\\(db, version\\)\\.await\\?;\\s*let unparkable = unparkable\\(db, &committed, ledgers, evidence\\)\\.await\\?;\\s*self\\.judge_drop\\(db, version, &committed, unparkable, evidence, None\\)\\?;[\\s\\S]*?relied_on_by\\(rtdb_cell_records::records::SuspensionOrder::Drop, next_version\\)\\? else"
+        "a drop is judged before the suspension is marked, so a refused one leaves it as it was": "async fn rely_for_drop\\([\\s\\S]*?let committed = self\\.expect\\(db, version\\)\\.await\\?;\\s*let unparkable = unparkable\\(db, &committed, ledgers, evidence\\)\\.await\\?;\\s*self\\.judge_drop\\(db, version, &committed, unparkable, evidence, None\\)\\?;[\\s\\S]*?relied_on_by\\(rtdb_cell_registers::records::SuspensionOrder::Drop, next_version\\)\\? else"
       }
     },
     {
@@ -352,7 +352,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "an attach hears of a claim only as the caller that forked the child": "filter\\(\\|record\\| record\\.planned == Some\\(child\\)\\)[\\s\\S]*?let child_birth = self\\.records\\.named\\(&self\\.cell, child\\).*?;\\s*let start = rtdb_cell_records::records::attach_start\\(claimed\\.as_ref\\(\\), reservation_receipt, held, child_birth\\.is_some\\(\\)\\);\\s*(?://[^\\n]*\\s*)*if matches!\\(start, AttachStart::Claim \\| AttachStart::Follow\\)\\s*&& !child_birth\\.as_ref\\(\\)\\.is_some_and\\(\\|birth\\| birth\\.fork_source == Some\\(expected\\) && birth\\.feed_key == feed_key\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, .*?\\)\\);\\s*\\}\\s*let state = match \\(start, claimed\\) \\{\\s*\\(AttachStart::GivenUp, _\\) => return Err\\(fork_given_up\\(\\)\\),\\s*\\(AttachStart::Over, _\\) => return Err\\(fork_ended\\(\\)\\),\\s*\\(AttachStart::Follow, Some\\(state\\)\\) => state,"
+        "an attach hears of a claim only as the caller that forked the child": "filter\\(\\|record\\| record\\.planned == Some\\(child\\)\\)[\\s\\S]*?let child_birth = self\\.records\\.named\\(&self\\.cell, child\\).*?;\\s*let start = rtdb_cell_registers::records::attach_start\\(claimed\\.as_ref\\(\\), reservation_receipt, held, child_birth\\.is_some\\(\\)\\);\\s*(?://[^\\n]*\\s*)*if matches!\\(start, AttachStart::Claim \\| AttachStart::Follow\\)\\s*&& !child_birth\\.as_ref\\(\\)\\.is_some_and\\(\\|birth\\| birth\\.fork_source == Some\\(expected\\) && birth\\.feed_key == feed_key\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::FORK_RESERVATION_MISSING, .*?\\)\\);\\s*\\}\\s*let state = match \\(start, claimed\\) \\{\\s*\\(AttachStart::GivenUp, _\\) => return Err\\(fork_given_up\\(\\)\\),\\s*\\(AttachStart::Over, _\\) => return Err\\(fork_ended\\(\\)\\),\\s*\\(AttachStart::Follow, Some\\(state\\)\\) => state,"
       }
     },
     {
@@ -363,9 +363,9 @@
         "the watermark is read after the receipt that it may have deleted": "let receipt = self\\.records\\.receipts\\(\\)\\.read\\(&self\\.records\\.receipt_key\\(pool, receipt_key\\)\\?\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\);[\\s\\S]*?Ok\\(outsider_step\\(held, receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?\\)\\)",
         "expiry requires an exact preparation or completed receipt before telling that no attach ever won": "(?s)pub async fn resolve_fork_expiry\\(.*?self\\.authorize\\(caller, receipt_key, request\\)\\?;.*?self\\.records\\.fork_disposition\\(pool, \\*child\\)\\.await\\?\\.is_some_and\\(\\|state\\| state\\.value\\.never_attached\\(\\)\\).*?let digest = fork_retry_digest\\(receipt_key, fingerprint\\)\\?;.*?record\\.value\\.fork_reservation_pool\\.as_ref\\(\\) == Some\\(pool\\)\\s*&& preparation_matches\\(record\\.value\\.preparation\\.map\\(\\|order\\| order\\.retry_digest == digest\\)\\).*?held\\.value\\.planned == Some\\(\\*child\\)\\s*&& held\\.value\\.outcome\\.as_ref\\(\\)\\.is_some_and\\(\\|outcome\\| outcome\\.admits_fork\\(\\*child\\)\\).*?if own && receipt\\.is_none_or\\(\\|held\\| held\\.value\\.request_fingerprint == fingerprint\\)\\s*&& self\\.records\\.read_route\\(&self\\.cell, \\*child\\)\\.await\\?\\.is_none\\(\\)\\s*&& self\\.records\\.loss_record\\(&self\\.cell, \\*child\\)\\.await\\?\\.is_none\\(\\)\\s*&& self\\.records\\.ended\\(&self\\.cell, \\*child\\)\\.await\\?\\.is_none_or\\(\\|end\\| end\\.dropped_while_hidden\\(\\*child, \\*parent_db, pool, feed_key\\)\\)\\s*\\{\\s*return Ok\\(ForkResolution::NeverAttached\\);",
         "final absence requires expired receipts and silent replay between equal placements": "(?s)let placement = self\\.fork_placement\\(\\*parent_db, pool\\)\\.await\\?;\\s*let mut expired = placement\\.is_some\\(\\);\\s*if let Some\\(\\(_, pools\\)\\) = &placement \\{\\s*for source in pools \\{\\s*let watermark = self\\.expired_through\\(source\\)\\.await\\?;\\s*if receipt_key\\.issued_at_millis > watermark \\{\\s*expired = false;\\s*break;\\s*\\}\\s*let receipt = self\\.records\\.receipts\\(\\)\\.read\\(&self\\.records\\.receipt_key\\(source, receipt_key\\)\\?\\)\\.await\\?;\\s*if !no_fork_step\\(fork_receipt\\(receipt\\.map\\(\\|row\\| row\\.value\\), \\*child\\), receipt_key\\.issued_at_millis, watermark, now_millis\\) \\{\\s*expired = false;\\s*break;\\s*\\}\\s*\\}\\s*\\}\\s*let answer = self\\.replay_fork\\(caller, receipt_key, now_millis, request\\)\\.await\\?;\\s*if expired && matches!\\(answer, LifecycleReadAnswer::ForkBirth\\(None\\)\\)\\s*&& self\\.records\\.read_route\\(&self\\.cell, \\*child\\)\\.await\\?\\.is_none\\(\\)\\s*&& self\\.records\\.loss_record\\(&self\\.cell, \\*child\\)\\.await\\?\\.is_none\\(\\)\\s*&& self\\.records\\.ended\\(&self\\.cell, \\*child\\)\\.await\\?\\.is_none\\(\\)\\s*&& self\\.fork_placement\\(\\*parent_db, pool\\)\\.await\\? == placement\\s*\\{\\s*return Ok\\(ForkResolution::NeverAdmitted\\);",
-        "a move cannot reopen an expired preparation before dispatch": "(?s)async fn require_fork_placement_for_order\\(.*?let Some\\(\\(_, pools\\)\\) = self\\.fork_placement\\(parent, pool\\)\\.await\\? else \\{\\s*return Err\\(.*?for source in pools \\{\\s*if source != \\*pool && key\\.issued_at_millis <= self\\.expired_through\\(&source\\)\\.await\\? \\{\\s*return Err\\(rtdb_cell_records::errors::receipt_expired\\(\\)\\);.*?self\\.require_fork_placement_for_order\\(\\*parent_db, pool_ref, receipt_key\\)\\.await\\?;\\s*\\}\\s*return self\\.with_receipt\\(.*?self\\.require_fork_placement_for_order\\(\\*parent_db, pool_ref, receipt_key\\)\\.await\\?;\\s*let expires_at = self\\.prepare_fork_expiry\\(pool_ref, receipt_key, fingerprint, budget\\)\\.await\\?;\\s*self\\.dispatch\\(pool_ref, LifecycleAct::PrepareFork",
-        "a fork is told as none only after the evidence and then the receipt were read": "(?s)pub async fn replay_fork\\(.*?self\\.authorize\\(caller, receipt_key, request\\)\\?;\\s*let LifecycleRequest::PrepareFork \\{ pool, parent_db, child, cut, evidence, \\.\\. \\} = request else \\{[^}]*\\};\\s*let child = \\*child;\\s*let log_cut = Some\\(\\(\\*parent_db, \\*cut, evidence\\.clone\\(\\)\\)\\);\\s*let read = LifecycleReadRequest \\{ pool: pool\\.clone\\(\\), read: LifecycleRead::ForkBirth \\{ child, log_cut \\} \\};\\s*let answer = self\\.read\\(caller, read\\)\\.await\\?;\\s*let LifecycleReadAnswer::ForkBirth\\(birth\\) = &answer else \\{ return Ok\\(answer\\) \\};\\s*let fingerprint = request\\.fingerprint\\(\\)\\?;\\s*let receipt = self\\.records\\.receipts\\(\\)\\.read\\(&self\\.records\\.receipt_key\\(pool, receipt_key\\)\\?\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\);\\s*let same = receipt\\.as_ref\\(\\)\\.map\\(\\|held\\| held\\.request_fingerprint == fingerprint\\);\\s*let settled = match fork_replay_step\\(birth\\.is_some\\(\\), same\\) \\{\\s*ForkReplay::Conflict => return Err\\(Anomaly::from_code\\(\\s*rtdb_cell_records::errors::RETRY_CONFLICT,[^)]*\\)\\),\\s*ForkReplay::CheckPreparation => self\\.check_fork_preparation\\(child, receipt_key, fingerprint\\)\\.await\\?,\\s*ForkReplay::CheckReservation => no_fork_step\\(\\s*fork_receipt\\(receipt, child\\), receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?, now_millis,\\s*\\),\\s*\\};\\s*Ok\\(if settled \\{ answer \\} else \\{ LifecycleReadAnswer::ForkUnsettled \\}\\)",
-        "replay binds the preparation to the same child, complete retry key and fingerprint": "(?s)fn fork_retry_digest\\(key: &ReceiptKey, fingerprint: \\[u8; 32\\]\\).*?let identity = serde_json::to_vec\\(key\\).*?Ok\\(Sha256::new_with_prefix\\(b\"rtdb\\.fork-order/v1\\\\0\"\\)\\.chain_update\\(identity\\)\\.chain_update\\(fingerprint\\)\\.finalize\\(\\)\\.into\\(\\)\\).*?async fn check_fork_preparation\\(.*?let Some\\(record\\) = self\\.records\\.named\\(&self\\.cell, child\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let digest = fork_retry_digest\\(receipt_key, fingerprint\\)\\?;\\s*if !preparation_matches\\(record\\.value\\.preparation\\.map\\(\\|order\\| order\\.retry_digest == digest\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,[^)]*\\)\\);\\s*\\}\\s*Ok\\(true\\)",
+        "a move cannot reopen an expired preparation before dispatch": "(?s)async fn require_fork_placement_for_order\\(.*?let Some\\(\\(_, pools\\)\\) = self\\.fork_placement\\(parent, pool\\)\\.await\\? else \\{\\s*return Err\\(.*?for source in pools \\{\\s*if source != \\*pool && key\\.issued_at_millis <= self\\.expired_through\\(&source\\)\\.await\\? \\{\\s*return Err\\(rtdb_cell_registers::errors::receipt_expired\\(\\)\\);.*?self\\.require_fork_placement_for_order\\(\\*parent_db, pool_ref, receipt_key\\)\\.await\\?;\\s*\\}\\s*return self\\.with_receipt\\(.*?self\\.require_fork_placement_for_order\\(\\*parent_db, pool_ref, receipt_key\\)\\.await\\?;\\s*let expires_at = self\\.prepare_fork_expiry\\(pool_ref, receipt_key, fingerprint, budget\\)\\.await\\?;\\s*self\\.dispatch\\(pool_ref, LifecycleAct::PrepareFork",
+        "a fork is told as none only after the evidence and then the receipt were read": "(?s)pub async fn replay_fork\\(.*?self\\.authorize\\(caller, receipt_key, request\\)\\?;\\s*let LifecycleRequest::PrepareFork \\{ pool, parent_db, child, cut, evidence, \\.\\. \\} = request else \\{[^}]*\\};\\s*let child = \\*child;\\s*let log_cut = Some\\(\\(\\*parent_db, \\*cut, evidence\\.clone\\(\\)\\)\\);\\s*let read = LifecycleReadRequest \\{ pool: pool\\.clone\\(\\), read: LifecycleRead::ForkBirth \\{ child, log_cut \\} \\};\\s*let answer = self\\.read\\(caller, read\\)\\.await\\?;\\s*let LifecycleReadAnswer::ForkBirth\\(birth\\) = &answer else \\{ return Ok\\(answer\\) \\};\\s*let fingerprint = request\\.fingerprint\\(\\)\\?;\\s*let receipt = self\\.records\\.receipts\\(\\)\\.read\\(&self\\.records\\.receipt_key\\(pool, receipt_key\\)\\?\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\);\\s*let same = receipt\\.as_ref\\(\\)\\.map\\(\\|held\\| held\\.request_fingerprint == fingerprint\\);\\s*let settled = match fork_replay_step\\(birth\\.is_some\\(\\), same\\) \\{\\s*ForkReplay::Conflict => return Err\\(Anomaly::from_code\\(\\s*rtdb_cell_registers::errors::RETRY_CONFLICT,[^)]*\\)\\),\\s*ForkReplay::CheckPreparation => self\\.check_fork_preparation\\(child, receipt_key, fingerprint\\)\\.await\\?,\\s*ForkReplay::CheckReservation => no_fork_step\\(\\s*fork_receipt\\(receipt, child\\), receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?, now_millis,\\s*\\),\\s*\\};\\s*Ok\\(if settled \\{ answer \\} else \\{ LifecycleReadAnswer::ForkUnsettled \\}\\)",
+        "replay binds the preparation to the same child, complete retry key and fingerprint": "(?s)fn fork_retry_digest\\(key: &ReceiptKey, fingerprint: \\[u8; 32\\]\\).*?let identity = serde_json::to_vec\\(key\\).*?Ok\\(Sha256::new_with_prefix\\(b\"rtdb\\.fork-order/v1\\\\0\"\\)\\.chain_update\\(identity\\)\\.chain_update\\(fingerprint\\)\\.finalize\\(\\)\\.into\\(\\)\\).*?async fn check_fork_preparation\\(.*?let Some\\(record\\) = self\\.records\\.named\\(&self\\.cell, child\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let digest = fork_retry_digest\\(receipt_key, fingerprint\\)\\?;\\s*if !preparation_matches\\(record\\.value\\.preparation\\.map\\(\\|order\\| order\\.retry_digest == digest\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,[^)]*\\)\\);\\s*\\}\\s*Ok\\(true\\)",
         "only a matching child holds the reservation and an unfinished receipt retains its expiry": "fn fork_receipt\\(receipt: Option<ReceiptRecord>, child: Db\\) -> ForkReceipt \\{\\s*match receipt \\{\\s*Some\\(ReceiptRecord \\{ outcome: Some\\(outcome\\), \\.\\. \\}\\) if outcome\\.admits_fork\\(child\\) => ForkReceipt::Forked,\\s*Some\\(ReceiptRecord \\{ outcome: None, fork_expires_at, \\.\\. \\}\\) => ForkReceipt::Unfinished \\{ expires_at: fork_expires_at \\},\\s*Some\\(ReceiptRecord \\{ outcome: Some\\(_\\), \\.\\. \\}\\) \\| None => ForkReceipt::Absent,\\s*\\}",
         "a restore that its head does not show is told as never admitted only by the receipts": "let only_here = self\\.keeps_every_receipt\\(request\\.receipt_home\\(\\)\\)\\.await;\\s*match unseen_order_step\\(begun, only_here, receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?\\) \\{\\s*UnseenOrder::NeverAdmitted => Ok\\(None\\),"
       }

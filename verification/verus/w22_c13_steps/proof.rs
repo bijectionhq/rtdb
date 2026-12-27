@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/tx-contract/src/write_intent/write_intent_step.rs"]
 mod write_intent_step;
-#[path = "../../../rust/crates/cell-records/src/records/routes/appender_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/routes/appender_step.rs"]
 mod appender_step;
 #[path = "../../../rust/crates/lineage/src/lineage/unread_step.rs"]
 mod unread_step;

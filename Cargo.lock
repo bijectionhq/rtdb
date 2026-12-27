@@ -3564,6 +3564,7 @@ dependencies = [
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-delivery",
@@ -3832,6 +3833,7 @@ dependencies = [
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-delivery",
@@ -3888,7 +3890,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rtdb-blob",
- "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-history",
@@ -3919,6 +3921,7 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-cell-membership",
  "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-domain",
  "rtdb-dues",
  "rtdb-effects",
@@ -3955,7 +3958,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "logkeeper-contract",
- "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-history",
  "rtdb-log",
  "rtdb-store",
@@ -3976,7 +3979,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
- "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-history",
@@ -3997,6 +4000,17 @@ dependencies = [
 name = "rtdb-cell-records"
 version = "0.1.0"
 dependencies = [
+ "rtdb-cell-evidence",
+ "rtdb-store",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rtdb-cell-registers"
+version = "0.1.0"
+dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bijection-effects",
@@ -4011,6 +4025,7 @@ dependencies = [
  "rtdb-attachment",
  "rtdb-blob",
  "rtdb-cell-evidence",
+ "rtdb-cell-records",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
@@ -4299,6 +4314,7 @@ dependencies = [
  "rtdb-cell",
  "rtdb-cell-evidence",
  "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-deploy-config",
  "rtdb-domain",
  "rtdb-dr-recovery",
@@ -5080,6 +5096,7 @@ dependencies = [
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
@@ -6140,7 +6157,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-cell",
- "rtdb-cell-records",
+ "rtdb-cell-registers",
  "rtdb-client-api",
  "rtdb-columnar",
  "rtdb-domain",

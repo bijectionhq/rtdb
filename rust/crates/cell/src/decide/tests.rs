@@ -137,7 +137,7 @@ fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
         Loss::Refused(anomaly) => anomaly.code.name,
         other => panic!("{other:?}"),
     };
-    assert_eq!(refused(cold(1)), rtdb_cell_records::errors::LOSS_REFUTED.name);
+    assert_eq!(refused(cold(1)), rtdb_cell_registers::errors::LOSS_REFUTED.name);
     assert_eq!(refused(dropped()), "rtdb.multi/loss-not-hot");
     assert_eq!(loss("a", db(1), &lost_to(Some(successor(2))), db(2), &evidence(), Replication::Standard), Loss::Declared);
     assert_eq!(refused(lost_to(Some(successor(3)))), "rtdb.multi/loss-not-hot", "lost to another successor");
@@ -222,7 +222,7 @@ fn a_loss_is_judged_over_the_hot_segment_before_its_predecessor() {
     assert_eq!(judge(hot_after(&[1, 2, 3], &[4, 5, 6]), &[1, 2], Replication::Standard), Loss::SealedOnward);
     for keepers in [&[1, 4][..], &[4], &[7, 8]] {
         match judge(hot_after(&[1, 2, 3], &[4, 5, 6]), keepers, Replication::Standard) {
-            Loss::Refused(anomaly) => assert_eq!(anomaly.code, rtdb_cell_records::errors::LOSS_EVIDENCE, "{keepers:?}"),
+            Loss::Refused(anomaly) => assert_eq!(anomaly.code, rtdb_cell_registers::errors::LOSS_EVIDENCE, "{keepers:?}"),
             other => panic!("{keepers:?}: {other:?}"),
         }
     }
@@ -262,12 +262,12 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
     let admit = |head: Head| certified_loss("a", db(1), &head, &genesis, HeadVersion(4), &evidence(), &ids);
     assert!(admit(sealed(certificate(4, &evidence(), vec![fence(3, segment.id)]))).is_ok());
     let refused = |head: Head| admit(head).unwrap_err().code;
-    assert_eq!(refused(sealed(certificate(3, &evidence(), vec![fence(3, segment.id)]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another round");
-    assert_eq!(refused(sealed(certificate(4, &evidence(), vec![]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "silence is not a fence");
-    assert_eq!(refused(sealed(certificate(4, &evidence(), vec![fence(3, SegmentId(7))]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another segment's fence");
+    assert_eq!(refused(sealed(certificate(3, &evidence(), vec![fence(3, segment.id)]))), rtdb_cell_registers::errors::LOSS_EVIDENCE, "another round");
+    assert_eq!(refused(sealed(certificate(4, &evidence(), vec![]))), rtdb_cell_registers::errors::LOSS_EVIDENCE, "silence is not a fence");
+    assert_eq!(refused(sealed(certificate(4, &evidence(), vec![fence(3, SegmentId(7))]))), rtdb_cell_registers::errors::LOSS_EVIDENCE, "another segment's fence");
     assert_eq!(
         refused(sealed(certificate(4, &evidence(), vec![fence(1, segment.id), fence(3, segment.id)]))),
-        rtdb_cell_records::errors::LOSS_EVIDENCE,
+        rtdb_cell_registers::errors::LOSS_EVIDENCE,
         "a named keeper that signed refutes the attestation",
     );
     let replacement = SignedPosition::sign(
@@ -277,14 +277,14 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
     .unwrap();
     assert_eq!(
         refused(sealed(certificate(4, &evidence(), vec![replacement]))),
-        rtdb_cell_records::errors::LOSS_EVIDENCE,
+        rtdb_cell_registers::errors::LOSS_EVIDENCE,
         "a fence signed by a store that replaced the member's is no fence of the member",
     );
     let mut other_stores = certificate(4, &evidence(), vec![fence(3, segment.id)]);
     other_stores.members[0].store = logkeeper_contract::StoreIncarnation(!1);
     assert_eq!(
         refused(sealed(other_stores)),
-        rtdb_cell_records::errors::LOSS_EVIDENCE,
+        rtdb_cell_registers::errors::LOSS_EVIDENCE,
         "a certificate over other stores than the lost segment named",
     );
     // The attestation accounts exactly the named members. No holder of the certificate counts a named member that returns
@@ -294,8 +294,8 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
     assert!(genesis.members[..2].iter().all(|member| admitted.evidence.names(member.keeper)), "the attestation names the lost members");
     assert!(!admitted.evidence.names(genesis.members[2].keeper), "the fenced member is not named");
     let other_names = LossEvidence { keepers: vec![1, 3], ..evidence() };
-    assert_eq!(refused(sealed(certificate(4, &other_names, vec![fence(2, segment.id)]))), rtdb_cell_records::errors::LOSS_EVIDENCE, "another attestation");
-    assert_eq!(refused(dropped().value), rtdb_cell_records::errors::LOSS_EVIDENCE, "a drop is no declared loss");
+    assert_eq!(refused(sealed(certificate(4, &other_names, vec![fence(2, segment.id)]))), rtdb_cell_registers::errors::LOSS_EVIDENCE, "another attestation");
+    assert_eq!(refused(dropped().value), rtdb_cell_registers::errors::LOSS_EVIDENCE, "a drop is no declared loss");
 }
 
 #[test]
@@ -410,14 +410,14 @@ async fn a_refused_resend_after_an_unknown_end_is_settled_by_the_head() {
 #[test]
 fn a_successor_with_no_recorded_cut_is_refused_for_a_retry() {
     assert_eq!(successor_unrecorded(db(2)).category(), rtdb_value::error::AnomalyCategory::Unavailable, "retryable");
-    assert_eq!(successor_unrecorded(db(2)).code, rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED);
+    assert_eq!(successor_unrecorded(db(2)).code, rtdb_cell_registers::errors::TERMINAL_SUCCESSOR_UNRECORDED);
 }
 
 #[test]
 fn a_quiet_window_leaves_a_declared_loss_room_to_answer() {
     assert!(QuietWindow::admit(Duration::from_millis(10_000)).is_ok(), "the cell module's default");
     assert!(QuietWindow::admit(Duration::from_millis(59_699)).is_ok());
-    assert_eq!(QuietWindow::admit(Duration::from_millis(59_700)).unwrap_err().code, rtdb_cell_records::errors::QUIET_WINDOW);
+    assert_eq!(QuietWindow::admit(Duration::from_millis(59_700)).unwrap_err().code, rtdb_cell_registers::errors::QUIET_WINDOW);
     assert!(QuietWindow::admit(Duration::from_secs(119)).is_err(), "the wait would end inside the call and leave no time for the rest");
     assert!(QuietWindow::admit(Duration::from_millis(u64::MAX)).is_err());
 }
@@ -455,9 +455,9 @@ fn a_replaced_segment_that_stands_names_the_keeper_that_keeps_it() {
     let says = |anomaly: &Anomaly, keeper: u128| anomaly.message.as_deref().is_some_and(|text| text.contains(&format!("{keeper:032x}")));
 
     let refuted = stands(vec![member(0xa1)], vec![member(0xb2)]);
-    assert_eq!(refuted.code, rtdb_cell_records::errors::LOSS_REFUTED);
+    assert_eq!(refuted.code, rtdb_cell_registers::errors::LOSS_REFUTED);
     assert!(says(&refuted, 0xb2) && !says(&refuted, 0xa1), "the member that answered: {refuted:?}");
     let unnamed = stands(vec![member(0xa1)], vec![]);
-    assert_eq!(unnamed.code, rtdb_cell_records::errors::LOSS_EVIDENCE);
+    assert_eq!(unnamed.code, rtdb_cell_registers::errors::LOSS_EVIDENCE);
     assert!(says(&unnamed, 0xa1));
 }

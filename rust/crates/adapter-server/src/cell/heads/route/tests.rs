@@ -13,8 +13,8 @@ use crate::protocol::seal_evidence::decode;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_records::records::NamedRecord;
-use rtdb_cell_records::records::NameRecord;
+use rtdb_cell_registers::records::NamedRecord;
+use rtdb_cell_registers::records::NameRecord;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_log::{
@@ -434,7 +434,7 @@ async fn a_cursor_holds_a_declared_loss_without_its_certificate_and_refuses_a_he
 
 #[tokio::test]
 async fn the_operator_root_set_carries_only_public_verification_material() {
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_trust::access::{ASSIGNMENT_ROOT, AssignmentRoot};
     use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule, RootVersions};
 
@@ -839,7 +839,7 @@ async fn database_reader_as(
     use rtdb_domain::names::{CellName, PoolName};
 
     let signer = rtdb_trust::capability::PoolSigner::new(1, &[1; 32]);
-    rtdb_cell_records::grant_roots::GrantRoots::new(store, Cell::new("cell")).activate_signer(&Pool::new("pool"), 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
+    rtdb_cell_registers::grant_roots::GrantRoots::new(store, Cell::new("cell")).activate_signer(&Pool::new("pool"), 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
     let birth_key = fixture.heads.access.birth_feed_key(db.0).await.unwrap().unwrap();
@@ -1021,7 +1021,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         rtdb_effects::deterministic::FaultPlan::empty(),
     ).unwrap();
     det.block_on(async move {
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
@@ -1095,7 +1095,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 
 #[tokio::test]
 async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_as_cursor_expired() {
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_cell::pool_feed::{KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd, RangeRef,
         ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan};
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
@@ -1472,7 +1472,7 @@ async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 
 
 #[tokio::test]
 async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_grant_that_names_its_birth() {
-    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+    use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     use rtdb_attachment::access::AttachmentAccess;
     use rtdb_history::lineage::BirthStatement;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
@@ -1562,7 +1562,7 @@ async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant()
 
 #[tokio::test]
 async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent_before_the_attach() {
-    use rtdb_cell_records::records::ForkSource;
+    use rtdb_cell_registers::records::ForkSource;
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -1612,7 +1612,7 @@ fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
 
 #[tokio::test]
 async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradicts_the_head_signs_nothing() {
-    use rtdb_cell_records::records::{
+    use rtdb_cell_registers::records::{
         DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase, DropCoverage, DropStatement,
     };
     use rtdb_attachment::access::AttachmentAccess;
@@ -1721,7 +1721,7 @@ async fn a_node_that_cannot_report_a_contradiction_signs_no_end() {
 #[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
     use logkeeper_contract::LossEvidence;
-    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+    use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
@@ -1800,7 +1800,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     let cell = Cell::new(fixture.heads.access.cell());
     let heir = fixture.bind("heir", 90).await;
     assert_eq!(heir.0, successor);
-    names.record_loss_cut(&cell, lost, rtdb_cell_records::records::LossRecord::decided(heir, None)).await.unwrap();
+    names.record_loss_cut(&cell, lost, rtdb_cell_registers::records::LossRecord::decided(heir, None)).await.unwrap();
     let route = names.read_route(&cell, lost).await.unwrap().unwrap().value;
     names.forget_route(&cell, &pool, lost, route.stamp()).await.unwrap();
     assert!(names.read_route(&cell, lost).await.unwrap().is_none());
@@ -1941,7 +1941,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let records = fixture.registers.control_records();
     let key = records.route_bounds_key(&Cell::new("cell"), &Pool::new("pool")).unwrap();
     let bounds = records.route_journal_bounds().read(&key).await.unwrap().unwrap();
-    let raised = rtdb_cell_records::records::RouteJournalBounds { floor: rtdb_cell_records::records::RoutePosition(2), ..bounds.value };
+    let raised = rtdb_cell_registers::records::RouteJournalBounds { floor: rtdb_cell_registers::records::RoutePosition(2), ..bounds.value };
     records.route_journal_bounds().cas(rtdb_store::register::Expected::held(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     assert_eq!(
         backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page),
@@ -1953,7 +1953,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
 async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_membership() {
     use rtdb_cell_membership::membership::{Membership, MembershipClient};
     use rtdb_cell_membership::pool_envelope::{PoolEnvelopeSource, PoolLimits};
-    use rtdb_cell_records::records::{MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
+    use rtdb_cell_registers::records::{MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
 
     let fixture = Fixture::new();
     let principal = reader(&["anything"]).await;
@@ -2048,7 +2048,7 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
 /// A caller that knew an earlier writer learns from one read of the head whether it may go on under the later one.
 #[tokio::test]
 async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
-    use rtdb_cell_records::records::ScopeRef;
+    use rtdb_cell_registers::records::ScopeRef;
     use rtdb_history::continuation::Break;
 
     let fixture = Fixture::new();
@@ -2612,7 +2612,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let proven = ProvenRoot::assumed(address.clone(), Lsn(1), end.chain(), &root);
     let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
     fixture.registers.control_records().keep_parked_seal(&Cell::new("cell"), db,
-        &rtdb_cell_records::records::ParkedSeal::Exact {
+        &rtdb_cell_registers::records::ParkedSeal::Exact {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();
     let named = log.name_checkpoint(checkpoint, &proven).await.unwrap();
@@ -2712,7 +2712,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
     use rtdb_cell::head_access::FootprintInventory;
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
-    use rtdb_cell_records::records::{QuarantineRecord, QuarantineStatus};
+    use rtdb_cell_registers::records::{QuarantineRecord, QuarantineStatus};
 
     let cell = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(1)));
     let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
@@ -2914,7 +2914,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         refusal::{Effect, Gone, GoneCause, Rescope},
         retained_footprint_entry::Outcome as FootprintOutcome,
     };
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
@@ -3054,7 +3054,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let outside = Db(Uuid::from_u128(106));
     for (db, pool) in [(child, source_pool.clone()), (outside, dest_pool.clone())] {
         fixture.registers.control_records().create_named(&cell, db, &NamedRecord {
-            fork_source: Some(rtdb_cell_records::records::ForkSource { parent: moved, cut }),
+            fork_source: Some(rtdb_cell_registers::records::ForkSource { parent: moved, cut }),
             fork_reservation_pool: Some(pool), feed_key: vec![9],
             ..NamedRecord::at_birth(None, None)
         }).await.unwrap();
@@ -3111,7 +3111,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
     // not cover it learns nothing.
     let born_moved_refusal = proto::Refusal::new(
-        Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: rtdb_cell_records::records::RouteGeneration::FIRST.0 }),
+        Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: rtdb_cell_registers::records::RouteGeneration::FIRST.0 }),
         crate::protocol::RefusalEffect::NotApplied,
     );
     let cell_backend = route.bind(covered_by_cell, None);
@@ -3292,7 +3292,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
 
 /// A capability-chain reader of the feed interval `[a, b)` in `pool`.
 pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> Arc<Principal> {
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
@@ -3475,7 +3475,7 @@ async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_r
     use rtdb_lineage::birth_records::write_birth;
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell_due::fired_dues::FiredDue;
-    use rtdb_cell_records::grant_roots::GrantRoots;
+    use rtdb_cell_registers::grant_roots::GrantRoots;
 use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_attachment::timer::DueTarget;
     use rtdb_history::row_deadline::RowAddress;

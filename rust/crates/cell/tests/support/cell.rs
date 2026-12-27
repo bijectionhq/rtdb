@@ -38,7 +38,7 @@ pub struct NoControlProcess;
 #[async_trait::async_trait]
 impl RegisterDisposal for NoControlProcess {
     async fn dispose(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell_due::due_runner::Disposal> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this fixture", claimed.key())))
     }
 }
@@ -48,9 +48,9 @@ pub(crate) use rtdb_cell::lifecycle::node_heads::NodeHeads;
 pub(crate) use rtdb_cell::lifecycle::pool_heads::PoolHeads;
 pub(crate) use rtdb_cell::lifecycle::seats::{Seats, SeatsParts};
 use rtdb_cell::seat::SeatKind;
-pub(crate) use rtdb_cell_records::name::DatabaseName;
+pub(crate) use rtdb_cell_registers::name::DatabaseName;
 pub(crate) use rtdb_history::lineage::LineagePolicy;
-pub(crate) use rtdb_cell_records::records::{LifecycleOutcome, MemberRecord, MemberRole};
+pub(crate) use rtdb_cell_registers::records::{LifecycleOutcome, MemberRecord, MemberRole};
 pub(crate) use rtdb_cell_due::due_store::DueStore;
 pub(crate) use rtdb_cell::residency::Residency;
 pub(crate) use rtdb_erasure::ByReachability;
@@ -67,7 +67,7 @@ const TEST: rtdb_value::error::Code = rtdb_value::error::Code::new("test", rtdb_
 
 /// The placement of `pool` in the fixture's cell.
 fn scope_of(pool: &Pool) -> Scope {
-    rtdb_cell_records::pool_name::data_pool(pool.as_str()).expect("a data pool");
+    rtdb_cell_registers::pool_name::data_pool(pool.as_str()).expect("a data pool");
     rtdb_log::memory::named("c", pool.as_str())
 }
 
@@ -937,7 +937,7 @@ struct OnlyNode(Arc<LifecycleActs>);
 impl rtdb_cell::lifecycle::desk::ActDispatcher for OnlyNode {
     async fn dispatch(
         &self, _: &Pool, act: rtdb_cell::lifecycle::desk::LifecycleAct, _: &rtdb_cell_membership::dispatch::DispatchBudget,
-    ) -> Result<rtdb_cell_records::records::LifecycleOutcome> { self.0.act(act).await }
+    ) -> Result<rtdb_cell_registers::records::LifecycleOutcome> { self.0.act(act).await }
     async fn read(
         &self, _: &Pool, read: rtdb_cell::lifecycle::desk::LifecycleRead, _: &rtdb_cell_membership::dispatch::DispatchBudget,
     ) -> Result<rtdb_cell::lifecycle::desk::LifecycleReadAnswer> { self.0.read(read).await }

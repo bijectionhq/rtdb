@@ -416,7 +416,7 @@ impl MemoryMedia {
                 local_compaction: true,
                 drain_within: crate::process::DRAIN_WITHIN,
                 agent: rtdb_cell::agent::AgentOptions::default(),
-                history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
+                history_policy: rtdb_cell_registers::records::HistoryPolicy::default(),
                 pool_class: None,
                 max_nodes: None,
                 follower_read_target: None,
@@ -491,8 +491,8 @@ impl MemoryMedia {
     }
 
     async fn registered_log_pool(&self, name: &str) -> Result<PoolId> {
-        let pool = rtdb_cell_records::pool_name::data_pool(name)?;
-        let records = rtdb_cell_records::records::ControlRecords::new(self.registers.clone());
+        let pool = rtdb_cell_registers::pool_name::data_pool(name)?;
+        let records = rtdb_cell_registers::records::ControlRecords::new(self.registers.clone());
         records.bind_pool_domain(&pool, &self.binding()).await?;
         records.log_pool(&pool).await
     }
@@ -519,7 +519,7 @@ impl MemoryMedia {
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, retirement) = self.objects.open_with_retirement(&root)?;
         let due_keys = self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?;
-        let grants = rtdb_cell_records::grant_roots::GrantRoots::new(
+        let grants = rtdb_cell_registers::grant_roots::GrantRoots::new(
             self.registers.clone(),
             rtdb_store::register::Cell::new(MEMORY_CELL),
         );

@@ -8,7 +8,7 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/replace_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/replace_step.rs"]
 mod replace_step;
 
 mod laws;

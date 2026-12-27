@@ -103,7 +103,7 @@ impl StartedActs {
                 biased;
                 ended = watch.over(act) => ended,
                 () = watch.kept_from_turn(clock.as_ref(), TURN_WITHIN, Turns::First) => Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::TURN_KEPT, "Another act has the turn of the database")),
+                    rtdb_cell_registers::errors::TURN_KEPT, "Another act has the turn of the database")),
             }
         }).await
     }
@@ -261,7 +261,7 @@ mod tests {
         use logkeeper_contract::{Refusal, UnknownCause};
         use rtdb_value::error::OutcomeEffect;
 
-        let busy = || Anomaly::from_code(rtdb_cell_records::errors::TURN_KEPT, "a later step was refused");
+        let busy = || Anomaly::from_code(rtdb_cell_registers::errors::TURN_KEPT, "a later step was refused");
         assert_eq!(busy().effect(), OutcomeEffect::NotApplied);
         let ask = |case: usize| async move {
             StartedActs::default().for_caller(None, async move {

@@ -24,14 +24,14 @@ pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultK
 
 /// Metric name and anomaly code for each series a host registers at startup.
 pub const METRICS: [(&str, Code); 13] = [
-    (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
+    (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_registers::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx_contract::errors::MULTI_REPLAY),
     (OPEN_REFUSED_TOTAL, rtdb_value::errors::FORMAT_UNSUPPORTED),
     (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
     (OPEN_REFUSED_TOTAL, rtdb_frame_evidence::errors::REPLICATION_DIFFERS), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
-    (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED),
+    (OPEN_REFUSED_TOTAL, rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED),
 ];
 
 /// How long a refusal that lasts stays untold after it was told. The alert looks back twice as long.
@@ -44,13 +44,13 @@ const PASSES_WITHIN: Duration = Duration::from_secs(5 * 60);
 const ONE_TROUBLE_WITHIN: Duration = Duration::from_secs(2 * 60 * 60);
 
 fn says(refused: &Anomaly) -> Says {
-    let elsewhere = refused.code.is_one_of(&[rtdb_cell_records::errors::SEAT_REFUSED, rtdb_writer::errors::ROOT_DAMAGED]);
+    let elsewhere = refused.code.is_one_of(&[rtdb_cell_registers::errors::SEAT_REFUSED, rtdb_writer::errors::ROOT_DAMAGED]);
     // A node keeps its replication policy, so no later try on it reads what another one wrote.
-    let lasts = refused.code.is_one_of(&[rtdb_cell_records::errors::LOSS_UNCOVERED, rtdb_frame_evidence::errors::REPLICATION_DIFFERS]);
+    let lasts = refused.code.is_one_of(&[rtdb_cell_registers::errors::LOSS_UNCOVERED, rtdb_frame_evidence::errors::REPLICATION_DIFFERS]);
     // The step stood over a head, a writer or a segment that another step has replaced since.
     let moved = refused.code.is_one_of(&[
-        rtdb_cell_records::errors::PARKED_SEAL_MOVED,
-        rtdb_cell_records::errors::MOVE_CONFLICT, rtdb_writer::errors::RESTORE_HEAD_MOVED,
+        rtdb_cell_registers::errors::PARKED_SEAL_MOVED,
+        rtdb_cell_registers::errors::MOVE_CONFLICT, rtdb_writer::errors::RESTORE_HEAD_MOVED,
         rtdb_log::errors::LOG_CONFLICT, rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN,
         rtdb_log::errors::REFUSED_NOT_FOUND,
     ]);
@@ -88,8 +88,8 @@ const ADVICE: [(Code, &str); 9] = [
     (rtdb_writer::errors::SEGMENT_FORGOTTEN,
         "Keep its head and the disks of its keepers as they are, and contact the developers with this line. No tool repairs this"),
     (rtdb_writer::errors::GENESIS_MISSING, KEEPERS_DOWN),
-    (rtdb_cell_records::errors::LOSS_UNCOVERED, KEEPERS_DOWN),
-    (rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED,
+    (rtdb_cell_registers::errors::LOSS_UNCOVERED, KEEPERS_DOWN),
+    (rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED,
         "It has ended, and a lost one is continued by its successor. Put the exact bytes of the record back if a copy exists. \
          Until then nothing that needs the record is deleted"),
     (rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED, "Its records are whole. Open it on a node with more free memory"),
@@ -298,9 +298,9 @@ mod tests {
     #[test]
     fn a_damaged_end_record_is_told_and_an_unread_one_is_not() {
         let (opens, now) = start();
-        assert!(opens.declaring(DB, &refused(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED), now).is_none());
-        let told = opens.declaring(DB, &refused(rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED), now).expect("damage is told");
-        assert_eq!(told.code, rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED.name);
+        assert!(opens.declaring(DB, &refused(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED), now).is_none());
+        let told = opens.declaring(DB, &refused(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED), now).expect("damage is told");
+        assert_eq!(told.code, rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED.name);
         assert!(told.detail.contains("exact bytes"));
     }
 
@@ -379,7 +379,7 @@ mod tests {
         let (opens, now) = start();
         for code in [
             rtdb_writer::errors::SUSPENDED, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_writer::errors::ROOT_DAMAGED,
-            rtdb_log::errors::DATABASE_ENDED, rtdb_cell_records::errors::SEAT_REFUSED,
+            rtdb_log::errors::DATABASE_ENDED, rtdb_cell_registers::errors::SEAT_REFUSED,
         ] {
             assert!(opens.opening(DB, &refused(code), now).is_none());
         }
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn a_refused_declaration_tells_a_gap_and_nothing_that_answers_its_caller() {
         let (opens, now) = start();
-        assert!(opens.declaring(DB, &refused(rtdb_cell_records::errors::LOSS_UNCOVERED), now).is_some());
+        assert!(opens.declaring(DB, &refused(rtdb_cell_registers::errors::LOSS_UNCOVERED), now).is_some());
         assert!(opens.declaring(DB, &refused(rtdb_log::errors::NOT_LOST), now).is_none());
     }
 

@@ -121,7 +121,7 @@ impl LifecycleActs {
         if !self.heads.is_unopened(db).await? { return Ok(version); }
         let _permit = self.residency.admit_wake(db)?;
         if !matches!(self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The database is waiting for its first writer; retry the order"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The database is waiting for its first writer; retry the order"));
         }
         match self.heads.read_standing(db).await {
             Ok((signed, ..)) => Ok(signed),
@@ -166,7 +166,7 @@ impl LifecycleActs {
             }
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => {
                 if selected.order != order {
-                    return Err(rtdb_cell_records::standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
+                    return Err(rtdb_cell_registers::standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
                 }
                 (current, Found::Selected { version: view.version, writer_epoch: view.writer_epoch })
             }
@@ -196,7 +196,7 @@ impl LifecycleActs {
                     // Every epoch up to the head's, so that no late suspension under one of them freezes the resumed writer.
                     retire_through: retired_through.max(identity.writer_epoch).max(view.writer_epoch),
                     selected,
-                }).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+                }).map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
                 (resuming, Found::Suspended)
             }
             Standing::Ended(decision) => return Err(over(db, decision)),
@@ -259,7 +259,7 @@ impl LifecycleActs {
         };
         let next_standing = standing.step(StandingEvent::WithdrawResume {
             next_head_version: next_u64(version, exhausted)?, taken_over_by,
-        }).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+        }).map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
         self.seal_withdrawal(db, version, next_standing).await
     }
 
@@ -348,7 +348,7 @@ impl LifecycleActs {
         &self, db: Db, resuming: &Standing, over: u64, epoch: u64, at: u64,
     ) -> Result<Told<EquivocationReport, Anomaly, Box<CompletedResume>>> {
         let next_standing = resuming.step(StandingEvent::CompleteResume { successor_epoch: epoch, completion_version: at })
-            .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+            .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
         let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = &next_standing else {
             return Err(resume_unsettled());
         };
@@ -413,7 +413,7 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::Resumed {
             identity: completed.identity.clone(),
             successor_epoch: selected.successor_epoch,
-            evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
+            evidence: Box::new(rtdb_cell_registers::records::ResumeEvidence {
                 pool: selected.pool.clone(),
                 retry_key: order.retry_key.clone(),
                 suspension: selected.fence,
@@ -426,7 +426,7 @@ impl LifecycleActs {
 }
 
 pub(super) fn confirms_resume(
-    record: &rtdb_cell_records::records::ReceiptRecord,
+    record: &rtdb_cell_registers::records::ReceiptRecord,
     order: &ResumeOrder,
     outcome: &LifecycleOutcome,
 ) -> Result<bool> {

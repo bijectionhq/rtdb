@@ -60,7 +60,7 @@ impl StoredSealHistory {
     }
 
     async fn restore_head(
-        log: &DatabaseLog, registers: &rtdb_cell_records::registers::Registers,
+        log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers,
         here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
     ) -> Result<rtdb_log::scoped_head::HeadObservation, HistoryError> {
         use logkeeper_contract::Head;
@@ -78,10 +78,10 @@ impl StoredSealHistory {
         let (cell, pool) = here;
         let db = rtdb_store::register::Db(log.database());
         Err(match registers.control_records().departure(cell, pool, db, &observed.head).await.map_err(HistoryError::Read)? {
-            rtdb_cell_records::records::Departure::Moved(route) => {
+            rtdb_cell_registers::records::Departure::Moved(route) => {
                 HistoryError::Moved { pool: route.pool, route_generation: route.generation }
             }
-            rtdb_cell_records::records::Departure::Gone => HistoryError::Retired(observed.head.value.recorded().0),
+            rtdb_cell_registers::records::Departure::Gone => HistoryError::Retired(observed.head.value.recorded().0),
         })
     }
 
@@ -340,7 +340,7 @@ impl SealHistory for StoredSealHistory {
     }
 
     async fn restore_chain(
-        &self, log: &DatabaseLog, registers: &rtdb_cell_records::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
+        &self, log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
         from_marker: Option<u64>, max: usize,
     ) -> Result<RestoreChainPage, HistoryError> {
         let observed = Self::restore_head(log, registers, here).await?;

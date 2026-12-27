@@ -5,8 +5,8 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "the stored custody and the order decide the drop route": "(?s)let evidence = match basis \\{\\s*DropBasis::Unbound => DropProof::Unbound \\{\\s*managed: self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.map\\(\\|birth\\| birth\\.value\\.custody == Custody::Managed\\),\\s*\\},\\s*DropBasis::Family \\{ root, statement \\} => \\{\\s*statement\\.require_dropped\\(\\*root\\)\\?;.*?if custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*return Err.*?DropBasis::Ordered\\(statement\\) => \\{\\s*statement\\.require_dropped\\(db\\)\\?;\\s*let custody = self\\.records\\.custody\\(&self\\.cell, db\\)\\.await\\?;\\s*DropProof::Ordered \\{ listed: statement\\.listed, admitted: custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\}\\s*\\}\\s*\\};\\s*let listed = match terminal_step::drop_route\\(evidence\\) \\{\\s*DropRoute::Refuse => return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::DROP_STATEMENT,.*?DropRoute::Unbound => return Ok\\(\\(\\)\\),\\s*DropRoute::Trace\\(listed\\) => listed,",
-        "a drop is admitted only for the database that its owner listed or what continues it": "(?s)self\\.require_listed\\(db, &record\\.basis\\)\\.await\\?;\\s*self\\.retain_completed_resume\\(db, &current\\)\\.await\\?;.*?let \\(mut at, mut line\\) = \\(db, std::collections::BTreeSet::from\\(\\[db\\]\\)\\);\\s*while at != listed \\{\\s*let signed = self\\.heads\\.signed_predecessor\\(at\\)\\.await\\?\\.map\\(\\|lost\\| \\(lost, line\\.insert\\(lost\\)\\)\\);\\s*at = terminal_step::next_link\\(signed\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_cell_records::errors::DROP_STATEMENT,"
+        "the stored custody and the order decide the drop route": "(?s)let evidence = match basis \\{\\s*DropBasis::Unbound => DropProof::Unbound \\{\\s*managed: self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.map\\(\\|birth\\| birth\\.value\\.custody == Custody::Managed\\),\\s*\\},\\s*DropBasis::Family \\{ root, statement \\} => \\{\\s*statement\\.require_dropped\\(\\*root\\)\\?;.*?if custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*return Err.*?DropBasis::Ordered\\(statement\\) => \\{\\s*statement\\.require_dropped\\(db\\)\\?;\\s*let custody = self\\.records\\.custody\\(&self\\.cell, db\\)\\.await\\?;\\s*DropProof::Ordered \\{ listed: statement\\.listed, admitted: custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\}\\s*\\}\\s*\\};\\s*let listed = match terminal_step::drop_route\\(evidence\\) \\{\\s*DropRoute::Refuse => return Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::DROP_STATEMENT,.*?DropRoute::Unbound => return Ok\\(\\(\\)\\),\\s*DropRoute::Trace\\(listed\\) => listed,",
+        "a drop is admitted only for the database that its owner listed or what continues it": "(?s)self\\.require_listed\\(db, &record\\.basis\\)\\.await\\?;\\s*self\\.retain_completed_resume\\(db, &current\\)\\.await\\?;.*?let \\(mut at, mut line\\) = \\(db, std::collections::BTreeSet::from\\(\\[db\\]\\)\\);\\s*while at != listed \\{\\s*let signed = self\\.heads\\.signed_predecessor\\(at\\)\\.await\\?\\.map\\(\\|lost\\| \\(lost, line\\.insert\\(lost\\)\\)\\);\\s*at = terminal_step::next_link\\(signed\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_cell_registers::errors::DROP_STATEMENT,"
       }
     },
     {
@@ -135,7 +135,7 @@
         "rust/crates/cell/src/decide.rs"
       ],
       "require": {
-        "an ended head refuses an ID claim": "pub\\s+fn\\s+claim_refused[\\s\\S]*?match\\s+existing\\s+\\{\\s*Head::Ended\\s*\\{\\s*\\.\\.\\s*\\}\\s+=>\\s+Anomaly::from_code\\(rtdb_cell_records::errors::PLANNED_ENDED,"
+        "an ended head refuses an ID claim": "pub\\s+fn\\s+claim_refused[\\s\\S]*?match\\s+existing\\s+\\{\\s*Head::Ended\\s*\\{\\s*\\.\\.\\s*\\}\\s+=>\\s+Anomaly::from_code\\(rtdb_cell_registers::errors::PLANNED_ENDED,"
       }
     },
     {
@@ -143,9 +143,9 @@
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "disposal checks the selected head of the same pool and database at the witnessed end": "pub\\(crate\\)\\s*async\\s*fn\\s*dispose_until\\(&self,\\s*mut\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<Option<Millis>>\\s*\\{\\s*let\\s*db\\s*=\\s*Db\\(ended\\.db\\(\\)\\);\\s*let\\s*\\(mut\\s*order,\\s*mut\\s*over_restore\\)\\s*=\\s*\\(SelectedOrder::Unnamed,\\s*false\\);\\s*if\\s*ended\\.kind\\(\\)\\s*!=\\s*rtdb_log::ended::EndKind::Unborn\\s*\\{\\s*let\\s*log\\s*=\\s*self\\.log\\.database\\(db\\.0\\);\\s*let\\s*head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*rtdb_log::checked_head\\(&log,\\s*&head\\.value\\)\\?;\\s*if\\s*!disposal_step::dispose_head\\(\\s+log\\.holds_pool\\(&head\\),\\s+matches!\\(&head\\.value,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+head\\.value\\.recorded\\(\\)\\s+==\\s+ended\\.end\\(\\),\\s+\\)\\s+\\{\\s*return\\s*Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_cell_records::errors::REGISTER_DISPOSAL,\\s*\"[^\"]*\"\\)\\);\\s*\\}",
+        "disposal checks the selected head of the same pool and database at the witnessed end": "pub\\(crate\\)\\s*async\\s*fn\\s*dispose_until\\(&self,\\s*mut\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<Option<Millis>>\\s*\\{\\s*let\\s*db\\s*=\\s*Db\\(ended\\.db\\(\\)\\);\\s*let\\s*\\(mut\\s*order,\\s*mut\\s*over_restore\\)\\s*=\\s*\\(SelectedOrder::Unnamed,\\s*false\\);\\s*if\\s*ended\\.kind\\(\\)\\s*!=\\s*rtdb_log::ended::EndKind::Unborn\\s*\\{\\s*let\\s*log\\s*=\\s*self\\.log\\.database\\(db\\.0\\);\\s*let\\s*head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*rtdb_log::checked_head\\(&log,\\s*&head\\.value\\)\\?;\\s*if\\s*!disposal_step::dispose_head\\(\\s+log\\.holds_pool\\(&head\\),\\s+matches!\\(&head\\.value,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+head\\.value\\.recorded\\(\\)\\s+==\\s+ended\\.end\\(\\),\\s+\\)\\s+\\{\\s*return\\s*Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_cell_registers::errors::REGISTER_DISPOSAL,\\s*\"[^\"]*\"\\)\\);\\s*\\}",
         "only a dropped fork without a registered root that ended where its log is born is disposed as unwritten": "if\\s+disposal_step::check_inheritance\\(ended\\.kind\\(\\)\\s+==\\s+rtdb_log::ended::EndKind::Dropped,\\s+end\\s+==\\s+Some\\(HeadEnd::Dropped\\)\\)\\s+&&\\s+unwritten_fork\\(self\\.databases\\.opener\\(\\)\\.store\\(\\)\\.as_ref\\(\\),\\s+db,\\s+ended\\.end\\(\\)\\.0\\)\\.await\\?\\s+\\{\\s+ended\\s+=\\s+LogEnded::unsealed_fork\\(db\\.0,\\s+&head\\)\\?;\\s+\\}\\s+\\}\\s+let\\s+step\\s+=\\s+self\\.dispose_step\\(ended,\\s+&order,\\s+over_restore\\)\\.await;[\\s\\S]*?async\\s+fn\\s+unwritten_fork\\(store:\\s+&rtdb_unit_store::unit_store::UnitStore,\\s+db:\\s+Db,\\s+end:\\s+u64\\)\\s+->\\s+Result<bool>\\s+\\{\\s+let\\s+manifest\\s+=\\s+rtdb_lineage::lineage::lineage\\(store,\\s+db\\.0\\)\\.await\\?;\\s+let\\s+forked\\s+=\\s+manifest\\.born_of\\.is_some_and\\(\\|parent\\|\\s+parent\\.birth\\.fork_at\\(\\)\\.is_some\\(\\)\\);\\s+if\\s+!disposal_step::unwritten_fork\\(forked,\\s+end\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+let\\s+root\\s+=\\s+rtdb_reclaim_ledger::collection::CollectionRecords::new\\(store\\)\\.read_root_register\\(db\\.0\\)\\.await\\?;\\s+Ok\\(root\\.is_none\\(\\)\\)",
-        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended,\\s*&order,\\s*over_restore\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let\\s+opener\\s*=\\s*self\\.databases\\.opener\\(\\);\\s*if\\s+opener\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
+        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended,\\s*&order,\\s*over_restore\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*rtdb_cell_registers::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let\\s+opener\\s*=\\s*self\\.databases\\.opener\\(\\);\\s*if\\s+opener\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
       }
     },
     {
@@ -178,7 +178,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/errors.rs"
+        "rust/crates/cell-registers/src/errors.rs"
       ],
       "require": {
         "PLANNED_ENDED is declared rtdb.multi/planned-ended with kind Kind::Forbidden(ForbiddenKind::IdTaken)": "pub\\s+const\\s+PLANNED_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/planned\\-ended\",\\s*Kind::Forbidden\\(ForbiddenKind::IdTaken\\),?\\s*\\);"
@@ -240,7 +240,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/drop.rs"
+        "rust/crates/cell-registers/src/records/drop.rs"
       ],
       "require": {
         "a statement that names another database than its order drops is refused": "statement\\.require_dropped\\(database\\)\\?;\\s*Ok\\(Self::Ordered\\(statement\\)\\)"
@@ -252,7 +252,7 @@
       ],
       "require": {
         "the end of a branch drops only the database that ends its line": "let Some\\(database\\) = statement\\.required_parent\\(\\)[\\s\\S]*?while\\s+let\\s+Some\\(lost\\)\\s+=\\s+born\\.succeeds\\s+\\&\\&\\s+line\\.insert\\(lost\\)\\s+\\{\\s+let\\s+Some\\(continued\\)\\s+=\\s+self\\.records\\.named\\(\\&self\\.cell,\\s+lost\\)\\.await\\?\\s+else\\s+\\{\\s+break\\s+\\};\\s+born\\s+=\\s+continued\\.value;\\s+\\}\\s+if\\s+born\\.fork_source\\.is_none_or\\(\\|source\\|\\s+source\\.parent\\s+!=\\s+database\\)\\s+\\{",
-        "a scoped drop checks its statement before it opens a recorded plan": "let basis = rtdb_cell_records::records::DropBasis::ordered\\(statement, database\\)\\?;[\\s\\S]*?let original ="
+        "a scoped drop checks its statement before it opens a recorded plan": "let basis = rtdb_cell_registers::records::DropBasis::ordered\\(statement, database\\)\\?;[\\s\\S]*?let original ="
       }
     },
     {
@@ -260,7 +260,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "an operator drop checks its statement against the bound database": "let Some\\(\\(pool, db\\)\\) = records\\.drop_target\\(&self\\.control\\.cell, &name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let basis = rtdb_cell_records::records::DropBasis::ordered\\(statement, db\\)\\?;"
+        "an operator drop checks its statement against the bound database": "let Some\\(\\(pool, db\\)\\) = records\\.drop_target\\(&self\\.control\\.cell, &name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let basis = rtdb_cell_registers::records::DropBasis::ordered\\(statement, db\\)\\?;"
       }
     },
     {

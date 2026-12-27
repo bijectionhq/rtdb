@@ -184,7 +184,7 @@ async fn a_component_that_does_not_stop_is_named_and_ends_no_later_than_its_time
 #[tokio::test]
 async fn a_process_whose_member_record_is_anothers_stops_serving() {
     use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
-    use rtdb_cell_records::records::{ControlRecords, MemberRole};
+    use rtdb_cell_registers::records::{ControlRecords, MemberRole};
     use rtdb_store::register::{NodeId, Pool, RegisterStore};
 
     let records = ControlRecords::on(RegisterStore::in_memory());
@@ -202,6 +202,6 @@ async fn a_process_whose_member_record_is_anothers_stops_serving() {
     driver.spawn(pending_component(&driver));
     driver.spawn(member().run(driver.cancellation()));
     let error = tokio::spawn(driver.run()).await.unwrap().unwrap_err();
-    assert_eq!(error.code, rtdb_cell_records::errors::MEMBER_DISPLACED);
+    assert_eq!(error.code, rtdb_cell_registers::errors::MEMBER_DISPLACED);
     assert!(matches!(lifecycle.stopped().await, HostExit::Failed(_)));
 }

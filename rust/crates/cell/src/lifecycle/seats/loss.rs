@@ -107,7 +107,7 @@ impl Seats {
     /// Declares `db`'s `Open` head at `version` lost to `successor` (already born from `db`'s newest durable
     /// root): `Ended{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. Logkeeper
     /// waits out the lost writer's head lease before the End. A head sealed onward by a quorum lost nothing and refuses
-    /// [`rtdb_cell_records::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
+    /// [`rtdb_cell_registers::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
     pub(in crate::lifecycle) async fn declare_lost(&self, db: Db, version: u64, order: Box<crate::lifecycle::acts::LossOrder>) -> Result<SealOutcome> {
         let order = &*order;
         let port = |act| async move {
@@ -127,7 +127,7 @@ impl Seats {
         let current = self.admit_loss(db, version, successor, &order.evidence).await?;
         rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
         let (durable, given_up) = self.loss_durable(db, &current).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let gives_up = given_up.is_some();
         let end = given_up.as_ref().map(|end| end.through);
         let given_up = given_up
@@ -149,7 +149,7 @@ impl Seats {
             Some((continued, rtdb_log::lost_end::Survivor::of(&birth.basis)?, birth))
         });
         let Some((continued, survivor, birth)) = continued else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!(
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_DURABLE, format!(
                 "{db}'s durable point is not the one its loss successor {successor} was born from; nothing was declared, \
                  declare the loss again under a new retry key",
             )));
@@ -377,8 +377,8 @@ impl Seats {
     /// was given before its birth root, and the time is that of the root. Neither is written again while the successor
     /// exists, so every call that finishes the loss reads the same cut. Its head would not do: the first writer, a restore
     /// or a move replaces that. `None` for a database that continues none, or whose disposal deleted the two.
-    pub(in crate::lifecycle) async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> {
-        use rtdb_cell_records::records::SurvivingCut;
+    pub(in crate::lifecycle) async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> {
+        use rtdb_cell_registers::records::SurvivingCut;
         use rtdb_lineage::lineage::{Birth, lineage};
 
         let buffers = self.databases.opener().buffers();
@@ -406,7 +406,7 @@ impl Seats {
             return Err(Anomaly::gone(format!("{lost} has ended")));
         }
         let (durable, given_up) = self.loss_durable(lost, &observed).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         if let (Some(_), Head::Open { genesis, .. }) = (&given_up, &observed.head.value) {
             self.give_up_replaced(lost, &observed, genesis, durable.through, evidence).await?;
         }
@@ -424,7 +424,7 @@ impl Seats {
         // A birth root carries the lost database's own terms, which its birth record gives as well.
         let root = cold.decode()?;
         if !loss_step::terms_stand(root.terms().map(|told| told == terms)) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::STATEMENT_UNRECORDED, format!("{lost}: its birth root and its birth record state differently")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::STATEMENT_UNRECORDED, format!("{lost}: its birth root and its birth record state differently")));
         }
         Ok(cold)
     }
@@ -519,7 +519,7 @@ pub(super) mod tests {
         cell.logs().replace_keepers(1);
 
         let refused = seats.loss_durable(db, &hot).await.err().expect("nobody asked about the oldest segment");
-        assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_UNCOVERED, "{refused}");
+        assert_eq!(refused.code, rtdb_cell_registers::errors::LOSS_UNCOVERED, "{refused}");
         assert_eq!(log.observe_head().await.unwrap().head, hot.head, "nothing was declared");
     }
 }

@@ -14,7 +14,7 @@ mod seats_step;
 mod terminal_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs"]
 mod fork_step;
-#[path = "../../../rust/crates/cell-records/src/standing/standing_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/standing/standing_step.rs"]
 mod standing_step;
 
 mod laws;

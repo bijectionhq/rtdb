@@ -1,7 +1,7 @@
 //! The head of a database that may have ended, read through the pool that the head names.
 
 use logkeeper_contract::{Head, Refusal, Versioned};
-use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
+use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
 use rtdb_log::{DatabaseLog, ended::HeadEnd, refusal::is_retired_unborn};
@@ -21,7 +21,7 @@ use ended_step::{EndFacts, Look};
 pub const END_DISAGREES_TOTAL: &str = "rtdb_database_end_disagrees_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 1] = [(END_DISAGREES_TOTAL, rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED)];
+pub const METRICS: [(&str, Code); 1] = [(END_DISAGREES_TOTAL, rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED)];
 
 /// The answer to a question for a signed statement of the end of a database.
 #[derive(Debug)]
@@ -283,7 +283,7 @@ impl HeadAccess {
                     log.check_head(&head.value).map_err(keeper_refusal)?;
                     return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
                 }
-                Look::Again(rest) => (pool, left) = (rtdb_cell_records::pool_name::holder(&head)?, rest),
+                Look::Again(rest) => (pool, left) = (rtdb_cell_registers::pool_name::holder(&head)?, rest),
                 Look::Moved => return Err(keeper_refusal(Refusal::Busy)),
             }
         }
@@ -383,7 +383,7 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{HeadVersion, Lsn, SealedCut};
     use rtdb_log::succession::Successor;
-    use rtdb_cell_records::records::{DropBasis, DropOrigin, DropRecord, EndedAccess, SurvivingCut};
+    use rtdb_cell_registers::records::{DropBasis, DropOrigin, DropRecord, EndedAccess, SurvivingCut};
     use rtdb_head_look::told_end::SignedCause;
     use rtdb_attachment::access::AttachmentAccess;
 

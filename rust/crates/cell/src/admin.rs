@@ -4,7 +4,7 @@
 use std::num::NonZeroU64;
 
 use rtdb_store::register::{Db, NodeId, Pool};
-use rtdb_cell_records::founder_declaration::FounderAuthority;
+use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_domain::stale_work::StaleWorkBound;
 pub use rtdb_domain::cell_account::{CellAccount, CellAccountState};
 pub use rtdb_domain::revision::RevisionSet;
@@ -12,7 +12,7 @@ use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_cell_records::extension::ExtensionPayload;
+use rtdb_cell_registers::extension::ExtensionPayload;
 pub use rtdb_cell_membership::membership::{AdvertisedMember, PoolPopulation};
 
 #[path = "admin_step.rs"]
@@ -55,7 +55,7 @@ pub enum Request {
     Drop {
         name: String,
         writer_epoch: NonZeroU64,
-        statement: rtdb_cell_records::records::DropStatement,
+        statement: rtdb_cell_registers::records::DropStatement,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         holds_read_after_quarantine: Option<[u8; 32]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,7 +93,7 @@ pub enum Request {
     Restore {
         name: String,
         as_of_micros: i64,
-        statement: rtdb_cell_records::records::RestoreStatement,
+        statement: rtdb_cell_registers::records::RestoreStatement,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_undone: Option<String>,
     },
@@ -214,11 +214,11 @@ pub enum Reply {
     #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Done,
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
-    Created { name: String, db: Db, scope: rtdb_cell_records::records::ServingScope },
+    Created { name: String, db: Db, scope: rtdb_cell_registers::records::ServingScope },
     /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
     Restored {
         name: String,
-        receipt: rtdb_cell_records::records::RestoreReceipt,
+        receipt: rtdb_cell_registers::records::RestoreReceipt,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<Db>,
     },
@@ -229,7 +229,7 @@ pub enum Reply {
     Gone,
     /// `name` routes to `pool` at RTDB's route generation `route_generation`: a move's or a route repair's receipt.
     /// A client's pool hint takes it and is replaced only by a higher generation.
-    Routed { name: String, pool: Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
+    Routed { name: String, pool: Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
     /// The name and its database, when it has a current binding.
     Resolved { name: String, db: Option<Db> },
     StaleWorkBound {
@@ -247,7 +247,7 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         digest: Option<[u8; 32]>,
         /// Absent beside a `digest` when the evidence could not be read.
-        incident: Option<rtdb_cell_records::records::QuarantineRecord>,
+        incident: Option<rtdb_cell_registers::records::QuarantineRecord>,
     },
     LostErases { db: Db, lost: crate::lifecycle::desk::LostErases },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
@@ -263,13 +263,13 @@ pub enum Reply {
         generation: u32,
         /// The order that created this generation. Nobody orders generation 0.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        created_by: Option<rtdb_cell_records::records::PoolKekOrder>,
+        created_by: Option<rtdb_cell_registers::records::PoolKekOrder>,
         /// An order to replace this generation that did not take effect yet. Repeat its request to finish it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        unsettled: Option<rtdb_cell_records::records::PoolKekOrder>,
+        unsettled: Option<rtdb_cell_registers::records::PoolKekOrder>,
     },
     /// The successor stands in both key buckets. The order says who asked for it first.
-    PoolKekRotated { order: rtdb_cell_records::records::PoolKekOrder },
+    PoolKekRotated { order: rtdb_cell_registers::records::PoolKekOrder },
     /// The account as this edit, or an earlier send of it, left it.
     AccountRecorded { account: String, record: CellAccount },
     /// Another edit was first. `current` is what stands, and nothing was recorded.
@@ -281,9 +281,9 @@ pub enum Reply {
         next_after: Option<String>,
     },
     /// The builds that may write in `cell`, read or as an edit left them. A cell without a record admits every build.
-    StoreAdmission { cell: String, admission: Option<rtdb_cell_records::records::StoreAdmissionRecord> },
+    StoreAdmission { cell: String, admission: Option<rtdb_cell_registers::records::StoreAdmissionRecord> },
     /// Another edit was first. `admission` is what stands, and nothing was recorded.
-    StoreAdmissionMoved { cell: String, admission: Option<rtdb_cell_records::records::StoreAdmissionRecord> },
+    StoreAdmissionMoved { cell: String, admission: Option<rtdb_cell_registers::records::StoreAdmissionRecord> },
     Extension(ExtensionPayload),
 }
 
@@ -357,7 +357,7 @@ mod tests {
         use rtdb_attachment::tenant_access::TenantAccess;
         alone::<TenantAccess>("state", "open", r#""identities":[]"#);
         alone::<TenantAccess>("state", "hidden", r#""identities":[]"#);
-        alone::<rtdb_cell_records::records::ForkDisposition>("state", "expired", r#""binding":null"#);
+        alone::<rtdb_cell_registers::records::ForkDisposition>("state", "expired", r#""binding":null"#);
         alone::<Reply>("outcome", "done", r#""name":"orders""#);
         alone::<Reply>("outcome", "gone", r#""name":"orders""#);
     }
@@ -367,8 +367,8 @@ mod tests {
         let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone","statement":{"restored":"00000000-0000-0000-0000-000000000005","basis":{"standalone":{"last_commit":40}}}}"#).unwrap();
         assert_eq!(request, Request::Restore {
             name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()),
-            statement: rtdb_cell_records::records::RestoreStatement {
-                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit: 40 },
+            statement: rtdb_cell_registers::records::RestoreStatement {
+                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit: 40 },
             },
         });
         assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5}"#).is_err(),
@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_move_receipt_names_the_pool_and_its_route_generation() {
-        let reply = Reply::Routed { name: "orders".into(), pool: Pool::new("p2"), route_generation: rtdb_cell_records::records::RouteGeneration(3) };
+        let reply = Reply::Routed { name: "orders".into(), pool: Pool::new("p2"), route_generation: rtdb_cell_registers::records::RouteGeneration(3) };
         assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({
             "outcome": "routed", "name": "orders", "pool": "p2", "route_generation": 3,
         }));

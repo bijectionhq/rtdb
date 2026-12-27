@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/attachment/src/due.rs",
     "rust/crates/host/src/meters/key_home.rs",
-    "rust/crates/cell-records/src/registers.rs"
+    "rust/crates/cell-registers/src/registers.rs"
   ],
   "flags": [
     "--edition",
@@ -15,9 +15,9 @@
   "required_functions": {
     "proof::due_step::evidence_fields": "rust/crates/attachment/src/due/due_step.rs",
     "proof::key_home_w42_step::longer": "rust/crates/host/src/meters/key_home/key_home_w42_step.rs",
-    "proof::registers_w42_step::ring_prefix": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
-    "proof::registers_w42_step::hex_digit": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
-    "proof::registers_w42_step::hex_pair": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
+    "proof::registers_w42_step::ring_prefix": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
+    "proof::registers_w42_step::hex_digit": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
+    "proof::registers_w42_step::hex_pair": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
     "proof::laws::a_pool_review_always_keeps_its_database": "verification/verus/w42_a03_steps/laws.rs",
     "proof::laws::a_rewrite_keeps_its_issuer_at_the_reader": "verification/verus/w42_a03_steps/laws.rs",
     "proof::laws::the_longest_silence_is_independent_of_bucket_order": "verification/verus/w42_a03_steps/laws.rs",
@@ -47,14 +47,14 @@
       "defect": "Uses the ninth digest byte in place of the eighth.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
           "find": "digest[5], digest[6], digest[7]]",
           "replace": "digest[5], digest[6], digest[8]]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
           "function": "ring_prefix",
           "category": "postcondition not satisfied"
         }
@@ -64,14 +64,14 @@
       "defect": "Writes hexadecimal letters in uppercase.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
           "find": "if n < 10 { 48 + n } else { 87 + n }",
           "replace": "if n < 10 { 48 + n } else { 55 + n }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
           "function": "hex_digit",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "Writes the low nibble before the high nibble.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
           "find": "(hex_digit(byte / 16), hex_digit(byte % 16))",
           "replace": "(hex_digit(byte % 16), hex_digit(byte / 16))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/registers/registers_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
           "function": "hex_pair",
           "category": "postcondition not satisfied"
         }

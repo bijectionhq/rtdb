@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Core.KeyHorizon
 
-/-! `cell-records/src/records/history_window.rs` `within` and `holds`, the contracts of the two bounds of `HistoryPolicy`, are the
+/-! `cell-registers/src/records/history_window.rs` `within` and `holds`, the contracts of the two bounds of `HistoryPolicy`, are the
 definitions of Lean `RTDB.Core.KeyHorizon`. -/
 
 namespace RTDB.Link.history_policy

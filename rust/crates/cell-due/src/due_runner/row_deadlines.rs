@@ -13,7 +13,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_erase_ledger::settled::NamedDeadlines;
 
-use rtdb_cell_records::pool_name::holder;
+use rtdb_cell_registers::pool_name::holder;
 use crate::database_dues::DatabaseDue;
 use crate::due_queue::{DueKind, DueMarker, ListedDeadline};
 use crate::pacing::pacing_millis;
@@ -234,7 +234,7 @@ pub async fn retire_move(registers: &DueStore, cell: &Cell, guard: &SelectedMove
         if left.is_empty() { break; }
         let dues: Vec<DatabaseDue> = left.iter().map(|left| left.due.clone()).collect();
         if registers.arm_database_dues(cell, db, None, &dues).await? != *guard.destination() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("The route of {db} left the pool of this move")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_CONFLICT, format!("The route of {db} left the pool of this move")));
         }
         guard.check().await?;
         timers.clear_left(&left).await?;
@@ -689,7 +689,7 @@ async fn fire_at_head(
         FireSite::Ended => return Ok(HeadStep::Done(true)),
         FireSite::Here => {}
     }
-    rtdb_cell_records::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
+    rtdb_cell_registers::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
     match RowDeadlineHead::from_head(&observed) {
         Ok(RowDeadlineHead::Open(roots)) => {
             let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db).over(log, observed.version.into());
@@ -709,7 +709,7 @@ async fn fire_open(
     let named = index.named_slot(roots, due.id).await?;
     let now = KeeperTime::new(log).witness().await?.lower().0;
     if is_early(now, due.at_micros) {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
     }
     let staged = match &named {
         Some(named) => index.stage_fire(roots, named.row.clone(), &named.role, named.slot.schedule().event_id, now).await?,
@@ -730,4 +730,4 @@ async fn fire_open(
     }
 }
 
-fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_PAYLOAD, message) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_cell_registers::errors::ROW_DEADLINE_PAYLOAD, message) }

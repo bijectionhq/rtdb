@@ -1,7 +1,7 @@
 {
   "summary": "Pure steps for control seats, scalar lists, paged index runs, hosted turns, page bounds and list unnesting.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records/control_members.rs",
+    "rust/crates/cell-registers/src/records/control_members.rs",
     "rust/crates/value/src/scalar_list.rs",
     "rust/crates/fold-persisted/src/index/paged.rs",
     "rust/crates/writer/src/pipeline/turns.rs",
@@ -17,14 +17,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::control_members_step::standing_place": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
-    "proof::control_members_step::write_route": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
-    "proof::control_members_step::record_expectation": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
-    "proof::control_members_step::withdrawal": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
-    "proof::control_members_step::held_seat": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
-    "proof::control_members_step::names_instance": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
-    "proof::control_members_step::roster_changed": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
-    "proof::control_members_step::end_answer": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::standing_place": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::write_route": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::record_expectation": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::withdrawal": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::held_seat": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::names_instance": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::roster_changed": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::end_answer": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
     "proof::scalar_list_step::takes_storage": "rust/crates/value/src/scalar_list/scalar_list_step.rs",
     "proof::scalar_list_step::plain_mixture": "rust/crates/value/src/scalar_list/scalar_list_step.rs",
     "proof::scalar_list_step::leaf_storage": "rust/crates/value/src/scalar_list/scalar_list_step.rs",
@@ -94,14 +94,14 @@
       "defect": "Looks for a control member in a record of its own.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "ensures out == place(control_pool),\n))]\npub(crate) fn standing_place(control_pool: bool) -> StandingPlace {\n    if control_pool {",
           "replace": "ensures out == place(control_pool),\n))]\npub(crate) fn standing_place(control_pool: bool) -> StandingPlace {\n    if !control_pool {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "standing_place",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "Writes the advertisement of another node.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "    if !names_node {\n        return",
           "replace": "    if names_node {\n        return"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "write_route",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "Creates a record for a caller that names a seat.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "        None => None,\n    }\n}\n\n/// What a withdrawal removes.",
           "replace": "        None => Some(None),\n    }\n}\n\n/// What a withdrawal removes."
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "record_expectation",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "Leaves the seat of a control member that withdraws.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "        return Withdrawal::Seat;",
           "replace": "        return Withdrawal::Nothing;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "withdrawal",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Hands out a registration that the roster does not hold.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "    if written { Some(registration) } else { None }\n",
           "replace": "    if !written { Some(registration) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "held_seat",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Ends another instance of the same node.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "    same_node && held == stated\n",
           "replace": "    same_node\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "names_instance",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "Tells a contended write as a conflict.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "pub(crate) fn roster_changed(written: bool, contended: bool) -> Option<bool> {\n    if contended { None }",
           "replace": "pub(crate) fn roster_changed(written: bool, contended: bool) -> Option<bool> {\n    if contended { Some(false) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "roster_changed",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Says that no record stands when other writers used up the attempts.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "find": "        return EndAnswer::Contended;",
           "replace": "        return EndAnswer::Unnamed;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
           "function": "end_answer",
           "category": "postcondition not satisfied"
         }

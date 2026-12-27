@@ -5,11 +5,11 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
-use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, DropCoverage, DropStatement, RestoreBasis, RestoreStatement}};
+use rtdb_cell_registers::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, DropCoverage, DropStatement, RestoreBasis, RestoreStatement}};
 use rtdb_history::lineage::{AdmittedDigest, BirthStatement, ForkPurpose, LineagePolicy};
 use rtdb_adapter_api::carried::{self, ForkForm, IdsForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::records::{
     Cell, Db, ForkSource, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord,
 };
 use rtdb_seal_history::HistoryStart;
@@ -273,7 +273,7 @@ impl TryFrom<proto::RouteSnapshotRequest> for DecodedRouteSnapshot {
 
 fn route_pool(pool: Option<&str>) -> Result<Pool, Status> {
     let invalid = || invalid_request_status("adapter route read requires a data pool");
-    rtdb_cell_records::pool_name::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
+    rtdb_cell_registers::pool_name::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
 }
 
 fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
@@ -655,7 +655,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             custody: if request.standalone { rtdb_history::disposal::Custody::Standalone } else { rtdb_history::disposal::Custody::Managed },
             custody_edep: request.custody_edep,
             stale_work_bound_micros: request.stale_work_bound_micros,
-            ordering: rtdb_cell_records::records::DatabaseOrdering::Shared,
+            ordering: rtdb_cell_registers::records::DatabaseOrdering::Shared,
             name,
             pool_class,
             history_window: request.window_micros.map(Duration::from_micros),
@@ -903,7 +903,7 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
 
     fn try_from(request: proto::DropRequest) -> Result<Self, Status> {
         let scope = decode_scope(request.scope.as_ref())?;
-        let bound = rtdb_cell_records::records::MAX_DROP_CALLER_LABEL_BYTES;
+        let bound = rtdb_cell_registers::records::MAX_DROP_CALLER_LABEL_BYTES;
         require_at_most(request.caller_label.len(), bound, proto::refusal::LimitKind::CallerLabelBytes, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
         let statement = drop_statement(request.statement)?;

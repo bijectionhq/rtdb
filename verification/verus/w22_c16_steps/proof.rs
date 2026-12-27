@@ -12,7 +12,7 @@ mod member_step;
 mod planner_step;
 #[path = "../../../rust/crates/session/src/connection/control/set_step.rs"]
 mod set_step;
-#[path = "../../../rust/crates/cell-records/src/records/domain_media_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/domain_media_step.rs"]
 mod domain_media_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/cold_archive_step.rs"]
 mod cold_archive_step;

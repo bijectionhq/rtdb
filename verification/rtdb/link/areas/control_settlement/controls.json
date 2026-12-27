@@ -1,42 +1,42 @@
 [
   {
     "name": "another_revision_replays_the_same_bound",
-    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "file": "rust/crates/cell-registers/src/records/founder_step.rs",
     "find": "    prior == expected && bound == requested\n",
     "replace": "    bound == requested\n",
     "theorem": "link_same_raise"
   },
   {
     "name": "the_watermark_is_still_live",
-    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "file": "rust/crates/cell-registers/src/records/founder_step.rs",
     "find": "ensures out == (watermark < issued)",
     "replace": "ensures out == (watermark <= issued)",
     "theorem": "link_live_decision"
   },
   {
     "name": "a_newer_revision_bypasses_the_recorded_successor",
-    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "file": "rust/crates/cell-registers/src/records/founder_step.rs",
     "find": "    expected != current\n",
     "replace": "    current < expected\n",
     "theorem": "link_check_successor"
   },
   {
     "name": "a_historical_acceptance_gets_the_current_signature",
-    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "file": "rust/crates/cell-registers/src/records/founder_step.rs",
     "find": "    accepted == Some(true)\n",
     "replace": "    accepted != None\n",
     "theorem": "link_refreshes_decision"
   },
   {
     "name": "a_drop_without_a_restore_always_runs",
-    "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+    "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
     "find": "    named == hidden\n",
     "replace": "    named == hidden || named == None\n",
     "theorem": "link_drop_over"
   },
   {
     "name": "entry_settled_under_an_earlier_revision",
-    "file": "rust/crates/cell-records/src/settlement.rs",
+    "file": "rust/crates/cell-registers/src/settlement.rs",
     "find": "    ensures out == (signed == current),",
     "replace": "    ensures out == (signed <= current),",
     "theorem": "link_entry_settles"

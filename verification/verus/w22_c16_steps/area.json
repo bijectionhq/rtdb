@@ -5,7 +5,7 @@
     "rust/crates/adapter-server/src/data/service/member_probe/descendant.rs",
     "rust/crates/maintenance/src/merge/planner.rs",
     "rust/crates/session/src/connection/control/set.rs",
-    "rust/crates/cell-records/src/records/domain_media.rs",
+    "rust/crates/cell-registers/src/records/domain_media.rs",
     "rust/crates/fold-persisted/src/history/cold_archive.rs"
   ],
   "flags": [
@@ -24,17 +24,17 @@
     "proof::descendant_step::new_issuer": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
     "proof::descendant_step::denied": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
     "proof::descendant_step::failure": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
-    "proof::domain_media_step::binding": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::initial_media": "rust/crates/cell-records/src/records/domain_media_step.rs",
+    "proof::domain_media_step::binding": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::initial_media": "rust/crates/cell-registers/src/records/domain_media_step.rs",
     "proof::laws::a_confirmation_and_a_binding_disagree_only_for_an_unbound_pool": "verification/verus/w22_c16_steps/laws.rs",
-    "proof::domain_media_step::confirmation": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::separator": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::pool_end": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::listed": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::belongs": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::complete_census": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::readable_members": "rust/crates/cell-records/src/records/domain_media_step.rs",
-    "proof::domain_media_step::still_running": "rust/crates/cell-records/src/records/domain_media_step.rs",
+    "proof::domain_media_step::confirmation": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::separator": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::pool_end": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::listed": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::belongs": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::complete_census": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::readable_members": "rust/crates/cell-registers/src/records/domain_media_step.rs",
+    "proof::domain_media_step::still_running": "rust/crates/cell-registers/src/records/domain_media_step.rs",
     "proof::cold_archive_step::has_tables": "rust/crates/fold-persisted/src/history/cold_archive_step.rs",
     "proof::cold_archive_step::has_manifests": "rust/crates/fold-persisted/src/history/cold_archive_step.rs",
     "proof::cold_archive_step::retained": "rust/crates/fold-persisted/src/history/cold_archive_step.rs",
@@ -147,14 +147,14 @@
       "defect": "A pool takes a different storage domain.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "Err(Some(actual)) => Err(actual),",
           "replace": "Err(Some(_)) => Ok(()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "binding",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "A first binding replaces the media of a domain whose sole pool is moving.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "if pools.is_empty() { Ok(()) }",
           "replace": "if pools.len() <= 1 { Ok(()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "initial_media",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "Allows a process to open missing media.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "    match record {\n        Some((true, _)) => Ok(()),\n        Some((false, actual)) => Err(Some(actual)),\n        None => Err(None),\n    }\n",
           "replace": "    match record {\n        Some((true, _)) => Ok(()),\n        Some((false, actual)) => Err(Some(actual)),\n        None => Ok(()),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "confirmation",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "Uses a colon as the pool separator.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "    byte == b'/'\n",
           "replace": "    byte == b':'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "separator",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "Drops a pool with a delimited name.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "        if separator(rest[i]) { return Some(i); }\n",
           "replace": "        if separator(rest[i]) { return None; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "pool_end",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "Admits unrelated records under the pool prefix.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "    if canonical { Some(name) } else { None }\n",
           "replace": "    Some(name)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "listed",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "Includes pools with no domain binding.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "    match equal { Some(same) => same, None => false }\n",
           "replace": "    match equal { Some(same) => same, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "belongs",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "Ignores unresolved members.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "    complete && unresolved == 0\n",
           "replace": "    complete\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "complete_census",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Exposes partial evidence to the stopped check.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "    if complete_census(complete, unresolved) { Some(members) } else { None }\n",
           "replace": "    Some(members)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "readable_members",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Treats an unconfirmed process as stopped.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "find": "    match evidence { None => Some(node), Some(_) => None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "file": "rust/crates/cell-registers/src/records/domain_media_step.rs",
           "function": "still_running",
           "category": "postcondition not satisfied"
         }

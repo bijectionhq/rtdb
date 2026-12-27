@@ -33,7 +33,7 @@ use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::records::{
     ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole, MemberTag,
     ReadPlacementLoad, WriterAppendCapacity, WriterSubmitGrouping,
 };
@@ -109,7 +109,7 @@ pub struct MembershipConfig {
 impl MembershipConfig {
     pub fn new(ttl: Duration, displaced_park_deadline: Duration) -> Result<Self> {
         if ttl.is_zero() || displaced_park_deadline.is_zero() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::MEMBERSHIP_CONFIG, "Membership TTL and displaced park deadline must be non-zero"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::MEMBERSHIP_CONFIG, "Membership TTL and displaced park deadline must be non-zero"));
         }
         Ok(Self { ttl, displaced_park_deadline })
     }
@@ -280,7 +280,7 @@ impl MembershipAgent {
         }
         let withdrawn = self.withdrawn.lock().await;
         if *withdrawn { return (self.state(), None); }
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let current = RenewState::from(self.state());
         let Some((last_tag, prior_expiry)) = plan_renew(&current) else {
             return (PresenceState::Displaced, None);
@@ -346,7 +346,7 @@ impl MembershipAgent {
                         node = %self.node,
                         "No member standing remains; attempting Absent-CAS rejoin"
                     );
-                    let rejoin_now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                    let rejoin_now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
                     let record = self.build_record(rejoin_now);
                     match reg.cas(None, &record, rejoin_now).await {
                         Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
@@ -418,7 +418,7 @@ impl MembershipAgent {
         // It has no advertisement any more, so it does not enter its pool on the one it had.
         *self.state.lock() = PresenceState::Starting;
         if let Some(tag) = tag {
-            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
             if let Err(error) = self.records.member_standing(&self.pool, &self.node).withdraw(&tag, now).await {
                 tracing::warn!(pool = %self.pool, node = %self.node, code = %error.code,
                     "Could not withdraw the member advertisement");
@@ -451,7 +451,7 @@ impl MembershipAgent {
                 Some(error) if matches!(error.category(), AnomalyCategory::Incorrect | AnomalyCategory::Forbidden) => MediaAnswer::Refused,
                 _ => MediaAnswer::Unknown,
             };
-            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
             match entry_step(answer, advertised_until, now, self.monotonic.now().saturating_duration_since(began).as_millis() as u64, ENTRY_WITHIN.as_millis() as u64) {
                 EntryStep::Enter => {
                     self.entered.store(true, Ordering::Release);
@@ -459,7 +459,7 @@ impl MembershipAgent {
                 }
                 EntryStep::End => {
                     let error = failed.unwrap_or_else(|| Anomaly::from_code(
-                        rtdb_cell_records::errors::POOL_DOMAIN_UNKNOWN,
+                        rtdb_cell_registers::errors::POOL_DOMAIN_UNKNOWN,
                         "This process could not advertise itself for long enough to confirm the storage domain of its pool",
                     ));
                     tracing::error!(target: "rtdb::incident", pool = %self.pool, node = %self.node, code = %error.code.name,
@@ -520,7 +520,7 @@ fn validate_role(role: &MemberRole, pool: &Pool) -> Result<()> {
     };
     match step::advertisement(control, pool.as_str() == rtdb_identity::CONTROL_POOL) {
         step::Admission::Refuse => return Err(Anomaly::from_code(
-            rtdb_cell_records::errors::CONTROL_POOL, "The membership role does not match the pool",
+            rtdb_cell_registers::errors::CONTROL_POOL, "The membership role does not match the pool",
         )),
         step::Admission::Endpoint(addr) => rtdb_domain::member_endpoint::check_member_endpoint(addr)?,
         step::Admission::Data => role.require_data_advertisement()?,
@@ -542,14 +542,14 @@ fn mark_draining(role: &mut MemberRole, value: bool) {
 
 fn displaced() -> Anomaly {
     Anomaly::from_code(
-        rtdb_cell_records::errors::MEMBER_DISPLACED,
+        rtdb_cell_registers::errors::MEMBER_DISPLACED,
         "This process's member record is another's, or states that this process ended",
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::records::EndEvidence;
+    use rtdb_cell_registers::records::EndEvidence;
 
     use super::*;
     use crate::membership::{MemberStatus, PoolView};
@@ -573,7 +573,7 @@ mod tests {
             records.clone(), Arc::new(StatelessDrain),
         ).unwrap().with_opened(opened.clone()));
         for refused in [agent().enter(&CancellationToken::new()).await.unwrap_err(), agent().run(CancellationToken::new()).await.unwrap_err()] {
-            assert_eq!(refused.code, rtdb_cell_records::errors::POOL_DOMAIN);
+            assert_eq!(refused.code, rtdb_cell_registers::errors::POOL_DOMAIN);
             assert!(records.read_member(&pool, &node).await.unwrap().is_none(), "it withdrew its advertisement");
         }
         records.bind_pool_domain(&pool, &opened).await.unwrap();
@@ -628,7 +628,7 @@ mod tests {
 
         // Next run step sees foreign tag, triggers bounded drain, and exits Displaced.
         let displaced = agent.run(CancellationToken::new()).await.unwrap_err();
-        assert_eq!(displaced.code, rtdb_cell_records::errors::MEMBER_DISPLACED);
+        assert_eq!(displaced.code, rtdb_cell_registers::errors::MEMBER_DISPLACED);
         assert!(drain.0.load(Ordering::SeqCst));
     }
 
@@ -655,7 +655,7 @@ mod tests {
 
         // Its clock still shows a current lease and it holds the tag of its last renewal.
         let displaced = Arc::clone(&agent).run(CancellationToken::new()).await.unwrap_err();
-        assert_eq!(displaced.code, rtdb_cell_records::errors::MEMBER_DISPLACED);
+        assert_eq!(displaced.code, rtdb_cell_registers::errors::MEMBER_DISPLACED);
         assert!(paused.0.load(Ordering::SeqCst));
         agent.withdraw().await;
         // The name is not free for another process either, so nothing can withdraw the record later.
@@ -730,7 +730,7 @@ mod tests {
             (&follower, rtdb_identity::PoolRole::Member),
         ] {
             let refused = advertise(role, certified).err().expect("a mismatched certificate cannot advertise");
-            assert_eq!(refused.code, rtdb_cell_records::errors::MEMBER_CERTIFICATE_ROLE);
+            assert_eq!(refused.code, rtdb_cell_registers::errors::MEMBER_CERTIFICATE_ROLE);
         }
         advertise(&reader, rtdb_identity::PoolRole::AnalyticalReader).unwrap();
         advertise(&follower, rtdb_identity::PoolRole::Follower).unwrap();

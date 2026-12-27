@@ -59,7 +59,7 @@ verus = [
     "rtdb-cell/verus",
     "rtdb-cell-due/verus",
     "rtdb-cell-membership/verus",
-    "rtdb-cell-records/verus",
+    "rtdb-cell-registers/verus",
     "rtdb-crypto/verus",
     "rtdb-database/verus",
     "rtdb-domain/verus",
@@ -96,6 +96,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
@@ -132,7 +133,7 @@ parking_lot.workspace = true
 rtdb-cell.workspace = true
 rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
-rtdb-cell-records.workspace = true
+rtdb-cell-registers.workspace = true
 # The session node that a process serves.
 rtdb-engine.workspace = true
 rtdb-store.workspace = true
@@ -225,7 +226,7 @@ rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-adapter-server.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
-rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
+rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-columnar.workspace = true
 rtdb-crypto = { workspace = true, features = ["test-support"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }

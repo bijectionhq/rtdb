@@ -4,7 +4,7 @@
     "rust/crates/index/src/section.rs",
     "rust/crates/cell-due/src/due_queue.rs",
     "rust/crates/adapter-server/src/data/service.rs",
-    "rust/crates/cell-records/src/records.rs"
+    "rust/crates/cell-registers/src/records.rs"
   ],
   "flags": [
     "--edition",
@@ -64,25 +64,25 @@
     "proof::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::place_census_has_epoch": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::dispatch_group_of": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::records_step::next_route_generation": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::inherits_founder_lineage": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::same_provisioned_birth": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::split_source_valid": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::has_split_digest_extension": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::needs_default_feed_key": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::needs_drawn_seed": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::feed_key_within_limit": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::birth_blocked_by_recorded_end": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::import_conflict_stops": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::import_holds_birth": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::refuse_immutable_keeps_error": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::membership_view_is_empty_checkpoint": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::same_shard_scope_matches": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::probe_coverage_is_complete": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::statement_allowed": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::destroyed_store_matches": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::writer_member_matches": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::pool_key_is_data_member": "rust/crates/cell-records/src/records/records_step.rs",
+    "proof::records_step::next_route_generation": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::inherits_founder_lineage": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::same_provisioned_birth": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::split_source_valid": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::has_split_digest_extension": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::needs_default_feed_key": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::needs_drawn_seed": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::feed_key_within_limit": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::birth_blocked_by_recorded_end": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::import_conflict_stops": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::import_holds_birth": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::refuse_immutable_keeps_error": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::membership_view_is_empty_checkpoint": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::same_shard_scope_matches": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::probe_coverage_is_complete": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::statement_allowed": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::destroyed_store_matches": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::writer_member_matches": "rust/crates/cell-registers/src/records/records_step.rs",
+    "proof::records_step::pool_key_is_data_member": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::laws::restart_header_has_zero_prefix": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::payload_tag_variants_partition": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::delta_base_tie_prefers_anchor": "verification/verus/cell_idx_engine_steps/laws.rs",
@@ -935,14 +935,14 @@
       "defect": "Route generation increment fails to advance.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    if current < u64::MAX { current + 1 } else { u64::MAX }\n}",
           "replace": "{\n    current\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "next_route_generation",
           "category": "postcondition not satisfied"
         }
@@ -952,14 +952,14 @@
       "defect": "Founder lineage inheritance ignores loss successors.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    has_fork_source || has_reservation_pool || has_succeeds\n}",
           "replace": "{\n    has_fork_source || has_reservation_pool\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "inherits_founder_lineage",
           "category": "postcondition not satisfied"
         }
@@ -969,14 +969,14 @@
       "defect": "Provisioned birth match ignores pool mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    owned && same_request && same_pool && same_stale_bound && same_held\n}",
           "replace": "{\n    owned && same_request && same_stale_bound && same_held\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "same_provisioned_birth",
           "category": "postcondition not satisfied"
         }
@@ -986,14 +986,14 @@
       "defect": "Split source validation allows cut position zero.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    !db_is_nil && cut_position > 0 && has_cut_time\n}",
           "replace": "{\n    !db_is_nil && has_cut_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "split_source_valid",
           "category": "postcondition not satisfied"
         }
@@ -1003,14 +1003,14 @@
       "defect": "Digest extension check ignores non-zero retain_for.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    children_len > 0 || has_source || retain_for != 0\n}",
           "replace": "{\n    children_len > 0 || has_source\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "has_split_digest_extension",
           "category": "postcondition not satisfied"
         }
@@ -1020,14 +1020,14 @@
       "defect": "Default feed key overwrites length-1 keys.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    feed_key_len == 0\n}",
           "replace": "{\n    feed_key_len <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "needs_default_feed_key",
           "category": "postcondition not satisfied"
         }
@@ -1037,14 +1037,14 @@
       "defect": "Audience seed draw overwrites an existing seed.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    has_statement && !has_seed\n}",
           "replace": "{\n    has_statement\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "needs_drawn_seed",
           "category": "postcondition not satisfied"
         }
@@ -1054,14 +1054,14 @@
       "defect": "Feed key limit rejects keys at exact max_len.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    feed_key_len <= max_len\n}",
           "replace": "{\n    feed_key_len < max_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "feed_key_within_limit",
           "category": "postcondition not satisfied"
         }
@@ -1071,14 +1071,14 @@
       "defect": "Birth write guard ignores recorded unborn births.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    binding_absent && (has_ended || has_unborn)\n}",
           "replace": "{\n    binding_absent && has_ended\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "birth_blocked_by_recorded_end",
           "category": "postcondition not satisfied"
         }
@@ -1088,14 +1088,14 @@
       "defect": "Import conflict keeps deleting when reservation is gone.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    same_record || !birth_reserved\n}",
           "replace": "{\n    same_record\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "import_conflict_stops",
           "category": "postcondition not satisfied"
         }
@@ -1105,14 +1105,14 @@
       "defect": "Import hold blocks an attaching prepared fork.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    birth_reserved && !attaches\n}",
           "replace": "{\n    birth_reserved\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "import_holds_birth",
           "category": "postcondition not satisfied"
         }
@@ -1122,14 +1122,14 @@
       "defect": "Ledger rebuild refusal propagates LINEAGE_POLICY_UNRECORDED.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    is_err && !is_unrecorded_code\n}",
           "replace": "{\n    is_err\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "refuse_immutable_keeps_error",
           "category": "postcondition not satisfied"
         }
@@ -1139,14 +1139,14 @@
       "defect": "Checkpoint version 1 is treated as empty.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    version == 0\n}",
           "replace": "{\n    version <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "membership_view_is_empty_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1156,14 +1156,14 @@
       "defect": "Shard scope match ignores class equality.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    same_pool || (has_domain && has_class && domain_eq && class_eq)\n}",
           "replace": "{\n    same_pool || (has_domain && domain_eq)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "same_shard_scope_matches",
           "category": "postcondition not satisfied"
         }
@@ -1173,14 +1173,14 @@
       "defect": "Probe coverage reports Complete without absence proof.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    proves_absence\n}",
           "replace": "{\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "probe_coverage_is_complete",
           "category": "postcondition not satisfied"
         }
@@ -1190,14 +1190,14 @@
       "defect": "An oversized statement is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    trimmed_bytes != 0 && original_bytes <= limit\n}",
           "replace": "{\n    trimmed_bytes != 0 && original_bytes >= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "statement_allowed",
           "category": "postcondition not satisfied"
         }
@@ -1207,14 +1207,14 @@
       "defect": "A destruction statement covers another store.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    keeper == named_keeper && store == named_store\n}",
           "replace": "{\n    keeper == named_keeper || store == named_store\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "destroyed_store_matches",
           "category": "postcondition not satisfied"
         }
@@ -1224,14 +1224,14 @@
       "defect": "Writer lookup accepts a lease expired at now_millis.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    key_matches && expires_at_millis > now_millis\n}",
           "replace": "{\n    key_matches && expires_at_millis >= now_millis\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "writer_member_matches",
           "category": "postcondition not satisfied"
         }
@@ -1241,14 +1241,14 @@
       "defect": "Data pool discovery includes the control pool.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "find": "{\n    !is_control_pool && matches_family\n}",
           "replace": "{\n    matches_family\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
           "function": "pool_key_is_data_member",
           "category": "postcondition not satisfied"
         }

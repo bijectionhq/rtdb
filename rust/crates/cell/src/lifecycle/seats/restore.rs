@@ -120,7 +120,7 @@ impl SettlePort<'_> {
         let Ordered { version, target, retry_digest, kept, custody_edep, .. } = *order;
         let predecessor = self.observed()?.writer_epoch;
         let successor_epoch = next_u64(version,
-            || Anomaly::from_code(rtdb_cell_records::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
+            || Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
             database: db.0.into_bytes(),
             retry_digest,
@@ -193,7 +193,7 @@ impl AnswerPort<'_> {
 
 /// A step of a restore met another step's answer. The contract of [`settle_run`] rules it out.
 fn astray() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The restore lost its place; repeat it under its key")
+    Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The restore lost its place; repeat it under its key")
 }
 
 /// A commit can still be timed up to the asked time, so the state as of it is not known yet. Nothing here waits for it.
@@ -220,7 +220,7 @@ fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<A
         Unsettled::LaterCommit => later_commit(db, port.last_commit),
         Unsettled::ShortCopy { through } => {
             let copy = port.order()?.kept.ok_or_else(astray)?.database;
-            Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
+            Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_BOUND, format!(
                 "{copy} keeps {db} through version {through}, and the last commit is {}. The copy stays as it is, and nothing was \
                  undone. Restore under a new key, with another id for the copy", port.last_commit,
             ))
@@ -447,7 +447,7 @@ impl Seats {
             self.suspension_cut(db, &observed, parked, None).await?
         };
         if restore_step::lacks_seal(at.0, sealed.is_some()) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal"));
         }
         Ok(crate::lifecycle::acts::ResumeCut { cut, sealed })
     }
@@ -549,7 +549,7 @@ fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<(Option<Db>
     let restore = recorded.restore;
     let scope = restore
         .scope_change
-        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no scope transition"))?;
+        .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The recorded restore has no scope transition"))?;
     let scope_db = Db(uuid::Uuid::from_bytes(scope.database));
     let at = |writer_epoch| ServingScope {
         r#ref: ScopeRef { database_id: scope_db, writer_epoch },
@@ -558,7 +558,7 @@ fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<(Option<Db>
     };
     let proof = scope
         .proof
-        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence"))?;
+        .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence"))?;
     let receipt = RestoreReceipt {
         predecessor: at(scope.predecessor_epoch),
         successor: at(scope.successor_epoch),

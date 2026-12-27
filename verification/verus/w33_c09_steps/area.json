@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/local-log/src/simulation.rs",
     "rust/crates/typed/src/replication.rs",
-    "rust/crates/cell-records/src/records/routes.rs",
+    "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/lineage/src/lineage/fork_fence/gate.rs",
     "rust/crates/maintenance/src/merge.rs"
@@ -26,7 +26,7 @@
     "proof::replication_w33_step::names_relations": "rust/crates/typed/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::stand": "rust/crates/typed/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::advance": "rust/crates/typed/src/replication/replication_w33_step.rs",
-    "proof::routes_w33_step::settles_absence": "rust/crates/cell-records/src/records/routes/routes_w33_step.rs",
+    "proof::routes_w33_step::settles_absence": "rust/crates/cell-registers/src/records/routes/routes_w33_step.rs",
     "proof::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
     "proof::gate_w33_step::must_open": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::merge_w33_step::keeps_retry_horizons": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
@@ -220,14 +220,14 @@
       "defect": "Settles an absence while a journal write can still move the route.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_w33_step.rs",
           "find": "    !pending && here\n",
           "replace": "    here\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_w33_step.rs",
           "function": "settles_absence",
           "category": "postcondition not satisfied"
         }

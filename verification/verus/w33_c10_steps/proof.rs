@@ -4,9 +4,9 @@
 mod local_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/transitions/transitions_step.rs"]
 mod transitions_step;
-#[path = "../../../rust/crates/cell-records/src/records/routes/phase_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/routes/phase_step.rs"]
 mod phase_step;
-#[path = "../../../rust/crates/cell-records/src/records/routes/transition_w33_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/routes/transition_w33_step.rs"]
 mod transition_w33_step;
 #[path = "../../../rust/crates/log/src/keeper/tier_w33_step.rs"]
 mod tier_w33_step;

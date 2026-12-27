@@ -15,7 +15,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 
 use rtdb_log::physical::Lsn;
-use rtdb_cell_records::records::Db;
+use rtdb_cell_registers::records::Db;
 use prost::Message;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_log::writer_seal::WriterSeal;

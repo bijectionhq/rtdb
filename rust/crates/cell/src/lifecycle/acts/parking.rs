@@ -9,7 +9,7 @@ use rtdb_value::error::{Result, behind_what_stands};
 use super::*;
 use rtdb_dues::Disposition;
 use crate::residency::Tenancy;
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::standing::Standing;
 use super::verbs::{ended, quarantined_during};
 
 impl LifecycleActs {

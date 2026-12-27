@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use logkeeper_effects::WallClock;
 use rtdb_cell_membership::membership::Membership;
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::HeldSince;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::PoolLog;
@@ -105,7 +105,7 @@ impl EndedNodes {
 
     /// Looks at one other node whose row is there, and works on its logs if it is gone for long enough and this node is named.
     async fn visit(&self, node: &NodeId, seen: &mut BTreeMap<String, Ended>) {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         // An unread member record shows nothing, so the time starts again.
         if !matches!(self.records.holds_lease(&self.pool, node, now).await, Ok(false)) {
             seen.remove(node.as_str());
@@ -281,5 +281,5 @@ fn named(log: Which) -> NodeLog {
 /// The node as the logs name it.
 pub(super) fn log_node(node: &NodeId) -> Result<logkeeper_contract::NodeId> {
     Uuid::try_parse(node.as_str()).map(|id| logkeeper_contract::NodeId(id.as_u128()))
-        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::POOL, "A row names a node whose ID is no UUID"))
+        .map_err(|_| Anomaly::from_code(rtdb_cell_registers::errors::POOL, "A row names a node whose ID is no UUID"))
 }

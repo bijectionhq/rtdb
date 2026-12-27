@@ -41,7 +41,7 @@ pub mod address;
 #[path = "../../../rust/crates/typed/src/owner_counter/admission.rs"]
 mod counter_admission;
 
-#[path = "../../../rust/crates/cell-records/src/records/drop/drop_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/drop/drop_step.rs"]
 mod drop_step;
 #[path = "../../../rust/crates/eval/src/run/column/nested/nested_step.rs"]
 mod nested_step;

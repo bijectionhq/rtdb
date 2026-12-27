@@ -4,7 +4,7 @@
     "rust/crates/typed/src/maintained/top_k.rs",
     "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/sql-indexes/src/search.rs",
-    "rust/crates/cell-records/src/records/receipt_reclamation.rs",
+    "rust/crates/cell-registers/src/records/receipt_reclamation.rs",
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/query-scan/src/page_metadata.rs"
   ],
@@ -47,20 +47,20 @@
     "proof::search_step::met_all": "rust/crates/sql-indexes/src/search/search_step.rs",
     "proof::search_step::version_charge": "rust/crates/sql-indexes/src/search/search_step.rs",
     "proof::search_step::bounds_as_null": "rust/crates/sql-indexes/src/search/search_step.rs",
-    "proof::receipt_reclamation_step::bounded": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::has_room": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::spells_time": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::begins_cycle": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::still_asks": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::names_pool": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::cycle_after": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::is_stored": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::pause_after": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::holds_lease": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::visit": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::spelled": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::policy_widened": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
-    "proof::receipt_reclamation_step::is_idle": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::bounded": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::has_room": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::spells_time": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::begins_cycle": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::still_asks": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::names_pool": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::cycle_after": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::is_stored": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::pause_after": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::holds_lease": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::visit": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::spelled": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::policy_widened": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+    "proof::receipt_reclamation_step::is_idle": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
     "proof::roots_step::request": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
     "proof::roots_step::is_met": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
     "proof::roots_step::is_told": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
@@ -603,14 +603,14 @@
       "defect": "Takes more rows than a step may.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ if asked < most { asked } else { most } }",
           "replace": "{ let _ = most; asked }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "bounded",
           "category": "postcondition not satisfied"
         }
@@ -620,14 +620,14 @@
       "defect": "Lists a page of which nothing may be deleted.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ rows > 0 && deletes > 0 }",
           "replace": "{ let _ = deletes; rows > 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "has_room",
           "category": "postcondition not satisfied"
         }
@@ -637,14 +637,14 @@
       "defect": "Reads a name of any length as a time.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "    if name.len() != 20 { return false; }\n",
           "replace": "    if name.len() > 20 { return false; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "spells_time",
           "category": "postcondition not satisfied"
         }
@@ -654,14 +654,14 @@
       "defect": "Ends a cycle inside its first source.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ first_source && !inside }",
           "replace": "{ let _ = inside; first_source }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "begins_cycle",
           "category": "postcondition not satisfied"
         }
@@ -671,14 +671,14 @@
       "defect": "Goes on through the sources without end.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "    if selected < limit && visited < 3 {",
           "replace": "    let _ = visited;\n    if selected < limit {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "still_asks",
           "category": "postcondition not satisfied"
         }
@@ -688,14 +688,14 @@
       "defect": "Takes the control pool for one of tenants.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ !empty && !nested && !control }",
           "replace": "{ let _ = control; !empty && !nested }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "names_pool",
           "category": "postcondition not satisfied"
         }
@@ -705,14 +705,14 @@
       "defect": "Forgets a pool that an earlier batch of the cycle still owes.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "more: !wrapped || owed }",
           "replace": "more: !wrapped }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "cycle_after",
           "category": "postcondition not satisfied"
         }
@@ -722,14 +722,14 @@
       "defect": "Leaves out the write of a place that was never stored.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "match stored { Some(same) => same, None => initial }",
           "replace": "match stored { Some(same) => same, None => { let _ = initial; true } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "is_stored",
           "category": "postcondition not satisfied"
         }
@@ -739,14 +739,14 @@
       "defect": "Waits after the last attempt too.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ return None; }\n    Some(match attempt",
           "replace": "{ return Some(0); }\n    Some(match attempt"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "pause_after",
           "category": "postcondition not satisfied"
         }
@@ -756,14 +756,14 @@
       "defect": "Deletes under a lease that another write took.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ tag && write && tenure }",
           "replace": "{ let _ = write; tag && tenure }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "holds_lease",
           "category": "postcondition not satisfied"
         }
@@ -773,14 +773,14 @@
       "defect": "Judges a receipt that was issued after the watermark.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "if issued > watermark { Visit::Past } else if",
           "replace": "if issued > watermark { Visit::Judge } else if"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "visit",
           "category": "postcondition not satisfied"
         }
@@ -790,14 +790,14 @@
       "defect": "Spells a time before the epoch with its sign.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ if stated > 0 { stated } else { 0 } }",
           "replace": "{ stated }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "spelled",
           "category": "postcondition not satisfied"
         }
@@ -807,14 +807,14 @@
       "defect": "Takes a sweep without a policy for one under the needed one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "        None => required,\n",
           "replace": "        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "policy_widened",
           "category": "postcondition not satisfied"
         }
@@ -824,14 +824,14 @@
       "defect": "Leaves a pool alone whose policy was widened.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "find": "{ !widened && swept }",
           "replace": "{ let _ = widened; swept }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
           "function": "is_idle",
           "category": "postcondition not satisfied"
         }

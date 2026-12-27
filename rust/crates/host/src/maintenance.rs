@@ -89,7 +89,7 @@ impl rtdb_adapter_server::admin::maintenance::NodeMaintenance for Maintenance {
     }
 
     async fn flush(&self, name: &str, peer: Option<&str>, headers: HeaderMap) -> Result<bool> {
-        let denied = || Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Block flush denied");
+        let denied = || Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "Block flush denied");
         let principal = authenticate(self.server.authenticator(), &headers, peer).await.ok_or_else(denied)?;
         let node = self.server.node();
         principal.revalidate(node.now()).await?;

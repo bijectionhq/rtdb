@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/cell/src/control.rs"],
       "require": {
-        "The receiving Control requires a live node and selects the pool from its certified identity": "(?s)async fn create_database\\(&self, peer: Certified,.*?let pool = rtdb_cell_records::pool_name::data_pool\\(peer\\.scope\\.pool\\(\\)\\)\\?;\\s*self\\.plane\\.require_live_node\\(&peer, &pool\\)\\.await\\?;.*?request\\.admit\\(&self\\.plane\\.desk, pool, NodeId::new\\(peer\\.node\\.to_string\\(\\)\\), &order, now\\)\\.await"
+        "The receiving Control requires a live node and selects the pool from its certified identity": "(?s)async fn create_database\\(&self, peer: Certified,.*?let pool = rtdb_cell_registers::pool_name::data_pool\\(peer\\.scope\\.pool\\(\\)\\)\\?;\\s*self\\.plane\\.require_live_node\\(&peer, &pool\\)\\.await\\?;.*?request\\.admit\\(&self\\.plane\\.desk, pool, NodeId::new\\(peer\\.node\\.to_string\\(\\)\\), &order, now\\)\\.await"
       }
     },
     {
@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/cell/src/agent/pool_acts.rs"],
       "require": {
-        "A pool desk refuses Create before local dispatch": "(?s)fn only_control\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_cell_records::errors::CONTROL_POOL,.*?async fn dispatch\\(.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{\\s*return Err\\(only_control\\(\\)\\);.*?let \\(acts, presence\\) = self\\.local\\(pool\\)\\?;"
+        "A pool desk refuses Create before local dispatch": "(?s)fn only_control\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_cell_registers::errors::CONTROL_POOL,.*?async fn dispatch\\(.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{\\s*return Err\\(only_control\\(\\)\\);.*?let \\(acts, presence\\) = self\\.local\\(pool\\)\\?;"
       }
     },
     {

@@ -9,7 +9,7 @@
 //! - Even if no data-pool node is reachable, continues draining any remaining durable cursor
 //!   behind an already-persisted `PrincipalReceiptBirthFloor` or `ReceiptWatermark`.
 //! - Advances per-pool `ReceiptWatermark` via the single scope-aware
-//!   `rtdb_cell_records::timing::receipt_watermark_cutoff` (with no `Option<ClockBounds>` fallback)
+//!   `rtdb_cell_registers::timing::receipt_watermark_cutoff` (with no `Option<ClockBounds>` fallback)
 //!   and reclaims settled, unreferenced `ControlFamily::Receipt` rows across live, draining,
 //!   closed, and previously tracked (including lost) pools via durable per-pool sweep leases and
 //!   the CAS-bound cell-wide `PoolBacklogCursor` in `ControlFamily::ReceiptSweep`.
@@ -19,7 +19,7 @@
 
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell_records::records::{BirthFloorAdvanceEvidence, WatermarkAdvanceEvidence};
+use rtdb_cell_registers::records::{BirthFloorAdvanceEvidence, WatermarkAdvanceEvidence};
 
 use super::*;
 use crate::passes::{Due, Job, run_job};
@@ -91,7 +91,7 @@ fn best_witness_for(
 }
 
 #[async_trait::async_trait]
-impl rtdb_cell_records::records::ReceiptLeader for &ControlPlane {
+impl rtdb_cell_registers::records::ReceiptLeader for &ControlPlane {
     fn instance(self) -> Uuid { self.instance }
 
     async fn ranked(self, authority: Option<Uuid>) -> Result<bool> {
@@ -318,7 +318,7 @@ impl ControlPlane {
                     self,
                     Some(authority),
                     pool_advance,
-                    rtdb_cell_records::timing::RETRY_FOR,
+                    rtdb_cell_registers::timing::RETRY_FOR,
                     MAX_FUTURE_SKEW_MILLIS,
                     RECEIPT_SWEEP_PAGE,
                     RECEIPT_SWEEP_DELETE_LIMIT,
@@ -388,10 +388,10 @@ mod tests {
         PoolView,
         agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain},
     };
-    use rtdb_cell_records::records::{
+    use rtdb_cell_registers::records::{
         AuthorityEpoch, MemberRecord, MemberRole, ReceiptRecord,
     };
-    use rtdb_cell_records::timing::{RETRY_FOR, millis};
+    use rtdb_cell_registers::timing::{RETRY_FOR, millis};
     use rtdb_identity::{
         NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
     };
@@ -509,7 +509,7 @@ mod tests {
             if let LifecycleAct::Create { db, .. } = &act && self.births.load(Ordering::SeqCst) {
                 return Ok(LifecycleOutcome::Created { database: *db, writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] });
             }
-            Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "unexpected act dispatch in reclamation test"))
+            Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "unexpected act dispatch in reclamation test"))
         }
 
         async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
@@ -694,7 +694,7 @@ mod tests {
             )
             .unwrap();
             let bounds = plane.acquire_clock_policy().await.unwrap();
-            let now = rtdb_cell_records::timing::wall_millis(self.effects.wall().as_ref());
+            let now = rtdb_cell_registers::timing::wall_millis(self.effects.wall().as_ref());
             for pool in live_pools {
                 self.records().acquire_pool_policy(&self.cell, pool, bounds).await.unwrap();
                 let member = self.node_member(pool, now, 0.0, false);
@@ -1069,7 +1069,7 @@ mod tests {
 
     #[tokio::test]
     async fn repeating_a_store_admission_moves_its_floor_only_on_later_keeper_time() {
-        use rtdb_cell_records::records::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit};
+        use rtdb_cell_registers::records::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit};
 
         let pool = Pool::new("live");
         let mut harness = TestControlHarness::new(BTreeMap::new()).await;
@@ -1311,7 +1311,7 @@ mod tests {
     fn placed_create(harness: &TestControlHarness, database: Db, name: &str) -> PlacedCreate {
         PlacedCreate {
             statement: BirthStatement::new([0x5a; 32]).unwrap(), custody_edep: None,
-            ordering: rtdb_cell_records::records::DatabaseOrdering::Shared, stale_work_bound_micros: None,
+            ordering: rtdb_cell_registers::records::DatabaseOrdering::Shared, stale_work_bound_micros: None,
             pool_class: PoolClass::parse("hot").unwrap(), name: DatabaseName::parse(name).unwrap(), database, history_window: None,
             custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             audience: TenantSelectors::provision(holder(&harness.cell), None).unwrap(), feed_key: Vec::new(), ceilings: Default::default(),
@@ -1352,7 +1352,7 @@ mod tests {
             assert_eq!(chosen(only(&[pool]), Some(pool), 1).await, None, "a prepared range waives headroom and nothing else");
         }
 
-        let now = rtdb_cell_records::timing::wall_millis(harness.effects.wall().as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(harness.effects.wall().as_ref());
         let load = |version: u64, utilization: f64, draining: bool| {
             let held = plane.membership().pool(&b).unwrap();
             let member = harness.node_member(&b, now, utilization, draining);
@@ -1417,7 +1417,7 @@ mod tests {
             records.bind_pool_domain(pool, &domain).await.unwrap();
             records.bind_pool_class(pool, &PoolClass::parse("hot").unwrap()).await.unwrap();
         }
-        let now = rtdb_cell_records::timing::wall_millis(harness.effects.wall().as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(harness.effects.wall().as_ref());
         let held = plane.membership().pool(&full).unwrap();
         let member = harness.node_member(&full, now, 1.0, false);
         plane.membership().install_fixture(&full, Some(&*held), PoolView::published(&full, 2, now, now + 60_000, vec![member]));
@@ -1442,13 +1442,13 @@ mod tests {
             ("broken", range, signed[..signed.len() - 1].to_vec()),
         ] {
             let refused = chosen(key, child, birth, only(&[&full])).await.unwrap_err();
-            assert_eq!(refused.code, rtdb_cell_records::errors::NO_BIRTH_POOL, "{key}");
+            assert_eq!(refused.code, rtdb_cell_registers::errors::NO_BIRTH_POOL, "{key}");
         }
     }
 
     #[tokio::test]
     async fn a_repeated_create_goes_on_only_in_its_reserved_pool_and_answers_a_recorded_birth_under_any_ceiling() {
-        use rtdb_cell_records::errors::{BIRTH_POOL_UNCOVERED, CLAIMED_ID_TAKEN, NO_BIRTH_POOL};
+        use rtdb_cell_registers::errors::{BIRTH_POOL_UNCOVERED, CLAIMED_ID_TAKEN, NO_BIRTH_POOL};
         use rtdb_value::error::OutcomeEffect;
 
         let harness = TestControlHarness::new(BTreeMap::new()).await;
@@ -1492,8 +1492,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_attach_needs_a_chain_over_its_preparation_pool_and_over_the_placement_that_an_earlier_attempt_claimed() {
-        use rtdb_cell_records::errors::{BIRTH_POOL_UNCOVERED, FORK_RESERVATION_MISSING, NO_BIRTH_POOL};
-        use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkDisposition, ForkPublication, ForkSource};
+        use rtdb_cell_registers::errors::{BIRTH_POOL_UNCOVERED, FORK_RESERVATION_MISSING, NO_BIRTH_POOL};
+        use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkDisposition, ForkPublication, ForkSource};
         use rtdb_value::{coord::TerminalCut, error::OutcomeEffect};
 
         let harness = TestControlHarness::new(BTreeMap::new()).await;

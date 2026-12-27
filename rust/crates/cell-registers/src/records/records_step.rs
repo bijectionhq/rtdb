@@ -1,11 +1,11 @@
-//! Pure verified decision steps carved from `cell-records/src/records.rs`.
+//! Pure verified decision steps carved from `cell-registers/src/records.rs`.
 //!
 //! Covers route-generation saturating advance, founder-lineage inheritance, provisioned-birth
 //! equivalence, split-source and digest-extension validation, birth-record feed-key/seed/end
 //! guards, import conflict resolution, immutable-lineage rebuild refusal filtering, membership checkpoint
 //! emptiness, shard-scope matching, probe coverage, and writer advertisement matching.
 //!
-//! `verification/verus/cell_idx_engine_steps` mounts this file and `rust/crates/cell-records` verifies it in place.
+//! `verification/verus/cell_idx_engine_steps` mounts this file and `rust/crates/cell-registers` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

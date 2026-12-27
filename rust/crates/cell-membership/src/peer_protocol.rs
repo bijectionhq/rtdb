@@ -33,7 +33,7 @@ pub struct PreparedFrame<'a> {
 impl<'a> PreparedFrame<'a> {
     pub fn encode<T: Serialize>(protocol: &'a str, message: &T) -> Result<Self> {
         let body = serde_json::to_vec(message)
-            .map_err(|e| Anomaly::from_code(rtdb_cell_records::errors::PEER_CODEC, e.to_string()))?;
+            .map_err(|e| Anomaly::from_code(rtdb_cell_registers::errors::PEER_CODEC, e.to_string()))?;
         let length = frame_step::framed_bytes(protocol.len(), body.len(), MAX_PEER_FRAME_BYTES).ok_or_else(frame_size)?;
         Ok(Self { protocol, body, length })
     }
@@ -66,20 +66,20 @@ pub async fn read_frame<T: DeserializeOwned>(
     let (header, body) = buf.split_at(end);
     let protocol = std::str::from_utf8(header.split_at(2).1).map_err(|_| malformed("Non-UTF8 protocol header"))?;
     if !frame_step::same_protocol(protocol.as_bytes(), expected_protocol.as_bytes()) {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::PROTOCOL_MISMATCH, format!("Expected peer protocol {expected_protocol}, received {protocol}")));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::PROTOCOL_MISMATCH, format!("Expected peer protocol {expected_protocol}, received {protocol}")));
     }
     serde_json::from_slice(body)
         .map_err(|e| malformed(&e.to_string()))
 }
 
 fn malformed(message: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, message)
+    Anomaly::from_code(rtdb_cell_registers::errors::PEER_MALFORMED_FRAME, message)
 }
 
 fn frame_size() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Peer frame exceeds maximum size")
+    Anomaly::from_code(rtdb_cell_registers::errors::FRAME_SIZE, "Peer frame exceeds maximum size")
 }
 
 fn io_error(error: std::io::Error) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::IO, error.to_string())
+    Anomaly::from_code(rtdb_cell_registers::errors::IO, error.to_string())
 }

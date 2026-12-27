@@ -10,7 +10,7 @@ use {rtdb_value::{coord::DatabaseId, error::{Kind, UnavailableKind}}, rtdb_domai
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::{ControlLifecycleClient, Unserved}};
 use rtdb_domain::names::CellName;
-use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
+use rtdb_cell_registers::records::{ControlRecords, ReceiptBirth};
 use rtdb_session::key_births::{History, KeyBirths, KeyOrigin, Original, OriginalReceipt, another_place, history_read};
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
@@ -171,7 +171,7 @@ fn require_anchor(birth: &ReceiptBirth, anchor: rtdb_value::id::Place) -> Result
 /// A principal without a stable actor (a named development account) owns no key namespace Control can bind, so a
 /// name-only keyed request from it is refused before any effect rather than admitted unbound.
 fn unbindable() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "A keyed request requires a stable authenticated actor")
+    Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "A keyed request requires a stable authenticated actor")
 }
 
 fn origin(original: Option<&ReceiptBirth>, database: Db, feed_key: Option<&[u8]>) -> KeyOrigin {
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn only_silence_of_control_lets_the_named_database_answer() {
-        let refused = || Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "revoked");
+        let refused = || Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "revoked");
         assert_eq!(answered(Err(Unserved::Unanswered(unknown()))).unwrap(), KeyOrigin::Unanswered);
         assert_eq!(answered(Err(Unserved::Refused(refused()))).unwrap_err().code, refused().code);
         assert!(answered(Err(unknown().into())).is_err(), "a failure of this node itself is no silence of Control");

@@ -11,8 +11,8 @@ use crate::due_queue::{DueBucketMaps, DueRegisters};
 use crate::due_runner::LocalTimerNotices;
 use crate::fired_dues::FiredDues;
 use crate::stray_keys::StrayKeys;
-use rtdb_cell_records::records::ControlRecords;
-use rtdb_cell_records::registers::Registers;
+use rtdb_cell_registers::records::ControlRecords;
+use rtdb_cell_registers::registers::Registers;
 
 /// Process-local timer state, shared across every clone that arms or runs these timers.
 #[derive(Clone)]

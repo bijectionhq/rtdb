@@ -25,7 +25,7 @@ use rtdb_database::read_capture::{CapturedHead, UnopenedHead};
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_attachment::access::AttachmentAccess;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use rtdb_cell_records::records::{NamePlace, NameRecord, RouteRecord, under_way};
+use rtdb_cell_registers::records::{NamePlace, NameRecord, RouteRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
 
 mod family;
@@ -336,12 +336,12 @@ fn named_id(name: &str) -> Option<DatabaseId> {
 pub struct HomeRoute {
     pool: Pool,
     log: PoolLog,
-    records: rtdb_cell_records::records::ControlRecords,
+    records: rtdb_cell_registers::records::ControlRecords,
     wall: Arc<dyn logkeeper_effects::WallClock>,
 }
 
 impl HomeRoute {
-    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_records::records::ControlRecords, wall: Arc<dyn logkeeper_effects::WallClock>) -> Self {
+    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_registers::records::ControlRecords, wall: Arc<dyn logkeeper_effects::WallClock>) -> Self {
         Self { pool, log, records, wall }
     }
 
@@ -440,7 +440,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_suspended_head_is_read_through_its_last_commit_and_only_while_the_suspension_stands() {
-        use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+        use rtdb_cell_registers::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
         let id = Uuid::from_u128(34);
@@ -520,7 +520,7 @@ mod tests {
 
     #[tokio::test]
     async fn pool_admission_hides_absent_unprovisioned_and_unauthorized_databases_equally() {
-        use rtdb_cell_records::records::NamedRecord;
+        use rtdb_cell_registers::records::NamedRecord;
         use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -553,7 +553,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_name_that_left_the_pool_is_moved_or_under_way_and_gone_only_without_its_birth_record() {
-        use rtdb_cell_records::records::{NamedRecord, RouteClaim};
+        use rtdb_cell_registers::records::{NamedRecord, RouteClaim};
         use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -572,7 +572,7 @@ mod tests {
             cell: cell.clone(), registers, views: views(pool.clone(), host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
         let refused = |name: &'static str| { let reads = &reads; async move { reads.admit(name, None, None).await.unwrap_err() } };
-        assert_eq!(refused("open").await.code, rtdb_cell_records::errors::DATABASE_UNDER_WAY, "a birth binds the name last");
+        assert_eq!(refused("open").await.code, rtdb_cell_registers::errors::DATABASE_UNDER_WAY, "a birth binds the name last");
         assert!(refused("closed").await.is_gone(), "a caller whom the birth refuses hears nothing");
 
         for (name, db) in [("open", open), ("closed", closed)] {
@@ -581,7 +581,7 @@ mod tests {
             let bound = records.name(&pool, name).await.unwrap();
             records.put_name(&pool, name, bound.as_ref(), &NameRecord::Moved { db, pool: elsewhere.clone() }).await.unwrap();
         }
-        assert_eq!(refused("open").await.code, rtdb_cell_records::errors::DATABASE_UNDER_WAY, "the route still names the source");
+        assert_eq!(refused("open").await.code, rtdb_cell_registers::errors::DATABASE_UNDER_WAY, "the route still names the source");
         for (name, db) in [("open", open), ("closed", closed)] {
             records.move_route(&cell, name, &pool, &elsewhere, db).await.unwrap();
         }
@@ -594,7 +594,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_name_that_no_birth_bound_is_gone_once_the_head_of_its_database_ended() {
-        use rtdb_cell_records::records::NamedRecord;
+        use rtdb_cell_registers::records::NamedRecord;
         use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -610,7 +610,7 @@ mod tests {
         let reads = PoolReads::new(PoolReadsParts {
             cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
-        let under_way = rtdb_cell_records::errors::DATABASE_UNDER_WAY;
+        let under_way = rtdb_cell_registers::errors::DATABASE_UNDER_WAY;
         assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "no head stands yet");
         host.create(db.0).await;
         assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "the name is bound last");
@@ -621,7 +621,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_a_capability_addresses_a_database_by_its_id_and_an_id_is_never_a_binding() {
-        use rtdb_cell_records::records::NamedRecord;
+        use rtdb_cell_registers::records::NamedRecord;
         use rtdb_attachment::tenant_access::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -660,7 +660,7 @@ mod tests {
         assert_eq!(reads.attachment_access(Db(Uuid::from_u128(35))).await.unwrap(), AttachmentAccess::Closed);
         let (stopped, never) = (Db(Uuid::from_u128(36)), Db(Uuid::from_u128(35)));
         records.create_named(&cell_name, stopped, &NamedRecord { name: None, ..NamedRecord::new("unused", statement()) }).await.unwrap();
-        assert_eq!(reads.unplaced(stopped).await.unwrap().code, rtdb_cell_records::errors::DATABASE_UNDER_WAY, "its birth can still finish");
+        assert_eq!(reads.unplaced(stopped).await.unwrap().code, rtdb_cell_registers::errors::DATABASE_UNDER_WAY, "its birth can still finish");
         assert_eq!(reads.unplaced(away).await.unwrap().moved_to().map(|(pool, _)| pool.to_owned()), Some("elsewhere".to_owned()));
         assert!(reads.unplaced(never).await.unwrap().is_gone());
         assert_eq!(reads.addressed(&unnamed.0.simple().to_string(), true).await.unwrap(), None, "one spelling only");

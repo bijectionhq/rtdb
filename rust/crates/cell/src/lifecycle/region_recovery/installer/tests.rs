@@ -255,7 +255,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     let records = &installer.imports.records;
     let cell = Cell::new("partner");
     let db = Db(REPLACEMENT);
-    let pool = rtdb_cell_records::records::Pool::new("recovery");
+    let pool = rtdb_cell_registers::records::Pool::new("recovery");
     let born = BornReplacement {
         custody: rtdb_history::disposal::Custody::Managed,
         enrollment: records.reserve_import(&cell, &pool, db).await.unwrap(),

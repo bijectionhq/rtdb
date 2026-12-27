@@ -15,7 +15,7 @@ use logkeeper_effects::{Monotonic, Tick, WallClock};
 use logkeeper_contract::{Refusal};
 use rtdb_cell_due::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_log::PoolLog;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
@@ -50,7 +50,7 @@ impl PeerPoolDues {
         let silent = || Anomaly::from_code(Kind::Unavailable(UnavailableKind::PeerIo).code(),
             format!("No live node of {pool} is published, so its dues of {} cannot be asked for", asked.database));
         let view = Membership::published(&self.records, pool).await?.ok_or_else(silent)?;
-        let now = rtdb_cell_records::timing::wall_millis(self.dialer.wall());
+        let now = rtdb_cell_registers::timing::wall_millis(self.dialer.wall());
         let request = Request::ArmDues(asked.clone());
         let budget = DispatchBudget::standard(self.dialer.monotonic());
         let mut last = silent();
@@ -60,7 +60,7 @@ impl PeerPoolDues {
             last = match self.dialer.request_writer_peer(&node, &request, &budget).await {
                 Ok(Answer::Done) => return Ok(()),
                 Ok(Answer::Refused(error)) => error,
-                Ok(_) => Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, "The node answered another request"),
+                Ok(_) => Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The node answered another request"),
                 Err(error) => error,
             };
         }
@@ -97,7 +97,7 @@ impl PoolDues for PeerPoolDues {
         match log.head().await {
             Ok(head) => {
                 rtdb_log::checked_head(&log, &head.value)?;
-                rtdb_cell_records::pool_name::holder(&head).map(Some)
+                rtdb_cell_registers::pool_name::holder(&head).map(Some)
             }
             Err(Refusal::NotFound) => Ok(None),
             Err(error) => Err(rtdb_log::log_error(error)),

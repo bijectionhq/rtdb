@@ -10,7 +10,7 @@ use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Remedy, Result};
 use super::*;
 use rtdb_dues::Disposition;
-use rtdb_cell_records::records::{LifecycleOutcome, RestoreReceipt, RestoreRefusal, ScopeRef, ServingScope};
+use rtdb_cell_registers::records::{LifecycleOutcome, RestoreReceipt, RestoreRefusal, ScopeRef, ServingScope};
 use super::verbs::{quarantined_during, require_live};
 
 mod restore_run;
@@ -102,7 +102,7 @@ impl OrderPort<'_> {
             r#ref: ScopeRef { database_id: db, writer_epoch: head_epoch }, pool: acts.pool.clone(), cell: acts.cell.clone(),
         }, &current, last_commit, sender) {
             Ok(admitted) => admitted,
-            Err(error) if error.code == rtdb_cell_records::errors::RESTORE_STATEMENT => {
+            Err(error) if error.code == rtdb_cell_registers::errors::RESTORE_STATEMENT => {
                 return Ok(Told::Refused(Reason::OtherDatabase, error));
             }
             Err(error) => return Err(error),
@@ -143,7 +143,7 @@ impl OrderPort<'_> {
 /// An earlier attempt can have left a copy at another version under the id. Nothing removes that copy here, so the state of now
 /// is kept only under another id.
 fn other_copy(db: Db, kept: Db, frontier: Version, refused: Anomaly) -> Anomaly {
-    if step::preserve_error(refused.code == rtdb_cell_records::errors::CLAIMED_ID_BOUND) { return refused; }
+    if step::preserve_error(refused.code == rtdb_cell_registers::errors::CLAIMED_ID_BOUND) { return refused; }
     Anomaly::from_code(refused.code, format!(
         "{kept} is another database than the copy of {db} at version {frontier}. It can be the copy that an earlier attempt made at \
          another version. It stays as it is, and nothing was undone. Restore under a new key, with another id for the copy",
@@ -152,7 +152,7 @@ fn other_copy(db: Db, kept: Db, frontier: Version, refused: Anomaly) -> Anomaly 
 
 /// A step of an order met another step's answer. The contract of [`restore_run`] rules it out.
 fn astray() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The restore order lost its place; repeat it under its key")
+    Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The restore order lost its place; repeat it under its key")
 }
 
 impl LifecycleActs {
@@ -169,7 +169,7 @@ impl LifecycleActs {
         let kept = order.keep_as.as_ref().map(|(_, kept)| *kept);
         let child = kept.map(|id| id.0.as_u128());
         let Some((custody, keeps)) = step::admit_order(db.0.as_u128(), child, order.custody_edep) else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A preserved pre-restore fork requires a distinct child database"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK, "A preserved pre-restore fork requires a distinct child database"));
         };
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
@@ -249,9 +249,9 @@ impl LifecycleActs {
     /// `sealed` is the marker's position that the writer answered with, for a receipt that names none.
     async fn restored_by(&self, db: Db, retry_digest: [u8; 32], sealed: Option<u64>) -> Result<Option<LifecycleOutcome>> {
         let Some((kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? else { return Ok(None) };
-        let marker_position = receipt.restored.as_ref().map(rtdb_cell_records::records::RestoredCut::marker_lsn)
+        let marker_position = receipt.restored.as_ref().map(rtdb_cell_registers::records::RestoredCut::marker_lsn)
             .transpose()?.or(receipt.marker_home_lsn).map(|at| at.0).or(sealed).ok_or_else(|| {
-                Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded Restore has no original marker position")
+                Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The recorded Restore has no original marker position")
             })?;
         let writer_epoch = receipt.successor.r#ref.writer_epoch;
         Ok(Some(LifecycleOutcome::Restored { database: db, writer_epoch, kept, marker_position, receipt: Some(Box::new(receipt)) }))
@@ -261,7 +261,7 @@ impl LifecycleActs {
 fn restore_error(db: Db, target: u64, refusal: Refusal<Anomaly>) -> Anomaly {
     match refusal {
         Refusal::Failed(error) | Refusal::Refused(error) => error,
-        Refusal::PastHead { greatest, frontier } => Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!(
+        Refusal::PastHead { greatest, frontier } => Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_TARGET, format!(
             "{db} cannot restore to version {}, past its head at {}", Version(target), Version(frontier),
         )).with_remedy(Remedy::RestorePastHead { greatest }),
         Refusal::Suspended => Anomaly::from_code(STANDING_STATE, format!("{db} is suspended at the cut to restore; resume it")),

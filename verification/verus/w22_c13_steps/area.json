@@ -2,7 +2,7 @@
   "summary": "Canonical write fields, route batches, unread incidents, submission commitments, storage paths and scoped holds.",
   "caller_sources": [
     "rust/crates/tx-contract/src/write_intent.rs",
-    "rust/crates/cell-records/src/records/routes/appender.rs",
+    "rust/crates/cell-registers/src/records/routes/appender.rs",
     "rust/crates/lineage/src/lineage/unread.rs",
     "rust/crates/tx/src/adapter/fingerprint.rs",
     "rust/crates/blob/src/key.rs",
@@ -24,16 +24,16 @@
     "proof::write_intent_step::delete_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
     "proof::write_intent_step::erase_fields": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
     "proof::write_intent_step::one_document": "rust/crates/tx-contract/src/write_intent/write_intent_step.rs",
-    "proof::appender_step::acquisition": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+    "proof::appender_step::acquisition": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
     "proof::laws::a_new_owner_needs_a_fresh_fence": "verification/verus/w22_c13_steps/laws.rs",
-    "proof::appender_step::settled": "rust/crates/cell-records/src/records/routes/appender_step.rs",
-    "proof::appender_step::retirement": "rust/crates/cell-records/src/records/routes/appender_step.rs",
-    "proof::appender_step::joins_batch": "rust/crates/cell-records/src/records/routes/appender_step.rs",
-    "proof::appender_step::first_intent": "rust/crates/cell-records/src/records/routes/appender_step.rs",
-    "proof::appender_step::append_intent": "rust/crates/cell-records/src/records/routes/appender_step.rs",
-    "proof::appender_step::commit_reply": "rust/crates/cell-records/src/records/routes/appender_step.rs",
-    "proof::appender_step::take_attempt": "rust/crates/cell-records/src/records/routes/appender_step.rs",
-    "proof::appender_step::drain_outcome": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+    "proof::appender_step::settled": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+    "proof::appender_step::retirement": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+    "proof::appender_step::joins_batch": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+    "proof::appender_step::first_intent": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+    "proof::appender_step::append_intent": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+    "proof::appender_step::commit_reply": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+    "proof::appender_step::take_attempt": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
+    "proof::appender_step::drain_outcome": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
     "proof::unread_step::covers_pass": "rust/crates/lineage/src/lineage/unread_step.rs",
     "proof::unread_step::covers_range": "rust/crates/lineage/src/lineage/unread_step.rs",
     "proof::unread_step::uses_statement": "rust/crates/lineage/src/lineage/unread_step.rs",
@@ -217,14 +217,14 @@
       "defect": "The new owner skips the exchange when a different instance holds the observed bounds.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "if held == instance => Acquisition::Held(bounds)",
           "replace": "if held != instance => Acquisition::Held(bounds)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "acquisition",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "A previous owner accepts a vacant journal after losing authority.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "if !owns { return Acquisition::Moved; }",
           "replace": "if !owns && observed.is_some() { return Acquisition::Moved; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "acquisition",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "Rejects a settled intent.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "        Reply::Settled => true,\n",
           "replace": "        Reply::Settled => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "Discards the retirement position.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "        Reply::Retired(at) => Some(at),\n",
           "replace": "        Reply::Retired(at) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "retirement",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Consumes a lifecycle command as part of an intent run.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "        RequestKind::Retire | RequestKind::BeginDrain => false,\n",
           "replace": "        RequestKind::Retire | RequestKind::BeginDrain => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "joins_batch",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "Omits the first intent but queues its reply.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "    let mut answers = Vec::new();\n    intents.push(intent);\n",
           "replace": "    let mut answers = Vec::new();\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "first_intent",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "Loses the answer paired with the next intent.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "    batch.1.push(answer);\n",
           "replace": "    batch.1.clear();\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "append_intent",
           "category": "postcondition not satisfied"
         }
@@ -336,14 +336,14 @@
       "defect": "Acknowledges a failed batch.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "        Err(error) => Err(error),\n",
           "replace": "        Err(error) => Ok(success),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "commit_reply",
           "category": "postcondition not satisfied"
         }
@@ -353,14 +353,14 @@
       "defect": "Never consumes a drain attempt.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "    if left == 0 { None } else { Some(left - 1) }\n",
           "replace": "    if left == 0 { None } else { Some(left) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "take_attempt",
           "category": "postcondition not satisfied"
         }
@@ -370,14 +370,14 @@
       "defect": "Stops retrying after one contested drain.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "find": "            Some(rest) => Drain::Retry(rest),\n",
           "replace": "            Some(rest) => Drain::Conflict,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
           "function": "drain_outcome",
           "category": "postcondition not satisfied"
         }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rtdb_cell_membership::membership::PoolView;
-use rtdb_cell_records::records::{MemberRecord, MemberRole};
+use rtdb_cell_registers::records::{MemberRecord, MemberRole};
 use rtdb_database::serving::ServingRole;
 use rtdb_domain::names::NodeId;
 use rtdb_store::register::Pool;
@@ -303,7 +303,7 @@ fn hash_unit_f64(digest: &[u8; 32]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_records::records::MemberRecord;
+    use rtdb_cell_registers::records::MemberRecord;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 

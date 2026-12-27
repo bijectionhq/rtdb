@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::AgentOptions;
-use rtdb_cell_records::records::HistoryPolicy;
+use rtdb_cell_registers::records::HistoryPolicy;
 use rtdb_cell::edge::ingress::IngressOptions;
 pub(crate) use rtdb_cell::edge::ingress::IngressTopology;
 use rtdb_log::CellLimits;
@@ -113,7 +113,7 @@ pub struct NodeSections {
     pub drain_within: Duration,
     pub agent: AgentOptions,
     pub history_policy: HistoryPolicy,
-    pub pool_class: Option<rtdb_cell_records::pool_class::PoolClass>,
+    pub pool_class: Option<rtdb_cell_registers::pool_class::PoolClass>,
     /// The most nodes the node's pool scales to, published in its pool envelope; `None` bounds none.
     pub max_nodes: Option<std::num::NonZeroU32>,
     /// Reads per second per follower in this pool's capacity band.

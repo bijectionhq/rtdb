@@ -2,9 +2,9 @@
 
 #[path = "../../../rust/crates/history/src/history_pin_slot_step.rs"]
 mod history_pin_slot_step;
-#[path = "../../../rust/crates/cell-records/src/grant_roots/roots_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/grant_roots/roots_step.rs"]
 mod roots_step;
-#[path = "../../../rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs"]
 mod cut_rule_step;
 #[path = "../../../rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs"]
 mod submit_step;

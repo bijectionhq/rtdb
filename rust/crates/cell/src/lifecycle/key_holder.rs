@@ -1,6 +1,6 @@
 //! For whom a node asks Control about a retry key, and what Control tells it.
 
-use rtdb_cell_records::records::{Pool, ReceiptBirth, ReceiptBirthOwner, birth_not_admitted, unknown_birth};
+use rtdb_cell_registers::records::{Pool, ReceiptBirth, ReceiptBirthOwner, birth_not_admitted, unknown_birth};
 use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector}};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use {rtdb_value::error::Result, rtdb_domain::retry_identity::BoundedIdentity};
@@ -88,7 +88,7 @@ impl LifecycleDesk {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_cell_registers::records::NamedRecord;
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::AccountIncarnation;
     use rtdb_history::lineage::BirthStatement;

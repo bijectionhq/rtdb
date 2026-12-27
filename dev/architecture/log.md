@@ -690,7 +690,7 @@ One more is refused for good with `rtdb.log/lineage-stamps-full`, and no other w
 The other sections take 333 bytes at most, so at least 3200 bytes (`CONTROL_ROOM`) stay for the body of the control.
 The largest body is a Move of 3078 bytes: it carries the standing of a quarantined database with its last Resume, and the receipt of a prepared fork.
 A split of 16 children takes 2816 bytes and stands only beside a Terminal control, which is a digest.
-A test in `rtdb-log` builds every other section at its largest, and `rtdb-cell-records` and `rtdb-cell` build the largest standings and Moves.
+A test in `rtdb-log` builds every other section at its largest, and `rtdb-cell-registers` and `rtdb-cell` build the largest standings and Moves.
 These bodies write each byte field as one unpadded URL-safe Base64 text, and refuse any other form.
 
 [Segment evidence](../../rust/crates/log/src/scoped_head/kept_evidence.rs) never goes in the annex, whatever its size, because a genesis carries certificate chains.

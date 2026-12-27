@@ -119,7 +119,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/fork.rs"
+        "rust/crates/cell-registers/src/records/fork.rs"
       ],
       "require": {
         "only the call that deleted the claim says that nothing of the attach remains": "async fn withdraw_claim\\([\\s\\S]*?delete_tagged\\(claimed\\.tag\\.at\\(&self\\.fork_disposition_key\\(pool, db\\)\\?\\)\\?\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*Ok\\(if ended\\.is_deleted\\(\\) \\{ AttachName::Withdrawn\\(why\\) \\} else \\{ AttachName::Overtaken \\}\\)",
@@ -137,7 +137,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/names.rs"
+        "rust/crates/cell-registers/src/records/names.rs"
       ],
       "require": {
         "the attach of a lost fork ends before its slot is vacated": "async fn retire_lost_route\\([^{]*\\{\\s+self\\.end_lost_attach\\(cell, previous\\)\\.await\\?;\\s+self\\.transit_route\\("
@@ -154,7 +154,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/quarantine.rs"
+        "rust/crates/cell-registers/src/records/quarantine.rs"
       ],
       "require": {
         "the selected incident names the database and exact evidence": "(?s)fn read_quarantine_evidence.*?quarantine_evidence_key\\(cell, db, digest\\).*?record\\.database == db && record\\.digest\\(\\) == \\*digest"
@@ -180,7 +180,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes.rs"
+        "rust/crates/cell-registers/src/records/routes.rs"
       ],
       "require": {
         "the scan for stopped attaches lists every claim of the preparation pool that has not ended": "let\\s+prefix\\s+=\\s+ControlFamily::ForkDisposition\\.prefix\\(pool\\.as_str\\(\\),\\s+&\\[\\]\\)\\?;[\\s\\S]*?self\\.unsettled_attach\\(pool,\\s+&key\\)\\.await[\\s\\S]*?Some\\(binding\\)\\s+=>\\s+page\\.attaching\\.push\\(\\(child,\\s+binding\\)\\),\\s+None\\s+=>\\s+page\\.ended\\.push\\(child\\),[\\s\\S]*?async\\s+fn\\s+unsettled_attach\\([\\s\\S]*?Some\\(ForkDisposition::Claimed\\s+\\{\\s+binding\\s+\\}\\s+\\|\\s+ForkDisposition::Attaching\\s+\\{\\s+binding\\s+\\}\\)\\s+=>\\s+Some\\(binding\\),\\s+Some\\(ForkDisposition::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+None,[\\s\\S]*?Ok\\(Some\\(\\(child,\\s+attach\\)\\)\\)",
@@ -199,7 +199,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes.rs"
+        "rust/crates/cell-registers/src/records/routes.rs"
       ],
       "require": {
         "a settle applies an entry only over the exact state it names": "let key = self\\.route_key\\(cell, projection\\.database\\)\\?;\\s+if let Some\\(slot\\) = self\\.routes\\(\\)\\.read\\(&key\\)\\.await\\?\\s+&& slot\\.value\\.intent\\.as_ref\\(\\)\\.is_some_and\\(\\|intent\\| intent\\.nonce == projection\\.intent\\)\\s+\\{[\\s\\S]*?self\\.clear_route_intent\\(&slot, projection\\.state\\.clone\\(\\)\\)\\.await\\?;",
@@ -216,7 +216,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/registers.rs"
+        "rust/crates/cell-registers/src/registers.rs"
       ],
       "require": {
         "the register facade preserves the configured route appender": "(?s)pub fn with_route_appender\\(mut self, route_appender: Arc<crate::records::RouteAppends>\\) -> Self \\{\\s*self\\.route_appender = Some\\(route_appender\\);\\s*self\\s*\\}.*?pub fn control_records\\(&self\\).*?\\.with_revocation_observations\\(Arc::clone\\(&self\\.revocation_observations\\)\\);\\s*match &self\\.route_appender \\{\\s*Some\\(appender\\) => records\\.with_route_appender\\(appender\\.clone\\(\\)\\),\\s*None => records,\\s*\\}\\s*\\}"
@@ -224,7 +224,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes/transition.rs"
+        "rust/crates/cell-registers/src/records/routes/transition.rs"
       ],
       "require": {
         "a route change settles the journals tip before confirming its step": "let observed = self\\.settled_route_tip\\(cell, pool\\)\\.await\\?;\\s+self\\.commit_route_batch\\(cell, pool, observed\\.as_ref\\(\\), None, vec!\\[\\(database, intent\\.nonce\\)\\]\\)\\.await[\\s\\S]*?let key = self\\.route_key\\(cell, database\\)\\?;\\s+let slot = self\\.routes\\(\\)\\.read\\(&key\\)\\.await\\?;[\\s\\S]*?if !phase_step::confirms\\(intent\\.nonce == nonce, intent\\.pool == \\*pool\\) \\|\\| !confirmed\\.insert\\(nonce\\) \\{\\s+continue;\\s+\\}",
@@ -239,7 +239,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/names.rs"
+        "rust/crates/cell-registers/src/records/names.rs"
       ],
       "require": {
         "move retries own the reserved source destination and retry key": "(?s)Ok\\(match \\(claim\\(state\\.place\\(from, to, relocation\\), generation\\.0, name\\.is_some\\(\\)\\), state\\) \\{\\s*\\(Claim::Take, _\\) => RouteStep::Reserve \\{.*?\\(Claim::GoOn, RouteState::Moving \\{ source, admission, \\.\\. \\}\\) => match admission \\{.*?\\(Claim::Lost, _\\) => RouteStep::Done\\(MoveReservation::Lost\\),\\s*\\(Claim::GoOn \\| Claim::Wait, _\\) => return Err\\(conflict\\(db\\)\\),",
@@ -274,7 +274,7 @@
       "require": {
         "source sealing requires completed destination admission": "(?s)match self\\.records\\.reserve_route_move\\(\\s*&self\\.cell, pool, to, database, generation, order,\\s*MoveAdmission::Order.*?\\.await\\? \\{\\s*MoveReservation::Selected\\(selected\\) => \\{\\s*let authority = MoveAuthority::Route\\(selected\\);\\s*(?://[^\\n]*\\s*)*let carried: AfterApply<LifecycleOutcome> = async \\{\\s*match self\\.carry_move\\(pool, name_ref\\.clone\\(\\), database, to, &authority, judge, budget\\)\\.await.*?drive\\(move_order::carry\\(judge\\), port\\)\\.await.*?CarryAct::Fence => match self\\.dispatcher\\.dispatch\\(source, LifecycleAct::MovePool \\{ db, to_pool, authority \\}, budget\\)\\.await",
         "a published route is marked at its source before its reservation is released": "(?s)let Some\\(first\\) = move_order::settle\\(settled\\) else \\{ return Ok\\(\\(\\)\\) \\};.*?drive\\(first, port\\)\\.await.*?RouteAct::Publish => match self\\.records\\.publish_route_move\\(&self\\.cell, source, db, order\\)\\.await\\? \\{\\s*Some\\(admission\\) => RouteTold::Published\\(admission\\),\\s*None => RouteTold::Over,\\s*\\},\\s*RouteAct::Mark\\(admission\\) => \\{\\s*let authority = MoveAuthority::Route\\(admission\\);\\s*let act = LifecycleAct::MarkMoved \\{ name: name\\.cloned\\(\\), db, to_pool: to\\.clone\\(\\), authority \\};\\s*match self\\.dispatcher\\.dispatch\\(source, act, budget\\)\\.await\\? \\{\\s*LifecycleOutcome::MoveMarked \\{ database, to_pool \\} if database == db && to_pool == \\*to => RouteTold::Marked,\\s*_ => RouteTold::Odd,\\s*\\}\\s*\\}\\s*RouteAct::Ask => \\{\\s*if self\\.records\\.holds_move_reservation\\(&self\\.cell, db, order\\)\\.await\\? \\{ RouteTold::Held \\} else \\{ RouteTold::Over \\}\\s*\\}\\s*RouteAct::Release => \\{\\s*self\\.records\\.release_route_move\\(&self\\.cell, source, db, order\\)\\.await\\?;\\s*RouteTold::Released\\s*\\}",
-        "fork attachment is owned by the original reservation": "if caller\\.in_pool\\(pool, Some\\(reservation_receipt\\)\\) != CallerStep::Held \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}[\\s\\S]*?let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior\\.owner == \\*reservation_receipt && prior\\.name\\.as_deref\\(\\) == route_name && prior\\.audience == \\*audience\\s*&& prior\\.export\\.as_ref\\(\\)",
+        "fork attachment is owned by the original reservation": "if caller\\.in_pool\\(pool, Some\\(reservation_receipt\\)\\) != CallerStep::Held \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}[\\s\\S]*?let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior\\.owner == \\*reservation_receipt && prior\\.name\\.as_deref\\(\\) == route_name && prior\\.audience == \\*audience\\s*&& prior\\.export\\.as_ref\\(\\)",
         "what an attach reserved is given up unless the attach is read as open after it": "let\\s+Ok\\(end\\)\\s+=\\s+drive\\(attach_run::begin\\(\\),\\s+port\\)\\.await;\\s+Ok\\(AttachEnd::Published\\(end\\.map_err\\(unattached\\)\\?\\)\\)[\\s\\S]*?Act::Reserve\\s+=>\\s+\\{\\s+let\\s+at\\s+=\\s+self\\.reserve_attach\\(pool,\\s+child,\\s+binding\\)\\.await\\?;[\\s\\S]*?Act::Recheck\\s+=>\\s+match\\s+self\\.records\\.fork_disposition\\(pool,\\s+child\\)\\.await\\?\\.map\\(\\|attach\\|\\s+attach\\.value\\)\\s+\\{\\s+Some\\(ForkDisposition::Attaching\\s+\\{\\s+binding:\\s+open\\s+\\}\\)\\s+if\\s+open\\s+==\\s+\\*binding\\s+=>\\s+Told::Open,[\\s\\S]*?_\\s+=>\\s+Told::Over,\\s+\\},\\s+Act::Release\\s+=>\\s+\\{\\s+self\\.records\\.release_fork_placement\\(\\&self\\.cell,\\s+child,\\s+binding\\.name\\.as_deref\\(\\)\\)\\.await\\?;\\s+Told::Released\\s+\\}",
         "an attach is claimed with the placement that it can use, and is finished from its claim alone": "self\\.require_fork_placement\\(pool,\\s+placement\\)\\.await\\?;[\\s\\S]*?placement:\\s+placement\\.clone\\(\\),[\\s\\S]*?pub\\(crate\\)\\s+async\\s+fn\\s+complete_attach\\(\\&self,\\s+pool:\\s+\\&Pool,\\s+child:\\s+Db,\\s+budget:\\s+\\&DispatchBudget\\)\\s+->\\s+AfterApply<AttachEnd>\\s+\\{[\\s\\S]*?ForkDisposition::Claimed\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+match\\s+self\\.records\\.name_attach\\(\\&self\\.cell,\\s+pool,\\s+child,\\s+\\&prior\\)\\.await\\?\\s+\\{\\s+AttachName::Taken\\s+\\|\\s+AttachName::Overtaken\\s+=>\\s+continue,\\s+AttachName::Withdrawn\\(why\\)\\s+=>\\s+SelectedAttach::Nothing\\(why\\),[\\s\\S]*?ForkDisposition::Attaching\\s+\\{\\s+binding\\s+\\}\\s+=>\\s+SelectedAttach::Open\\(binding\\),",
         "an attach is recorded as finished only after its source is marked": "Act::Mark\\(fork\\)\\s+=>\\s+\\{\\s+let\\s+authority\\s+=\\s+MoveAuthority::PreparedFork\\(binding\\.owner\\.clone\\(\\)\\);\\s+let\\s+mark\\s+=\\s+LifecycleAct::MarkMoved\\s+\\{\\s+name:\\s+None,\\s+db:\\s+child,\\s+to_pool:\\s+fork\\.pool\\.clone\\(\\),\\s+authority\\s+\\};\\s+match\\s+self\\.dispatcher\\.dispatch\\(pool,\\s+mark,\\s+budget\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+Told::Marked\\(fork\\),\\s+Err\\(why\\)\\s+=>\\s+Told::NotMarked\\s+\\{\\s+fork,\\s+why\\s+\\},\\s+\\}\\s+\\}\\s+Act::Confirm\\(fork\\)\\s+=>\\s+match\\s+self\\.records\\.fork_disposition\\(pool,\\s+child\\)\\.await\\?\\.map\\(\\|attach\\|\\s+attach\\.value\\)\\s+\\{\\s+Some\\(ForkDisposition::Attached\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Told::Marked\\(fork\\),\\s+_\\s+=>\\s+Told::Open,\\s+\\},[\\s\\S]*?Act::Record\\(current,\\s+fork\\)\\s+=>\\s+\\{\\s+let\\s+next\\s+=\\s+ForkDisposition::Attached\\s+\\{[\\s\\S]*?self\\.records\\.put_fork_disposition\\(pool,\\s+child,\\s+Some\\(\\&current\\),\\s+\\&next\\)\\.await\\?",
@@ -283,7 +283,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes/feed.rs"
+        "rust/crates/cell-registers/src/records/routes/feed.rs"
       ],
       "require": {
         "a cursor below the floor is refused with the floor": "let floor = bounds\\.map_or\\(RoutePosition\\(1\\), \\|bounds\\| bounds\\.floor\\);\\s+let tip = bounds\\.map_or\\(RoutePosition::ORIGIN, \\|bounds\\| bounds\\.page\\.tip\\(\\)\\);\\s+match phase_step::resume\\(after\\.0, floor\\.0, tip\\.0, limit\\) \\{\\s+phase_step::Resume::Expired => ControlFlow::Break\\(RouteChanges::Expired \\{ floor \\}\\),\\s+phase_step::Resume::Ahead => ControlFlow::Break\\(RouteChanges::Ahead \\{ tip \\}\\),\\s+phase_step::Resume::Empty => ControlFlow::Break\\(RouteChanges::Page\\(Vec::new\\(\\)\\)\\),",
@@ -296,7 +296,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes/phase_step.rs"
+        "rust/crates/cell-registers/src/records/routes/phase_step.rs"
       ],
       "require": {
         "only a contiguous delivery grows the page and the last entry is retained": "match deliver\\(after, \\*expected, position, tip, changes\\.len\\(\\), limit\\) \\{\\s+Delivery::Skip => Progress::More,\\s+Delivery::Gap => Progress::Gap,\\s+Delivery::Last => \\{\\s+changes\\.push\\(entry\\);\\s+Progress::Done\\s+\\}\\s+Delivery::Append => \\{\\s+changes\\.push\\(entry\\);\\s+if \\*expected < u64::MAX \\{ \\*expected \\+= 1; \\}\\s+Progress::More\\s+\\}\\s+\\}"
@@ -339,7 +339,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "the placement register is keyed by database id": "pub fn route_key\\(&self, cell: &Cell, database: Db\\) -> Result<RegisterKey> \\{\\s+ControlFamily::Route\\.key\\(cell\\.as_str\\(\\), &\\[&database\\.to_string\\(\\)\\]\\)"
@@ -355,7 +355,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes/appender.rs"
+        "rust/crates/cell-registers/src/records/routes/appender.rs"
       ],
       "require": {
         "the pool rendezvous winner fences the previous appender before ordering": "async fn acquire\\([\\s\\S]*?let observed = journal\\.read\\(&key\\)\\.await\\?;\\s+let owns = self\\.authority\\.owns\\(pool\\)\\.await\\?;\\s+let observed = observed\\.map\\(\\|bounds\\| \\(bounds\\.value\\.tenure\\.map\\(\\|id\\| id\\.as_u128\\(\\)\\), bounds\\)\\);\\s+let bounds = match step::acquisition\\(owns, self\\.instance\\.as_u128\\(\\), observed\\) \\{\\s+step::Acquisition::Moved => return Err\\(tenure_moved\\(pool\\)\\),\\s+step::Acquisition::Vacant => return Ok\\(None\\),\\s+step::Acquisition::Held\\(bounds\\) => bounds,\\s+step::Acquisition::Fence\\(mut bounds\\) => \\{\\s+bounds\\.value\\.tenure = Some\\(self\\.instance\\);\\s+bounds\\.tag = journal\\.cas\\(Expected::held\\(&bounds\\.tag\\), &bounds\\.value\\)\\.await\\?\\.applied\\(\\)\\s+\\.ok_or_else\\(\\|\\| tenure_moved\\(pool\\)\\)\\?;\\s+bounds\\s+\\}\\s+\\};\\s+self\\.records\\.project_route_page\\(&self\\.cell, pool, &bounds\\.value\\.page\\)\\.await\\?;",
@@ -393,7 +393,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "placement uses fresh headroom and the requested class of open pools": "if self\\.placement_weight\\(wanted, &pool, now\\)\\.is_none\\(\\) \\{ continue; \\}\\s*if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(wanted\\.class\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => open\\.push\\(pool\\),[\\s\\S]*?let now = rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let candidates = open\\.into_iter\\(\\)\\.filter_map\\(\\|pool\\| \\{\\s*let weight = self\\.placement_weight\\(wanted, &pool, now\\)\\?;[\\s\\S]*?match self\\.membership\\(\\)\\.placement_capacity\\(pool, now\\) \\{\\s*PlacementCapacity::Available\\(free\\) => \\(Room::Free, free\\),[\\s\\S]*?may_bear\\(covers_pool\\(wanted\\.cover, pool\\), room, wanted\\.holds_range == Some\\(pool\\)\\)\\.then_some\\(weight\\)",
+        "placement uses fresh headroom and the requested class of open pools": "if self\\.placement_weight\\(wanted, &pool, now\\)\\.is_none\\(\\) \\{ continue; \\}\\s*if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(wanted\\.class\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => open\\.push\\(pool\\),[\\s\\S]*?let now = rtdb_cell_registers::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let candidates = open\\.into_iter\\(\\)\\.filter_map\\(\\|pool\\| \\{\\s*let weight = self\\.placement_weight\\(wanted, &pool, now\\)\\?;[\\s\\S]*?match self\\.membership\\(\\)\\.placement_capacity\\(pool, now\\) \\{\\s*PlacementCapacity::Available\\(free\\) => \\(Room::Free, free\\),[\\s\\S]*?may_bear\\(covers_pool\\(wanted\\.cover, pool\\), room, wanted\\.holds_range == Some\\(pool\\)\\)\\.then_some\\(weight\\)",
         "placed creation dispatches only through the reserved pool and name": "self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?if !goes_on\\(route\\.is_some\\(\\), covers_pool\\(&cover, &pool\\)\\) \\{ return Err\\(uncovered\\(\\)\\.into\\(\\)\\); \\}[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
         "fork route publication is authorized at its chosen destination": "let disposition = records\\.fork_disposition\\(&reservation, db\\)\\.await\\?;[\\s\\S]*?=> binding\\.name == name,[\\s\\S]*?\\|\\| records\\.birth_pool\\(cell, db\\)\\.await\\?\\.as_ref\\(\\) != Some\\(&pool\\)"
       }
@@ -426,7 +426,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes.rs"
+        "rust/crates/cell-registers/src/records/routes.rs"
       ],
       "require": {
         "a pool stays while a route that may name it does not decode": "match slot \\{\\s*\\(database, Indexed::Held\\(_\\) \\| Indexed::Unknown\\(_\\)\\) => return Ok\\(Some\\(database\\)\\),\\s*\\(_, Indexed::Elsewhere\\) => \\{\\}\\s*\\}",
@@ -439,16 +439,16 @@
       ],
       "require": {
         "a keyless Move authorizes the target before observing or replaying the route": "(?s)pub\\(crate\\) async fn move_named\\(.*?if caller\\.in_pool\\(&destination, None\\) != CallerStep::Held \\{\\s*return Err\\(.*?self\\.records\\.select_named_move\\(",
-        "the losing route reservation records a typed conflict through its receipt": "(?s)let settlement = self\\.with_receipt\\(.*?MoveReservation::Lost => Ok\\(LifecycleOutcome::Refused \\{\\s*code: rtdb_cell_records::errors::MOVE_CONFLICT\\.name\\.to_owned\\(\\),",
+        "the losing route reservation records a typed conflict through its receipt": "(?s)let settlement = self\\.with_receipt\\(.*?MoveReservation::Lost => Ok\\(LifecycleOutcome::Refused \\{\\s*code: rtdb_cell_registers::errors::MOVE_CONFLICT\\.name\\.to_owned\\(\\),",
         "a refusal is recorded only once the route says that the order is lost": "(?s)\\|_, _\\| async move \\{\\s*match self\\.records\\.reserve_route_move\\(\\s*&self\\.cell, pool, to, database, generation, order,\\s*MoveAdmission::Order \\{[^{}]*\\},\\s*\\)\\.await\\? \\{.*?MoveReservation::Lost => Ok\\(LifecycleOutcome::Refused \\{\\s*code: [^,]*,\\s*message: [^\\n]*\\n\\s*\\}\\),\\s*\\}\\s*\\},\\s*\\)\\.await\\.map_err\\(Anomaly::from\\);",
         "a client's Move is put to its source only where that excludes it, and a stopped one after any failure": "(?s)async fn settle_pool_move\\(.*?self\\.settle_judged_move\\(\\s*Judge::Excluded, name, source, destination,.*?async fn resume_recorded_move\\(.*?return self\\.settle_judged_move\\(\\s*Judge::Always, name, source\\.pool\\.clone\\(\\), found\\.to\\.clone\\(\\),",
         "an expired pending move can only resume its exact selected route": "(?s)async fn resume_expired_pool_move\\(.*?let Some\\(record\\) = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*if record\\.value\\.request_fingerprint != fingerprint \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let outcome = match record\\.value\\.outcome \\{\\s*Some\\(outcome\\) => outcome,\\s*None => \\{\\s*let MoveReservation::Selected\\(selected\\) = self\\.records\\.reserve_route_move\\(.*?MoveAdmission::Resume,\\s*\\)\\.await\\? else \\{ return Ok\\(None\\) \\};.*?self\\.carry_move.*?self\\.complete_receipt\\(source, receipt, now_millis, fingerprint, end\\)\\.await\\?\\s*\\}\\s*\\};\\s*Ok\\(Some\\(outcome\\)\\)",
-        "a Move returns its recorded outcome after publication and source cleanup across expiry": "(?s)Err\\(error\\) if error\\.code == rtdb_cell_records::errors::RECEIPT_EXPIRED => \\{\\s*match self\\.resume_expired_pool_move\\(.*?\\)\\.await \\{\\s*Ok\\(Some\\(outcome\\)\\) => outcome,\\s*Ok\\(None\\) => return Err\\(error\\),.*?let settled = settled\\(&outcome\\);\\s*self\\.settle_route\\(settled, pool, name, database, to, order, budget\\)\\.await\\.map_err\\(\\|error\\| match settled \\{\\s*Settled::Moved => error\\.with_prior_use_unknown\\(\\),\\s*Settled::Refused \\| Settled::Other => error,\\s*\\}\\)\\?;\\s*Ok\\(outcome\\)"
+        "a Move returns its recorded outcome after publication and source cleanup across expiry": "(?s)Err\\(error\\) if error\\.code == rtdb_cell_registers::errors::RECEIPT_EXPIRED => \\{\\s*match self\\.resume_expired_pool_move\\(.*?\\)\\.await \\{\\s*Ok\\(Some\\(outcome\\)\\) => outcome,\\s*Ok\\(None\\) => return Err\\(error\\),.*?let settled = settled\\(&outcome\\);\\s*self\\.settle_route\\(settled, pool, name, database, to, order, budget\\)\\.await\\.map_err\\(\\|error\\| match settled \\{\\s*Settled::Moved => error\\.with_prior_use_unknown\\(\\),\\s*Settled::Refused \\| Settled::Other => error,\\s*\\}\\)\\?;\\s*Ok\\(outcome\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes/transition.rs"
+        "rust/crates/cell-registers/src/records/routes/transition.rs"
       ],
       "require": {
         "cancel and abort consume the reserved source generation without moving its placement": "(?s)Count::Next => held\\.next\\(\\),.*?let \\(event, state\\) = self\\.effect\\(database, before, position, generation\\)\\?;.*?RouteWrite::Cancel, RouteState::Moving.*?Self::retain_move_source\\(database, source, generation, RouteChange::MoveCancelled.*?RouteWrite::AbortAdmitted, RouteState::Moving.*?Self::retain_move_source\\(database, source, generation, RouteChange::MoveAborted.*?let route = RouteRecord \\{ generation, \\.\\.source\\.route\\.clone\\(\\) \\};"
@@ -456,7 +456,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/routes.rs"
+        "rust/crates/cell-registers/src/records/routes.rs"
       ],
       "require": {
         "A peer can act only for its selected source stamp, pools and phase": "(?s)MoveAuthority::Route\\(proof\\), phase, RouteState::Moving \\{ source, to, admission, \\.\\. \\}.*?\\(MovePhase::Adopt, Admission::DestinationAdmitted \\{ reference \\}\\) => Some\\(\\*reference\\),\\s*\\(MovePhase::MarkSource, Admission::Published \\{ destination \\}\\) => Some\\(destination\\.admitted\\),\\s*_ => None,\\s*\\};\\s*source\\.route\\.stamp\\(\\) == proof\\.source && selected == Some\\(proof\\.destination\\)\\s*&& &source\\.route\\.pool == self\\.from && to == self\\.to"
@@ -472,7 +472,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/names.rs"
+        "rust/crates/cell-registers/src/records/names.rs"
       ],
       "require": {
         "a source marker matches the moved database's id": "(?s)async fn mark_name_moved.*?let db = guard\\.database;\\s*if let Some\\(observed\\) = self\\.name\\(guard\\.from, name\\)\\.await\\?\\s*&& observed\\.value\\.serving\\(\\) == Some\\(db\\)\\s*\\{\\s*guard\\.check\\(\\)\\.await\\?;.*?put_name\\(guard\\.from, name, Some\\(&observed\\), &NameRecord::Moved \\{ db, pool: guard\\.to\\.clone\\(\\) \\}"
@@ -484,7 +484,7 @@
       ],
       "require": {
         "the route reservation releases a terminal loser after receipt settlement": "(?s)LifecycleOutcome::Refused \\{ \\.\\. \\} => Settled::Refused,\\s*_ => Settled::Other,.*?let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?let settled = settled\\(&outcome\\);.*?RouteAct::Abort => \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, db, source, order\\)\\.await\\?;\\s*RouteTold::Aborted\\s*\\}",
-        "a move dispatch failure becomes a loser only on a refusal by its source": "(?s)fn not_carried\\(error: Anomaly\\) -> CarryTold<LifecycleOutcome, Anomaly> \\{\\s*if error\\.is_gone\\(\\) \\|\\| error\\.code\\.is_one_of\\(&\\[\\s*STANDING_STATE, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_log::errors::HEAD_MOVED, rtdb_cell_records::errors::MOVE_CONFLICT,\\s*\\]\\) \\{\\s*CarryTold::Excluded\\(error\\)\\s*\\} else \\{\\s*CarryTold::Failed\\(error\\)\\s*\\}"
+        "a move dispatch failure becomes a loser only on a refusal by its source": "(?s)fn not_carried\\(error: Anomaly\\) -> CarryTold<LifecycleOutcome, Anomaly> \\{\\s*if error\\.is_gone\\(\\) \\|\\| error\\.code\\.is_one_of\\(&\\[\\s*STANDING_STATE, rtdb_writer::errors::WRITER_QUARANTINED, rtdb_log::errors::HEAD_MOVED, rtdb_cell_registers::errors::MOVE_CONFLICT,\\s*\\]\\) \\{\\s*CarryTold::Excluded\\(error\\)\\s*\\} else \\{\\s*CarryTold::Failed\\(error\\)\\s*\\}"
       }
     },
     {
@@ -530,7 +530,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "only the caller that reserved a birth continues it under a later key": "pub fn owned_by\\(&self, owner: &RetryId\\) -> bool \\{\\s+witness_step::owns_birth\\(self\\.owner == \\*owner, self\\.held_until_micros\\.is_some\\(\\), self\\.owner\\.principal == owner\\.principal\\)\\s+\\}"
@@ -550,7 +550,7 @@
       ],
       "require": {
         "the unbound timer spends no id under which nothing was recorded": "drive\\(unbound_run::begin\\(\\),\\s+port\\)\\.await;[\\s\\S]*?Act::Began\\s+=>\\s+Told::Began\\(\\s+self\\.records\\.fork_disposition\\(\\&self\\.pool,\\s+db\\)\\.await\\?\\.is_some\\(\\)\\s+\\|\\|\\s+self\\.heads\\.birth_began\\(db\\)\\.await\\?,\\s+\\),",
-        "the unbound timer ends no birth that its caller can still continue": "Act::Time\\s+=>\\s+Told::Time\\(if\\s+self\\.births_open\\(\\)\\.await\\?\\s+\\{\\s+Some\\(self\\.heads\\.fork_time\\(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT\\)\\.await\\?\\.lo_micros\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}\\),[\\s\\S]*?if\\s+self\\.finish_birth_locked\\(db,\\s+\\&caller\\.name,\\s+\\&view\\)\\.await\\?\\s+\\{\\s+Told::Named\\s+\\}\\s+else\\s+\\{\\s+Told::Unnamed\\(view\\)\\s+\\}[\\s\\S]*?Some\\(birth\\)\\s+if\\s+birth\\.pool\\s+==\\s+self\\.pool\\s+=>\\s+birth\\.held_until_micros,\\s+(?://[^\\n]*\\n\\s*)*Some\\(_\\)\\s+=>\\s+return\\s+Ok\\(Caller::Elsewhere\\),\\s+None\\s+=>\\s+match\\s+GenesisDatabase::awaited_in\\(\\&self\\.records,\\s+\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?\\s+\\{\\s+Some\\(pool\\)\\s+if\\s+pool\\s+==\\s+self\\.pool\\s+=>\\s+Some\\(i64::MAX\\),\\s+Some\\(_\\)\\s+=>\\s+return\\s+Ok\\(Caller::Elsewhere\\),\\s+None\\s+=>\\s+None,\\s+\\},\\s+\\};[\\s\\S]*?\\(Some\\(name\\),\\s+Some\\(until\\)\\)\\s+=>\\s+Caller::Waits\\s+\\{"
+        "the unbound timer ends no birth that its caller can still continue": "Act::Time\\s+=>\\s+Told::Time\\(if\\s+self\\.births_open\\(\\)\\.await\\?\\s+\\{\\s+Some\\(self\\.heads\\.fork_time\\(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT\\)\\.await\\?\\.lo_micros\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}\\),[\\s\\S]*?if\\s+self\\.finish_birth_locked\\(db,\\s+\\&caller\\.name,\\s+\\&view\\)\\.await\\?\\s+\\{\\s+Told::Named\\s+\\}\\s+else\\s+\\{\\s+Told::Unnamed\\(view\\)\\s+\\}[\\s\\S]*?Some\\(birth\\)\\s+if\\s+birth\\.pool\\s+==\\s+self\\.pool\\s+=>\\s+birth\\.held_until_micros,\\s+(?://[^\\n]*\\n\\s*)*Some\\(_\\)\\s+=>\\s+return\\s+Ok\\(Caller::Elsewhere\\),\\s+None\\s+=>\\s+match\\s+GenesisDatabase::awaited_in\\(\\&self\\.records,\\s+\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?\\s+\\{\\s+Some\\(pool\\)\\s+if\\s+pool\\s+==\\s+self\\.pool\\s+=>\\s+Some\\(i64::MAX\\),\\s+Some\\(_\\)\\s+=>\\s+return\\s+Ok\\(Caller::Elsewhere\\),\\s+None\\s+=>\\s+None,\\s+\\},\\s+\\};[\\s\\S]*?\\(Some\\(name\\),\\s+Some\\(until\\)\\)\\s+=>\\s+Caller::Waits\\s+\\{"
       }
     },
     {
@@ -583,7 +583,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "each birth is born with the mark that nobody was told of it": "Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s+unpublished\\(&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)\\s+\\}\\s+_\\s+=>\\s+\\{[\\s\\S]*?let\\s+registered\\s+=\\s+self\\.registered_fork_image\\(db,\\s+&image\\)\\.await\\?;[\\s\\S]*?Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s+unpublished\\(&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)[\\s\\S]*?if\\s+log\\.scoped_heads\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(row_deadlines\\.into\\(\\)\\);\\s+\\}\\s+let\\s+standing\\s+=\\s+rtdb_cell_records::standing::Standing::at_birth\\(\\)\\.encode\\(\\)\\?;\\s+Ok\\(rtdb_log::scoped_head::BirthAnnex\\s+\\{\\s+row_deadlines,\\s+standing\\s+\\}\\)"
+        "each birth is born with the mark that nobody was told of it": "Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s+unpublished\\(&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)\\s+\\}\\s+_\\s+=>\\s+\\{[\\s\\S]*?let\\s+registered\\s+=\\s+self\\.registered_fork_image\\(db,\\s+&image\\)\\.await\\?;[\\s\\S]*?Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s+unpublished\\(&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)[\\s\\S]*?if\\s+log\\.scoped_heads\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(row_deadlines\\.into\\(\\)\\);\\s+\\}\\s+let\\s+standing\\s+=\\s+rtdb_cell_registers::standing::Standing::at_birth\\(\\)\\.encode\\(\\)\\?;\\s+Ok\\(rtdb_log::scoped_head::BirthAnnex\\s+\\{\\s+row_deadlines,\\s+standing\\s+\\}\\)"
       }
     },
     {
@@ -591,7 +591,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "only the last write of the Move of an attach publishes a moved fork": "if\\s+matches!\\(guard\\.authority\\(\\),\\s+rtdb_cell_records::records::MoveAuthority::PreparedFork\\(_\\)\\)\\s+\\{\\s+standing\\s+=\\s+standing\\.bound\\(\\);\\s+\\}\\s+selected\\.check\\(\\)\\.await\\?;"
+        "only the last write of the Move of an attach publishes a moved fork": "if\\s+matches!\\(guard\\.authority\\(\\),\\s+rtdb_cell_registers::records::MoveAuthority::PreparedFork\\(_\\)\\)\\s+\\{\\s+standing\\s+=\\s+standing\\.bound\\(\\);\\s+\\}\\s+selected\\.check\\(\\)\\.await\\?;"
       }
     },
     {
@@ -620,7 +620,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/keeper_release.rs"
+        "rust/crates/cell-registers/src/records/keeper_release.rs"
       ],
       "require": {
         "a hold on a pool is named by its key alone": "let \\(tags, next\\) = self\\.store\\.scan_page\\(prefix\\.as_str\\(\\), after, limit\\)\\.await\\?;[\\s\\S]*?for tag in tags \\{\\s*let key = tag\\.key\\(\\);\\s*let named = key\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.and_then\\(rtdb_value::ordered_hex::parse_simple_uuid\\)\\.map\\(Db\\);[\\s\\S]*?if self\\.pool_segment_hold_key\\(pool, database\\)\\?\\.as_str\\(\\) != key \\{[\\s\\S]*?continue;\\s*\\}\\s*held\\.push\\(HeldPoolSegments \\{ database, tag \\}\\);"

@@ -33,7 +33,7 @@ struct PeerPartnerNode {
 }
 
 type RecoveryReply = step::Reply<
-    PartnerCertificate, Anomaly, PartnerBirth, rtdb_cell_records::records::ServingScope, RegionDestruction, uuid::Uuid,
+    PartnerCertificate, Anomaly, PartnerBirth, rtdb_cell_registers::records::ServingScope, RegionDestruction, uuid::Uuid,
 >;
 
 fn recovery_reply(answer: PartnerAnswer) -> RecoveryReply {
@@ -65,7 +65,7 @@ impl PeerPartnerNode {
         match self.plane.dialer.request_writer_peer(target, &request, budget).await? {
             Answer::PartnerRecovery(answer) => Ok(recovery_reply(answer)),
             Answer::Refused(error) => Err(error),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")),
+            _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")),
         }
     }
 }
@@ -84,7 +84,7 @@ impl PartnerNode for PeerPartnerNode {
         }
     }
 
-    async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_records::records::ServingScope> {
+    async fn open_writer(&self, replacement: uuid::Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope> {
         let reply = self.ask(PartnerRequest::OpenWriter { replacement, source, root, terms }).await?;
         step::opened(reply).ok_or_else(another_answer)
     }
@@ -145,5 +145,5 @@ fn node_unavailable() -> Anomaly {
 }
 
 fn another_answer() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")
+    Anomaly::from_code(rtdb_cell_registers::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")
 }

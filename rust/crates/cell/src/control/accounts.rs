@@ -8,7 +8,7 @@ impl ControlPlane {
     /// The account that owns the cell. A cell that manages no other accounts has none configured.
     fn home_account(&self) -> Result<&AccountId> {
         self.home_account.as_ref().ok_or_else(|| Anomaly::from_code(
-            rtdb_cell_records::errors::EXTENSION_UNSUPPORTED.kind.code(), "This cell does not manage cell accounts",
+            rtdb_cell_registers::errors::EXTENSION_UNSUPPORTED.kind.code(), "This cell does not manage cell accounts",
         ))
     }
 

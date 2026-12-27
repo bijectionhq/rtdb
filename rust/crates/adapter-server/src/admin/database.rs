@@ -1,6 +1,6 @@
 use rtdb_grpc::status;
 
-use rtdb_cell_records::records::Db;
+use rtdb_cell_registers::records::Db;
 use rtdb_domain::tenant::TenantSelector;
 use tonic::Status;
 

@@ -1,6 +1,6 @@
 //! How a scan of the member advertisements bounds a page and shares its reads.
 //!
-//! `verification/verus/w41_c05_steps` mounts this file and `rust/crates/cell-records` verifies it in place.
+//! `verification/verus/w41_c05_steps` mounts this file and `rust/crates/cell-registers` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

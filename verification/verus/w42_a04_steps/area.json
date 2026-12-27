@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
-    "rust/crates/cell-records/src/records/ended.rs",
+    "rust/crates/cell-registers/src/records/ended.rs",
     "rust/crates/client-api/src/archive.rs",
     "rust/crates/fold-persisted/src/history/address_history.rs"
   ],
@@ -19,8 +19,8 @@
     "proof::scoped_head_w32_step::source_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w42_step::move_check": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
     "proof::scoped_head_w42_step::same_control": "rust/crates/log/src/scoped_head/scoped_head_w42_step.rs",
-    "proof::ended_w42_step::dropped_child": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
-    "proof::ended_w42_step::hidden_birth": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+    "proof::ended_w42_step::dropped_child": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
+    "proof::ended_w42_step::hidden_birth": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
     "proof::archive_w42_step::archive_error": "rust/crates/client-api/src/archive/archive_w42_step.rs",
     "proof::address_history_w42_step::prune": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
     "proof::laws::stored_observation_is_bound": "verification/verus/w42_a04_steps/laws.rs",
@@ -38,14 +38,14 @@
       "defect": "Accepts a dropped child of a different parent.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
           "find": "fn dropped_child(dropped: bool, same_parent: bool) -> bool {\n    dropped && same_parent",
           "replace": "fn dropped_child(dropped: bool, same_parent: bool) -> bool {\n    dropped"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
           "function": "dropped_child",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "Counts a birth with an audience as hidden.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
           "find": "Some((same_pool, closed)) => same_birth && same_pool && closed,",
           "replace": "Some((same_pool, closed)) => same_birth && same_pool,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_w42_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
           "function": "hidden_birth",
           "category": "postcondition not satisfied"
         }

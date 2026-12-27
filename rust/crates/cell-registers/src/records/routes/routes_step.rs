@@ -1,7 +1,7 @@
 //! Pure route guard, pool retirement, journal page bounds, and move recovery decisions
-//! for `cell-records/src/records/routes.rs`.
+//! for `cell-registers/src/records/routes.rs`.
 //!
-//! `verification/verus/w8_acs_steps` mounts this file and `rust/crates/cell-records` verifies it in place.
+//! `verification/verus/w8_acs_steps` mounts this file and `rust/crates/cell-registers` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

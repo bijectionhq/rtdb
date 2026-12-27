@@ -16,11 +16,11 @@ impl QuietWindow {
     /// the largest rate any policy admits, so the wait counts at it.
     pub fn admit(quiet: Duration) -> Result<()> {
         let wait = rtdb_domain::lapse::rate_inflated(quiet, logkeeper_contract::MAX_CLOCK_RATE_PPM);
-        let call = rtdb_cell_records::timing::ACT_TIMEOUT;
+        let call = rtdb_cell_registers::timing::ACT_TIMEOUT;
         if loss_budget_fits(wait.as_micros(), call.as_micros()) {
             return Ok(());
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, format!(
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::QUIET_WINDOW, format!(
             "A keeper quiet window of {} ms is too long: the wait of a declared loss may take half of its {} s call",
             quiet.as_millis(), call.as_secs(),
         )))

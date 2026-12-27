@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod act_sends_step;
 
-use rtdb_cell_records::records::LifecycleOutcome;
+use rtdb_cell_registers::records::LifecycleOutcome;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::outcome::{Fate, Turn};
 use act_sends_step::{Delivery, Retry as ActRetry, Trail};
@@ -43,7 +43,7 @@ impl ActSends {
                 of_one_node: super::of_one_node(&refusal), may_stand: refusal.prior_use_unknown(), reason: refusal.kind.fate_under(false),
             }, refusal),
             Ok(_) => (ActHeard::Unanswered,
-                Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")),
+                Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")),
             Err(error) => {
                 let heard = match act_sends_step::delivery(error.prior_use_unknown()) {
                     Delivery::Unanswered => ActHeard::Unanswered,
@@ -103,7 +103,7 @@ impl ActSends {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::errors::{ACCESS_DENIED, ACT_OUTCOME, NO_NODE, POOL_NOT_EMPTY};
+    use rtdb_cell_registers::errors::{ACCESS_DENIED, ACT_OUTCOME, NO_NODE, POOL_NOT_EMPTY};
     use rtdb_value::error::{Code, Kind, OutcomeEffect, Retry, RouteRefusal};
 
     use super::*;

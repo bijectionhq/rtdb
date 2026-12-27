@@ -61,7 +61,7 @@ pub(super) fn bore_nothing(db: Db, why: bear_run::Unborn<Anomaly>) -> Anomaly {
     match why {
         bear_run::Unborn::Failed(error) => error,
         bear_run::Unborn::Odd => Anomaly::from_code(
-            rtdb_cell_records::errors::ACT_ANSWER, format!("{db}: an act of the birth was answered as another one"),
+            rtdb_cell_registers::errors::ACT_ANSWER, format!("{db}: an act of the birth was answered as another one"),
         ),
     }
 }
@@ -97,10 +97,10 @@ impl Seats {
         let name = db.to_string();
         let storage = self.databases.opener();
         if storage.disposal_admitted(db.0).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name} is disposed")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED, format!("{name} is disposed")));
         }
         if storage.newest_root(db.0).await?.is_some() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{name} has a birth root")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{name} has a birth root")));
         }
         Ok(())
     }
@@ -117,7 +117,7 @@ impl Seats {
         if admission == BirthAdmission::Fresh {
             self.require_unused_media(db).await?;
         } else if self.databases.opener().disposal_admitted(db.0).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{db} is disposed")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
         let succession = plan.succession();
         let bearing = Bearing { db, plan, terms, admission, succession };
@@ -129,7 +129,7 @@ impl Seats {
         let born = self.born(db, born, succession).await?;
         if !birth_step::records_loss_cut(kind_of(plan)) { return Ok(born); }
         let surviving = self.surviving_cut(db).await?;
-        Ok(crate::lifecycle::acts::Born { loss_cut: Some(rtdb_cell_records::records::LossRecord::decided(db, surviving)), ..born })
+        Ok(crate::lifecycle::acts::Born { loss_cut: Some(rtdb_cell_registers::records::LossRecord::decided(db, surviving)), ..born })
     }
 
     /// Carries out one act of [`Self::birth`]. An error says that a head can stand, and the edge stays with its timer.
@@ -245,7 +245,7 @@ impl Seats {
     pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::ArmedTimer> {
         const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
-        let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
+        let hi = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
         let expires_at = birth_step::expires_at(hi, birth_step::bound_micros(UNBOUND_BIRTH_BOUND.as_micros()));
         let wall = birth_step::since_epoch(self.databases.opener().settings().wall.now().as_millis());
         let at = super::fork::cleanup_at(wall, hi, UNBOUND_BIRTH_BOUND);
@@ -363,7 +363,7 @@ impl Seats {
                 };
                 match published.decode()? {
                     ColdRoot::Fork(fork) if fork.parent == parent.0 => Ok(published),
-                    _ => Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
+                    _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
                 }
             }
         }
@@ -376,7 +376,7 @@ pub(super) fn unpublished(
     log: &rtdb_log::DatabaseLog, row_deadlines: rtdb_history::row_deadline::RowDeadlineRoots,
 ) -> Result<rtdb_log::scoped_head::BirthAnnex> {
     if log.scoped_heads().is_none() { return Ok(row_deadlines.into()); }
-    let standing = rtdb_cell_records::standing::Standing::at_birth().encode()?;
+    let standing = rtdb_cell_registers::standing::Standing::at_birth().encode()?;
     Ok(rtdb_log::scoped_head::BirthAnnex { row_deadlines, standing })
 }
 
@@ -385,7 +385,7 @@ pub(super) fn unpublished(
 pub(crate) async fn arm_late_birth(
     registers: &DueStore, log: &PoolLog, opener: &rtdb_writer::DatabaseOpener, pool: &Pool, node: &str, db: Db,
 ) -> Result<()> {
-    let hi = fork_time(log, rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
+    let hi = fork_time(log, rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
     let expires_at = birth_step::expires_at(hi, birth_step::bound_micros(BIRTH_BOUND.as_micros()));
     let attempt = crate::fresh_uuid(opener.store().keys().entropy().as_ref())?;
     let wall = birth_step::since_epoch(opener.settings().wall.now().as_millis());

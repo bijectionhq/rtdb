@@ -95,7 +95,7 @@ impl PoolSeat<'_> {
     /// Every reader of these units ends a wait for a lost region only on a statement that this Cell's Control signed.
     fn checking_statements(&self, units: UnitStore) -> UnitStore {
         units.with_statement_roots(Arc::new(
-            rtdb_cell_records::records::ControlStatementCheck::new(self.registers.control_records(), self.cell.clone()),
+            rtdb_cell_registers::records::ControlStatementCheck::new(self.registers.control_records(), self.cell.clone()),
         ))
     }
 }
@@ -439,7 +439,7 @@ struct NodeSettings {
     /// tell the node's erasure observer, and wake parked descendants through the cell.
     configuration: NodeConfiguration,
     /// The receipts of the pool that no node can read, told once the node has its incidents.
-    damaged_receipts: Vec<rtdb_cell_records::records::DamagedReceipt>,
+    damaged_receipts: Vec<rtdb_cell_registers::records::DamagedReceipt>,
     allocation_limit_bytes: usize,
     /// The node's execution memory, shared by the serving engine and the storage domain's databases.
     memory: Arc<MemoryBudget>,
@@ -458,8 +458,8 @@ struct NodeSettings {
     local_compaction: bool,
     drain_within: Duration,
     agent: AgentOptions,
-    history_policy: rtdb_cell_records::records::HistoryPolicy,
-    pool_class: Option<rtdb_cell_records::pool_class::PoolClass>,
+    history_policy: rtdb_cell_registers::records::HistoryPolicy,
+    pool_class: Option<rtdb_cell_registers::pool_class::PoolClass>,
     /// The pool's limits, published with its membership headroom as its envelope.
     pool_limits: rtdb_cell_membership::pool_envelope::PoolLimits,
     follower_read_target: std::num::NonZeroU32,
@@ -769,7 +769,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
     let registers = DueStore::on(
-        rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone(), Some(domain.storage.database_secrets(&effects)),
+        rtdb_cell_registers::registers::Registers::new(store.clone()), effects.entropy().clone(), Some(domain.storage.database_secrets(&effects)),
     );
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
@@ -817,7 +817,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     // A node may write only its own pool's queue, so it asks the others for theirs.
     let other_pools = PeerPoolDues::new(
         cell.clone(), pool.clone(), own_log.clone(), registers.control_records(),
-        Dialer::new(network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+        Dialer::new(network.clone(), identity.clone(), rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
     );
     let registers = registers.with_peers(Arc::new(other_pools));
     let admission_time = rtdb_log::KeeperTime::new(&own_log.database(uuid::Uuid::nil()));
@@ -945,7 +945,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         &analytical_directory,
         &membership,
         &pool,
-        rtdb_cell_records::timing::wall_millis(effects.wall().as_ref()),
+        rtdb_cell_registers::timing::wall_millis(effects.wall().as_ref()),
         "grpc+tls",
     );
     #[cfg(feature = "servers")]
@@ -974,7 +974,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     });
     let control_lifecycle = Arc::new(rtdb_cell::peer::control_client::ControlLifecycleClient::new(
         settings.registers.control_records(),
-        rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+        rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),
     ));
     #[cfg(feature = "servers")]
@@ -1002,7 +1002,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
                 let parent_roots = root_resolver(&settings.logs)?;
                 let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
-                let grants = rtdb_cell_records::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
+                let grants = rtdb_cell_registers::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
                 let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
                     crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
                 );
@@ -1194,7 +1194,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(feature = "servers")]
     let read_placement = {
         let read_clock = Arc::clone(effects.monotonic());
-        Some(Arc::new(move || demand.placement(read_clock.now())) as Arc<dyn Fn() -> rtdb_cell_records::records::ReadPlacementLoad + Send + Sync>)
+        Some(Arc::new(move || demand.placement(read_clock.now())) as Arc<dyn Fn() -> rtdb_cell_registers::records::ReadPlacementLoad + Send + Sync>)
     };
     #[cfg(not(feature = "servers"))]
     let read_placement = None;
@@ -1337,7 +1337,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         driver.spawn(async move {
             let mut changes = membership.changes();
             loop {
-                let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+                let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
                 let _ = sync_analytical_directory(&directory, &membership, &pool, now, "grpc+tls");
                 tokio::select! {
                     biased;
@@ -1687,7 +1687,7 @@ async fn stateless_analytical_node(
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;
                 let parent_roots = root_resolver(&settings.logs)?;
-                let grants = rtdb_cell_records::grant_roots::GrantSource::new(
+                let grants = rtdb_cell_registers::grant_roots::GrantSource::new(
                     settings.registers.directory().shared().clone(), cell.clone(), pool.clone(),
                 );
                 let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
@@ -1842,7 +1842,7 @@ async fn stateless_analytical_node(
         pool.clone(),
         node_id,
         settings.agent.zone,
-        rtdb_cell_records::records::MemberRole::AnalyticalReader {
+        rtdb_cell_registers::records::MemberRole::AnalyticalReader {
             addr: advertised_addr,
             cache,
             schemas: settings.runtime.schemas()?.advertised(),
@@ -1900,7 +1900,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     }
     let tls = identity.ingress_listener_config(&clients)?;
     let wall = Arc::clone(effects.wall());
-    let registers = rtdb_cell_records::registers::Registers::new(store);
+    let registers = rtdb_cell_registers::registers::Registers::new(store);
     let membership_client = MembershipClient::new(network.clone(), identity.certified().subject(), identity.trust().clone(), &wall)?;
     let router = Arc::new(CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall)));
     let membership = Arc::clone(router.membership());
@@ -2036,7 +2036,7 @@ mod tests {
                 local_compaction: true,
                 drain_within: Duration::from_secs(5),
                 agent: rtdb_cell::agent::AgentOptions::default(),
-                history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
+                history_policy: rtdb_cell_registers::records::HistoryPolicy::default(),
                 pool_class: None,
                 max_nodes: None,
                 follower_read_target: None,

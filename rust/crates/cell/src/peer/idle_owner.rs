@@ -39,7 +39,7 @@ impl Dialer {
     ) -> Result<NetStream> {
         let addr = member.addr();
         let channel = budget.run(self.dial_alpn(addr, IDLE_OWNER_ALPN)).await.ok_or_else(|| super::unreachable(addr))??;
-        if !member.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
+        if !member.authenticates(channel.peer(), rtdb_cell_registers::timing::wall_millis(self.wall())) {
             return Err(super::unauthenticated());
         }
         budget.run(self.open(channel, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }))

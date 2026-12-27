@@ -23,7 +23,7 @@ use std::{convert::Infallible, num::NonZeroU64, sync::Arc, time::Duration};
 
 use futures::{StreamExt as _, stream};
 use logkeeper_contract::{Head, OnlineBounds};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::plan::drive;
 use rtdb_recovery_proof::{Bucket, Window, cell::LiveBucket};
 use rtdb_dr_recovery::family_head::recovery::{

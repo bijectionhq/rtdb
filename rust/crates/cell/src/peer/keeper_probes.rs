@@ -10,7 +10,7 @@ mod keeper_probes_step;
 use std::time::Duration;
 
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::Result;
 
@@ -54,7 +54,7 @@ impl KeeperProbes {
     }
 
     async fn answer(&self, nth: u8) -> Result<Word> {
-        let now = rtdb_cell_records::timing::wall_millis(self.dialer.wall());
+        let now = rtdb_cell_registers::timing::wall_millis(self.dialer.wall());
         let Some(view) = Membership::published(&self.records, &self.pool).await? else { return Ok(Word::Nobody) };
         let others = view.writer_peers(&self.cell, &self.pool, self.node.as_str(), now, None);
         let mut remaining = nth;

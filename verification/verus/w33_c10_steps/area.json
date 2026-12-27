@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/crypto/src/local.rs",
     "rust/crates/typed-memory/src/memory/transitions.rs",
-    "rust/crates/cell-records/src/records/routes/transition.rs",
+    "rust/crates/cell-registers/src/records/routes/transition.rs",
     "rust/crates/log/src/keeper/tier.rs",
     "rust/crates/log/src/refusal.rs"
   ],
@@ -20,22 +20,22 @@
     "proof::transitions_step::is_same_table": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
     "proof::transitions_step::names_each_row": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
     "proof::transitions_step::edit": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-    "proof::transition_w33_step::is_proposed": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
-    "proof::transition_w33_step::has_next": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
-    "proof::transition_w33_step::is_bound": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+    "proof::transition_w33_step::is_proposed": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
+    "proof::transition_w33_step::has_next": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
+    "proof::transition_w33_step::is_bound": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
     "proof::tier_w33_step::call_ends_in_time": "rust/crates/log/src/keeper/tier_w33_step.rs",
     "proof::tier_w33_step::is_own_scope": "rust/crates/log/src/keeper/tier_w33_step.rs",
     "proof::refusal_w33_step::condemns": "rust/crates/log/src/refusal/refusal_w33_step.rs",
-    "proof::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::counted": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::pool_takes": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::in_scope": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::page_position": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::cursor_expired": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::deliver": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::take_entry": "rust/crates/cell-records/src/records/routes/phase_step.rs",
-    "proof::phase_step::resume": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::phase_after": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::counted": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::pool_takes": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::in_scope": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::confirms": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::page_position": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::cursor_expired": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::deliver": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::take_entry": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "proof::phase_step::resume": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
     "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
     "proof::laws::a_domain_names_one_database": "verification/verus/w33_c10_steps/laws.rs",
@@ -134,14 +134,14 @@
       "defect": "Proposes the admission of a move that was admitted before.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
           "find": "(Asked::Admit, Phase::MoveAsked)",
           "replace": "(Asked::Admit, Phase::MoveAdmitted)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
           "function": "is_proposed",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Reserves a move with the last generation of a route.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
           "find": "    next > held\n",
           "replace": "    next >= held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
           "function": "has_next",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Moves a database whose name the source pool no longer serves.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
           "find": "    born && serves\n",
           "replace": "    born\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/transition_w33_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
           "function": "is_bound",
           "category": "postcondition not satisfied"
         }

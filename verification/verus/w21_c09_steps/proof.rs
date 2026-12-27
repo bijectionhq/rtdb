@@ -10,7 +10,7 @@ mod idle_owner_step;
 mod optimizer_step;
 #[path = "../../../rust/crates/read-tiers/src/peer_wire_step.rs"]
 mod peer_cache_step;
-#[path = "../../../rust/crates/cell-records/src/records/revocations_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/revocations_step.rs"]
 mod revocations_step;
 
 mod laws;

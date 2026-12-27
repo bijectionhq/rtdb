@@ -4,7 +4,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 use rtdb_effects::plan::drive;
 use rtdb_erase_ledger::failed_read::FailedRead;
-use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_value::counter::next_u64;
@@ -15,11 +15,11 @@ use crate::decide::LossEvidence;
 use rtdb_dues::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
 use crate::lifecycle::region_recovery::import_end_step::{Stands, Watch, watch};
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::records::{DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
-use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
+use rtdb_cell_registers::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::clear_run::{self, Act, Told, Unfinished};
 use super::{drop_run, expire_run, loss_run};
@@ -34,7 +34,7 @@ mod terminal_w31_step;
 
 /// The incident that a clearance ends, and the standing that marks it.
 struct Clearance {
-    evidence: rtdb_cell_records::records::QuarantineEvidenceRecord,
+    evidence: rtdb_cell_registers::records::QuarantineEvidenceRecord,
     current: Standing,
 }
 
@@ -45,7 +45,7 @@ struct Declaration<'a> {
     successor: Db,
     window: Duration,
     evidence: LossEvidence,
-    stated: rtdb_cell_records::records::LossStated,
+    stated: rtdb_cell_registers::records::LossStated,
     custody_edep: Option<u64>,
     end_position: u64,
     current: Standing,
@@ -199,7 +199,7 @@ fn require_terminal_standing(standing: &Standing, decision: &TerminalDecision, p
 }
 
 fn loss_outcome(pool: &Pool, database: Db, successor: Db, end_position: u64, born: super::Born) -> LifecycleOutcome {
-    let cut = born.loss_cut.as_ref().and_then(|record| record.surviving).map(|surviving| rtdb_cell_records::records::LossCut {
+    let cut = born.loss_cut.as_ref().and_then(|record| record.surviving).map(|surviving| rtdb_cell_registers::records::LossCut {
         version: surviving.position, time_micros: surviving.time_micros,
     });
     LifecycleOutcome::Lost {
@@ -234,7 +234,7 @@ pub(super) fn left_this_pool(error: &Anomaly) -> bool {
         error.is_gone(),
         error.is_not_here(),
         error.moved_to().is_some(),
-        [rtdb_log::errors::MOVING, rtdb_cell_records::errors::MOVE_IN_FLIGHT].contains(&error.code),
+        [rtdb_log::errors::MOVING, rtdb_cell_registers::errors::MOVE_IN_FLIGHT].contains(&error.code),
     )
 }
 
@@ -285,8 +285,8 @@ impl LifecycleActs {
                     Ok(Some((version, lsn, standing))) => Told::Proved((version, lsn, standing, damaged)),
                     Ok(None) => return Err(unfinished),
                     Err(refused) if terminal_w31_step::refuses_evidence(
-                        refused.code == rtdb_cell_records::errors::LOSS_EVIDENCE,
-                        refused.code == rtdb_cell_records::errors::LOSS_REFUTED,
+                        refused.code == rtdb_cell_registers::errors::LOSS_EVIDENCE,
+                        refused.code == rtdb_cell_registers::errors::LOSS_REFUTED,
                     ) => return Err(refused),
                     Err(unproven) => {
                         let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
@@ -367,8 +367,8 @@ impl LifecycleActs {
     /// The owner learned the successor from an answer. A wrong answer would end the database of somebody else under a decision
     /// that never looked at its holds. RTDB's records of the names come from the same source as that answer, so they decide
     /// nothing here.
-    async fn require_listed(&self, db: Db, basis: &rtdb_cell_records::records::DropBasis) -> Result<()> {
-        use rtdb_cell_records::records::DropBasis;
+    async fn require_listed(&self, db: Db, basis: &rtdb_cell_registers::records::DropBasis) -> Result<()> {
+        use rtdb_cell_registers::records::DropBasis;
         use rtdb_history::disposal::{Custody, Operation};
         use terminal_step::{DropProof, DropRoute};
 
@@ -380,7 +380,7 @@ impl LifecycleActs {
                 statement.require_dropped(*root)?;
                 let custody = self.records.custody(&self.cell, db).await?;
                 if custody.admits(Operation::Drop, statement.evidence()) { return Ok(()); }
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+                return Err(Anomaly::from_code(rtdb_cell_registers::errors::DROP_STATEMENT,
                     format!("{db} requires its custodian's statement, and the drop of {root} carries none that covers it")));
             }
             DropBasis::Ordered(statement) => {
@@ -390,7 +390,7 @@ impl LifecycleActs {
             }
         };
         let listed = match terminal_step::drop_route(evidence) {
-            DropRoute::Refuse => return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+            DropRoute::Refuse => return Err(Anomaly::from_code(rtdb_cell_registers::errors::DROP_STATEMENT,
                 format!("{db} requires its custodian's statement before drop"))),
             DropRoute::Unbound => return Ok(()),
             DropRoute::Trace(listed) => listed,
@@ -398,7 +398,7 @@ impl LifecycleActs {
         let (mut at, mut line) = (db, std::collections::BTreeSet::from([db]));
         while at != listed {
             let signed = self.heads.signed_predecessor(at).await?.map(|lost| (lost, line.insert(lost)));
-            at = terminal_step::next_link(signed).ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+            at = terminal_step::next_link(signed).ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::DROP_STATEMENT,
                 format!("The statement was made for {listed}, and no signed birth shows that {db} continues it")))?;
         }
         Ok(())
@@ -457,9 +457,9 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?;
         if terminal_step::arm_retention(evidence.retain_for, evidence.retain_until_micros.is_some()) {
-            let upper = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
+            let upper = self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
             let duration = Duration::from_secs(evidence.retain_for);
-            let overflow = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range");
+            let overflow = || Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range");
             if !terminal_step::retention_fits(duration.as_micros()) { return Err(overflow()); }
             let until = rtdb_domain::lapse::arm(Timestamp(upper), duration).ok_or_else(overflow)?;
             evidence.retain_until_micros = Some(until.0);
@@ -569,7 +569,7 @@ impl LifecycleActs {
         expected_version: u64,
         window: Duration,
         evidence: LossEvidence,
-        stated: rtdb_cell_records::records::LossStated,
+        stated: rtdb_cell_registers::records::LossStated,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
@@ -584,7 +584,7 @@ impl LifecycleActs {
                 Err(why) => {
                     let unsealed = terminal_step::loss_failure_is_unsealed(
                         why.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)),
-                        why.code == rtdb_cell_records::errors::LOSS_DURABLE,
+                        why.code == rtdb_cell_registers::errors::LOSS_DURABLE,
                         why.code == rtdb_log::errors::HEAD_MOVED,
                     );
                     Ok(loss_run::Told::Failed { why, unsealed })
@@ -650,7 +650,7 @@ impl LifecycleActs {
                     SealOutcome::Sealed { lsn, .. } => {
                         // The End landed, so no failure from here on may say that it did not.
                         self.publish_standing(successor, None).await.map_err(|why| Anomaly::from_code(
-                            rtdb_cell_records::errors::ACT_OUTCOME,
+                            rtdb_cell_registers::errors::ACT_OUTCOME,
                             format!("{db} was declared lost, and its successor is not published yet ({}); retry", why.code.name),
                         ))?;
                         Told::Sealed(loss_outcome(&self.pool, db, successor, lsn, born))
@@ -699,7 +699,7 @@ impl LifecycleActs {
         self.heads.arm_lost_collection(db).await?;
         if order.born.loss_cut.is_none() {
             let surviving = self.heads.surviving_cut(order.successor).await?;
-            order.born.loss_cut = Some(rtdb_cell_records::records::LossRecord::decided(order.successor, surviving));
+            order.born.loss_cut = Some(rtdb_cell_registers::records::LossRecord::decided(order.successor, surviving));
         }
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
         let records = succession_records(&order.name, db, order.successor, &order.born);
@@ -724,7 +724,7 @@ impl LifecycleActs {
         let Some(view) = self.heads.head_view(lost).await? else { return Ok(()) };
         if let Standing::Ended(TerminalDecision::Lost { end_position, .. }) = view.standing {
             match self.finish_sealed_loss(lost, view.version, end_position).await {
-                Err(unread) if unread.code == rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED =>
+                Err(unread) if unread.code == rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED =>
                     self.finish_unread_loss(lost, successor, view.version, end_position).await?,
                 finished => drop(finished?),
             }
@@ -739,7 +739,7 @@ impl LifecycleActs {
         self.heads.arm_lost_collection(lost).await?;
         let records = match self.records.named(&self.cell, lost).await?.and_then(|named| named.value.name) {
             Some(name) => {
-                let cut = rtdb_cell_records::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
+                let cut = rtdb_cell_registers::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
                 vec![PostSealRecord::Name(NameWrite::Succeed {
                     name: DatabaseName::parse(&name)?, lost, successor, loss_cut: Some(cut),
                 })]
@@ -968,7 +968,7 @@ impl LifecycleActs {
         if images.is_none() && self.clear_empty_import_reservation(db).await? {
             return Ok(ImportEnd::Settled);
         }
-        let now = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+        let now = self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
         let ended = images.is_none_or(|images| images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros())));
         let stands = self.read_import_stands(db).await?;
         match terminal_step::import_end_outcome(Self::import_watch_tag(watch(stands, ended)), stands == Stands::Unrecorded) {
@@ -1042,7 +1042,7 @@ impl LifecycleActs {
         match terminal_w29_step::timer_end(ended, held) {
             TimerEnd::Ended => Ok(expire_run::Told::Ended),
             TimerEnd::Stays => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("An import from a lost region holds {db}; retry"),
+                rtdb_cell_registers::errors::LIFECYCLE_CONFLICT, format!("An import from a lost region holds {db}; retry"),
             )),
             TimerEnd::Left => Ok(expire_run::Told::Left),
         }
@@ -1155,7 +1155,7 @@ impl LifecycleActs {
                 Err(error) => return Err(error),
             }),
             Act::Time => Told::Time(if self.births_open().await? {
-                Some(self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros())
+                Some(self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros())
             } else {
                 None
             }),
@@ -1194,7 +1194,7 @@ impl LifecycleActs {
                 | ForkDisposition::Ended { .. },
             ) => Owner::Fork,
             Some(ForkDisposition::Discarded { fence, .. }) =>
-                Owner::Discarded { unborn: matches!(fence, rtdb_cell_records::records::ForkDiscardFence::Unborn(_)) },
+                Owner::Discarded { unborn: matches!(fence, rtdb_cell_registers::records::ForkDiscardFence::Unborn(_)) },
             Some(ForkDisposition::Discarding { order, target }) => Owner::Discarding((order, target)),
             Some(ForkDisposition::Expired) => Owner::Nobody(Some(named)),
         }
@@ -1289,9 +1289,9 @@ impl LifecycleActs {
     async fn drop_unbound_locked(&self, db: Db, tenancy: &Tenancy, view: super::HeadView) -> Result<()> {
         view.standing.require_not_resuming()?;
         self.retain_completed_resume(db, &view.standing).await?;
-        let lo = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
+        let lo = self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
         let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound,
-            rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropBasis::Unbound)?;
+            rtdb_cell_registers::records::DropOrigin::default(), rtdb_cell_registers::records::DropBasis::Unbound)?;
         let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
         let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         let plan = SealPlan::for_drop(

@@ -8,7 +8,7 @@
     "rust/crates/cell/src/lifecycle/seats.rs",
     "rust/crates/host/src/config/mod.rs",
     "rust/crates/telemetry/src/settings.rs",
-    "rust/crates/cell-records/src/standing/mod.rs",
+    "rust/crates/cell-registers/src/standing/mod.rs",
     "rust/crates/cell/src/lifecycle/acts/terminal.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs"
   ],
@@ -84,21 +84,21 @@
     "proof::config_step::flight_sql_presence": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::non_negative_duration_nanos_parts": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::ratio_bounds_valid": "rust/crates/host/src/config/config_step.rs",
-    "proof::standing_step::receipt_key_clamped_millis": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::live_head_is_ended": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::live_standing_place_valid": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::completed_resume_belongs_to_head": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::relied_on_update_needed": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::stand_retired_floor": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::carried_optional_matches": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::after_restore_changed": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::resuming_for_another_order": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::retired_move_matches": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::quarantine_refuses_access": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::standing_encode_is_empty": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::standing_decode_is_empty": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::decoded_resuming_valid": "rust/crates/cell-records/src/standing/standing_step.rs",
-    "proof::standing_step::decoded_completed_resume_valid": "rust/crates/cell-records/src/standing/standing_step.rs",
+    "proof::standing_step::receipt_key_clamped_millis": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::live_head_is_ended": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::live_standing_place_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::completed_resume_belongs_to_head": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::relied_on_update_needed": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::stand_retired_floor": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::carried_optional_matches": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::after_restore_changed": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::resuming_for_another_order": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::retired_move_matches": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::quarantine_refuses_access": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::standing_encode_is_empty": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::standing_decode_is_empty": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::decoded_resuming_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
+    "proof::standing_step::decoded_completed_resume_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
     "proof::terminal_step::declaration_matches_order": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::terminal_outcome_kind": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::asked_decision_is_split": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
@@ -1263,14 +1263,14 @@
       "defect": "Leaves negative receipt timestamp unclamped.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    if issued_at_millis < 0 {\n        0\n    } else {\n        issued_at_millis\n    }",
           "replace": "    if issued_at_millis < 0 {\n        issued_at_millis\n    } else {\n        issued_at_millis\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "receipt_key_clamped_millis",
           "category": "postcondition not satisfied"
         }
@@ -1280,14 +1280,14 @@
       "defect": "Fails to recognize Head::End as ended.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "pub fn live_head_is_ended(is_end_head: bool) -> bool {\n    is_end_head\n}",
           "replace": "pub fn live_head_is_ended(is_end_head: bool) -> bool {\n    let _ = is_end_head;\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "live_head_is_ended",
           "category": "postcondition not satisfied"
         }
@@ -1297,14 +1297,14 @@
       "defect": "Admits unsealed Suspending standing on a live head.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    } else if is_suspending {\n        LivePlaceCheck::UnsealedSuspension",
           "replace": "    } else if is_suspending {\n        LivePlaceCheck::Admitted"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "live_standing_place_valid",
           "category": "postcondition not satisfied"
         }
@@ -1314,14 +1314,14 @@
       "defect": "Admits completed resume with completion_version > head_version.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    same_db && completion_version <= head_version\n}",
           "replace": "    same_db\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "completed_resume_belongs_to_head",
           "category": "postcondition not satisfied"
         }
@@ -1331,14 +1331,14 @@
       "defect": "Marks suspension relied-on even when order does not rely on it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    is_suspended_unrelied && order_relies\n}",
           "replace": "    is_suspended_unrelied\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "relied_on_update_needed",
           "category": "postcondition not satisfied"
         }
@@ -1348,14 +1348,14 @@
       "defect": "Returns service_retired instead of u64::MAX when ended.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    if is_ended {\n        u64::MAX\n    } else {\n        service_retired\n    }",
           "replace": "    if is_ended {\n        service_retired\n    } else {\n        service_retired\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "stand_retired_floor",
           "category": "postcondition not satisfied"
         }
@@ -1365,14 +1365,14 @@
       "defect": "Returns true even when both sides are present and unequal.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    !both_present || eq\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "carried_optional_matches",
           "category": "postcondition not satisfied"
         }
@@ -1382,14 +1382,14 @@
       "defect": "Reports standing changed even when unchanged.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "pub fn after_restore_changed(standing_changed: bool) -> bool {\n    standing_changed\n}",
           "replace": "pub fn after_restore_changed(standing_changed: bool) -> bool {\n    let _ = standing_changed;\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "after_restore_changed",
           "category": "postcondition not satisfied"
         }
@@ -1399,14 +1399,14 @@
       "defect": "Flags own ResumeOrder as resuming for another.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    is_resuming && !order_eq\n}",
           "replace": "    is_resuming\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "resuming_for_another_order",
           "category": "postcondition not satisfied"
         }
@@ -1416,14 +1416,14 @@
       "defect": "Matches any move id whenever retired_move is Some.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    has_retired && id_eq\n}",
           "replace": "    has_retired\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "retired_move_matches",
           "category": "postcondition not satisfied"
         }
@@ -1433,14 +1433,14 @@
       "defect": "Allows access even when quarantined.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "pub fn quarantine_refuses_access(is_quarantined: bool) -> bool {\n    is_quarantined\n}",
           "replace": "pub fn quarantine_refuses_access(is_quarantined: bool) -> bool {\n    let _ = is_quarantined;\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "quarantine_refuses_access",
           "category": "postcondition not satisfied"
         }
@@ -1450,14 +1450,14 @@
       "defect": "Encodes default standing as non-empty.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "pub fn standing_encode_is_empty(is_default: bool) -> bool {\n    is_default\n}",
           "replace": "pub fn standing_encode_is_empty(is_default: bool) -> bool {\n    let _ = is_default;\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "standing_encode_is_empty",
           "category": "postcondition not satisfied"
         }
@@ -1467,14 +1467,14 @@
       "defect": "Refuses empty control annex bytes on decode.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "pub fn standing_decode_is_empty(is_empty: bool) -> bool {\n    is_empty\n}",
           "replace": "pub fn standing_decode_is_empty(is_empty: bool) -> bool {\n    let _ = is_empty;\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "standing_decode_is_empty",
           "category": "postcondition not satisfied"
         }
@@ -1484,14 +1484,14 @@
       "defect": "Admits quarantined Resuming standing on decode.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    !is_quarantined && ordered\n}",
           "replace": "    ordered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "decoded_resuming_valid",
           "category": "postcondition not satisfied"
         }
@@ -1501,14 +1501,14 @@
       "defect": "Admits discontinuous completion_version on decode.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "    ordered && follows_successor\n}",
           "replace": "    ordered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/standing_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "decoded_completed_resume_valid",
           "category": "postcondition not satisfied"
         }

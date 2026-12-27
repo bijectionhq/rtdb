@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/client-api/src/archive/journal/journal_step.rs"]
 mod journal_step;
-#[path = "../../../rust/crates/cell-records/src/byte_text/byte_text_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/byte_text/byte_text_step.rs"]
 mod byte_text_step;
 #[path = "../../../rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs"]
 mod admin_step;

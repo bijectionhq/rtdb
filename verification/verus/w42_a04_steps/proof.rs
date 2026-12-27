@@ -54,7 +54,7 @@ pub enum ArchiveError {
 mod address_history_w42_step;
 #[path = "../../../rust/crates/client-api/src/archive/archive_w42_step.rs"]
 mod archive_w42_step;
-#[path = "../../../rust/crates/cell-records/src/records/ended/ended_w42_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/ended/ended_w42_step.rs"]
 mod ended_w42_step;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/seat_w42_step.rs"]
 mod seat_w42_step;

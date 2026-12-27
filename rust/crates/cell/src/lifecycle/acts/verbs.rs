@@ -14,7 +14,7 @@ use verbs_step::{Call, End, Refusal, Seat};
 use std::sync::Arc;
 
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
@@ -22,9 +22,9 @@ use super::{ActDispatch, LifecycleActs, PostSealRecord, PreparedFork, TerminalSe
 use rtdb_dues::Disposition;
 use rtdb_attachment::due::DueSet;
 use crate::lifecycle::desk::LifecycleAct;
-use rtdb_cell_records::records::{ForkSource, LifecycleOutcome};
+use rtdb_cell_registers::records::{ForkSource, LifecycleOutcome};
 use crate::residency::{Tenancy, TenancyState};
-use rtdb_cell_records::standing::{Standing, TerminalDecision, quarantined};
+use rtdb_cell_registers::standing::{Standing, TerminalDecision, quarantined};
 
 pub(super) fn quarantined_during(verb: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))
@@ -96,7 +96,7 @@ impl LifecycleActs {
     pub(crate) async fn dispatch_act(&self, act: LifecycleAct) -> Result<ActDispatch> {
         let outcome = match act {
             LifecycleAct::RetirePool { .. } => {
-                Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
             LifecycleAct::Create { name, db, window, custody, lineage_policy, access, statement, claim, custody_edep } => {
                 self.create(db, &name, super::Created { window, custody, lineage_policy, access, statement, claim, custody_edep }).await
@@ -126,7 +126,7 @@ impl LifecycleActs {
             LifecycleAct::RefuseMove { db, to_pool, authority } => self.refuse_move(db, to_pool, &authority).await,
             LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
-            LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),
+            LifecycleAct::Extension { .. } => Err(rtdb_cell_registers::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence })),
             LifecycleAct::DeclareLost { name, db, successor, expected_version, window, evidence, stated, custody_edep } => {

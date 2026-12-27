@@ -15,15 +15,15 @@ use rtdb_cell_membership::outcome::Outcome;
 use rtdb_dues::{Disposition, EndDisposition};
 use rtdb_history::fork_scope::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
-use rtdb_cell_records::ended_name::{BoundHead, NameNext, name_next};
-use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_registers::ended_name::{BoundHead, NameNext, name_next};
+use rtdb_cell_registers::name::DatabaseName;
 use rtdb_history::lineage::{BirthStatement, LineagePolicy};
-use rtdb_cell_records::records::fork_step::AttachStep;
-use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
+use rtdb_cell_registers::records::fork_step::AttachStep;
+use rtdb_cell_registers::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
-use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
+use rtdb_cell_registers::standing::{Standing, StandingEvent, TerminalDecision};
 use rtdb_head_look::told_end::{EndKind, read_end};
 use super::bind_run::{self, Unborn};
 use super::create_run;
@@ -34,12 +34,12 @@ use super::verbs::{ended, quarantined_during};
 mod birth_step;
 
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
+    Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 
 /// Another preparation has `child`. It may have been refused, and its record stands until the timer of its reservation.
 fn fork_conflict(child: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_BOUND, format!(
         "{child} is already bound to another fork order. If that fork is not attached, its \
          reservation ends by itself at most {} minutes after it was made, and the id is spent then. Fork under another id",
         rtdb_domain::birth::FORK_RESERVATION_MILLIS / 60_000,
@@ -55,7 +55,7 @@ fn same_birth(bound: &NamedRecord, named: &NamedRecord) -> bool {
 }
 
 pub(super) fn fork_id_spent(child: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT,
+    Anomaly::from_code(rtdb_cell_registers::errors::FORK_ID_SPENT,
         format!("{child} is spent: no fork exists under this id and none ever will; fork under another id"))
 }
 
@@ -114,14 +114,14 @@ fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
     };
     match (birth_step::unborn_error_kind(tag), failed) {
         (birth_step::UnbornErrorKind::LifecycleConflict, _) => Anomaly::from_code(
-            rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("{db} ended before its birth was published; retry"),
+            rtdb_cell_registers::errors::LIFECYCLE_CONFLICT, format!("{db} ended before its birth was published; retry"),
         ),
         (birth_step::UnbornErrorKind::ActOutcome, _) => Anomaly::from_code(
-            rtdb_cell_records::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
+            rtdb_cell_registers::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
         ),
         (birth_step::UnbornErrorKind::Propagate, Some(error)) => error,
         (birth_step::UnbornErrorKind::Propagate, None) => Anomaly::from_code(
-            rtdb_cell_records::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
+            rtdb_cell_registers::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
         ),
     }
 }
@@ -169,7 +169,7 @@ impl LifecycleActs {
     ) -> Result<Born> {
         let takes_name = !matches!(plan, BirthPlan::LossSuccessor { .. });
         let name = named.name.as_deref().ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::NAME_TRANSITION, "A named birth requires a name")
+            Anomaly::from_code(rtdb_cell_registers::errors::NAME_TRANSITION, "A named birth requires a name")
         })?;
         if claim == IdClaim::Genesis {
             self.claim_genesis_birth(db, name, &named).await?;
@@ -207,7 +207,7 @@ impl LifecycleActs {
         let create_run::Borne { timer, birth: mut born, cleared } = attempted.map_err(|why| match why {
             create_run::Unborn::Failed(error) => error,
             create_run::Unborn::Odd => Anomaly::from_code(
-                rtdb_cell_records::errors::ACT_ANSWER, format!("{db}: an act of the birth was answered as another one"),
+                rtdb_cell_registers::errors::ACT_ANSWER, format!("{db}: an act of the birth was answered as another one"),
             ),
         })?;
         if birth_step::clear_unbound_timer_needed(cleared, timer.is_some())
@@ -258,7 +258,7 @@ impl LifecycleActs {
             }
             Act::Bear => {
                 let plan = plan.take().ok_or_else(|| Anomaly::from_code(
-                    rtdb_cell_records::errors::ACT_ANSWER, format!("{db}: one attempt was asked for two births"),
+                    rtdb_cell_registers::errors::ACT_ANSWER, format!("{db}: one attempt was asked for two births"),
                 ))?;
                 let born = self.heads.birth(db, plan, named.terms(db)?, admission).await?;
                 Told::Born(born)
@@ -277,7 +277,7 @@ impl LifecycleActs {
             NameNext::Serves | NameNext::Keep => {}
             NameNext::Free => self.records.drop_name(&self.pool, name, db).await?,
             NameNext::PassOn(successor) => {
-                let cut = rtdb_cell_records::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
+                let cut = rtdb_cell_registers::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
                 self.write_name(super::NameWrite::Succeed {
                     name: DatabaseName::parse(name)?, lost: db, successor, loss_cut: Some(cut),
                 }).await?;
@@ -410,10 +410,10 @@ impl LifecycleActs {
     async fn claim_genesis_birth(&self, db: Db, name: &str, named: &NamedRecord) -> Result<()> {
         let name = DatabaseName::parse(name)?;
         let access = named.birth_access.as_ref().ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "A genesis birth requires creator access")
+            Anomaly::from_code(rtdb_cell_registers::errors::CONFIGURATION, "A genesis birth requires creator access")
         })?;
         let statement = named.statement.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "A genesis birth requires a birth statement")
+            Anomaly::from_code(rtdb_cell_registers::errors::CONFIGURATION, "A genesis birth requires a birth statement")
         })?;
         let declaration = GenesisDatabase::require_pending(&self.records, &self.cell, &self.pool, &name, db, access, statement).await?;
         let claim = self.heads.require_unused_media(db).await;
@@ -427,7 +427,7 @@ impl LifecycleActs {
             Some(_) => Err(declaration.conflict()),
             None => {
                 claim?;
-                Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis birth binding for {db} is unavailable")))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, format!("Genesis birth binding for {db} is unavailable")))
             }
         }
     }
@@ -551,10 +551,10 @@ impl LifecycleActs {
         match birth_step::fork_precheck(same_database, is_filtered, has_cut_time) {
             birth_step::ForkPrecheckVerdict::Admitted => Ok(()),
             birth_step::ForkPrecheckVerdict::SameDatabase => {
-                Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK, "A fork requires a distinct child database"))
             }
             birth_step::ForkPrecheckVerdict::MissingCutTime => {
-                Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))
             }
         }
     }
@@ -589,13 +589,13 @@ impl LifecycleActs {
     ) -> Result<(rtdb_history::lineage::AdmittedTerms, rtdb_history::lineage::AudienceSeed)> {
         let (terms, seed) = self.records.birth_terms(&self.cell, parent).await?;
         let admitted = terms.fork(statement, audience)
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_STATEMENT,
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::FORK_STATEMENT,
                 "A fork for its source's audience keeps its birth statement, and one for another audience sends its own"))?;
         Ok((admitted, seed.of_fork(child.0.into())))
     }
 
     /// The answer to a fork of `parent` as `child` that `refused` ended. It is
-    /// [`FORK_ID_SPENT`](rtdb_cell_records::errors::FORK_ID_SPENT) once no fork can exist under `child`, and `refused`
+    /// [`FORK_ID_SPENT`](rtdb_cell_registers::errors::FORK_ID_SPENT) once no fork can exist under `child`, and `refused`
     /// otherwise, also when that could not be settled. An id that was spent on a birth of another origin is answered as a
     /// taken one ([`Self::require_fork_of`]). The answer is read from what lasts and never from this attempt, so a retry after
     /// a crash or a lost reply gets the same one.
@@ -683,7 +683,7 @@ impl LifecycleActs {
             },
         };
         if origin.is_some_and(|origin| origin != Some(parent)) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,
                 format!("{child} belongs to a birth of another origin")));
         }
         Ok(())
@@ -737,13 +737,13 @@ impl LifecycleActs {
         if born.birth_bytes.is_empty() {
             let _permit = self.residency.admit_wake(child)?;
             if !matches!(self.wake_locked(child, tenancy, &super::WakeBasis::UnpublishedChild { version: born.version }, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The prepared fork is waiting for its birth writer"));
+                return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The prepared fork is waiting for its birth writer"));
             }
             let birth_bytes = self.heads.fork_birth(child).await?.ok_or_else(|| {
-                Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The prepared fork has no signed birth record")
+                Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The prepared fork has no signed birth record")
             })?;
             let head = self.heads.head_view(child).await?.ok_or_else(|| {
-                Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The prepared fork has no committed head")
+                Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The prepared fork has no committed head")
             })?;
             Ok((head.writer_epoch, birth_bytes))
         } else {
@@ -760,7 +760,7 @@ impl LifecycleActs {
         if self.records.fork_disposition(&self.pool, child).await?
             .is_some_and(|state| birth_step::fork_disposition_blocks_prepare(Self::fork_disposition_tag(&state.value)))
         {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
         }
         let parent = fork.parent;
         let named = NamedRecord {
@@ -768,7 +768,7 @@ impl LifecycleActs {
             feed_key: rtdb_log::feed_key::at_birth(&fork.feed_key, child.0),
             fork_source: Some(ForkSource { parent, cut: fork.cut }),
             fork_reservation_pool: Some(self.pool.clone()),
-            preparation: Some(rtdb_cell_records::records::ForkPreparation {
+            preparation: Some(rtdb_cell_registers::records::ForkPreparation {
                 retry_digest: fork.retry_digest,
                 reservation: fork.reservation,
                 filtered: fork.filter.is_some(),
@@ -804,7 +804,7 @@ impl LifecycleActs {
             && self.records.fork_disposition(&reservation, db).await?
                 .is_some_and(|state| state.value.attach_step() == AttachStep::GivenUp)
         {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
         }
         Ok(())
     }
@@ -812,7 +812,7 @@ impl LifecycleActs {
     async fn attach_under_turn(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
         self.require_attach_not_discarded(db).await?;
         let Some(before) = self.heads.head_for_attach(db).await? else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
         };
         if before.standing.is_ended() {
             return Err(ended(db));
@@ -1025,7 +1025,7 @@ impl LifecycleActs {
                 Ok(Told::Tidied(fence))
             }
             Act::Look | Act::AskSpent | Act::Name | Act::Claim | Act::Retire(_) => {
-                Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, format!("{child}: unexpected discard act")))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, format!("{child}: unexpected discard act")))
             }
         }
     }
@@ -1074,7 +1074,7 @@ fn undone_tag(why: Undone<Anomaly>) -> (birth_step::UndoneTag, Option<Anomaly>) 
 
 /// What a caller hears of a discard that did not finish.
 fn undiscarded(child: Db, why: Undone<Anomaly>) -> Anomaly {
-    use rtdb_cell_records::errors::{ACT_OUTCOME, FORK_ATTACH_SELECTED, FORK_DISPOSITION_MOVED};
+    use rtdb_cell_registers::errors::{ACT_OUTCOME, FORK_ATTACH_SELECTED, FORK_DISPOSITION_MOVED};
     let (tag, failed) = undone_tag(why);
     match (birth_step::undiscarded_error_kind(tag), failed) {
         // The caller learns from the evidence whether this was its fork (`fork_step::over_fork`).

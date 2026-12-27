@@ -227,7 +227,7 @@ impl Subscriber {
             if !self.catch_up {
                 self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
             }
-            let born_here = |_: &rtdb_cell_records::records::Pool, birth_key: &[u8]| Ok(birth_key == self.interval.start);
+            let born_here = |_: &rtdb_cell_registers::records::Pool, birth_key: &[u8]| Ok(birth_key == self.interval.start);
             let admits = |access: &rtdb_attachment::access::AttachmentAccess| access.admits(self.principal.tenant_member());
             match node.access.moved_from(watch.serving_pool(), self.database, admits, born_here).await {
                 Ok(Some(route)) => {
@@ -238,7 +238,7 @@ impl Subscriber {
                     continue;
                 }
                 Ok(None) => {}
-                Err(error) if error.code == rtdb_cell_records::errors::MOVE_IN_FLIGHT => {}
+                Err(error) if error.code == rtdb_cell_registers::errors::MOVE_IN_FLIGHT => {}
                 Err(error) => return Err(watch_subscription_refusal(&error)),
             }
             // A read without a sampled position starts at the feed's tail, past whatever committed since `from`.
@@ -246,7 +246,7 @@ impl Subscriber {
                 self.prior.as_ref().and_then(|prior| prior.cursor.as_ref()).map(FeedPosition::is_empty),
             );
             let request = PoolWatchSelection {
-                pool: rtdb_cell_records::records::Pool::new(watch.pool.clone()),
+                pool: rtdb_cell_registers::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
                 prior: self.prior.take(),
             };
@@ -271,7 +271,7 @@ impl Subscriber {
             self.catch_up = full;
             self.resume.position = page.position;
             self.prior = Some(DecodedWatchPosition {
-                cell: rtdb_cell_records::records::Cell::new(node.access.cell()),
+                cell: rtdb_cell_registers::records::Cell::new(node.access.cell()),
                 intervals: vec![self.interval.clone()],
                 cursor: Some(position),
             });

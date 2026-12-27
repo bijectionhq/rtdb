@@ -104,7 +104,7 @@ async fn hosted_channel(
 
 #[test]
 fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
-    use rtdb_cell_records::{records::ControlRecords, standing::ReceiptKey};
+    use rtdb_cell_registers::{records::ControlRecords, standing::ReceiptKey};
     use rtdb_domain::{names::CellName, tenant::TenantSelector};
     use rtdb_store::register::{Pool, RegisterStore};
     use rtdb_trust::actor::{administrator_principal, lifecycle_principal, retirement_principal};
@@ -130,7 +130,7 @@ fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
 #[tokio::test]
 async fn control_retirement_refuses_the_same_unauthorized_order_before_membership() {
     use rtdb_adapter_api::{operator::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome}, data::v1::refusal::Reason};
-    use rtdb_cell_records::records::{ControlRecords, MemberRecord, MemberRole};
+    use rtdb_cell_registers::records::{ControlRecords, MemberRecord, MemberRole};
     use rtdb_store::register::{NodeId, Pool};
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
 
@@ -189,7 +189,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
         data::v1::refusal::{Effect, PoolNotEmpty, Reason, pool_not_empty},
     };
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
-    use rtdb_cell_records::name::DatabaseName;
+    use rtdb_cell_registers::name::DatabaseName;
     use rtdb_store::register::{Db, Pool};
     use rtdb_trust::{
         access::{Access, AssignmentRoot},
@@ -308,7 +308,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         cell::v1 as proto,
         data::v1::{NamedCut, read_reply::Outcome as ReadOutcome, refusal::{Effect, Reason}},
     };
-    use rtdb_cell_records::{grant_roots::GrantRoots, records::ControlRecords};
+    use rtdb_cell_registers::{grant_roots::GrantRoots, records::ControlRecords};
     use rtdb_crypto::signed::Signed;
     use rtdb_store::register::Db;
     use rtdb_domain::stale_work::StaleWorkBound;
@@ -1000,10 +1000,10 @@ async fn operator_edits_grants_only_on_the_operator_port_and_loses_access_on_rev
 #[tokio::test]
 async fn operator_reservation_limits_require_a_routed_dedicated_birth_and_the_current_revision() {
     use rtdb_adapter_api::{OperatorClient, operator::v1::{ReservationLimits, SetReservationLimitsRequest}};
-    use rtdb_cell_records::records::{ControlRecords, NamedRecord};
+    use rtdb_cell_registers::records::{ControlRecords, NamedRecord};
     use rtdb_store::register::{Db, Pool};
-    use rtdb_cell_records::records::{ReservationLimits, StockLimits};
-    use rtdb_cell_records::records::DatabaseOrdering;
+    use rtdb_cell_registers::records::{ReservationLimits, StockLimits};
+    use rtdb_cell_registers::records::DatabaseOrdering;
 
     let media = media();
     let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
@@ -1138,7 +1138,7 @@ async fn a_control_operator_records_the_accounts_of_the_cell() {
 async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_and_never_again() {
     let media = media();
     let key = |seed| rtdb_trust::capability::PoolSigner::new(1, &[seed; 32]).slot().key().clone();
-    let grants = rtdb_cell_records::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
+    let grants = rtdb_cell_registers::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
     let assignment = rtdb_domain::names::RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
     let mut genesis = None;
     for seed in [3, 4] {
@@ -1177,8 +1177,8 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
 #[tokio::test]
 async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement() {
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
-    use rtdb_cell_records::name::DatabaseName;
-    use rtdb_cell_records::records::ControlRecords;
+    use rtdb_cell_registers::name::DatabaseName;
+    use rtdb_cell_registers::records::ControlRecords;
     use rtdb_store::register::{Db, Pool};
 
     let media = media();
@@ -1277,7 +1277,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let (handle, driver) = assemble(control(other), media.control_providers().await.unwrap()).await.unwrap();
     let run = tokio::spawn(driver.run());
     let error = tokio::time::timeout(Duration::from_secs(10), handle.lifecycle().serving()).await.unwrap().unwrap_err();
-    assert_eq!(error.code, rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT);
+    assert_eq!(error.code, rtdb_cell_registers::errors::GENESIS_DATABASE_CONFLICT);
     assert_eq!(run.await.unwrap().unwrap_err().code, error.code);
     assert!(records.named(&cell, other).await.unwrap().is_none());
     assert!(records.founder_authority(&cell, other).await.is_err());
@@ -1290,7 +1290,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     use rtdb_adapter_api::data::v1::read_reply::Outcome;
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
     use rtdb_cell::{admin::{Reply, Request}, peer};
-    use rtdb_cell_records::records::ControlRecords;
+    use rtdb_cell_registers::records::ControlRecords;
     use rtdb_store::register::Pool;
     use rtdb_domain::tenant::TenantMember;
 
@@ -1435,7 +1435,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
 #[tokio::test]
 async fn an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repeated() {
     use rtdb_cell::{admin::{Reply, Request}, peer};
-    use rtdb_cell_records::records::ControlRecords;
+    use rtdb_cell_registers::records::ControlRecords;
     use rtdb_store::register::Pool;
     use rtdb_value::error::{ConflictKind, IncorrectKind, Kind};
 

@@ -4,14 +4,14 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_step;
 
-use rtdb_cell_records::records::{LossPlan, LossStated, ReceiptRecord};
-use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_registers::records::{LossPlan, LossStated, ReceiptRecord};
+use rtdb_cell_registers::standing::ReceiptKey;
 
 use super::admission::ReceiptClaim;
 use super::*;
 use crate::decide::check_loss_evidence;
 use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
-use rtdb_cell_records::standing::{Standing, TerminalDecision};
+use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 
 /// Owns the retry record of every declared loss of the Cell. Operators share it, so a second operator who repeats a
 /// declaration finds the first one's record. An operator's own principal starts with `operator.`.
@@ -63,7 +63,7 @@ fn loss_receipt(retry_key: &[u8; 32], now_millis: i64, max_future_skew_millis: i
     let [a, b, c, d, e, f, g, h, ..] = *retry_key;
     let issued_at_millis = i64::from_be_bytes([a, b, c, d, e, f, g, h]);
     if issued_at_millis <= 0 || issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_RETRY_KEY, format!(
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_RETRY_KEY, format!(
             "The retry key of a declared loss has the wrong form, and this call declared nothing. Its first 8 bytes are the time it \
              was made, in Unix milliseconds and big-endian, and the other 24 are random, so a digest is no such key. This key \
              gives {issued_at_millis}, and this process reads {now_millis}",
@@ -90,7 +90,7 @@ fn recorded_plan(record: Option<ReceiptRecord>, fingerprint: [u8; 32]) -> Result
             Ok(Some(LossPlan { successor: Db(uuid::Uuid::from_u128(successor)), expected_version: version, ..plan }))
         }
         (LossCall::Conflict, _) => {
-            Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "This retry key declares another loss statement"))
+            Err(Anomaly::from_code(rtdb_cell_registers::errors::RETRY_CONFLICT, "This retry key declares another loss statement"))
         }
         _ => Err(plan_unavailable()),
     }
@@ -112,7 +112,7 @@ impl LifecycleDesk {
         locate: impl Future<Output = Result<Option<(Pool, Db)>>> + Send, budget: &DispatchBudget,
     ) -> Result<Option<LifecycleOutcome>> {
         if caller.as_control(None) != CallerStep::Held {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to declare a loss"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "Caller is not authorized to declare a loss"));
         }
         let receipt = &loss_receipt(retry_key, now_millis, self.max_future_skew_millis)?;
         check_loss_evidence(&declaration.evidence)?;
@@ -151,9 +151,9 @@ impl LifecycleDesk {
         // An immutable lineage is never re-created from an earlier cut: refused before any record or act.
         self.records.refuse_immutable_rebuild(&self.cell, database).await?;
         let LifecycleReadAnswer::Head(head) = self.dispatcher.read(&pool, LifecycleRead::Basis { db: database }, budget).await? else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "The pool did not answer the head of the lost database"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The pool did not answer the head of the lost database"));
         };
-        let ended = || Anomaly::from_code(rtdb_cell_records::errors::LOSS_NOT_HOT, format!(
+        let ended = || Anomaly::from_code(rtdb_cell_registers::errors::LOSS_NOT_HOT, format!(
             "{database} has ended or was never born, so there is no loss to declare",
         ));
         let (successor, expected_version) = match head {

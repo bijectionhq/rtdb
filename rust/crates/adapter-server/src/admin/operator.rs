@@ -7,7 +7,7 @@ use operator_step as step;
 use std::sync::Arc;
 use prost::Message;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
-use rtdb_cell_records::records::{Db, ReservationLimitEdit};
+use rtdb_cell_registers::records::{Db, ReservationLimitEdit};
 use rtdb_value::error::MayStand;
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget as Target, Permit};
 use sha2::{Digest, Sha256};
@@ -188,7 +188,7 @@ impl OperatorService {
     }
 
     async fn limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, WriteStatus> {
-        use rtdb_cell_records::records::{ReservationLimits, StockLimits};
+        use rtdb_cell_registers::records::{ReservationLimits, StockLimits};
         let limits = told(|| body.limits.map(|l| {
             let invalid = |_| invalid_request_status("Reservation limits must be positive");
             Ok::<_, Status>(ReservationLimits {
@@ -216,14 +216,14 @@ impl OperatorService {
     async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, WriteStatus> {
         use proto::retire_pool_reply::Outcome;
         use rtdb_adapter_api::data::v1::{Empty, Refusal, refusal::Reason};
-        use rtdb_cell_records::records::LifecycleOutcome;
+        use rtdb_cell_registers::records::LifecycleOutcome;
         use crate::protocol::{anomaly_refusal, status::{RefusalVerbExt, Refused}};
         let (metadata, _, body) = request.into_parts();
         let headers = metadata.into_headers();
         let before = Refused::before_order;
         let result: Result<Outcome, Refused> = async {
             let mode = retirement_mode(&body)?;
-            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
+            let pool = rtdb_cell_registers::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
             let chain = retirement_chain(&headers)?;
             let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key, chain).await
                 .map_err(|error| Refused::of(step::refusal(anomaly_refusal(&error), Reason::Unavailable(Empty {})), &error))?;

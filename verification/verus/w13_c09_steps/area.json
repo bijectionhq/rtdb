@@ -4,7 +4,7 @@
     "rust/crates/cell/src/lifecycle/region_recovery/installer.rs",
     "rust/crates/cell/src/peer.rs",
     "rust/crates/cell/src/disposal.rs",
-    "rust/crates/cell-records/src/records/founder_authority.rs",
+    "rust/crates/cell-registers/src/records/founder_authority.rs",
     "rust/crates/unit-store/src/retirement.rs"
   ],
   "flags": [
@@ -48,16 +48,16 @@
     "proof::disposal_step::expiry_wait": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::after_retention": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::name_action": "rust/crates/cell/src/disposal/disposal_step.rs",
-    "proof::founder_authority_step::trust_index": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::current_index": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::same_anchor": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::same_founder": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::same_birth": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::effective_watermark": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::inheritance": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::installed": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::seed_to_remove": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
-    "proof::founder_authority_step::inherited_raise": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::trust_index": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::current_index": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::same_anchor": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::same_founder": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::same_birth": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::effective_watermark": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::inheritance": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::installed": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::seed_to_remove": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
+    "proof::founder_authority_step::inherited_raise": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
     "proof::retirement_step::erase_path": "rust/crates/unit-store/src/retirement/retirement_step.rs",
     "proof::retirement_step::mount_matches": "rust/crates/unit-store/src/retirement/retirement_step.rs",
     "proof::retirement_step::listed_object": "rust/crates/unit-store/src/retirement/retirement_step.rs",
@@ -652,14 +652,14 @@
       "defect": "Excludes the newest recorded revision.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    if revision > count as u64 { None } else { Some((revision - 1) as usize) }\n}",
           "replace": "    if revision >= count as u64 { None } else { Some((revision - 1) as usize) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "trust_index",
           "category": "postcondition not satisfied"
         }
@@ -669,14 +669,14 @@
       "defect": "Points past the current revision.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    if count == 0 { None } else { Some(count - 1) }\n}",
           "replace": "    if count == 0 { None } else { Some(count) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "current_index",
           "category": "postcondition not satisfied"
         }
@@ -686,14 +686,14 @@
       "defect": "Deduplicates distinct trust anchors of equal length.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    if left.len() != right.len() { return false; }\n    let mut i = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= left.len(),\n            left.len() == right.len(),\n            forall|j: int| 0 <= j < i ==> #[trigger] left@[j] == right@[j],\n        decreases left.len() - i,\n    ))]\n    while i < left.len() {\n        if left[i] != right[i] { return false; }\n        i += 1;\n    }\n    true\n}",
           "replace": "    left.len() == right.len()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "same_anchor",
           "category": "postcondition not satisfied"
         }
@@ -703,14 +703,14 @@
       "defect": "Allows a founder from another Cell.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    cell && database\n}",
           "replace": "    cell || database\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "same_founder",
           "category": "postcondition not satisfied"
         }
@@ -720,14 +720,14 @@
       "defect": "Ignores the commissioning pool.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    founder && pool\n}",
           "replace": "    founder\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "same_birth",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "Moves the absent watermark to the Unix epoch.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    match recorded { Some(at) => at, None => i64::MIN }\n}",
           "replace": "    match recorded { Some(at) => at, None => 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "effective_watermark",
           "category": "postcondition not satisfied"
         }
@@ -754,14 +754,14 @@
       "defect": "Opens a founder before settlement.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    match record {\n        None => Inheritance::Commission,\n        Some((entry, true)) => Inheritance::Open(entry),\n        Some((_, false)) => Inheritance::Settle,\n    }\n}",
           "replace": "    match record {\n        None => Inheritance::Commission,\n        Some((entry, _)) => Inheritance::Open(entry),\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "inheritance",
           "category": "postcondition not satisfied"
         }
@@ -771,14 +771,14 @@
       "defect": "Answers for a losing founder write.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    if applied { Some(value) } else { None }\n}",
           "replace": "    if applied { None } else { Some(value) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "installed",
           "category": "postcondition not satisfied"
         }
@@ -788,14 +788,14 @@
       "defect": "Leaves a live birth seed attached.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    match observed {\n        Some((record, true)) => Some(record),\n        Some((_, false)) | None => None,\n    }\n}",
           "replace": "    match observed {\n        Some((record, false)) => Some(record),\n        Some((_, true)) | None => None,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "seed_to_remove",
           "category": "postcondition not satisfied"
         }
@@ -805,14 +805,14 @@
       "defect": "Selects an inherited bound that would lower the live declaration.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "find": "    match (certified, held) {\n        (Some(bound), Some(current)) if bound <= current => None,\n        (bound, _) => bound,\n    }\n}",
           "replace": "    certified\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
+          "file": "rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs",
           "function": "inherited_raise",
           "category": "postcondition not satisfied"
         }

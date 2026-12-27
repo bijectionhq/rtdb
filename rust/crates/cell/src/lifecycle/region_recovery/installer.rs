@@ -14,7 +14,8 @@ mod installer_step;
 use std::{convert::Infallible, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_cell_records::records::{Cell, ControlFamily, ControlRecords, Db, PoolReference};
+use rtdb_cell_records::records::ControlFamily;
+use rtdb_cell_registers::records::{Cell, ControlRecords, Db, PoolReference};
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_effects::plan::drive;
 use rtdb_history::lineage::ForkPoint;
@@ -644,17 +645,17 @@ fn not_released(order: &ReleaseOrder, why: release_run::Why) -> Anomaly {
         ),
         Why::Moved => format!("the import of {source} went on meanwhile; read it again"),
     };
-    Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("Nothing was released: {reason}"))
+    Anomaly::from_code(rtdb_cell_registers::errors::LIFECYCLE_CONFLICT, format!("Nothing was released: {reason}"))
 }
 
 fn used_id(replacement: Uuid) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!(
         "{replacement} is or was the id of another database, and the source is not bound to it; import under another id",
     ))
 }
 
 fn overtaken(replacement: Uuid) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, format!(
         "Another attempt of this import goes on under {replacement}; repeat the import under the same id to see its end",
     )).with_prior_use_unknown()
 }

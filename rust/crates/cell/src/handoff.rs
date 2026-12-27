@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, Lsn, Predecessor, SegmentId};
 use parking_lot::Mutex;
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::standing::Standing;
 use rtdb_log::{FreshProbe, PoolLog, log_error};
 use rtdb_store::register::Db;
 use rtdb_value::{
@@ -106,15 +106,15 @@ impl PreWarmAbort {
     pub fn into_anomaly(self, db_id: DatabaseId) -> Anomaly {
         match self {
             Self::Cancelled => Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!("Pre-warm for {db_id} was cancelled; source writer continues undisturbed"),
             ),
             Self::TimedOut { through, head } => Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!("Pre-warm for {db_id} timed out at LSN {} behind head {}; source writer continues undisturbed", through.0, head.0),
             ),
             Self::NotHot => Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!("Pre-warm for {db_id} found no active Hot writer head"),
             ),
             Self::HeadMoved { expected, observed } => Anomaly::from_code(
@@ -122,7 +122,7 @@ impl PreWarmAbort {
                 format!("Head moved during pre-warm for {db_id}: expected {}, observed {}", expected.0, observed.0),
             ),
             Self::SegmentFenced => Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!("Source segment for {db_id} was fenced during pre-warm"),
             ),
             Self::Failed(error) => error,
@@ -179,7 +179,7 @@ impl PreWarmedSeat {
         if won.log.database() != self.ready.db_id.uuid() || won.segment().genesis.log_ref != won.log.log_ref() {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!(
                     "Refused pre-warmed writer activation for {}: won head belongs to database {}",
                     self.ready.db_id, won.log.database()
@@ -197,7 +197,7 @@ impl PreWarmedSeat {
         {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!(
                     "Refused pre-warmed writer activation for {}: successor epoch {} is not strictly above predecessor version {} / epoch {}",
                     self.ready.db_id, won.version.0, self.ready.head_version.0, self.predecessor_epoch
@@ -211,7 +211,7 @@ impl PreWarmedSeat {
             _ => {
                 let _ = self.handle.shutdown().await;
                 return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::TAKEOVER,
+                    rtdb_cell_registers::errors::TAKEOVER,
                     "The installed predecessor does not fence the staged segment through its applied prefix",
                 ));
             }
@@ -230,7 +230,7 @@ impl PreWarmedSeat {
         ) {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!(
                     "Refused pre-warmed writer activation for {}: observed epoch {} does not strictly exceed predecessor epoch {} on the won segment",
                     self.ready.db_id, observed.writer_epoch.0, self.predecessor_epoch
@@ -263,7 +263,7 @@ impl PreWarmedSeat {
         {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::TAKEOVER,
+                rtdb_cell_registers::errors::TAKEOVER,
                 format!("Pre-warmed activation did not retain epoch {} through the fenced cut", successor_epoch.0),
             ));
         }
@@ -512,7 +512,7 @@ mod tests {
     use logkeeper_effects::WallClock;
     use parking_lot::Mutex;
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
-    use rtdb_cell_records::records::{MemberRecord, MemberRole};
+    use rtdb_cell_registers::records::{MemberRecord, MemberRole};
     use rtdb_identity::NodeIdentity;
     use rtdb_net::Network;
     use rtdb_store::register::{Cell, NodeId as MemberNode, Pool};
@@ -530,8 +530,8 @@ mod tests {
     impl Handler for Recorded {
         async fn handle(&self, request: Request, mut channel: rtdb_identity::network_caps::CellChannel) {
             self.0.lock().push(request);
-            let _ = write_frame(&mut channel, &Answer::Verdict(Verdict::Accept { scope: rtdb_cell_records::records::ServingScope {
-                r#ref: rtdb_cell_records::records::ScopeRef {
+            let _ = write_frame(&mut channel, &Answer::Verdict(Verdict::Accept { scope: rtdb_cell_registers::records::ServingScope {
+                r#ref: rtdb_cell_registers::records::ScopeRef {
                     database_id: rtdb_store::register::Db(uuid::Uuid::nil()), writer_epoch: 8,
                 },
                 pool: rtdb_store::register::Pool::new("p"), cell: rtdb_store::register::Cell::new("c"),
@@ -588,7 +588,7 @@ mod tests {
         let pool = Pool::new("pool");
         let membership = Membership::default();
         let records = DueStore::in_memory().control_records();
-        let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
         let cutoff = now + 60_000;
         let good = member(&target, addr.clone(), cutoff + 60_000);
         let wrong = member(&other, addr, cutoff + 60_000);
@@ -607,8 +607,8 @@ mod tests {
         let budget = &DispatchBudget::within(dialer.monotonic(), SEAL_WITHIN);
 
         for request in &requests {
-            assert_eq!(dialer.request_writer_peer(&wrong, request, budget).await.unwrap_err().code, rtdb_cell_records::errors::WRITER_MOVING);
-            assert_eq!(stale_dialer.request_writer_peer(&correct, request, budget).await.unwrap_err().code, rtdb_cell_records::errors::WRITER_MOVING);
+            assert_eq!(dialer.request_writer_peer(&wrong, request, budget).await.unwrap_err().code, rtdb_cell_registers::errors::WRITER_MOVING);
+            assert_eq!(stale_dialer.request_writer_peer(&correct, request, budget).await.unwrap_err().code, rtdb_cell_registers::errors::WRITER_MOVING);
         }
         assert!(recorded.0.lock().is_empty());
         for request in &requests {
@@ -753,7 +753,7 @@ mod tests {
                 _: CancellationToken,
             ) -> std::result::Result<PreWarmReady, PreWarmAbort> {
                 Err(PreWarmAbort::Failed(Anomaly::from_code(
-                    rtdb_cell_records::errors::TAKEOVER,
+                    rtdb_cell_registers::errors::TAKEOVER,
                     "target unavailable during phase 1",
                 )))
             }
@@ -838,7 +838,7 @@ mod tests {
             .await
             .err()
             .expect("a regressed cut cannot be reported as zero lag");
-        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+        assert_eq!(err.code, rtdb_cell_registers::errors::TAKEOVER);
     }
 
     #[tokio::test]
@@ -881,7 +881,7 @@ mod tests {
             .await
             .err()
             .expect("activation must fail without strictly newer fenced epoch");
-        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+        assert_eq!(err.code, rtdb_cell_registers::errors::TAKEOVER);
     }
 
     #[tokio::test]
@@ -926,7 +926,7 @@ mod tests {
             .await
             .err()
             .expect("activation must refuse a Won head belonging to another database");
-        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+        assert_eq!(err.code, rtdb_cell_registers::errors::TAKEOVER);
     }
 
     #[tokio::test]
@@ -1011,7 +1011,7 @@ mod tests {
             .await
             .err()
             .expect("same-epoch activation must be refused before opening writer");
-        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+        assert_eq!(err.code, rtdb_cell_registers::errors::TAKEOVER);
         assert!(!matches!(handle_probe.status().role, Role::Writer(_)));
     }
 }

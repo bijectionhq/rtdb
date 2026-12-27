@@ -4,7 +4,7 @@
     "rust/crates/geometry/src/wkb.rs",
     "rust/crates/cell/src/lifecycle/seats/birth.rs",
     "rust/crates/value/src/keyed.rs",
-    "rust/crates/cell-records/src/timing.rs",
+    "rust/crates/cell-registers/src/timing.rs",
     "rust/crates/native-api/src/grpc/session_service.rs",
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
@@ -42,14 +42,14 @@
     "proof::keyed_step::lower_edge": "rust/crates/value/src/keyed_step.rs",
     "proof::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
     "proof::keyed_step::is_new": "rust/crates/value/src/keyed_step.rs",
-    "proof::timing_step::held_millis": "rust/crates/cell-records/src/timing_step.rs",
-    "proof::timing_step::since_epoch": "rust/crates/cell-records/src/timing_step.rs",
-    "proof::timing_step::fault": "rust/crates/cell-records/src/timing_step.rs",
-    "proof::timing_step::is_ahead": "rust/crates/cell-records/src/timing_step.rs",
-    "proof::timing_step::lower_with": "rust/crates/cell-records/src/timing_step.rs",
-    "proof::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs",
-    "proof::timing_step::margin": "rust/crates/cell-records/src/timing_step.rs",
-    "proof::timing_step::cutoff": "rust/crates/cell-records/src/timing_step.rs",
+    "proof::timing_step::held_millis": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::since_epoch": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::fault": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::is_ahead": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::lower_with": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::margin": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::cutoff": "rust/crates/cell-registers/src/timing_step.rs",
     "proof::session_service_step::request_charge": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::right_asked": "rust/crates/native-api/src/grpc/session_service_step.rs",
     "proof::session_service_step::plan_answers": "rust/crates/native-api/src/grpc/session_service_step.rs",
@@ -515,14 +515,14 @@
       "defect": "Takes an endless length for none.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "millis as i64 } else { i64::MAX }",
           "replace": "millis as i64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "held_millis",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Gives a register a time before the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "if millis < 0 { 0 }",
           "replace": "if millis < 0 { millis }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "since_epoch",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "Takes a round that covers less than its policy.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "Some(Fault::Uncovered)",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "fault",
           "category": "postcondition not satisfied"
         }
@@ -566,14 +566,14 @@
       "defect": "Refuses a bound just as far ahead as a slow clock explains.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "lo as i128 > wall",
           "replace": "lo as i128 >= wall"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "is_ahead",
           "category": "postcondition not satisfied"
         }
@@ -583,14 +583,14 @@
       "defect": "Lets a wait begin after the clock of Control.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "if clock < lo { clock }",
           "replace": "if clock < lo { lo }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "lower_with",
           "category": "postcondition not satisfied"
         }
@@ -600,14 +600,14 @@
       "defect": "Ends a wait before the clock of Control has passed it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "if clock > hi { clock }",
           "replace": "if clock > hi { hi }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "upper_with",
           "category": "postcondition not satisfied"
         }
@@ -617,14 +617,14 @@
       "defect": "Reserves the smaller of the two errors of a stamp.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "if behind >= ahead { behind }",
           "replace": "if behind >= ahead { ahead }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "margin",
           "category": "postcondition not satisfied"
         }
@@ -634,14 +634,14 @@
       "defect": "Forgets receipts by a witness that does not cover the policy.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "find": "return Cutoff::Uncovered;",
           "replace": "return Cutoff::BeforeEpoch;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/timing_step.rs",
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
           "function": "cutoff",
           "category": "postcondition not satisfied"
         }

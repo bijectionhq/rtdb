@@ -38,7 +38,7 @@ impl Job for RevocationCarry<'_> {
             tracing::warn!(code = %error.code, "Could not compare the recorded revocations with the grant roots, or not carry them");
         }
         let open = failed.iter().map(|_| ()).collect();
-        let now = rtdb_cell_records::timing::millis(self.began.elapsed(plane.dialer.monotonic()));
+        let now = rtdb_cell_registers::timing::millis(self.began.elapsed(plane.dialer.monotonic()));
         for () in self.failing.left(&open, now) {
             let code = failed.as_ref().map_or("", |error| error.code.name);
             tracing::error!(target: "rtdb::incident", code,

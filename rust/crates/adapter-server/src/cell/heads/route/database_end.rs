@@ -5,7 +5,7 @@ use rtdb_reclaim_ledger::collection::{LostCut, PinsLost};
 use rtdb_adapter_api::evidence::database_end::{EndStatedByPool, SharedCut, StatedCause, birth_key_digest, sign_database_end};
 use rtdb_auth::AnswerRelease;
 use rtdb_cell::head_access::ended::{END_DISAGREES_TOTAL, EndAnswer, StatedEnd};
-use rtdb_cell_records::{errors::TERMINAL_EVIDENCE_UNSETTLED, records::DatabaseEnd};
+use rtdb_cell_registers::{errors::TERMINAL_EVIDENCE_UNSETTLED, records::DatabaseEnd};
 use rtdb_trust::authorization::DirectoryRead;
 use rtdb_value::timestamp::Timestamp;
 

@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/standing/mod.rs"
+        "rust/crates/cell-registers/src/standing/mod.rs"
       ],
       "require": {
         "an ended standing refuses every event with its decision before any event is read": "pub\\s*fn\\s*step\\(&self,\\s*event:\\s*StandingEvent\\)\\s*->\\s*std::result::Result<Self,\\s*StandingRefusal>\\s*\\{\\s*let act = event\\.act\\(\\);\\s*let next = self\\.next\\(event\\)\\?;\\s*let \\(from, to\\) = \\(self\\.stand\\(\\), next\\.stand\\(\\)\\);\\s*if !may_follow\\(from, act, to\\) \\|\\| !carries\\(from\\.place, act, to\\.place, self\\.carried\\(&next\\)\\) \\{\\s*return Err\\(StandingRefusal::InvalidState \\{[^}]*\\}\\);\\s*\\}\\s*Ok\\(next\\)\\s*\\}\\s*fn next\\(&self,\\s*event:\\s*StandingEvent\\)\\s*->\\s*std::result::Result<Self,\\s*StandingRefusal>\\s*\\{\\s*let\\s*\\(service,\\s*quarantine,\\s*retired_move,\\s*unbound\\)\\s*=\\s*match\\s*self\\s*\\{\\s*Self::Live\\s*\\{\\s*service,\\s*quarantine,\\s*retired_move,\\s*unbound\\s*\\}\\s*=>\\s*\\(service,\\s*quarantine,\\s*retired_move,\\s*unbound\\),\\s*Self::Ended\\(decision\\)\\s*=>\\s*return\\s*Err\\(StandingRefusal::Ended\\(decision\\.clone\\(\\)\\)\\),\\s*\\};\\s*if let Service::Resuming \\{ selected, \\.\\. \\} = service[\\s\\S]*?\\s*match\\s*event\\s*\\{",

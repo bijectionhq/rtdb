@@ -5,7 +5,7 @@
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/lang/src/functions/period.rs",
     "rust/crates/writer/src/pipeline/fences.rs",
-    "rust/crates/cell-records/src/records/fork.rs",
+    "rust/crates/cell-registers/src/records/fork.rs",
     "rust/crates/index/src/section/part.rs"
   ],
   "flags": [
@@ -61,16 +61,16 @@
     "proof::enrollment_step::waits": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
     "proof::enrollment_step::passes_unasked": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
     "proof::enrollment_step::marks_lineage": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::attach_end_step::is_open": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::asks_name": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::is_own": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::loss_ends": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::end_move": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::is_first_look": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::is_same_discard": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::withdraws": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::named": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
-    "proof::attach_end_step::next_attempt": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::is_open": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::asks_name": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::is_own": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::loss_ends": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::end_move": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::is_first_look": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::is_same_discard": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::withdraws": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::named": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
+    "proof::attach_end_step::next_attempt": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
     "proof::part_step::entries_end": "rust/crates/index/src/section/part/part_step.rs",
     "proof::part_step::record_start": "rust/crates/index/src/section/part/part_step.rs",
     "proof::part_step::opens_section": "rust/crates/index/src/section/part/part_step.rs",
@@ -846,14 +846,14 @@
       "defect": "Lets a move of the fork begin while an attach runs.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "        Standing::Claimed | Standing::Attaching => true,\n        Standing::Attached | Standing::Ended | Standing::Without => false,\n",
           "replace": "        Standing::Claimed => true,\n        Standing::Attaching | Standing::Attached | Standing::Ended | Standing::Without => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "is_open",
           "category": "postcondition not satisfied"
         }
@@ -863,14 +863,14 @@
       "defect": "Asks for the name of an attach that moved on.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "        Standing::Claimed => true,\n        Standing::Attaching | Standing::Attached | Standing::Ended | Standing::Without => false,\n",
           "replace": "        Standing::Claimed | Standing::Attaching => true,\n        Standing::Attached | Standing::Ended | Standing::Without => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "asks_name",
           "category": "postcondition not satisfied"
         }
@@ -880,14 +880,14 @@
       "defect": "Takes a fork without a binding for the caller's own.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "        Some(own) => own,\n        None => false,\n",
           "replace": "        Some(own) => own,\n        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "is_own",
           "category": "postcondition not satisfied"
         }
@@ -897,14 +897,14 @@
       "defect": "Ends the record of a fork that was published.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "        Standing::Attached => false,\n        Standing::Claimed | Standing::Attaching | Standing::Ended | Standing::Without => true,\n",
           "replace": "        Standing::Attached => true,\n        Standing::Claimed | Standing::Attaching | Standing::Ended | Standing::Without => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "loss_ends",
           "category": "postcondition not satisfied"
         }
@@ -914,14 +914,14 @@
       "defect": "Ends an attach that the caller does not take.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "            if takes { EndMove::Write } else { EndMove::Nothing }\n",
           "replace": "            if takes { EndMove::Nothing } else { EndMove::Write }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "end_move",
           "category": "postcondition not satisfied"
         }
@@ -931,14 +931,14 @@
       "defect": "Moves the time at which an end was first seen.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "        (Some(before), Some(after)) => !before && after,\n",
           "replace": "        (Some(before), Some(after)) => before && after,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "is_first_look",
           "category": "postcondition not satisfied"
         }
@@ -948,14 +948,14 @@
       "defect": "Takes the discard of another fork for the one that began.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "    order && target\n",
           "replace": "    order || target\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "is_same_discard",
           "category": "postcondition not satisfied"
         }
@@ -965,14 +965,14 @@
       "defect": "Leaves a claim whose name another one took.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "    pool_closed || name_taken\n",
           "replace": "    pool_closed && name_taken\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "withdraws",
           "category": "postcondition not satisfied"
         }
@@ -982,14 +982,14 @@
       "defect": "Tells a claim that it took a name which it lost.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "    if applied { Named::Taken } else { Named::Overtaken }\n",
           "replace": "    if applied { Named::Overtaken } else { Named::Taken }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -999,14 +999,14 @@
       "defect": "Never counts an attempt, so they never end.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "find": "    if made < most { Some(made + 1) } else { None }\n",
           "replace": "    if made < most { Some(made) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork/attach_end_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
           "function": "next_attempt",
           "category": "postcondition not satisfied"
         }

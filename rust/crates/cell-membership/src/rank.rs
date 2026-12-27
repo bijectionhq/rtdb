@@ -2,8 +2,8 @@
 //! Placement weights the score by admission headroom.
 //! Only the pool's data nodes take slots in the ring.
 
-use rtdb_cell_records::records::MemberRecord;
-use rtdb_cell_records::registers::ring_position;
+use rtdb_cell_registers::records::MemberRecord;
+use rtdb_cell_registers::registers::ring_position;
 use rtdb_history::admission::AdmittedSchemas;
 use rtdb_store::register::{Millis, NodeId};
 
@@ -89,7 +89,7 @@ pub fn uncached(node: &str) -> MemberKey { MemberKey { ring: ring_position(node)
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::records::MemberRole;
+    use rtdb_cell_registers::records::MemberRole;
 
     use super::*;
 

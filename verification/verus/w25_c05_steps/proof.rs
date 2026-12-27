@@ -10,7 +10,7 @@ mod store_step;
 mod known_step;
 #[path = "../../../rust/crates/typed/src/series_frames_step.rs"]
 mod series_frames_step;
-#[path = "../../../rust/crates/cell-records/src/records/due_reports_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/due_reports_step.rs"]
 mod due_reports_step;
 
 mod laws;

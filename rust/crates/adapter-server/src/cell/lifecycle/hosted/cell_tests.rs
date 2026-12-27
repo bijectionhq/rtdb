@@ -1,6 +1,6 @@
 //! Hosted lifecycle API tests over [`LifecycleDesk`] and a mock [`ActDispatcher`].
 
-use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_registers::standing::ReceiptKey;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -10,8 +10,8 @@ use rtdb_cell::lifecycle::desk::{
     ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, SealedView, TerminalReplay,
 };
-use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
+use rtdb_cell_registers::standing::Standing;
 use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
 use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
@@ -40,7 +40,7 @@ impl ActDispatcher for RecordingDispatcher {
         self.acts.lock().push(act.clone());
         match act {
             LifecycleAct::Create { .. } if self.fenced.load(std::sync::atomic::Ordering::SeqCst) =>
-                Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "the id is spent")),
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED, "the id is spent")),
             LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
                 database: db,
                 writer_epoch: 1,
@@ -48,7 +48,7 @@ impl ActDispatcher for RecordingDispatcher {
                 birth_bytes: Vec::new(),
             }),
             LifecycleAct::DiscardFork { child, .. } if self.fork.lock().is_some() =>
-                Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT, format!("{child} is spent"))),
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_ID_SPENT, format!("{child} is spent"))),
             LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
             LifecycleAct::SealTerminal { db, evidence, .. } if evidence.is_split() => {
                 Ok(LifecycleOutcome::TerminalSplit {
@@ -70,9 +70,9 @@ impl ActDispatcher for RecordingDispatcher {
                 sealed: None,
             }),
             LifecycleAct::Resume { db, expected_cut, order, .. } => Ok(LifecycleOutcome::Resumed {
-                identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") },
+                identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") },
                 successor_epoch: 3,
-                evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
+                evidence: Box::new(rtdb_cell_registers::records::ResumeEvidence {
                     pool: pool.clone(), retry_key: order.retry_key,
                     suspension: SuspensionCut { head_position: 5, cut_version: Version(5), head_version: 3, time_micros: Some(500), frame_digest: None },
                     cut: SuspensionCut { head_position: expected_cut.position, cut_version: Version(expected_cut.position), head_version: 4,
@@ -108,15 +108,15 @@ impl ActDispatcher for RecordingDispatcher {
             LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
                 lo_micros: 1_000,
                 hi_micros: 2_000,
-                policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-                effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+                policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+                effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
             }),
             LifecycleRead::Head { .. } => Ok(LifecycleReadAnswer::Head(Some(live_head()))),
             LifecycleRead::Suspension { .. } => Ok(LifecycleReadAnswer::Suspension(Some(SealedView::of(live_head(), None)?))),
             LifecycleRead::Forks { after, .. } => Ok(LifecycleReadAnswer::Forks(self.forks.lock().get(&after).cloned())),
             // The discard test asks about a spent id without a parent seal.
             LifecycleRead::ForkBirth { log_cut, .. } => match self.fork.lock().clone().expect("the test sets the answer") {
-                LifecycleReadAnswer::ForkBirth(None) if log_cut.is_none() => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT, "the id is spent")),
+                LifecycleReadAnswer::ForkBirth(None) if log_cut.is_none() => Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_ID_SPENT, "the id is spent")),
                 answer => Ok(answer),
             },
             LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
@@ -210,7 +210,7 @@ async fn an_order_under_a_key_without_a_time_records_nothing() {
     let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let order = |retry_key: Bytes| Request::Resume(DecodedResume {
-        scope: rtdb_cell_records::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
+        scope: rtdb_cell_registers::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
         retry_key,
         suspension_retry_key: issued_key(6),
         expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
@@ -257,7 +257,7 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
     let (api, dispatcher, _) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let original = DecodedResume {
-        scope: rtdb_cell_records::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
+        scope: rtdb_cell_registers::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
         retry_key: issued_key(9),
         suspension_retry_key: issued_key(6),
         expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
@@ -285,7 +285,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let cell = Cell::new("cell-1");
     let db = Db(Uuid::from_u128(99));
-    records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.create_named(&cell, db, &rtdb_cell_registers::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let req = DecodedDrop::try_from(proto::DropRequest {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
         retry_key: issued_key(8),
@@ -305,8 +305,8 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     let first = api.dispatch(&caller, None, None, Request::Drop(req.clone())).await.unwrap();
     records.forget_named(&cell, db).await.unwrap();
     // A retry carries another statement. The first one stays.
-    let later = rtdb_cell_records::records::DropStatement {
-        dropped: db, listed: db, restore: None, coverage: rtdb_cell_records::records::DropCoverage::Family { statement: [98; 32], fence_version: Some(Version(9)) },
+    let later = rtdb_cell_registers::records::DropStatement {
+        dropped: db, listed: db, restore: None, coverage: rtdb_cell_registers::records::DropCoverage::Family { statement: [98; 32], fence_version: Some(Version(9)) },
     };
     let gives_up = DecodedDrop { owed_counters_abandoned: true, ..req.clone() };
     assert!(api.dispatch(&caller, None, None, Request::Drop(gives_up)).await.is_err(), "another word on the counters is another order");
@@ -322,7 +322,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
 
 #[tokio::test]
 async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
-    use rtdb_cell_records::records::{ForkSource, DropCoverage, DropStatement, NamedRecord};
+    use rtdb_cell_registers::records::{ForkSource, DropCoverage, DropStatement, NamedRecord};
 
     let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
@@ -464,7 +464,7 @@ fn one_database(api: &Arc<LifecycleApi>, seed: u8, access: rtdb_trust::access::A
 
 #[tokio::test]
 async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience() {
-    use rtdb_cell_records::records::{DropCoverage, NamedRecord, RestoreBasis, RestoreStatement};
+    use rtdb_cell_registers::records::{DropCoverage, NamedRecord, RestoreBasis, RestoreStatement};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::access::Access;
@@ -538,8 +538,8 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
 #[tokio::test]
 async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audience_under_a_grant_for_it() {
     use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
-    use rtdb_cell_records::records::NamedRecord;
-    use rtdb_cell_records::standing::{ResumeTarget, SuspensionParty};
+    use rtdb_cell_registers::records::NamedRecord;
+    use rtdb_cell_registers::standing::{ResumeTarget, SuspensionParty};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
@@ -631,7 +631,7 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
     use crate::protocol::decode::cell::DecodedListForks;
     use proto::{fork_listing::State, forks_page::More};
     use rtdb_cell::lifecycle::{desk::{ForkEntry, ForkState, ForksView}, fork_list_step::ForkGrowth};
-    use rtdb_cell_records::{records::NamedRecord, standing::{Service, SuspensionParty, TerminalDecision}};
+    use rtdb_cell_registers::{records::NamedRecord, standing::{Service, SuspensionParty, TerminalDecision}};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
@@ -709,7 +709,7 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
 #[tokio::test]
 async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name() {
     use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
-    use rtdb_cell_records::records::{DropCoverage, NamedRecord};
+    use rtdb_cell_registers::records::{DropCoverage, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
@@ -869,7 +869,7 @@ async fn an_id_that_another_birth_holds_is_told_only_to_a_caller_that_reaches_it
 
 #[tokio::test]
 async fn a_birth_that_ended_unborn_is_told_only_to_the_hosted_caller_that_ordered_it() {
-    use rtdb_cell_records::records::UnbornBirth;
+    use rtdb_cell_registers::records::UnbornBirth;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
 
     let (api, dispatcher, records) = api_harness_for(true);
@@ -902,7 +902,7 @@ async fn a_birth_that_ended_unborn_is_told_only_to_the_hosted_caller_that_ordere
 #[tokio::test]
 async fn a_caller_discards_the_fork_that_it_ordered() {
     use crate::protocol::decode::cell::DecodedFork;
-    use rtdb_cell_records::records::{ForkRetryKey, ReceiptRecord};
+    use rtdb_cell_registers::records::{ForkRetryKey, ReceiptRecord};
 
     let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
@@ -932,7 +932,7 @@ async fn a_caller_discards_the_fork_that_it_ordered() {
 #[tokio::test]
 async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
     use crate::protocol::decode::cell::DecodedFork;
-    use rtdb_cell_records::records::ForkRetryKey;
+    use rtdb_cell_registers::records::ForkRetryKey;
     use rtdb_history::fork_scope::ForkScopeFilter;
 
     let (api, dispatcher, records) = api_harness();
@@ -964,7 +964,7 @@ async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
 #[tokio::test]
 async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     use crate::protocol::decode::cell::DecodedFork;
-    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkRetryKey, ForkSource, LossRecord, NamedRecord};
+    use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkRetryKey, ForkSource, LossRecord, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
@@ -1023,7 +1023,7 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
 #[tokio::test]
 async fn a_discard_of_an_ended_fork_says_how_it_ended_only_where_the_evidence_names_that_fork() {
     use crate::protocol::decode::cell::DecodedFork;
-    use rtdb_cell_records::records::{EndedAccess, EndedAt, EndedDatabase, ForkRetryKey, NamedRecord};
+    use rtdb_cell_registers::records::{EndedAccess, EndedAt, EndedDatabase, ForkRetryKey, NamedRecord};
 
     let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
@@ -1067,7 +1067,7 @@ async fn a_discard_of_an_ended_fork_says_how_it_ended_only_where_the_evidence_na
 #[tokio::test]
 async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reaches() {
     use crate::protocol::decode::cell::{AttachAudience, DecodedAttach, DecodedFork};
-    use rtdb_cell_records::records::{ForkRetryKey, ForkSource, NamedRecord};
+    use rtdb_cell_registers::records::{ForkRetryKey, ForkSource, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
@@ -1139,7 +1139,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     for name in ["orders".to_owned(), own.to_string(), format!("{own}."), format!("{own}-copy"), format!("{foreign}.copy")] {
         assert_eq!(reason_of(narrow.attach(DecodedAttach {
             source: ForkSource { parent: own, cut }, feed_key: vec![9],
-            child: own_child, fork_retry_key: retry_key, name: Some(rtdb_cell_records::name::DatabaseName::parse(&name).unwrap()),
+            child: own_child, fork_retry_key: retry_key, name: Some(rtdb_cell_registers::name::DatabaseName::parse(&name).unwrap()),
             audience: AttachAudience::Inherited(None), ceilings: Default::default(),
         }).await), Err(forbidden.clone()), "{name}");
     }
@@ -1219,9 +1219,9 @@ async fn an_account_orders_no_birth_and_no_attach() {
         retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default()
     }).unwrap();
     let attach = DecodedAttach {
-        source: rtdb_cell_records::records::ForkSource { parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: Some(1) } },
+        source: rtdb_cell_registers::records::ForkSource { parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: Some(1) } },
         feed_key: db.0.as_bytes().to_vec(),
-        child: db, fork_retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
+        child: db, fork_retry_key: rtdb_cell_registers::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
         audience: AttachAudience::Inherited(None), ceilings: Default::default(),
     };
     for order in [Request::Publish(Publication::Create(create)), Request::Publish(Publication::Attach(attach))] {
@@ -1235,7 +1235,7 @@ async fn an_account_orders_no_birth_and_no_attach() {
 /// Another Control can have admitted the order before it stopped, so the refusal of this one decides nothing.
 #[test]
 fn a_refusal_after_an_unanswered_control_leaves_the_order_open() {
-    let refused = Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "not admitted");
+    let refused = Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "not admitted");
     let reason = placement_refusal(&refused);
     assert!(matches!(reason, Reason::Forbidden(_) | Reason::Unauthorized(_)));
     assert_eq!(placement_refusal(&refused.with_prior_use_unknown()), unavailable());
@@ -1257,7 +1257,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
 
     async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         self.0.lock().push(request.child);
-        Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "this placement publishes nothing").into())
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_RESERVATION_MISSING, "this placement publishes nothing").into())
     }
 }
 
@@ -1266,7 +1266,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
 #[tokio::test]
 async fn an_inherited_attach_needs_no_read() {
     use crate::protocol::decode::cell::{AttachAudience, DecodedAttach};
-    use rtdb_cell_records::records::{ForkRetryKey, ForkSource, NamedRecord};
+    use rtdb_cell_registers::records::{ForkRetryKey, ForkSource, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
@@ -1312,7 +1312,7 @@ async fn an_inherited_attach_needs_no_read() {
 
 #[tokio::test]
 async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exporter() {
-    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_cell_registers::records::NamedRecord;
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
@@ -1350,7 +1350,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     let replay = |parent, child| crate::protocol::decode::cell::DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut: TerminalCut { position: 7, time_micros: None },
         filter: None, mode: Some(proto::ForkMode::ReplayOnly), feed_key: vec![9],
-        retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
+        retry_key: rtdb_cell_registers::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
     };
     assert!(matches!(reason_of(bound.fork(replay(other, source)).await), Err(Reason::Forbidden(_))));
     assert!(matches!(reason_of(bound.fork(replay(source, other)).await), Err(Reason::Forbidden(_))));
@@ -1360,7 +1360,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
 #[tokio::test]
 async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_parent_is_disposed() {
     use crate::protocol::decode::cell::DecodedFork;
-    use rtdb_cell_records::records::{ForkRetryKey, NamedRecord};
+    use rtdb_cell_registers::records::{ForkRetryKey, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
@@ -1419,7 +1419,7 @@ async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_pare
 #[tokio::test]
 async fn a_delete_of_a_fork_tree_drops_the_root_and_then_its_forks_or_nobody() {
     use rtdb_cell::lifecycle::{desk::{ForkEntry, ForkState, ForksView}, fork_list_step::ForkGrowth};
-    use rtdb_cell_records::records::{DropCoverage, NamedRecord, RouteClaim};
+    use rtdb_cell_registers::records::{DropCoverage, NamedRecord, RouteClaim};
 
     let (api, dispatcher, records) = api_harness();
     let (cell, pool) = (Cell::new("cell-1"), Pool::new("pool-1"));
@@ -1438,7 +1438,7 @@ async fn a_delete_of_a_fork_tree_drops_the_root_and_then_its_forks_or_nobody() {
 
     dispatcher.forks.lock().insert(None, lists(ForkState::Unread));
     let refused = reason_of(api.delete_database(&caller, &request, statement).await);
-    assert!(matches!(refused, Err(Reason::Busy(busy)) if busy.code == rtdb_cell_records::errors::FAMILY_ELSEWHERE.name));
+    assert!(matches!(refused, Err(Reason::Busy(busy)) if busy.code == rtdb_cell_registers::errors::FAMILY_ELSEWHERE.name));
     assert!(dispatcher.acts.lock().is_empty(), "nothing ends while a member is elsewhere");
 
     dispatcher.forks.lock().insert(None, lists(ForkState::Living));
@@ -1452,7 +1452,7 @@ async fn a_delete_of_a_fork_tree_drops_the_root_and_then_its_forks_or_nobody() {
 
 #[tokio::test]
 async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_database() {
-    use rtdb_cell_records::records::{DropCoverage, NameRecord, NamedRecord, RouteClaim};
+    use rtdb_cell_registers::records::{DropCoverage, NameRecord, NamedRecord, RouteClaim};
 
     let (api, dispatcher, records) = api_harness();
     let (cell, here, there) = (Cell::new("cell-1"), Pool::new("pool-1"), Pool::new("pool-2"));
@@ -1495,7 +1495,7 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_databa
 #[tokio::test]
 async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
     use crate::{cell::lifecycle::ForkAnswer, protocol::decode::cell::DecodedFork};
-    use rtdb_cell_records::records::ForkDisposition;
+    use rtdb_cell_registers::records::ForkDisposition;
 
     let caller = Lapsed::new().await;
     let api = &caller.before.api;
@@ -1514,7 +1514,7 @@ async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
 
     let other = Db(Uuid::from_u128(6));
     let never = DecodedFork {
-        retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), ..ask(other)
+        retry_key: rtdb_cell_registers::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), ..ask(other)
     };
     records.receipt_watermarks().create(&records.receipt_watermark_key(&api.pool).unwrap(), &0).await.unwrap();
     assert_eq!(caller.before.fork(never).await.unwrap(), ForkAnswer::NeverAdmitted);
@@ -1524,7 +1524,7 @@ async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
 #[tokio::test]
 async fn an_unprepared_discard_resolves_only_under_its_receipt_and_matching_retirement() {
     use crate::{cell::lifecycle::ForkAnswer, protocol::decode::cell::DecodedFork};
-    use rtdb_cell_records::records::{ForkDisposition, ForkRetryKey, NamedRecord};
+    use rtdb_cell_registers::records::{ForkDisposition, ForkRetryKey, NamedRecord};
     use rtdb_history::fork_scope::ForkScopeFilter;
 
     let caller = Lapsed::new().await;
@@ -1595,7 +1595,7 @@ impl Lapsed {
     }
 
     async fn under(granted: rtdb_trust::access::Access, coverage: Coverage) -> Self {
-        use rtdb_cell_records::records::NamedRecord;
+        use rtdb_cell_registers::records::NamedRecord;
         use rtdb_attachment::tenant_access::TenantAccess;
         use rtdb_domain::tenant::TenantSelectors;
         use rtdb_trust::{access::Access, rights::{Right, RightSet}};
@@ -1621,7 +1621,7 @@ impl Lapsed {
             custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
             child: Db(Uuid::from_u128(5)), parent: self.own, cut: TerminalCut { position: 7, time_micros: None },
             filter: None, mode: Some(proto::ForkMode::Order), feed_key: vec![9], evidence: vec![],
-            retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap(),
+            retry_key: rtdb_cell_registers::records::ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap(),
         }
     }
 
@@ -1651,7 +1651,7 @@ async fn a_repeated_create_refused_for_its_caller_may_have_applied() {
 
 #[tokio::test]
 async fn a_repeated_drop_refused_for_its_caller_may_have_applied() {
-    use rtdb_cell_records::records::DropCoverage;
+    use rtdb_cell_registers::records::DropCoverage;
 
     let lapsed = Lapsed::over_its_database(rtdb_trust::access::Access::DROP).await;
     let drop = DecodedDrop {
@@ -1679,7 +1679,7 @@ async fn a_repeated_discard_refused_for_its_caller_may_have_applied() {
 
 #[tokio::test]
 async fn a_repeated_restore_refused_for_its_caller_may_have_applied() {
-    use rtdb_cell_records::records::{RestoreBasis, RestoreStatement};
+    use rtdb_cell_registers::records::{RestoreBasis, RestoreStatement};
 
     let lapsed = Lapsed::over_its_database(rtdb_trust::access::Access::RESTORE).await;
     let restore = || crate::protocol::decode::cell::DecodedRestore {

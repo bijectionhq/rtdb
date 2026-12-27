@@ -21,7 +21,7 @@ pub struct RestoreReceipt {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RestoredCut {
-    pub mark: crate::restore_points::RestoreMark,
+    pub mark: rtdb_cell_records::restore_points::RestoreMark,
     pub source_through: Lsn,
     pub source_root: [u8; 32],
     pub proof: rtdb_history::lineage::restore::RestoreCutProof,

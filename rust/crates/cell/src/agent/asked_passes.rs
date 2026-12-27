@@ -169,7 +169,7 @@ mod tests {
         assert!(matches!(passes.begin(db, &MaintenanceWork::HeldCopies, now), Begun::Pass(_)), "it cancels no jobs");
         assert!(matches!(passes.begin(other, &MaintenanceWork::Pass, now), Begun::Pass(_)));
 
-        let error = || Anomaly::from_code(rtdb_cell_records::errors::DUE_STOPPED, "stopped");
+        let error = || Anomaly::from_code(rtdb_cell_registers::errors::DUE_STOPPED, "stopped");
         first.failed(MaintenanceWork::Pass, error(), now);
         assert!(matches!(passes.begin(db, &MaintenanceWork::Pass, now), Begun::Failed(_)));
         let Begun::Pass(second) = passes.begin(db, &MaintenanceWork::Pass, now) else { panic!("the failure was told") };
@@ -188,7 +188,7 @@ mod tests {
         let now = rtdb_effects::system::monotonic().now();
         let Begun::Pass(running) = passes.begin(db, &MaintenanceWork::Pass, now) else { panic!("starts") };
         assert!(passes.try_begin_local(db).is_none());
-        let error = Anomaly::from_code(rtdb_cell_records::errors::DUE_STOPPED, "stopped");
+        let error = Anomaly::from_code(rtdb_cell_registers::errors::DUE_STOPPED, "stopped");
         running.failed(MaintenanceWork::Pass, error, now);
         {
             let local = passes.try_begin_local(db).expect("local backlog pass runs while idle");

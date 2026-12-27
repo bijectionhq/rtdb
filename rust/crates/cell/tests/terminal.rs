@@ -18,15 +18,16 @@ use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::standing::ReceiptKey;
-use rtdb_cell_records::records::{
-    ControlFamily, ControlRecords, DropOrigin, DropRecord, ForkDiscard,
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::standing::ReceiptKey;
+use rtdb_cell_records::records::ControlFamily;
+use rtdb_cell_registers::records::{
+    ControlRecords, DropOrigin, DropRecord, ForkDiscard,
     ForkDiscardTarget, HistoryPolicy, LifecycleOutcome, QuarantineEvidenceRecord,
     RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
-use rtdb_cell_records::standing::{Standing, TerminalDecision};
+use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
@@ -85,8 +86,8 @@ impl HeadAuthority for StubHeads {
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence> {
         self.drops.lock().get(&(db, version)).cloned().ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing Drop evidence"))
     }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
-    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_registers::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, rtdb_cell::lifecycle::acts::Unsealed> {
@@ -117,7 +118,7 @@ impl HeadAuthority for StubHeads {
         self.standings.lock().insert(db, (1, 0, Standing::default()));
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
-    async fn prepare_fork(&self, _: Db, _: rtdb_cell_records::records::Rebuildable, _: PreparedFork, _: futures::future::BoxFuture<'_, Result<()>>) -> Result<Born> { unreachable!() }
+    async fn prepare_fork(&self, _: Db, _: rtdb_cell_registers::records::Rebuildable, _: PreparedFork, _: futures::future::BoxFuture<'_, Result<()>>) -> Result<Born> { unreachable!() }
     async fn require_unused_media(&self, _: Db) -> Result<()> { Ok(()) }
     async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
@@ -135,12 +136,12 @@ impl HeadAuthority for StubHeads {
     async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn fork_time(&self, _minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
-        rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+    async fn fork_time(&self, _minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
+        rtdb_cell_registers::timing::ForkTimeWitness::from_validated(
             100,
             200,
-            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
         )
     }
     async fn resolve_restore_time(&self, _: Db, _: i64) -> Result<(u64, TerminalCut)> { unreachable!() }
@@ -154,9 +155,9 @@ impl HeadAuthority for StubHeads {
         Err(Anomaly::from_code(NOT_FOUND, "missing"))
     }
     async fn retire_unborn(&self, _: Db, _: ForkDiscard, _: &[u8]) -> Result<RetireOutcome> { unreachable!() }
-    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> { Ok(0) }
+    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_registers::records::MoveAuthority) -> Result<u64> { Ok(0) }
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
-    async fn retire_moved_dues(&self, _: &rtdb_cell_records::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
+    async fn retire_moved_dues(&self, _: &rtdb_cell_registers::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}
@@ -166,14 +167,14 @@ impl HeadAuthority for StubHeads {
     async fn is_fenced_unborn(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
     async fn signed_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
-    async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
-    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }
+    async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> { Ok(None) }
+    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn names_fork(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<rtdb_cell::lifecycle::acts::AbandonedUnborn> { Ok(rtdb_cell::lifecycle::acts::AbandonedUnborn::Occupied) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
@@ -311,7 +312,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             name: name.clone(),
             pool: Pool::new("p"),
             db,
-            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 100, counters: Default::default(), origin: DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound },
+            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 100, counters: Default::default(), origin: DropOrigin::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound },
             scope: DropScope::Ordinary,
             lost: None,
         },

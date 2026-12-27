@@ -101,7 +101,7 @@ pub fn proof_bytes(proof: &rtdb_log::physical::DurablePoint) -> Bytes {
 }
 
 /// A database that moved to another pool, at that pool's route generation.
-pub fn moved(pool: rtdb_cell_records::records::Pool, route_generation: rtdb_cell_records::records::RouteGeneration) -> Reason {
+pub fn moved(pool: rtdb_cell_registers::records::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration) -> Reason {
     Reason::Moved(Moved { pool: pool.to_string(), route_generation: route_generation.0 })
 }
 
@@ -145,7 +145,7 @@ mod tests {
     #[test]
     fn a_moved_database_is_refused_moved_with_its_pool_and_route_generation() {
         let refused = name_gone(NameGone::Moved {
-            pool: rtdb_store::register::Pool::new("p3"), route_generation: rtdb_cell_records::records::RouteGeneration(4),
+            pool: rtdb_store::register::Pool::new("p3"), route_generation: rtdb_cell_registers::records::RouteGeneration(4),
         });
         assert_eq!(refused, Reason::Moved(Moved { pool: "p3".into(), route_generation: 4 }));
     }
@@ -163,7 +163,7 @@ mod tests {
     fn lost_head_reply_carries_the_predecessors_surviving_prefix() {
         let Reason::Gone(gone) = name_gone(NameGone::Lost {
             predecessor: [1; 16], successor: [2; 16],
-            surviving: Some(rtdb_cell_records::records::SurvivingCut { position: 7, time_micros: Some(70) }),
+            surviving: Some(rtdb_cell_registers::records::SurvivingCut { position: 7, time_micros: Some(70) }),
         }) else { panic!("expected a Gone reply") };
         assert_eq!(gone.cause, GoneCause::Lost as i32);
         let rescope = gone.rescope.unwrap();

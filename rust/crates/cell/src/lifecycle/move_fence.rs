@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_cell_records::records::MoveAuthority;
-use rtdb_cell_records::standing::{ParkedCut, Standing};
+use rtdb_cell_registers::records::MoveAuthority;
+use rtdb_cell_registers::standing::{ParkedCut, Standing};
 
 use super::succession::{MoveStep, move_step};
 
@@ -35,7 +35,7 @@ pub(crate) struct MoveFence {
     /// The digest of the first control of this move, in a control that amends it. A move keeps the identity of its first one.
     /// The first control is only in the annex of the head that selected it, which the amended head replaced, so the digest
     /// stands on the head CAS that wrote it: the amending cell takes it from the control that the head before selected.
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "rtdb_cell_records::byte_text")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "rtdb_cell_registers::byte_text")]
     pub original_digest: Option<[u8; 32]>,
 }
 
@@ -131,7 +131,7 @@ fn codec(error: serde_json::Error) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::standing::longest;
+    use rtdb_cell_registers::standing::longest;
     use rtdb_log::head_annex::{CONTROL_ROOM, Control};
 
     use super::*;

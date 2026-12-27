@@ -14,9 +14,9 @@ mod definition_step;
 mod registry_step;
 #[path = "../../../rust/crates/query/src/definition_search_step.rs"]
 mod definition_search_step;
-#[path = "../../../rust/crates/cell-records/src/records/admission_floor_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/admission_floor_step.rs"]
 mod admission_floor_step;
-#[path = "../../../rust/crates/cell-records/src/records/store_admission/store_admission_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs"]
 mod store_admission_step;
 #[path = "../../../rust/crates/history/src/change_positions/positions_step.rs"]
 mod positions_step;

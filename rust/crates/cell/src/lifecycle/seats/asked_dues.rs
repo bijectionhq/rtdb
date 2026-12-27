@@ -12,7 +12,7 @@ use crate::node_dues::{LedgerSays, ledger_says};
 use rtdb_cell_due::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
 use rtdb_cell_due::asked_step::{Asker, closes_hold, may_ask};
 use rtdb_cell_due::database_dues::DatabaseDue;
-use rtdb_cell_records::records::ForkDisposition;
+use rtdb_cell_registers::records::ForkDisposition;
 use rtdb_value::error::{BusyKind, Kind};
 use rtdb_erasure::progress::EraseProgressRecords;
 use rtdb_lineage::{lineage::fork_fence::ForkFence, birth_records};
@@ -26,7 +26,7 @@ impl Seats {
     /// pool's records do, and one that is missing is an error.
     pub async fn arm_asked_dues(&self, from: &Pool, asked: &AskedDues) -> Result<()> {
         if !asked_dues_step::remote_request(from == &self.pool, asked.works.len(), WORKS_PER_REQUEST) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The request for dues is malformed"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "The request for dues is malformed"));
         }
         let asker = match self.asker(from, asked).await {
             Ok(asker) if may_ask(asker) => asker,
@@ -55,7 +55,7 @@ impl Seats {
     async fn asker(&self, from: &Pool, asked: &AskedDues) -> Result<Asker> {
         if asked_dues_step::relative(asked.asker.0.as_u128(), asked.database.0.as_u128()) {
             let held = match self.observe(asked.asker).await? {
-                Some(observed) => rtdb_cell_records::pool_name::holder(&observed.head)?.as_str() == from.as_str(),
+                Some(observed) => rtdb_cell_registers::pool_name::holder(&observed.head)?.as_str() == from.as_str(),
                 None => false,
             };
             let family = match asked_dues_step::family_check(held) {

@@ -5,7 +5,7 @@
     "rust/crates/adapter-server/src/verbs.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
     "rust/crates/cell/src/lifecycle/pool_heads.rs",
-    "rust/crates/cell-records/src/records/routes.rs",
+    "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/s3/src/blob_store.rs"
   ],
   "flags": [
@@ -75,16 +75,16 @@
     "proof::pool_heads_step::attach_move_fence_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::retire_unborn_occupied_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::quarantine_retry_continues": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::routes_step::move_guard_fork_authorized": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::import_reference_admitted": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::route_pool_is_open": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::next_route_position": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::route_page_within_budget": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::should_trim_journal": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::holds_incoming_dues_decision": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::retire_pool_action": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::forget_route_action": "rust/crates/cell-records/src/records/routes/routes_step.rs",
-    "proof::routes_step::release_route_move_matches": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::move_guard_fork_authorized": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::import_reference_admitted": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::route_pool_is_open": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::next_route_position": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::route_page_within_budget": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::should_trim_journal": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::holds_incoming_dues_decision": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::retire_pool_action": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::forget_route_action": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
+    "proof::routes_step::release_route_move_matches": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
     "proof::blob_store_step::physical_key_len_valid": "rust/crates/s3/src/blob_store_step.rs",
     "proof::blob_store_step::read_range_action": "rust/crates/s3/src/blob_store_step.rs",
     "proof::blob_store_step::empty_range_fits_size": "rust/crates/s3/src/blob_store_step.rs",
@@ -889,14 +889,14 @@
       "defect": "PreparedFork MarkSource guard ignores first-generation requirement.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    (is_adopt && is_birth_reserved && pool_matches)\n        || (!is_adopt && is_routed && first_generation && pool_matches)\n}",
           "replace": "    (is_adopt && is_birth_reserved && pool_matches)\n        || (!is_adopt && is_routed && pool_matches)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "move_guard_fork_authorized",
           "category": "postcondition not satisfied"
         }
@@ -906,14 +906,14 @@
       "defect": "Import reference check ignores incarnation == admitted.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    is_birth_reserved || (is_routed && first_generation && incarnation_eq_admitted)\n}",
           "replace": "    is_birth_reserved || (is_routed && first_generation)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "import_reference_admitted",
           "category": "postcondition not satisfied"
         }
@@ -923,14 +923,14 @@
       "defect": "Pool open check ignores draining status.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    !is_draining && !is_retired\n}",
           "replace": "    !is_retired\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "route_pool_is_open",
           "category": "postcondition not satisfied"
         }
@@ -940,14 +940,14 @@
       "defect": "Next route position returns tip instead of tip + 1.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    if tip < u64::MAX {\n        Some(tip + 1)\n    } else {",
           "replace": "    if tip < u64::MAX {\n        Some(tip)\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "next_route_position",
           "category": "postcondition not satisfied"
         }
@@ -957,14 +957,14 @@
       "defect": "Route page budget allows following_len == max_entries.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    following_len < max_entries && consecutive\n}",
           "replace": "    following_len <= max_entries && consecutive\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "route_page_within_budget",
           "category": "postcondition not satisfied"
         }
@@ -974,14 +974,14 @@
       "defect": "Journal trim triggers at floor == 1.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    floor > 1\n}",
           "replace": "    floor >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "should_trim_journal",
           "category": "postcondition not satisfied"
         }
@@ -991,14 +991,14 @@
       "defect": "Incoming dues check ignores managed relocation filter.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    (is_birth_reserved && dest_matches)\n        || (is_admitted_move && is_managed_relocation && (dest_matches || src_matches))\n}",
           "replace": "    (is_birth_reserved && dest_matches)\n        || (is_admitted_move && (dest_matches || src_matches))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "holds_incoming_dues_decision",
           "category": "postcondition not satisfied"
         }
@@ -1008,14 +1008,14 @@
       "defect": "Pool retirement closes pool without draining first.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    } else if !is_draining {\n        RetirePoolAction::StartDrain\n    } else {",
           "replace": "    } else if !is_draining {\n        RetirePoolAction::ClosePool\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "retire_pool_action",
           "category": "postcondition not satisfied"
         }
@@ -1025,14 +1025,14 @@
       "defect": "Forget route returns Done on matching moving route.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    } else if !is_routed && is_moving && stamp_matches {\n        ForgetRouteAction::Conflict",
           "replace": "    } else if !is_routed && is_moving && stamp_matches {\n        ForgetRouteAction::Done"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "forget_route_action",
           "category": "postcondition not satisfied"
         }
@@ -1042,14 +1042,14 @@
       "defect": "Release route move ignores relocation owner match.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "find": "    from_matches && owner_matches\n}",
           "replace": "    from_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "file": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
           "function": "release_route_move_matches",
           "category": "postcondition not satisfied"
         }

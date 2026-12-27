@@ -12,7 +12,7 @@ use logkeeper_contract::{
     DurablePoint, EndCause, Head, HeadVersion, EvidenceVerifier, KeyDigest, Lsn,
     Predecessor, Replication, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
-use rtdb_cell_records::pool_name::holder;
+use rtdb_cell_registers::pool_name::holder;
 use rtdb_log::{ended::{HeadEnd, head_end}, log_error, terminal::LogEnding};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -81,7 +81,7 @@ impl LossEvidence {
     ) -> Result<Self> {
         let ids = |keepers: Vec<String>| keepers.into_iter().map(|hex| {
             u128::from_str_radix(&hex, 16).map_err(|_| {
-                Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
+                Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
             })
         }).collect::<Result<Vec<_>>>();
         Ok(Self { keepers: ids(keepers)?, replaced: ids(replaced)?, terminated, statement, confirmed })
@@ -176,12 +176,12 @@ pub fn place(current: &Versioned<Head>, me: KeyDigest, here: &Pool) -> Result<Pl
 // -------------------------------------------------------------------------------------------------
 // Create, fork
 
-/// Why a claimed id cannot be born, from what already holds it: an ended head is [`rtdb_cell_records::errors::PLANNED_ENDED`], since nothing is
-/// ever born under an ended id again, and any other head is another database's, [`rtdb_cell_records::errors::CLAIMED_ID_TAKEN`].
+/// Why a claimed id cannot be born, from what already holds it: an ended head is [`rtdb_cell_registers::errors::PLANNED_ENDED`], since nothing is
+/// ever born under an ended id again, and any other head is another database's, [`rtdb_cell_registers::errors::CLAIMED_ID_TAKEN`].
 pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
     match existing {
-        Head::Ended { .. } => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
-        _ => Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
+        Head::Ended { .. } => Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
+        _ => Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
     }
 }
 
@@ -239,7 +239,7 @@ pub enum WakeRefused {
 /// times. A moved head is read again by the act before it reaches here; a seal whose outcome is unknown is no refusal:
 /// the seat re-reads the head and settles it by Logkeeper's `Next::settle_unknown`.
 pub fn wake_refused(error: &Anomaly, place: &Place, silence_waits: usize) -> WakeRefused {
-    let not_silent = error.code == rtdb_cell_records::errors::WRITER_NOT_SILENT;
+    let not_silent = error.code == rtdb_cell_registers::errors::WRITER_NOT_SILENT;
     let hint = error.retry_after();
     match (refused_step(place.at(), not_silent, error.is_not_here(), hint.is_some(), silence_waits, SILENCE_WAITS), place, hint) {
         (RefusedStep::Redirect, Place::Writer(writer), _) => WakeRefused::Answer(Outcome::Redirect { writer: *writer }),
@@ -270,7 +270,7 @@ pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
 // Terminal seal (TERM-v1)
 
 pub fn successor_unrecorded(successor: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(
         "The cut of {successor}, which this database forked, is not recorded in this domain; retry once it is readable here"))
 }
 
@@ -291,7 +291,7 @@ impl rtdb_log::unread::DestroyedStores for LossEvidence {
 
 pub fn check_loss_evidence(evidence: &LossEvidence) -> Result<()> {
     if evidence.is_complete() { return Ok(()); }
-    Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that the segment's lost keepers are terminated, \
+    Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that the segment's lost keepers are terminated, \
          naming each once, their instances and how the termination was established. It ends the lost log for good. Once \
          it is on record what was lost, the keys of the rest are destroyed and an encrypted copy cannot be read"))
 }
@@ -405,7 +405,7 @@ pub fn certified_loss(
 }
 
 fn loss_uncertified(name: &str, db: Db, why: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, format!(
         "{name} ({db})'s declared loss is not the one this node admitted: {why}",
     ))
 }
@@ -428,7 +428,7 @@ const LOSS_MAY_BE_FINISHED: &str = "If an earlier declaration of this loss alrea
 /// The evidence does not name a lost quorum of the hot segment `genesis` opens, or names a keeper outside it.
 pub(crate) fn loss_unproven(name: &str, db: Db, genesis: &SegmentGenesis) -> Anomaly {
     let members: Vec<_> = genesis.members.iter().map(|member| format!("{:032x}", member.keeper.0)).collect();
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, format!(
         "The evidence does not name a lost quorum of {name} ({db})'s current segment and only its members, which are {}. \
          Nothing was declared. {LOSS_MAY_BE_FINISHED}", members.join(", "),
     ))
@@ -436,7 +436,7 @@ pub(crate) fn loss_unproven(name: &str, db: Db, genesis: &SegmentGenesis) -> Ano
 
 /// A keeper the evidence names as terminated answered the loss's fence.
 pub fn loss_contradicted(name: &str, db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_REFUTED, format!(
         "A keeper named as terminated still answers for {name} ({db}), so the loss evidence is wrong. Nothing was declared and \
          the name still binds the same database. Let it fail over, or terminate that keeper and declare the loss again",
     ))
@@ -470,7 +470,7 @@ pub fn replaced_misnamed(db: Db, predecessor: &Predecessor) -> Anomaly {
         Predecessor::Segment { members, .. } => members,
         _ => &[],
     };
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, format!(
         "replaced names a keeper that is no member of the segment before the lost one of {db}. Its members are {}. Nothing was declared",
         keepers(members),
     ))
@@ -484,17 +484,17 @@ pub fn replaced_stands(db: Db, waits: &rtdb_log::unread::UndecidedOn) -> Anomaly
         UndecidedOn::OtherPool { .. } => (false, false),
     };
     match (decide_step::replaced_stands_kind(is_members, has_answering), waits) {
-        (decide_step::ReplacedStandsKind::Refuted, UndecidedOn::Members { answering, .. }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+        (decide_step::ReplacedStandsKind::Refuted, UndecidedOn::Members { answering, .. }) => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_REFUTED, format!(
             "Keeper {} answers for the segment before the lost one of {db} and may hold its records, so that segment is not lost, \
              whatever the declaration says. Nothing was declared. Let the keeper finish its start and declare the loss again \
              under a new retry key: the records are then recovered from it", keepers(answering),
         )),
-        (_, UndecidedOn::Members { silent, .. }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+        (_, UndecidedOn::Members { silent, .. }) => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, format!(
             "Keeper {} of the segment before the lost one of {db} does not answer, and replaced does not name it. It may hold \
              acknowledged records that no checkpoint covers. Nothing was declared. Bring it back, or name it in replaced under a \
              new retry key once the provider's own record shows its instance terminated and its store deleted", keepers(silent),
         )),
-        (_, UndecidedOn::OtherPool { pool }) => Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!(
+        (_, UndecidedOn::OtherPool { pool }) => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_UNCOVERED, format!(
             "The segment before the lost one of {db} is on keepers of pool {pool}, which this node cannot ask. Nothing was declared",
         )),
     }
@@ -506,7 +506,7 @@ fn keepers(members: &[logkeeper_contract::Member]) -> String {
 
 /// The declaration ended a pending restore whose own segment lost its keepers. The database under it was never lost.
 pub fn restore_given_up(name: &str, db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_REFUTED, format!(
         "{name} ({db}) was not lost, and nothing was declared. Only a pending restore had lost its keepers, and it was given up: \
          the database is complete as it was before that restore, under the same name. To restore it, order the restore again \
          under a new retry key",
@@ -514,12 +514,12 @@ pub fn restore_given_up(name: &str, db: Db) -> Anomaly {
 }
 
 pub fn not_hot(name: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_NOT_HOT, format!("{name} is not awake: an ended database has no keeper state to lose"))
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_NOT_HOT, format!("{name} is not awake: an ended database has no keeper state to lose"))
 }
 
 /// A declared loss of `db` was recorded for the head at `expected`, which the head at `found` has replaced.
 pub fn loss_superseded(db: Db, expected: u64, found: u64) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LIFECYCLE_CONFLICT, format!(
         "This retry key declares the loss of {db} at head version {expected}, and the head is now at version {found}. Nothing was \
          declared. If the database is still lost, declare the loss again under a new retry key",
     ))
@@ -528,7 +528,7 @@ pub fn loss_superseded(db: Db, expected: u64, found: u64) -> Anomaly {
 /// The refusal of a declaration over a loss that is recorded with another decision. An End never changes, and neither does
 /// the plan of a retry key, so no repeat succeeds.
 pub fn loss_decided(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_DECIDED, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_DECIDED, format!(
         "The loss of {db} is already recorded with another successor or statement. This call declared nothing, and no repeat of it can",
     ))
 }
@@ -546,13 +546,13 @@ pub fn loss_covers(durable: &DurablePoint, base: Option<Lsn>) -> bool {
 /// hot segment based at `base`: the end of a segment a quorum sealed, whose keepers the evidence does not name.
 pub fn loss_uncovered(name: &str, db: Db, through: Lsn, base: Lsn) -> Anomaly {
     let frontier = decide_step::loss_uncovered_frontier(base.0);
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!("{name} ({db}) cannot be declared lost yet: its newest durable point ends at {}, \
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_UNCOVERED, format!("{name} ({db}) cannot be declared lost yet: its newest durable point ends at {}, \
                  below {frontier}, the end of a segment a quorum sealed whose keepers still hold its records. Nothing was declared and no successor \
                  was born. No sealed segment of the awake head supplies a checkpoint through {frontier}; restore one, then declare the loss again", through.0))
 }
 
 pub fn not_lost(name: &str, db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_REFUTED, format!(
         "{name} ({db}) was not lost: it is parked, or a quorum of its keepers answers. Nothing was declared, and the name still binds the same database. {LOSS_MAY_BE_FINISHED}",
     ))
 }

@@ -12,7 +12,7 @@ pub mod plan {
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/expire_run.rs"]
 mod expire_run;
 
-#[path = "../../../rust/crates/cell-records/src/records/fork_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/fork_step.rs"]
 mod fork_step;
 
 mod laws;

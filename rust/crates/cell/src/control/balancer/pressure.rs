@@ -11,7 +11,7 @@ use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::Result;
 
 use rtdb_cell_membership::membership::PoolView;
-use rtdb_cell_records::records::{ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, ROUTE_JOURNAL_RETAINED, RouteChanges, RouteEntry, RouteEvent, RoutePosition};
+use rtdb_cell_registers::records::{ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, ROUTE_JOURNAL_RETAINED, RouteChanges, RouteEntry, RouteEvent, RoutePosition};
 
 use super::balancer_step::{
     capacity_product, complete_load, defer_tip, has_read_capacity, load_or_zero, load_sum, rate_sample, read_servers, recent_load, scan_after,

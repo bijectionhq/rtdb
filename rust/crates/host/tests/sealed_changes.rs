@@ -399,7 +399,7 @@ impl ParkedOwner {
 
     /// Suspends the parked database and answers the log position of its fence.
     async fn suspend(&self) -> u64 {
-        use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+        use rtdb_cell_registers::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
 
         let log = self.log();
         let observed = log.observe_head().await.unwrap();
@@ -418,7 +418,7 @@ impl ParkedOwner {
 
     /// Ends the suspension as a completed resume leaves it, and answers the epoch that it retired.
     async fn resume(&self) -> u64 {
-        use rtdb_cell_records::standing::{Service, Standing};
+        use rtdb_cell_registers::standing::{Service, Standing};
 
         let log = self.log();
         let observed = log.observe_head().await.unwrap();

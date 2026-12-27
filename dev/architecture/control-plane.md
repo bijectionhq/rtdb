@@ -1,6 +1,6 @@
 # Control-plane subsystem
 
-Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`.
+Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`.
 
 ## Scope and invariants
 
@@ -89,7 +89,7 @@ The raise carries the exact nonnegative issuance stamp and stable retry nonce, a
 The Move desk carries the selected source route stamp through peer preparation, destination adoption, and source marking.
 The acting pool verifies the selected phase after observing its keeper predecessor.
 The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.
-`rtdb-cell-records` records each database's `LineagePolicy` (`Mutable` or `Immutable`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.lineage_policy`.
+`rtdb-cell-registers` records each database's `LineagePolicy` (`Mutable` or `Immutable`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.lineage_policy`.
 The first writer signs the same policy in the database's birth header, which `Birth::Created` carries.
 Every signed birth also carries a statement: 32 bytes, not all zero, that the creator chooses, RTDB never interprets, and `Birth::statement` returns.
 `CreateRequest`, `CreateDatabaseRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
@@ -209,7 +209,7 @@ For a cold restore that LSN identifies the restore marker; the requested histori
 Admin.RestoreDatabase decodes the suspended scope, same-database target, retry key, the suspension's retry key and fence and the optional kept name before lifecycle dispatch.
 A restore undoes commits, and a pin that the caller placed can be one of them.
 The caller therefore suspends the database, looks at what the restore would undo, and orders it for exactly that suspension. The order says nothing about holds.
-[`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
+[`admit_restore`](../../rust/crates/cell-registers/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
 It also asks who began the suspension, because an operator freezes a database to look at something.
 A hosted caller does not restore under that. It restores under the suspension of any hosted caller, because the service that freezes a database and reads it need not be the one that restores it.
 The configured operator restores under any.
@@ -391,7 +391,7 @@ They include the directory, due queue and fired-due index, tenure fences, and gr
 `rtdb-issuer-records` declares the two families read by certificate issuance.
 The account register keeps its `rtdb-identity` owner, and the pool-domain binding keeps its `rtdb-cell` owner.
 
-`rtdb-cell-records` owns the durable directory, receipt, enrollment and lineage contracts and the `Standing` head annex.
+`rtdb-cell-registers` owns the durable directory, receipt, enrollment and lineage contracts and the `Standing` head annex.
 It orders route journal pages under a control-provided appender authority and publishes names through a control-provided route port.
 `rtdb-cell-membership` depends on records and owns membership publication, gossip, ranking and routing.
 `rtdb-cell-due` depends on both crates and owns timer invitations, shard scheduling, reports and the fired-due index.
@@ -519,7 +519,7 @@ Coordinate the upgrade of membership participants before enabling the signal bec
 
 ## Read followers
 
-A member advertises one of `Node`, `Worker`, `Follower`, `AnalyticalReader` or `Control` (`rtdb-cell-records::records::MemberRole`).
+A member advertises one of `Node`, `Worker`, `Follower`, `AnalyticalReader` or `Control` (`rtdb-cell-registers::records::MemberRole`).
 A read follower and a stateless analytical reader are two roles, not one.
 A follower runs under a `PoolRole::Follower` certificate and serves the reads its pool's nodes relay to it.
 It writes nothing: a node of its pool keeps its served claims, and it starts only once one can ([log](log.md)).
@@ -1234,17 +1234,17 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 
 `SuspensionId.began_by` keeps the lifecycle principal that began a suspension, because the receipt of the order expires after a day and the suspension does not.
 The principal is made from the first delegated key and the account, so a renewed chain or another process of the same workload is the same caller.
-[`admit_resume`](../../rust/crates/cell-records/src/records/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
+[`admit_resume`](../../rust/crates/cell-registers/src/records/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
 The epoch and the key alone would not do, because ReadSuspension tells them to every member of the audience.
 The configured operator presents no capability and lifts any suspension that it names.
-[`resume_answers`](../../rust/crates/cell-records/src/records/restore_step.rs) decides whether a finished Resume answers an order under another key.
+[`resume_answers`](../../rust/crates/cell-registers/src/records/restore_step.rs) decides whether a finished Resume answers an order under another key.
 So a caller whose key expired before it learned the outcome orders again under a new one and changes nothing.
 The expired key itself stays refused.
 The embedded `rtdb_typed::suspension::Standing` stores exactly one serving, suspended or resumed state.
 An authorized replay compares the writer, suspension key and exact resumed cut before rejecting a retired epoch.
 A later suspension or a restored writer forgets that replay.
 The host supplies authenticated receipts and administrative authority, including admission of the caller.
-[`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
+[`admit_restore`](../../rust/crates/cell-registers/src/records/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
 
 No Resume and no Restore of a hosted caller ends a suspension on which a Drop relies (`Service::Suspended.relied_on`).
 A freeze alone relies on none. The caller reads the legal holds after it, and gives the database back if one stands.

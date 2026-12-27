@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "a birth record signs the access it stores, or the digest a prepared fork was sent, under its salt": "Some\\(ForkPreparation\\s+\\{\\s+audience,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+AdmittedTerms\\s+\\{\\s+statement,\\s+audience\\s+\\},\\s+None\\s+=>\\s+statement\\.admitting\\(TenantAccess::stored\\(self\\.birth_access\\.as_ref\\(\\)\\)\\),\\s+\\};\\s+Ok\\(admitted\\.signed\\(self\\.seed\\(db\\)\\?\\.salt\\(\\)\\)\\)"
@@ -84,7 +84,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/fork.rs"
+        "rust/crates/cell-registers/src/records/fork.rs"
       ],
       "require": {
         "a fork's binding is written only by the checked step": "let\\s+keeps\\s+=\\s+prior\\.is_some_and\\(\\|prior\\|\\s+prior\\.value\\.keeps\\(disposition\\)\\);\\s+if\\s+!may_follow\\(prior\\.map\\(\\|prior\\|\\s+prior\\.value\\.phase\\(\\)\\),\\s+disposition\\.phase\\(\\),\\s+keeps\\)\\s+\\{",

@@ -1,6 +1,6 @@
 //! End-to-end laws over the pure decision modules carved out of `index/src/section.rs`,
 //! `cell-due/src/due_queue.rs`, `adapter-server/src/data/service.rs`, and
-//! `cell-records/src/records.rs`.
+//! `cell-registers/src/records.rs`.
 
 use crate::due_step::*;
 use crate::records_step::*;

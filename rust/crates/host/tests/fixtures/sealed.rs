@@ -5,7 +5,7 @@ use std::sync::Arc;
 use logkeeper_contract::Head;
 use rtdb_cell::PoolLogs;
 use rtdb_cell::lifecycle::{acts::SealOutcome, pool_heads::PoolHeads};
-use rtdb_cell_records::records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord};
+use rtdb_cell_registers::records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
@@ -71,7 +71,7 @@ pub async fn seal_with_hold(
         cut_version: version,
         cut_time_micros: cut.time_micros,
         capture_digest,
-        sealed_batch: Some(rtdb_cell_records::standing::KeptSeal::of(&frame).unwrap()),
+        sealed_batch: Some(rtdb_cell_registers::standing::KeptSeal::of(&frame).unwrap()),
         split_children: Vec::new(),
         split_source: None,
         retain_for,
@@ -80,7 +80,7 @@ pub async fn seal_with_hold(
     let records = registers.control_records();
     let evidence_key = records.terminal_evidence_key(&cell, db, parked.version.0).unwrap();
     assert!(matches!(records.terminal_evidence().create(&evidence_key, &evidence).await.unwrap(), CasOutcome::Applied(_)));
-    let standing = rtdb_cell_records::standing::TerminalDecision::Sealed {
+    let standing = rtdb_cell_registers::standing::TerminalDecision::Sealed {
         successor: successor.0,
         capture_digest,
         end_position: through.0,

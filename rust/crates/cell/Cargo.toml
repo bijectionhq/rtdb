@@ -23,7 +23,7 @@ verus = [
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-due/verus",
-    "rtdb-cell-records/verus",
+    "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
     "rtdb-dues/verus",
     "rtdb-dr-recovery/verus",
@@ -44,6 +44,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-delivery.workspace = true
 rtdb-buggify.workspace = true
@@ -54,7 +55,7 @@ rtdb-domain.workspace = true
 rtdb-dues.workspace = true
 rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
-rtdb-cell-records.workspace = true
+rtdb-cell-registers.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-head-look.workspace = true
@@ -119,7 +120,7 @@ rtdb-writer = { workspace = true, features = ["test-support"] }
 rtdb-trust = { workspace = true, features = ["test-support"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
-rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
+rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-dr-recovery = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 logkeeper-net = { workspace = true, features = ["sim-wire"] }

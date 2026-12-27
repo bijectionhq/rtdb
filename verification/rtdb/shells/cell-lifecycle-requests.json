@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "scope determines the Drop writer epoch": "let origin = rtdb_cell_records::records::DropOrigin \\{ caller_label, retry: None, scope_epoch: Some\\(writer_epoch\\), cascade_forks: false \\}",
+        "scope determines the Drop writer epoch": "let origin = rtdb_cell_registers::records::DropOrigin \\{ caller_label, retry: None, scope_epoch: Some\\(writer_epoch\\), cascade_forks: false \\}",
         "a scoped Drop opens its original plan before reading keeper time": "let original = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\);\\s*let origin = [^;]*;\\s*let counters = [^;]*;\\s*let \\(name, record\\) = match original \\{\\s*Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, DropRecord \\{ origin, counters, \\.\\.plan\\.record \\}\\),[\\s\\S]*?None => \\{[\\s\\S]*?self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?"
       }
     }

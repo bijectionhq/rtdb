@@ -13,7 +13,7 @@ use control_entries_step::{self as step, Failure};
 
 use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_cell_membership::membership::Membership;
-use rtdb_cell_records::{records::ControlRecords, timing::wall_millis};
+use rtdb_cell_registers::{records::ControlRecords, timing::wall_millis};
 use rtdb_effects::HeldSince;
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Millis, NodeId};
@@ -78,7 +78,7 @@ impl ControlEntries {
     }
 }
 
-fn unseen(message: &str) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::CONTROL_UNSEEN, message) }
+fn unseen(message: &str) -> Anomaly { Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_UNSEEN, message) }
 
 #[cfg(test)]
 mod tests;

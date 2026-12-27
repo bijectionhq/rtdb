@@ -17,8 +17,8 @@ use crate::lifecycle::dispatch_unavailable;
 use super::verbs::over;
 use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, SealedView, TerminalReplay};
 use crate::lifecycle::fork_list_step::{self, ParentStands};
-use rtdb_cell_records::records::DatabaseEnd;
-use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_registers::records::DatabaseEnd;
+use rtdb_cell_registers::standing::{Service, Standing, TerminalDecision};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reads_step;
@@ -55,7 +55,7 @@ fn replay_unheard(child: Db, unheard: Unheard<Anomaly>) -> Anomaly {
     match unheard {
         Unheard::Failed(error) => error,
         Unheard::Odd => Anomaly::from_code(
-            rtdb_cell_records::errors::ACT_ANSWER, format!("{child}: a read of its replay was answered as another one"),
+            rtdb_cell_registers::errors::ACT_ANSWER, format!("{child}: a read of its replay was answered as another one"),
         ),
     }
 }
@@ -246,10 +246,10 @@ impl LifecycleActs {
         db: Db,
         end_version: u64,
         expected_digest: [u8; 32],
-    ) -> Result<rtdb_cell_records::records::TerminalSealEvidenceRecord> {
+    ) -> Result<rtdb_cell_registers::records::TerminalSealEvidenceRecord> {
         let evidence = self.records.read_terminal_evidence(&self.cell, db, end_version).await?;
         if evidence.digest() != expected_digest {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SEAL, "The terminal decision's kept evidence does not match the head's digest"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_SEAL, "The terminal decision's kept evidence does not match the head's digest"));
         }
         Ok(evidence)
     }

@@ -24,7 +24,7 @@ use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use crate::pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_history::continuation::{Continuation, LiveWriter, continuation};
-use rtdb_cell_records::standing::{Service, Standing};
+use rtdb_cell_registers::standing::{Service, Standing};
 use rtdb_head_look::told_end::hears_end;
 use rtdb_seal_history::{HistoryError, HistoryStart, SealHistory};
 use crate::seal_history::StoredSealHistory;
@@ -92,7 +92,7 @@ pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
     let input = standing_feed_input(&Standing::decode(bytes)?);
     let Some(tag) = head_access_step::feed_standing_kind(input) else {
         return Err(Anomaly::from_code(
-            rtdb_cell_records::errors::STANDING_STEP, "A head without an End states that its database ended",
+            rtdb_cell_registers::errors::STANDING_STEP, "A head without an End states that its database ended",
         ));
     };
     Ok(match tag {
@@ -233,13 +233,13 @@ impl Binding {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DatabaseRoute {
     pub pool: Pool,
-    pub generation: rtdb_cell_records::records::RouteGeneration,
+    pub generation: rtdb_cell_registers::records::RouteGeneration,
 }
 
 pub enum Served<T> {
     Current(T),
     /// The database left the pool read: the route's pool and generation.
-    Moved { pool: Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
+    Moved { pool: Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
     /// The database ended, as its End says, or it has no head.
     Gone(NameGone),
 }
@@ -326,7 +326,7 @@ impl HeadAccess {
 
     async fn judged_head_refusal<T>(
         &self,
-        records: &rtdb_cell_records::records::ControlRecords,
+        records: &rtdb_cell_registers::records::ControlRecords,
         db: Db,
         pool: &Pool,
         told: std::result::Result<T, BindingRefusal>,
@@ -371,7 +371,7 @@ impl HeadAccess {
     /// The published logical database of an owner feed, with its route generation from the same directory read.
     pub async fn owner_feed_binding(
         &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, name: Option<&str>,
-    ) -> Result<std::result::Result<(Binding, rtdb_cell_records::records::RouteGeneration), BindingRefusal>> {
+    ) -> Result<std::result::Result<(Binding, rtdb_cell_registers::records::RouteGeneration), BindingRefusal>> {
         let told = head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, |bound| {
             let name_eq = matches!((bound, name), (Some(bound), Some(expected)) if bound == expected);
             Ok(head_access_step::owner_feed_name_matches(bound.is_some(), name.is_some(), name_eq))
@@ -411,7 +411,7 @@ impl HeadAccess {
 
     /// [`Self::told_end`] from what the disposal kept, where no birth record stands or no pool is known.
     async fn disposed_end(
-        &self, records: &rtdb_cell_records::records::ControlRecords, db: Db, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
+        &self, records: &rtdb_cell_registers::records::ControlRecords, db: Db, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
         covers: impl Fn(&Pool, &[u8]) -> Result<bool>, named_key: Option<&[u8]>,
     ) -> Result<Option<NameGone>> {
         let Some(birth_key) = named_key else { return Ok(None) };
@@ -429,7 +429,7 @@ impl HeadAccess {
 
     /// [`Self::told_end`] from the head that `through` leads to, for a caller whom the birth admits.
     async fn headed_end(
-        &self, records: &rtdb_cell_records::records::ControlRecords, db: Db, birth_key: Vec<u8>, through: ReadThrough,
+        &self, records: &rtdb_cell_registers::records::ControlRecords, db: Db, birth_key: Vec<u8>, through: ReadThrough,
         covers: impl Fn(&Pool, &[u8]) -> Result<bool>,
     ) -> Result<Option<NameGone>> {
         if matches!(&through, ReadThrough::Route(pool) if !covers(pool, &birth_key)?) { return Ok(None); }
@@ -470,11 +470,11 @@ impl HeadAccess {
 
     /// Replay from durable storage once. A caught-up read parks on the node's shared route view.
     pub async fn route_changes(
-        &self, pool: &Pool, after: rtdb_cell_records::records::RoutePosition, limit: usize, clock: &dyn Monotonic, wait: Duration,
-    ) -> Result<rtdb_cell_records::records::RouteChanges> {
+        &self, pool: &Pool, after: rtdb_cell_registers::records::RoutePosition, limit: usize, clock: &dyn Monotonic, wait: Duration,
+    ) -> Result<rtdb_cell_registers::records::RouteChanges> {
         let deadline = clock.now() + wait;
         let changes = self.registers.control_records().route_changes(&self.cell, pool, after, limit).await?;
-        let is_empty_page = matches!(&changes, rtdb_cell_records::records::RouteChanges::Page(entries) if entries.is_empty());
+        let is_empty_page = matches!(&changes, rtdb_cell_registers::records::RouteChanges::Page(entries) if entries.is_empty());
         if head_access_step::route_changes_should_hold(clock.now() < deadline, is_empty_page) {
             return self.route_view.hold(pool, after, limit, clock, deadline).await;
         }
@@ -483,8 +483,8 @@ impl HeadAccess {
 
     /// One page of the cell's route register; the first page (`start` absent) settles the journal's tip first.
     pub async fn route_snapshot(
-        &self, pool: &Pool, start: Option<(rtdb_cell_records::records::RoutePosition, String)>, limit: usize,
-    ) -> Result<rtdb_cell_records::records::RouteSnapshot> {
+        &self, pool: &Pool, start: Option<(rtdb_cell_registers::records::RoutePosition, String)>, limit: usize,
+    ) -> Result<rtdb_cell_registers::records::RouteSnapshot> {
         self.registers.control_records().route_snapshot(&self.cell, pool, start, limit).await
     }
 
@@ -564,10 +564,10 @@ impl HeadAccess {
         if !log.holds_pool(&head) {
                 return Err(SealedChangesError::Gone(
                     match self.registers.control_records().departure(&self.cell, pool, db, &head).await? {
-                        rtdb_cell_records::records::Departure::Moved(route) => {
+                        rtdb_cell_registers::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
-                        rtdb_cell_records::records::Departure::Gone => {
+                        rtdb_cell_registers::records::Departure::Gone => {
                             head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head).await?
                         }
                     },
@@ -751,7 +751,7 @@ impl HeadAccess {
 
     /// The end of `db`, which `state` names, from its head in `pool`. Where the head tells no end, the name tells what it can.
     async fn end_of_named(
-        &self, records: &rtdb_cell_records::records::ControlRecords, pool: &Pool, db: Db, state: Option<&rtdb_cell_records::records::NameRecord>,
+        &self, records: &rtdb_cell_registers::records::ControlRecords, pool: &Pool, db: Db, state: Option<&rtdb_cell_registers::records::NameRecord>,
     ) -> Result<NameGone> {
         match self.logs.of(pool).await?.database(db.0).head().await {
             Ok(head) if matches!(head.value, Head::Ended { .. }) => head_evidence::ended(records, &self.cell, db, &head).await,
@@ -843,10 +843,10 @@ impl HeadAccess {
         if !log.holds_pool(head) {
             return Ok(
                 match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database), head).await? {
-                    rtdb_cell_records::records::Departure::Moved(route) => {
+                    rtdb_cell_registers::records::Departure::Moved(route) => {
                         Served::Moved { pool: route.pool, route_generation: route.generation }
                     }
-                    rtdb_cell_records::records::Departure::Gone => Served::Gone(
+                    rtdb_cell_registers::records::Departure::Gone => Served::Gone(
                         head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), head).await?,
                     ),
                 }
@@ -873,11 +873,11 @@ impl HeadAccess {
     /// A birth that signs another lineage policy, statement, audience or database is refused.
     pub async fn signed_binding(
         &self, pool: &str, database: AdmittedDatabase,
-    ) -> Result<(rtdb_cell_records::records::DatabaseBinding, Option<rtdb_log::sealed_frame::SealedBirth>)> {
+    ) -> Result<(rtdb_cell_registers::records::DatabaseBinding, Option<rtdb_log::sealed_frame::SealedBirth>)> {
         let database = database.uuid();
         let db = Db(database);
         let binding = self.registers.control_records().binding(&self.cell, db).await?.ok_or_else(|| Anomaly::from_code(
-            rtdb_cell_records::errors::LINEAGE_POLICY_UNRECORDED, format!("{db} has no birth record"),
+            rtdb_cell_registers::errors::LINEAGE_POLICY_UNRECORDED, format!("{db} has no birth record"),
         ))?;
         let terms = binding.terms(db)?.signed(binding.birth.seed(db)?.salt());
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
@@ -1024,18 +1024,18 @@ impl HeadAccess {
         let pool_eq = current.as_ref().is_some_and(|current| current.value.pool == route.pool);
         let gen_eq = current.as_ref().is_some_and(|current| current.value.generation == route.generation);
         if !head_access_step::route_confirmation_matches(log.holds_pool(&head), current.is_some(), pool_eq, gen_eq) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The database route changed during confirmation"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_IN_FLIGHT, "The database route changed during confirmation"));
         }
         Ok(Ok(()))
     }
 
     async fn moved_departure_from_log(
         &self,
-        records: &rtdb_cell_records::records::ControlRecords,
+        records: &rtdb_cell_registers::records::ControlRecords,
         source: &Pool,
         db: Db,
         log: &DatabaseLog,
-    ) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
+    ) -> Result<Option<rtdb_cell_registers::records::RouteRecord>> {
         let head = match log.head().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => return Ok(None),
@@ -1043,8 +1043,8 @@ impl HeadAccess {
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
         Ok(match records.departure(&self.cell, source, db, &head).await? {
-            rtdb_cell_records::records::Departure::Moved(route) => Some(route),
-            rtdb_cell_records::records::Departure::Gone => None,
+            rtdb_cell_registers::records::Departure::Moved(route) => Some(route),
+            rtdb_cell_registers::records::Departure::Gone => None,
         })
     }
 
@@ -1053,7 +1053,7 @@ impl HeadAccess {
     pub async fn moved_from(
         &self, source_pool: &str, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool,
         covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
-    ) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
+    ) -> Result<Option<rtdb_cell_registers::records::RouteRecord>> {
         let db = Db(database);
         let records = self.registers.control_records();
         let source = Pool::new(source_pool);
@@ -1086,10 +1086,10 @@ impl HeadAccess {
             if !pool_log.database(database).holds_pool(&observed.head) {
                 let end = observed.head.value.recorded();
                     return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db, &observed.head).await? {
-                        rtdb_cell_records::records::Departure::Moved(route) => {
+                        rtdb_cell_registers::records::Departure::Moved(route) => {
                             HistoryError::Moved { pool: route.pool, route_generation: route.generation }
                         }
-                        rtdb_cell_records::records::Departure::Gone => HistoryError::Retired(end.0),
+                        rtdb_cell_registers::records::Departure::Gone => HistoryError::Retired(end.0),
                     });
             }
             match &observed.head.value {
@@ -1117,7 +1117,7 @@ pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::records::{NameRecord, NamedRecord};
+    use rtdb_cell_registers::records::{NameRecord, NamedRecord};
     use rtdb_attachment::tenant_access::TenantAccess;
 
     use super::*;
@@ -1162,7 +1162,7 @@ mod tests {
 
     #[tokio::test]
     async fn after_disposal_the_birth_key_alone_tells_no_other_tenant_and_no_other_pool_of_the_end() {
-        use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+        use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
         use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));

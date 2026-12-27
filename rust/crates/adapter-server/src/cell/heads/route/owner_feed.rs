@@ -58,7 +58,7 @@ pub struct OwnerFeedPort {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OwnerAuthority {
     binding: Binding,
-    generation: rtdb_cell_records::records::RouteGeneration,
+    generation: rtdb_cell_registers::records::RouteGeneration,
 }
 
 impl OwnerAuthority {
@@ -507,7 +507,7 @@ mod tests {
     fn home() -> OwnerAuthority {
         OwnerAuthority {
             binding: Binding { database: AdmittedDatabase::unasked(uuid::Uuid::from_u128(1)), name: Some("orders".into()), pool: "home".into(), feed_key: vec![] },
-            generation: rtdb_cell_records::records::RouteGeneration(3),
+            generation: rtdb_cell_registers::records::RouteGeneration(3),
         }
     }
 

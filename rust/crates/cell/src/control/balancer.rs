@@ -20,8 +20,9 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::lifecycle::desk::{AttachEnd, move_order::{Judge, Settled}};
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
-use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
-use rtdb_cell_records::records::move_claim::{LeftMove, left_move};
+use rtdb_cell_records::records::ControlFamily;
+use rtdb_cell_registers::records::{ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
+use rtdb_cell_registers::records::move_claim::{LeftMove, left_move};
 
 use attach_turns::{AttachTurns, PoolNews, StartScan};
 use balancer_step as step;
@@ -111,7 +112,7 @@ impl Job for MembershipBalance<'_> {
                 (self.failing.open().cloned().chain([None]).collect::<BTreeSet<_>>(), BTreeMap::new())
             }
         };
-        let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.plane.wall.as_ref());
         for class in self.failing.left(&failed, now) {
             let code = class.as_ref().and_then(|class| codes.get(class)).map_or("view-unavailable", |error| error.code.name);
             tracing::error!(target: "rtdb::incident", class = class.as_ref().map_or("every class", PoolClass::as_str), code,
@@ -143,7 +144,7 @@ impl MoveRecovery<'_> {
             Err(error) => error,
         };
         tracing::warn!(database = %db, code = %error.code, "Could not finish a Move yet");
-        let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.plane.wall.as_ref());
         if failed_for(&mut self.failing, db, now, MOVE_UNFINISHED_AFTER_MILLIS) {
             tracing::error!(target: "rtdb::incident", database = %db, pool = found.source.pool.as_str(),
                 destination = found.to.as_str(), code = error.code.name,
@@ -173,7 +174,7 @@ impl Job for MoveRecovery<'_> {
         self.after = page.next;
         let mut finished = stream::iter(stopped).map(|(_, found)| async move {
             let budget = &DispatchBudget::standard(plane.dialer.monotonic());
-            let now = rtdb_cell_records::timing::wall_millis(plane.wall.as_ref());
+            let now = rtdb_cell_registers::timing::wall_millis(plane.wall.as_ref());
             let ended = match &found.order {
                 Relocation::Balance(order) => plane.end_left_balance(&found, *order, budget).await,
                 _ => plane.desk.resume_recorded_move(&found, now, budget).await.map(|()| true),
@@ -308,7 +309,7 @@ impl ControlPlane {
     }
 
     async fn forget_ended(&self, pool: &Pool, child: Db) {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if let Err(error) = self.desk.records().forget_ended_attach(self.desk.cell(), pool, child, now).await {
             tracing::warn!(database = %child, code = %error.code, "Could not forget an ended fork attach yet");
         }
@@ -328,7 +329,7 @@ impl ControlPlane {
         };
         let code = code.as_ref().map_or("not-published", |code| code.name);
         tracing::warn!(database = %child, code, "Could not finish a stopped fork attach yet");
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if failed_for(&mut scan.failing, child, now, ATTACH_UNFINISHED_AFTER_MILLIS) {
             tracing::error!(target: "rtdb::incident", database = %child, pool = pool.as_str(), code,
                 "A fork attach is unfinished for an hour more. The fork is not published, and every erase that reaches it waits. \
@@ -339,7 +340,7 @@ impl ControlPlane {
     /// Takes one step for each class, and answers why the step of a class failed.
     async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<BTreeMap<PoolClass, Anomaly>> {
         let records = self.desk.records();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let mut classes = BTreeMap::<PoolClass, Vec<Pool>>::new();
         let mut pressure = BTreeMap::new();
         for (pool, _) in self.membership().pool_views() {
@@ -370,7 +371,7 @@ impl ControlPlane {
         if let Err(error) = journal.refresh(self.desk.records(), self.desk.cell(), pool, now).await {
             tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
         }
-        let observed_at = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let observed_at = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         self.membership().pool(pool).map_or_else(PoolPressure::default, |view| PoolPressure::observe(&view, journal, observed_at))
     }
 
@@ -450,7 +451,7 @@ impl ControlPlane {
     /// Retires a pool that holds nothing any more. No work is left either way.
     async fn retire_if_empty(&self, pool: &Pool) -> Result<Option<BalanceWork>> {
         match self.desk.records().retire_route_pool(self.desk.cell(), pool).await {
-            Err(error) if error.code != rtdb_cell_records::errors::POOL_NOT_EMPTY => Err(error),
+            Err(error) if error.code != rtdb_cell_registers::errors::POOL_NOT_EMPTY => Err(error),
             Ok(_) | Err(_) => Ok(None),
         }
     }
@@ -521,7 +522,7 @@ impl ControlPlane {
         for pool in pools {
             match records.require_open_route_pool(cell, pool).await {
                 Ok(()) => {}
-                Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED => continue,
+                Err(error) if error.code == rtdb_cell_registers::errors::POOL_CLOSED => continue,
                 Err(error) => return Err(error),
             }
             if let Some(domain) = records.pool_domain(pool).await? {
@@ -551,7 +552,7 @@ impl ControlPlane {
         &self, source: &Pool, domain: &PoolDomainRecord, source_load: &PoolPressure, database: Db,
         open: &BTreeMap<Pool, PoolDomainRecord>, pressure: &BTreeMap<Pool, PoolPressure>,
     ) -> Vec<(Pool, f64)> {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         open.iter().filter_map(|(pool, candidate_domain)| {
             let takes = pool != source && candidate_domain == domain
                         && pressure.get(pool).is_some_and(|load| load.accepts(source_load, database));
@@ -605,7 +606,7 @@ impl ControlPlane {
         }
         if self.waits_after_return(route.database, &to) { return Ok(None); }
         let name = self.routed_name(route.database, binding.birth.name).await?;
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if self.free_weight(&to, now).is_none() { return Ok(None); }
         Ok(Some(BalanceWork::Move(BalanceMove {
             db: route.database, name, from: route.pool, to, generation: route.generation,
@@ -649,13 +650,13 @@ impl ControlPlane {
 
     /// Whether the last move of `db` to `to` was given back so recently that it is not ordered again yet.
     fn waits_after_return(&self, db: Db, to: &Pool) -> bool {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         !balance_rest::may_order(self.given_back.lock().get(&(db, to.clone())).copied(), now)
     }
 
     /// The source refused `work` and keeps the database.
     fn note_given_back(&self, work: &BalanceMove) {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let next = {
             let mut all = self.given_back.lock();
             all.retain(|_, held| balance_rest::counts(*held, now));
@@ -672,7 +673,7 @@ impl ControlPlane {
 
     /// Reserves the move of `work` in the route. `None` where the pool closed or another order came first.
     async fn reserve_balance(&self, work: &BalanceMove) -> Result<Option<MoveAuthority>> {
-        use rtdb_cell_records::records::{MoveAdmission, MoveReservation};
+        use rtdb_cell_registers::records::{MoveAdmission, MoveReservation};
         let records = self.desk.records();
         let cell = self.desk.cell();
         let owner = Relocation::Balance(work.order);
@@ -681,7 +682,7 @@ impl ControlPlane {
         ).await {
             Ok(MoveReservation::Selected(source)) => source,
             Ok(MoveReservation::Lost) => return Ok(None),
-            Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED
+            Err(error) if error.code == rtdb_cell_registers::errors::POOL_CLOSED
                 && !records.holds_move_reservation(cell, work.db, &owner).await? =>
             {
                 return Ok(None);
@@ -707,7 +708,7 @@ impl ControlPlane {
                 self.note_given_back(work);
                 Ok(false)
             }
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
+            _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
         }
     }
 }
@@ -715,8 +716,8 @@ impl ControlPlane {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_records::records::RoutePosition;
-    use rtdb_cell_records::standing::ReceiptKey;
+    use rtdb_cell_registers::records::RoutePosition;
+    use rtdb_cell_registers::standing::ReceiptKey;
 
     fn found(db: u128, key: &str) -> (Db, UnfinishedMove) {
         (Db(Uuid::from_u128(db)), UnfinishedMove {

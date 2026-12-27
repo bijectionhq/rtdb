@@ -172,7 +172,7 @@ impl CellLogs {
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
         let inherited = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), parent, Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(root)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_AT, "A fork inherits a root its flush checkpointed"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_AT, "A fork inherits a root its flush checkpointed"));
         };
         let ColdRoot::Root(source) = inherited.decode()? else { panic!("a fork inherits a root that its parent published") };
         let frontier = source.root_publish.frontier;
@@ -289,7 +289,7 @@ impl CellLogs {
         match log.head_reads().feed(&log.log_ref(), at, 1).await.map_err(log_anomaly)? {
             Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
             Feed::History { .. } => {
-                Err(Anomaly::from_code(rtdb_cell_records::errors::BELOW_ROOT, "The position lies under a root"))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::BELOW_ROOT, "The position lies under a root"))
             }
         }
     }

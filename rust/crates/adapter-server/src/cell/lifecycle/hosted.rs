@@ -13,15 +13,15 @@ use rtdb_cell::lifecycle::desk::{
     LifecycleRequest, OrderRefused, OutsiderStep, OwnOrder, SealedView, TerminalReplay,
 };
 use rtdb_cell_records::gone_answer::HeadSeen;
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::fork_step::{ForkEnd, ForkShown, OverFork, over_fork};
-use rtdb_cell_records::standing::ReceiptKey;
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::records::fork_step::{ForkEnd, ForkShown, OverFork, over_fork};
+use rtdb_cell_registers::standing::ReceiptKey;
+use rtdb_cell_registers::records::{
     Cell, DatabaseEnd, Db, DiscardedBirth, DropBasis, DropOrigin, ForkDiscard, DropStatement,
     ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NamePlace, Pool, ScopeRef,
     ServingScope, SplitChildRefusal, TerminalSealEvidenceRecord,
 };
-use rtdb_cell_records::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
+use rtdb_cell_registers::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
 use logkeeper_effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_history::disposal::Custody;
@@ -197,7 +197,7 @@ impl LifecycleApi {
             .await?
         {
             LifecycleReadAnswer::ForkTime { lo_micros, .. } => Ok(lo_micros),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "Expected ForkTime answer")),
+            _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "Expected ForkTime answer")),
         }
     }
 
@@ -247,7 +247,7 @@ impl LifecycleApi {
             None => Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
         };
         let statement = rtdb_history::lineage::BirthStatement::from_slice(&request.statement).ok_or_else(|| before(refusal(&Anomaly::from_code(
-            rtdb_cell_records::errors::CONFIGURATION, "A database's birth statement is exactly 32 bytes, not all zero",
+            rtdb_cell_registers::errors::CONFIGURATION, "A database's birth statement is exactly 32 bytes, not all zero",
         ))))?;
         let (_, key) = self.fresh_receipt_key(caller);
         let req = DatabaseCreate {
@@ -300,7 +300,7 @@ impl LifecycleApi {
         let lo_micros = self.fork_time_lower(caller).await.map_err(|e| before(refusal(&e)))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch), cascade_forks: request.cascade_forks,
-        }, basis, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned)).map_err(|e| before(refusal(&e)))?;
+        }, basis, rtdb_cell_registers::records::DropCounters::ordered(request.owed_counters_abandoned)).map_err(|e| before(refusal(&e)))?;
         let (now, key) = self.fresh_receipt_key(caller);
         let req = LifecycleRequest::Drop {
             name,
@@ -391,7 +391,7 @@ impl LifecycleApi {
     async fn require_own_order(&self, key: &ReceiptKey, order: OwnOrder<'_>) -> Reply<()> {
         match self.desk.outsider(&self.pool, key, order).await.map_err(|error| refusal(&error))? {
             OutsiderStep::Replay => Ok(()),
-            OutsiderStep::Expired => Err(refusal(&rtdb_cell_records::errors::receipt_expired())),
+            OutsiderStep::Expired => Err(refusal(&rtdb_cell_registers::errors::receipt_expired())),
             OutsiderStep::NeverAdmitted => Err(Reason::Forbidden(Empty {})),
         }
     }
@@ -793,7 +793,7 @@ impl LifecycleApi {
             hosted_step::ForkTermsCheck::MissingSalt => return Err(Refused::open(unavailable())),
             hosted_step::ForkTermsCheck::Conflict => {
                 return Err(self.refused_birth(capability, creator, child, &OrderRefused::from(Anomaly::from_code(
-                    rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
+                    rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,
                     "The child id already belongs to a birth with another statement or audience",
                 ))).await);
             }
@@ -1013,8 +1013,8 @@ impl LifecycleApi {
     async fn render_restored_cut(
         &self,
         database: Db,
-        receipt: &rtdb_cell_records::records::RestoreReceipt,
-        cut: &rtdb_cell_records::records::RestoredCut,
+        receipt: &rtdb_cell_registers::records::RestoreReceipt,
+        cut: &rtdb_cell_registers::records::RestoredCut,
     ) -> Result<(proto::ChangesRestored, proto::RestoreCutEvidence, proto::RestoreMarkerEvidence)> {
         let signed = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&cut.sealed_restore, self.frame_facts, self.replication)?;
         let mut exact = restore_cut_anchor(&cut.marker)?;
@@ -1045,7 +1045,7 @@ impl LifecycleApi {
     }
 
     async fn render_restored_outcome(
-        &self, database: Db, kept: Option<Db>, receipt: Option<&rtdb_cell_records::records::RestoreReceipt>,
+        &self, database: Db, kept: Option<Db>, receipt: Option<&rtdb_cell_registers::records::RestoreReceipt>,
     ) -> Result<Done> {
         let receipt = receipt
             .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::RESTORE_RECEIPT, "A restore answered no receipt"))?;
@@ -1116,7 +1116,7 @@ impl LifecycleApi {
     }
 
     async fn restore_imported_birth(
-        &self, receipt: &rtdb_cell_records::records::RestoreReceipt, birth: &SealedBirth,
+        &self, receipt: &rtdb_cell_registers::records::RestoreReceipt, birth: &SealedBirth,
         fork: rtdb_history::lineage::ForkedBirth,
     ) -> Result<proto::restore_cut_evidence::Proof> {
         let imports = rtdb_cell::lifecycle::region_recovery::installer::RegionImports::new(
@@ -1134,7 +1134,7 @@ impl LifecycleApi {
             fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),
         );
         if !valid {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER,
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER,
                 "The imported opening does not belong to this restore"));
         }
         let proof = imports.restore_birth(fork, genesis.log_ref.owner.group.as_str()).await?;
@@ -1144,7 +1144,7 @@ impl LifecycleApi {
     }
 
     async fn restore_cut_proof(
-        &self, receipt: &rtdb_cell_records::records::RestoreReceipt, proof: &rtdb_history::lineage::restore::RestoreCutProof,
+        &self, receipt: &rtdb_cell_registers::records::RestoreReceipt, proof: &rtdb_history::lineage::restore::RestoreCutProof,
     ) -> Result<proto::restore_cut_evidence::Proof> {
         use proto::restore_cut_evidence::Proof;
         use rtdb_history::lineage::restore::RestoreCutProof;
@@ -1219,7 +1219,7 @@ impl LifecycleApi {
         };
         let evidence = self.desk.records().read_terminal_evidence(self.desk.cell(), db, end_version).await?;
         if evidence.digest() != requested_digest {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SEAL, "The terminal receipt's evidence does not match the admitted request"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_SEAL, "The terminal receipt's evidence does not match the admitted request"));
         }
         render_terminal_sealed(db, &evidence, self.replication).map(|sealed| Ok(Done::TerminalSealed(sealed)))
     }
@@ -1238,7 +1238,7 @@ fn render_refused_outcome(outcome: &LifecycleOutcome) -> Refused {
 
 fn render_resumed_outcome(
     identity: &SuspensionId, successor_epoch: u64,
-    evidence: &rtdb_cell_records::records::ResumeEvidence, cell: &Cell, replication: Replication,
+    evidence: &rtdb_cell_registers::records::ResumeEvidence, cell: &Cell, replication: Replication,
 ) -> Result<Done> {
     let db = Db(identity.database_id);
     let suspension = render_suspension_receipt(
@@ -1486,7 +1486,7 @@ fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -
 mod tests {
     use super::*;
     use rtdb_cell::lifecycle::desk::HeadView;
-    use rtdb_cell_records::standing::TerminalDecision;
+    use rtdb_cell_registers::standing::TerminalDecision;
 
     fn seen(writer_epoch: u64, standing: &Standing, seal: Option<&KeptSeal>) -> SealedView {
         let view = HeadView { version: 3, position: rtdb_value::coord::Lsn(0), time_micros: None, writer_epoch, standing: standing.clone() };
@@ -1523,7 +1523,7 @@ mod tests {
                 service: Service::Suspended {
                     identity: SuspensionId {
                         database_id: uuid::Uuid::from_u128(1), writer_epoch: 8, retry_key: vec![9; 16],
-                        began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+                        began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner"),
                     },
                     fence: cut, cut, verified_through: 0, non_erase_at: None, retired_through, relied_on: false, fence_sealed: None,
                 },
@@ -1547,7 +1547,7 @@ mod tests {
         // The writer that a resume seated was quarantined, which retires its own epoch 14.
         let mut quarantined = serving(14);
         if let Standing::Live { quarantine, .. } = &mut quarantined {
-            *quarantine = Some(rtdb_cell_records::standing::Quarantine { evidence_digest: [7; 32], verified_through: None });
+            *quarantine = Some(rtdb_cell_registers::standing::Quarantine { evidence_digest: [7; 32], verified_through: None });
         }
         for asked in [8, 14] {
             assert_eq!(follow(asked, 14, &quarantined).1, Err(Reason::WriterQuarantined(Empty {})), "{asked}");
@@ -1591,7 +1591,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let pool = Pool::new("p");
         let cell = Cell::new("c");
-        let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+        let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_position: 7, cut_version: Version(107), head_version: 6, time_micros: Some(7), frame_digest: Some([3; 32]) };
         let writer = logkeeper_contract::Signer::generate().unwrap();
         let segment = crate::protocol::seal_evidence::tests::genesis(&writer, 1, crate::protocol::seal_evidence::tests::empty());
@@ -1624,8 +1624,8 @@ mod tests {
         let resuming = Standing::Live {
             service: Service::Resuming {
                 identity, retired_through: 4,
-                selected: Box::new(rtdb_cell_records::standing::ResumeSelection {
-                    order: rtdb_cell_records::standing::ResumeOrder {
+                selected: Box::new(rtdb_cell_registers::standing::ResumeSelection {
+                    order: rtdb_cell_registers::standing::ResumeOrder {
                         key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [0; 32], retry_key: vec![7; 16],
                     },
                     pool: pool.clone(), fence, cut, verified_through: 7, successor_epoch: 8, fence_sealed, sealed: None,

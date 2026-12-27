@@ -2,7 +2,7 @@
   "summary": "Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations.",
   "caller_sources": [
     "rust/crates/tx/src/transact/checked.rs",
-    "rust/crates/cell-records/src/records/receipts.rs",
+    "rust/crates/cell-registers/src/records/receipts.rs",
     "rust/crates/log/src/append_capacity.rs",
     "rust/crates/log/src/append_capacity/pacing.rs",
     "rust/crates/log/src/append_capacity/samples.rs",
@@ -26,9 +26,9 @@
     "proof::checked_step::writer_message": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::contradiction_message": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::evidence_message": "rust/crates/tx/src/transact/checked_step.rs",
-    "proof::receipt_write_step::reserved_child": "rust/crates/cell-records/src/records/receipt_write_step.rs",
-    "proof::receipt_write_step::fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
-    "proof::receipt_write_step::same_fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "proof::receipt_write_step::reserved_child": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+    "proof::receipt_write_step::fork_stamp": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+    "proof::receipt_write_step::same_fork_stamp": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
     "proof::fixed::write_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::append": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::digit_of": "rust/crates/scalar/src/ordered_hex/fixed.rs",
@@ -154,14 +154,14 @@
       "defect": "A reservation accepts a recorded time earlier than the issue time in the key.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
           "find": "    decoded == recorded\n",
           "replace": "    decoded >= recorded\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
           "function": "same_fork_stamp",
           "category": "postcondition not satisfied"
         }

@@ -8,7 +8,7 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/kek_order_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/kek_order_step.rs"]
 mod kek_order_step;
 
 #[path = "../../../rust/crates/text/src/score/operand_step.rs"]

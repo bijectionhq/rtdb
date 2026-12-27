@@ -21,7 +21,7 @@ use rtdb_database::{
     },
 };
 use rtdb_log::{PoolLog, log_error};
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::standing::Standing;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use rtdb_writer::DatabaseOpener;

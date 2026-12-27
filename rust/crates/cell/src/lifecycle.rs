@@ -72,7 +72,7 @@ pub(crate) const BIRTH_RECORDED_WITHIN: Duration = seats::BIRTH_BOUND.saturating
 pub(crate) const UNBORN_REVIEW: Duration = seats::BIRTH_BOUND;
 
 pub(crate) fn dispatch_unavailable() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::NO_NODE, "No serving node answered within the lifecycle deadline")
+    rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::NO_NODE, "No serving node answered within the lifecycle deadline")
 }
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
@@ -97,7 +97,7 @@ pub struct LifecycleLogs {
 
 #[cfg(test)]
 pub(crate) async fn seed_receipt_watermark(
-    records: &rtdb_cell_records::records::ControlRecords,
+    records: &rtdb_cell_registers::records::ControlRecords,
     pool: &rtdb_store::register::Pool,
     through: i64,
 ) -> rtdb_value::error::Result<()> {

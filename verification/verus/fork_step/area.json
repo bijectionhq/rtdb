@@ -1,7 +1,7 @@
 {
   "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork. The audience of the parent decides who hears of a fork only while the fork is closed and waits for its attach. An attach hears that its fork ended only where that is recorded, one answer for every child that its reservation did not fork, and an effect of nothing only where no attach ever published the fork.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records/fork.rs",
+    "rust/crates/cell-registers/src/records/fork.rs",
     "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
     "rust/crates/cell/src/lifecycle/desk/operations.rs",
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
@@ -14,35 +14,35 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::reservation_pool": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::an_attach_that_goes_on_is_published_or_ended": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::an_ended_attach_stays_ended": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::over_fork": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::no_end_is_told_on_a_guess": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::a_lost_fork_is_never_called_spent": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::attach_step": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::fork_audience": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::attach_start": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::never_attached": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::a_given_up_fork_was_never_attached": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::an_end_is_told_only_where_it_is_recorded": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::another_ones_fork_is_told_as_none": "rust/crates/cell-records/src/records/fork_step.rs"
+    "proof::production::reservation_pool": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::may_follow": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::a_binding_is_written_once": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::an_attach_that_goes_on_is_published_or_ended": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::an_ended_attach_stays_ended": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::over_fork": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::no_end_is_told_on_a_guess": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::a_lost_fork_is_never_called_spent": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::attach_step": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::fork_audience": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::attach_start": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::never_attached": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::a_given_up_fork_was_never_attached": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::an_end_is_told_only_where_it_is_recorded": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::production::another_ones_fork_is_told_as_none": "rust/crates/cell-registers/src/records/fork_step.rs"
   },
   "controls": {
     "fork_pool_wrong_source": {
       "defect": "Another source discovers the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "if !source || !key { None } else { pool }",
           "replace": "if !key { None } else { pool }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "reservation_pool",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "A different child birth key discovers the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "if !source || !key { None } else { pool }",
           "replace": "if !source { None } else { pool }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "reservation_pool",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "A matching reservation loses its original pool.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "if !source || !key { None } else { pool }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "reservation_pool",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "An attach goes on under a binding other than the one it claimed.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(Some(Phase::Claimed), Phase::Attaching) => keeps,",
           "replace": "(Some(Phase::Claimed), Phase::Attaching) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "An attach publishes an audience other than the one it claimed.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(Some(Phase::Attaching), Phase::Attached) => keeps,",
           "replace": "(Some(Phase::Attaching), Phase::Attached) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -120,14 +120,14 @@
       "defect": "A published fork's audience is written again.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(Some(Phase::Attaching), Phase::Attached) => keeps,",
           "replace": "(Some(Phase::Attaching | Phase::Attached), Phase::Attached) => keeps,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -137,14 +137,14 @@
       "defect": "An attach whose fork ended is taken up again.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(Some(Phase::Claimed), Phase::Attaching) => keeps,",
           "replace": "(Some(Phase::Claimed | Phase::Ended), Phase::Attaching) => keeps,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -154,14 +154,14 @@
       "defect": "A fork whose attach goes on expires.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(Some(Phase::Claimed), Phase::Expired) => true,",
           "replace": "(Some(Phase::Claimed | Phase::Attaching), Phase::Expired) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "The end of another fork is told as the end of the one that the order names.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(ForkShown::Another, _) => OverFork::Another,",
           "replace": "(ForkShown::Another, _) => OverFork::Told,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "over_fork",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "A fork is told as the one that the order names, where nothing names it any more.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(ForkShown::Forgotten, ForkEnd::Unborn | ForkEnd::Ended) => OverFork::Spent,",
           "replace": "(ForkShown::Forgotten, ForkEnd::Unborn | ForkEnd::Ended) => OverFork::Told,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "over_fork",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "A fork that was born is told as never born.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(ForkShown::Named, ForkEnd::Ended | ForkEnd::Lost) => OverFork::Told,",
           "replace": "(ForkShown::Named, ForkEnd::Ended | ForkEnd::Lost) => OverFork::Unborn,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "over_fork",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "A birth that could not be read gives a final answer.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(ForkShown::Forgotten, ForkEnd::Lost) | (ForkShown::Unread, _) => OverFork::Unknown,",
           "replace": "(ForkShown::Forgotten, ForkEnd::Lost) | (ForkShown::Unread, _) => OverFork::Spent,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "over_fork",
           "category": "postcondition not satisfied"
         }
@@ -239,14 +239,14 @@
       "defect": "An attach claims a fork that a discard or its expiry took.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "Some(Phase::Expired | Phase::Discarding | Phase::Discarded) => AttachStep::GivenUp,",
           "replace": "Some(Phase::Expired | Phase::Discarding | Phase::Discarded) => AttachStep::Claim,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "attach_step",
           "category": "postcondition not satisfied"
         }
@@ -256,14 +256,14 @@
       "defect": "A closed fork that waits for no attach is told to whom its parent admits.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,",
           "replace": "OwnAudience::Closed => ForkAudience::AsksParent,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "fork_audience",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "A caller whom the audience of an attached fork refuses is asked about at the parent.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,",
           "replace": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,\n        OwnAudience::Refuses if reserved => ForkAudience::AsksParent,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "fork_audience",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "An attach claims a fork whose birth has not been answered.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(AttachStep::Claim, Reservation::Open) if recorded => AttachStart::UnderWay,",
           "replace": "(AttachStep::Claim, Reservation::Open) if recorded => AttachStart::Claim,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "attach_start",
           "category": "postcondition not satisfied"
         }
@@ -307,14 +307,14 @@
       "defect": "An attach is told to have done nothing after it published a fork that ended since.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "matches!(attach_step(phase), AttachStep::GivenUp)",
           "replace": "matches!(attach_step(phase), AttachStep::GivenUp | AttachStep::Over)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "never_attached",
           "category": "postcondition not satisfied"
         }
@@ -324,14 +324,14 @@
       "defect": "The attach of another caller hears that the fork was discarded.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "find": "(AttachStep::GivenUp, Reservation::Open | Reservation::Forked) => AttachStart::GivenUp,",
           "replace": "(AttachStep::GivenUp, _) => AttachStart::GivenUp,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "file": "rust/crates/cell-registers/src/records/fork_step.rs",
           "function": "attach_start",
           "category": "postcondition not satisfied"
         }

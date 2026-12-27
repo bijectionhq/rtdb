@@ -29,7 +29,7 @@ use rtdb_cell_due::due_runner::row_deadlines::*;
 use rtdb_cell_due::due_store::DueStore;
 
 use rtdb_cell_due::fired_dues::{FiredDue, FiredSelection, FiredTables};
-use rtdb_cell_records::feed_keys::BirthFeedKeys;
+use rtdb_cell_registers::feed_keys::BirthFeedKeys;
 use rtdb_blob::{
     BlobMeta, CreateOutcome, ListContinuation, ListPage, NamespaceId, ObjectKey, ReadContext, ReplaceOutcome, StagePayload,
     Tag as BlobTag, UploadToken, error::Result as StoreResult,
@@ -339,7 +339,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
 
     use crate::{PoolLogs, databases::WriterDatabases, head_access::HeadAccess, residency::Residency};
     use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
-    use rtdb_cell_records::{name::DatabaseName, records::{LifecycleOutcome, Relocation, RouteClaim, RouteGeneration}};
+    use rtdb_cell_registers::{name::DatabaseName, records::{LifecycleOutcome, Relocation, RouteClaim, RouteGeneration}};
 
     struct MoveLogs(BTreeMap<Pool, PoolLog>);
     #[async_trait::async_trait]
@@ -498,10 +498,10 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let cell_name = Cell::new("cell");
     let relocation = Relocation::Balance(Uuid::from_u128(31));
     records.bind_name(&cell_name, &from, orders.as_str(), db, RouteClaim::Claim).await.unwrap();
-    let rtdb_cell_records::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
-        &cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation, rtdb_cell_records::records::MoveAdmission::Order { name: None },
+    let rtdb_cell_registers::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
+        &cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation, rtdb_cell_registers::records::MoveAdmission::Order { name: None },
     ).await.unwrap() else { panic!("expected a selected move") };
-    let authority = rtdb_cell_records::records::MoveAuthority::Route(stamp);
+    let authority = rtdb_cell_registers::records::MoveAuthority::Route(stamp);
     assert!(records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
     let after = rtdb_attachment::due::AfterErase::router_retirement(db.0, 1);
     let payload = serde_json::to_string(&after).unwrap();
@@ -571,8 +571,8 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let address = RowAddress { table: erased.table.clone(), row_key: erased.row_key.clone() };
     let RowDeadlineHead::Open(current) = RowDeadlineHead::from_head(&to_db.head().await.unwrap()).unwrap() else { panic!("expected an open head"); };
     let stale = index.stage_rows(current, BTreeMap::from([(address, late)])).await.unwrap();
-    let guard = rtdb_cell_records::records::MoveGuard::new(
-        &records, &cell_name, db, &from, &to, &authority, rtdb_cell_records::records::MovePhase::MarkSource,
+    let guard = rtdb_cell_registers::records::MoveGuard::new(
+        &records, &cell_name, db, &from, &to, &authority, rtdb_cell_registers::records::MovePhase::MarkSource,
     );
     // Its two arms and its fired entry pass the check, and the look after the last write finds the move finished.
     let finished = FinishedAfter(std::sync::atomic::AtomicUsize::new(3));
@@ -613,7 +613,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
 
 #[tokio::test]
 async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
-    use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId};
+    use rtdb_cell_registers::standing::{Standing, SuspensionCut, SuspensionId};
 
     let pool = Pool::new("pool");
     let Scope { cell: cell_id, pool: pool_id } = named_scope("cell", pool.as_str());
@@ -645,7 +645,7 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
     arm(&registers, &Cell::new("cell"), &pool, db, &ready, "test").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &named(db, &ready).await);
 
-    let identity = SuspensionId { database_id: db.0, writer_epoch: parked.version.0, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: parked.version.0, retry_key: vec![9; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let cut = SuspensionCut { head_position: 0, cut_version: rtdb_value::coord::Version(0), head_version: parked.version.0 + 1, time_micros: None, frame_digest: None };
     let standing = Standing::default().suspend_at(identity, cut, None).unwrap();
     let parked = log.compare_control_annex(parked, standing.encode().unwrap()).await.unwrap();
@@ -828,7 +828,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let monotonic = Arc::clone(effects.monotonic());
     det.block_on(async move {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
-    use rtdb_cell_records::standing::{Service, Standing, SuspensionCut, SuspensionId};
+    use rtdb_cell_registers::standing::{Service, Standing, SuspensionCut, SuspensionId};
     use crate::test_support::hosted_cell::HostedCell;
     use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
@@ -921,7 +921,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     log.compare_row_deadline_roots(parked, roots).await.unwrap();
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &named(db, &earlier_fired).await)).await.unwrap());
     let observed = log.observe_head().await.unwrap();
-    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let line = crate::head_access::observed_line(&log, &observed, Some(objects.as_ref())).await.unwrap().unwrap();
     let cut = SuspensionCut {
         head_position: observed.head.value.recorded().0, cut_version: line.version(observed.head.value.recorded()).unwrap(), head_version: observed.head.version.0 + 1,
@@ -1341,7 +1341,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &named(db, &placed).await);
         registers.timers().clear(&marker).await.unwrap();
         arm(&registers, &Cell::new("cell"), &pool, db, &placed, "test").await.unwrap();
-        assert_eq!(fire(&registers, &logs, &marker).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
+        assert_eq!(fire(&registers, &logs, &marker).await.unwrap_err().code, rtdb_cell_registers::errors::EXTENSION_UNSUPPORTED);
         assert_eq!(registers.timers().invitation(&marker).await.unwrap(), rtdb_cell_due::due_queue::Invitation::Armed { claim: None });
         assert_eq!(log.head().await.unwrap(), before);
         registers.timers().clear(&marker).await.unwrap();
@@ -1496,7 +1496,7 @@ async fn named(db: Db, timer: &RowDeadlineTimer) -> EventTimer {
 }
 
 async fn fire(registers: &DueStore, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
-    let invalid = |message: String| rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_PAYLOAD, message);
+    let invalid = |message: String| rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::ROW_DEADLINE_PAYLOAD, message);
     if marker.pool.as_str() != logs.scope.pool.name.as_str() { return Err(invalid("The deadline marker is outside this pool".into())); }
     let (db, id) = marker.row_deadline_subject().ok_or_else(|| invalid("Malformed row deadline marker".into()))?;
     let Some(payload) = registers.timers().marker_name(marker).await? else { return Ok(true); };

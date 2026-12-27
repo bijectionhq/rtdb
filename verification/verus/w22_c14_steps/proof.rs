@@ -9,7 +9,7 @@ pub mod register {
 }
 #[path = "../../../rust/crates/scalar/src/ordered_hex/fixed.rs"]
 mod fixed;
-#[path = "../../../rust/crates/cell-records/src/records/receipt_write_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/receipt_write_step.rs"]
 mod receipt_write_step;
 #[path = "../../../rust/crates/log/src/append_capacity_step.rs"]
 mod append_capacity_step;

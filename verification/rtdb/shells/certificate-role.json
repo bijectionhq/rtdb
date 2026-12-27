@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/members.rs"
+        "rust/crates/cell-registers/src/records/members.rs"
       ],
       "require": {
         "a process advertises only what its certificate lets it run as": "if !certified\\.runs\\(self\\.process\\(\\)\\) \\{\\s*return Err\\("

@@ -8,8 +8,8 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use super::*;
 use rtdb_dues::Disposition;
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
 use super::verbs::quarantined_during;
 
 fn quarantine(action: movement_step::Quarantine) -> Anomaly {
@@ -31,7 +31,7 @@ impl LifecycleActs {
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("pool move")),
             Err(refused) => {
                 if matches!(authority, MoveAuthority::PreparedFork(_)) && crate::lifecycle::aside(self.end_unplaceable_fork_locked(db, &tenancy)).await? {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED,
+                    return Err(Anomaly::from_code(rtdb_cell_registers::errors::FORK_DISCARD_SELECTED,
                         format!("The prepared fork {db} was quarantined before it reached its pool, and it ended; fork again")));
                 }
                 Err(refused)
@@ -82,7 +82,7 @@ impl LifecycleActs {
         };
         movement_step::refusal_result(sealed).map_err(quarantine)?;
         Ok(LifecycleOutcome::Refused {
-            code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
+            code: rtdb_cell_registers::errors::MOVE_CONFLICT.name.to_owned(),
             message: format!("The source of {db} refused the Move for good before the destination adopted it. \
                     Unless the database ended, it stays in its pool, and a new Move can be ordered"),
         })

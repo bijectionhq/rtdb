@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/maintenance/src/jobs/domain/index_planning.rs",
     "rust/crates/unit-store/src/artefact_io/input.rs",
-    "rust/crates/cell-records/src/records/receipt_clock.rs",
+    "rust/crates/cell-registers/src/records/receipt_clock.rs",
     "rust/crates/fold-persisted/src/history/lineage_mask.rs",
     "rust/crates/keys/src/bucket/memory.rs",
     "rust/crates/query-scan/src/scan_tasks.rs"
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::receipt_clock_step::policy_covers": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
-    "proof::receipt_clock_step::help_before_join": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
-    "proof::receipt_clock_step::write_cell": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
-    "proof::receipt_clock_step::publish_pool": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
-    "proof::receipt_clock_step::watermark_settled": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
-    "proof::receipt_clock_step::birth_settled": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
-    "proof::receipt_clock_step::registration_settled": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
-    "proof::receipt_clock_step::reopen": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::policy_covers": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::help_before_join": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::write_cell": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::publish_pool": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::watermark_settled": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::birth_settled": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::registration_settled": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
+    "proof::receipt_clock_step::reopen": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
     "proof::lineage_mask_step::names_ancestor": "rust/crates/fold-persisted/src/history/lineage_mask_step.rs",
     "proof::lineage_mask_step::entry_fields": "rust/crates/fold-persisted/src/history/lineage_mask_step.rs",
     "proof::lineage_mask_step::uses_frame": "rust/crates/fold-persisted/src/history/lineage_mask_step.rs",
@@ -84,14 +84,14 @@
       "defect": "Ignores the rate bound when reopening.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    held.0 >= asked.0 && held.1 >= asked.1 && held.2 >= asked.2\n}",
           "replace": "    held.0 >= asked.0 && held.1 >= asked.1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "policy_covers",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "Helps a ready generation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    matches!(pending, Some(true))\n}",
           "replace": "    pending.is_some()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "help_before_join",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "Skips the initial cell registration.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    match same { None => true, Some(equal) => !equal }\n}",
           "replace": "    matches!(same, Some(false))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "write_cell",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "Skips a widening of an existing pool.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    write_cell(same)\n}",
           "replace": "    same.is_none()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "publish_pool",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "Accepts a contended watermark.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    !contended\n}",
           "replace": "    contended\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "watermark_settled",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "Accepts a birth below the policy floor.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    !uncovered\n}",
           "replace": "    uncovered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "birth_settled",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "Treats an unknown write as applied.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    match applied { Some(landed) => landed, None => false }\n}",
           "replace": "    match applied { Some(landed) => landed, None => true }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "registration_settled",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "Reopens with insufficient bounds.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "find": "    match held { Some(bounds) => policy_covers(bounds, asked), None => false }\n}",
           "replace": "    held.is_some()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/receipt_clock_step.rs",
+          "file": "rust/crates/cell-registers/src/records/receipt_clock_step.rs",
           "function": "reopen",
           "category": "postcondition not satisfied"
         }

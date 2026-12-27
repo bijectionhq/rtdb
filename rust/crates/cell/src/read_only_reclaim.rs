@@ -30,19 +30,19 @@ impl Default for ReadOnlyReclaim {
 #[async_trait::async_trait]
 impl DomainReclaim for ReadOnlyReclaim {
     async fn admit_pending(&self, _: &Arc<dyn DomainFloor>, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
     }
 
     async fn collect(&self, _: &Arc<dyn DomainFloor>, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
     }
 
     async fn run_erasures(&self, _: &Arc<dyn DomainFloor>, _: &KeeperTime, _: Uuid) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
     }
 
     async fn owe_root(&self, _: &Arc<dyn DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
     }
 
     /// A read follower holds no writer seat, so it keeps no segment.
@@ -54,7 +54,7 @@ impl DomainReclaim for ReadOnlyReclaim {
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 
     async fn dispose_ended(&self, _: &Arc<dyn DomainFloor>, _: &PoolLog, _: LogEnded) -> Result<DisposalProgress> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower disposes of no database"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::READ_ONLY_DOMAIN, "A read follower disposes of no database"))
     }
 }
 

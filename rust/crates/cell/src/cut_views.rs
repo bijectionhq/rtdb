@@ -141,7 +141,7 @@ impl CutViews {
     pub async fn open_cut_view(&self, db_id: DatabaseId, selector: HeadSelector) -> Result<CutView> {
         let attempt = Arc::clone(&self.views).try_acquire_owned();
         let permit = cut_views_step::acquired(attempt).ok_or_else(|| Anomaly::from_code(
-            rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL,
+            rtdb_cell_registers::errors::ANALYTICAL_VIEWS_FULL,
             "The node holds its bound of open cut views",
         ))?;
         let log = self.log.database(db_id.uuid());
@@ -319,7 +319,7 @@ mod tests {
         assert!(hosted.handle().follower_runtime().unwrap().is_none());
         let second = views.open_cut_view(db_id, HeadSelector::Latest).await.unwrap();
         let refused = views.open_cut_view(db_id, HeadSelector::Latest).await.err().expect("a third concurrent view is refused");
-        assert_eq!(refused.code, rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL);
+        assert_eq!(refused.code, rtdb_cell_registers::errors::ANALYTICAL_VIEWS_FULL);
         drop(second);
 
         let fixed = hosted.handle().applied_head().await.unwrap();
@@ -339,7 +339,7 @@ mod tests {
             .unwrap();
         let (held, _) = views.open_cut_view(db_id, HeadSelector::Latest).await.unwrap().into_hosted(Arc::clone(&analytical_memory));
         let refused = views.open_cut_view(db_id, HeadSelector::Latest).await.err().expect("a Flight read holds its permit");
-        assert_eq!(refused.code, rtdb_cell_records::errors::ANALYTICAL_VIEWS_FULL);
+        assert_eq!(refused.code, rtdb_cell_registers::errors::ANALYTICAL_VIEWS_FULL);
         drop((held, permit));
         assert_eq!(reader.database_id(), db_id.0);
         assert_eq!(reader.cut().basis, cut.basis);

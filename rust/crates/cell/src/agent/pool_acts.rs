@@ -17,7 +17,7 @@ use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::desk::{ActDispatcher, LifecycleAct, LifecycleRead, LifecycleReadAnswer};
 use crate::peer::{Answer, Dialer, Request};
-use rtdb_cell_records::records::LifecycleOutcome;
+use rtdb_cell_registers::records::LifecycleOutcome;
 
 use super::NodePresence;
 use rtdb_cell_membership::membership::WriterPeer;
@@ -34,18 +34,18 @@ impl LocalPool {
         let acts = self.acts.upgrade().ok_or_else(no_node)?;
         let presence = self.presence.upgrade().ok_or_else(no_node)?;
         step::local_pair(acts.pool() == pool, acts, presence).ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, format!("This node cannot act in {pool}"))
+            Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_POOL, format!("This node cannot act in {pool}"))
         })
     }
 }
 
 fn no_node() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::NO_NODE, "The pool node is not serving yet")
+    Anomaly::from_code(rtdb_cell_registers::errors::NO_NODE, "The pool node is not serving yet")
 }
 
 /// The refusal of a step of a birth: only the control process reserves one.
 fn only_control() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Create is admitted by Control")
+    Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_POOL, "Create is admitted by Control")
 }
 
 /// Dispatches lifecycle acts and reads locally on this pool node and forwards writer-held requests
@@ -59,7 +59,7 @@ impl PoolActs {
     pub fn new(network: Arc<dyn rtdb_net::Network>, identity: &NodeIdentity, wall: Arc<dyn WallClock>) -> Result<Self> {
         Ok(Self {
             local: OnceLock::new(),
-            dialer: Dialer::new(network, identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, wall)?,
+            dialer: Dialer::new(network, identity.clone(), rtdb_cell_registers::timing::ACT_TIMEOUT, wall)?,
         })
     }
 
@@ -101,7 +101,7 @@ async fn member_at(
         Ok(member) => Ok(member),
         Err(step::Missing::Expired) => Err(dispatch_unavailable()),
         Err(step::Missing::Unlisted) => Err(Anomaly::from_code(
-            rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address",
+            rtdb_cell_registers::errors::WRITER_UNLISTED, "The writing member has no address",
         )),
     }
 }
@@ -118,7 +118,7 @@ impl PoolActs {
         let reply = peer_reply(answer);
         let not_here = matches!(&reply, Reply::Refused(error) if error.is_not_here());
         step::act_answer(reply, not_here).ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")
+            Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "A node answered a lifecycle act with something else")
         })?
     }
 
@@ -148,7 +148,7 @@ impl PoolActs {
         let member = member_at(presence, &cell, writer, budget).await?;
         let answer = self.dialer.request_writer_peer(&member, &Request::Read(read), budget).await?;
         step::read_answer(peer_reply(answer)).ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
+            Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
         })?
     }
 }

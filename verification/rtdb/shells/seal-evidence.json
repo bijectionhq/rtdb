@@ -86,8 +86,8 @@
         "a held win opens the same incident and batch before returning": "(?s)fn require_held_selection.*?decode_drop_envelope[(]address, head, selected[)][?].*?reopened != Some[(]batch[)].*?return Err[(]terminal_unsettled.*?fn end_act.*?Sealed::Settled[(]head[)].*?checked_head[(]log, &head.value[)][?];.*?require_held_selection[(]&log.db, &head, envelope, batch[)][?];\\s*\\}\\s*return Ok[(]Told::Sealed[(]head[)][)];",
         "an unknown exact End only replays its own successor version": "(?s)fn seal_end\\(.*?let says = settlement\\(ending\\.settle_unknown\\(expected, &observed\\.head, observed\\.last_seal\\)\\);",
         "a refused resend after an unknown End send is settled by the head": "(?s)fn seal_end[(].*?let port = \\|[(]act, mut sends[)]: [(]end_run::Act<Versioned<Head>>, SealSends[)]\\| async move \\{\\s*let told = end_act[(]seal, act, &mut sends[)].*?drive[(]lent[(]end_run::begin::<_, Refusal, WriteError, Anomaly>[(]SEAL_ATTEMPTS - 1[)], SealSends::default[(][)][)], port[)].*?let send = async .*?Some[(]batch[)] => log.seal_held_terminal_at[(]expected,\\s+batch,\\s+last_masking,\\s+envelope\\.clone[(][)][)].await.*?None => log.seal_terminal_at[(]expected,\\s+ending\\.clone\\(\\),\\s+last_masking,\\s+envelope.clone[(][)][)].await.*?let unsettled = match sends.send[(]send[)].await .*?Ok[(]Err[(]refusal @ [(]Refusal::HeadMoved \\{ \\.\\. \\} [|] Refusal::Ended \\{ \\.\\. \\}[)][)][)] => WriteError::Definite[(]refusal[)],\\s*Ok[(]Err[(]refusal[)][)] => return Ok[(]Told::Refused[(]refusal[)][)],\\s*Err[(]unsettled[)] => unsettled,.*?log.observe_head[(][)].await",
-        "a damaged record of an End is told as damaged and any other failed read as unsettled": "fn\\s+terminal_unread\\(refusal:\\s+Refusal\\)\\s+->\\s+Anomaly\\s+\\{\\s+if\\s+evidence_missing\\(&refusal\\)\\s+\\|\\|\\s+refusal\\s+==\\s+Refusal::Corrupted\\s+\\{\\s+return\\s+Anomaly::from_code\\(rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED,(?:(?!\\n\\}\\n)[\\s\\S])*?\\}\\s+terminal_unsettled\\(\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+open_drop\\((?:(?!\\n    \\}\\n)[\\s\\S])*?terminal_evidence\\(head\\)\\.await\\.map_err\\(terminal_unread\\)\\?;[\\s\\S]*?async\\s+fn\\s+open_loss\\((?:(?!\\n    \\}\\n)[\\s\\S])*?terminal_evidence\\(head\\)\\.await\\.map_err\\(terminal_unread\\)\\?;",
-        "only a damaged order is passed over where the head itself names the successor": "if\\s+let\\s+Err\\(unread\\)\\s+=\\s+self\\.open_loss\\(db,\\s+&observed\\.head\\)\\.await\\s+&&\\s+unread\\.code\\s+!=\\s+rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED\\s+\\{\\s+return\\s+Err\\(unread\\);\\s+\\}"
+        "a damaged record of an End is told as damaged and any other failed read as unsettled": "fn\\s+terminal_unread\\(refusal:\\s+Refusal\\)\\s+->\\s+Anomaly\\s+\\{\\s+if\\s+evidence_missing\\(&refusal\\)\\s+\\|\\|\\s+refusal\\s+==\\s+Refusal::Corrupted\\s+\\{\\s+return\\s+Anomaly::from_code\\(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED,(?:(?!\\n\\}\\n)[\\s\\S])*?\\}\\s+terminal_unsettled\\(\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+open_drop\\((?:(?!\\n    \\}\\n)[\\s\\S])*?terminal_evidence\\(head\\)\\.await\\.map_err\\(terminal_unread\\)\\?;[\\s\\S]*?async\\s+fn\\s+open_loss\\((?:(?!\\n    \\}\\n)[\\s\\S])*?terminal_evidence\\(head\\)\\.await\\.map_err\\(terminal_unread\\)\\?;",
+        "only a damaged order is passed over where the head itself names the successor": "if\\s+let\\s+Err\\(unread\\)\\s+=\\s+self\\.open_loss\\(db,\\s+&observed\\.head\\)\\.await\\s+&&\\s+unread\\.code\\s+!=\\s+rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED\\s+\\{\\s+return\\s+Err\\(unread\\);\\s+\\}"
       }
     },
     {
@@ -136,7 +136,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "terminal evidence is written at the predecessor head version and read from the committed End": "(?s)fn terminal_predecessor\\(end_version: u64\\).*?before_end\\(end_version\\).*?pub fn terminal_evidence_key\\(.*?ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\), &predecessor\\.to_string\\(\\)\\]\\)\\s*\\}.*?pub async fn read_terminal_evidence\\(.*?let predecessor = terminal_predecessor\\(end_version\\)\\?;\\s*let key = self\\.terminal_evidence_key\\(cell, db, predecessor\\)\\?;\\s*self\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?"
@@ -163,7 +163,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/terminal_evidence_cutover.rs",
+        "rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs",
         "rust/crates/host/src/process.rs"
       ],
       "require": {

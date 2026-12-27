@@ -4,7 +4,7 @@
     "rust/crates/identity/src/subject.rs",
     "rust/crates/identity/src/node.rs",
     "rust/crates/host/src/assemble.rs",
-    "rust/crates/cell-records/src/records/members.rs"
+    "rust/crates/cell-registers/src/records/members.rs"
   ],
   "flags": [
     "--no-external-by-default",

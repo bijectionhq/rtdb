@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_domain::principal_revocation::PrincipalRevocations;
 use rtdb_store::register::{Cell, Db};
 use rtdb_typed::reservation::{ChargingLimits, StockLimit};

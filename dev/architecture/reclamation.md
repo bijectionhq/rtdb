@@ -378,8 +378,8 @@ Paths are relative to `rust/crates/`.
 | `lineage/src/lineage.rs` | Edges, birth references and index entries | The child ended, or a disposal receipt stands |
 | `writer/src/pipeline/{flush,writer/row_deadlines}.rs`, `cell-due/src/due_runner/row_deadlines.rs`, `row-deadlines/src/{ended_copies,page_sweep,stored}.rs` | Checkpoints and pages of the deadline index | The two rows above, or an `UnreadHead` |
 | `cell-due/src/{due_queue,fired_dues}.rs` | Timers and fired entries | The delete names the write that was listed before the head was read, or the database is disposed |
-| `cell/src/disposal.rs`, `log/src/terminal_register.rs`, `cell-records/src/{records,fences}.rs` and `records/*.rs` | Control records of a database, a pool or a node | The drop is proven, or the delete names the write that was judged (`Erase.JudgedDelete`) |
-| `cell-records/src/records.rs` `retire_membership`, `records/routes.rs` `trim_route_journal` | Old membership changes and route pages | A published summary or floor names what stays, and a reader starts there |
+| `cell/src/disposal.rs`, `log/src/terminal_register.rs`, `cell-registers/src/{records,fences}.rs` and `records/*.rs` | Control records of a database, a pool or a node | The drop is proven, or the delete names the write that was judged (`Erase.JudgedDelete`) |
+| `cell-registers/src/records.rs` `retire_membership`, `records/routes.rs` `trim_route_journal` | Old membership changes and route pages | A published summary or floor names what stays, and a reader starts there |
 
 `blob`, `store`, `unit-store`, `keys` and `cell/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
 

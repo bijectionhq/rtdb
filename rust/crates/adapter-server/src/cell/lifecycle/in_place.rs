@@ -8,7 +8,7 @@
 //! serves as before. It stays suspended only behind an answer that leaves the order open, and a repeat ends that.
 
 use bytes::Bytes;
-use rtdb_cell_records::records::{Db, RestoreBasis, RestoreStatement};
+use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement};
 use rtdb_value::coord::TerminalCut;
 use sha2::{Digest, Sha256};
 
@@ -198,7 +198,7 @@ mod tests {
     use std::collections::VecDeque;
 
     use parking_lot::Mutex;
-    use rtdb_cell_records::{name::DatabaseName, records::ScopeRef};
+    use rtdb_cell_registers::{name::DatabaseName, records::ScopeRef};
 
     use super::*;
     use crate::protocol::proto::Empty;

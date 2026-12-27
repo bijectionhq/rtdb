@@ -2,7 +2,7 @@
   "summary": "Pure decisions for runtime schema types, kept database ends, certificate admission, live unit bindings, ingress relays and declared-loss reads.",
   "caller_sources": [
     "rust/crates/query-operators/src/runtime_schema.rs",
-    "rust/crates/cell-records/src/records/ended.rs",
+    "rust/crates/cell-registers/src/records/ended.rs",
     "rust/crates/identity/src/certificate.rs",
     "rust/crates/tx/src/record_effect.rs",
     "rust/crates/adapter-server/src/ingress.rs",
@@ -33,12 +33,12 @@
     "proof::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::operand_check": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::source_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::ended_step::hearing": "rust/crates/cell-records/src/records/ended/ended_step.rs",
-    "proof::ended_step::member_byte": "rust/crates/cell-records/src/records/ended/ended_step.rs",
-    "proof::ended_step::part_word": "rust/crates/cell-records/src/records/ended/ended_step.rs",
-    "proof::ended_step::is_asked_again": "rust/crates/cell-records/src/records/ended/ended_step.rs",
-    "proof::ended_step::kept_drop": "rust/crates/cell-records/src/records/ended/ended_step.rs",
-    "proof::ended_step::is_same_digest": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+    "proof::ended_step::hearing": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
+    "proof::ended_step::member_byte": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
+    "proof::ended_step::part_word": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
+    "proof::ended_step::is_asked_again": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
+    "proof::ended_step::kept_drop": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
+    "proof::ended_step::is_same_digest": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
     "proof::certificate_step::is_whole": "rust/crates/identity/src/certificate/certificate_step.rs",
     "proof::certificate_step::name_refusal": "rust/crates/identity/src/certificate/certificate_step.rs",
     "proof::certificate_step::since_epoch": "rust/crates/identity/src/certificate/certificate_step.rs",
@@ -405,14 +405,14 @@
       "defect": "Tells the end to a caller whom the birth did not admit.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "find": "Some(false) => Hearing::Refused,",
           "replace": "Some(false) => Hearing::Admitted,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "function": "hearing",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "Gives a capability key the byte of an OIDC identity.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "find": "MemberForm::CapabilityKey => 2,\n    }\n}\n\n/// The word",
           "replace": "MemberForm::CapabilityKey => 1,\n    }\n}\n\n/// The word"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "function": "member_byte",
           "category": "postcondition not satisfied"
         }
@@ -439,14 +439,14 @@
       "defect": "States half the length of a part.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "find": "    length as u64\n",
           "replace": "    (length / 2) as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "function": "part_word",
           "category": "postcondition not satisfied"
         }
@@ -456,14 +456,14 @@
       "defect": "Keeps a birth that nobody asks for, and forgets the one that was held.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "find": "    held_until.is_some()\n",
           "replace": "    held_until.is_none()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "function": "is_asked_again",
           "category": "postcondition not satisfied"
         }
@@ -473,14 +473,14 @@
       "defect": "Tells the deadline of a drop as the time of its order.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "find": "dropped_at: facts.admitted_at, ordered",
           "replace": "dropped_at: Some(facts.unreadable_by), ordered"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "function": "kept_drop",
           "category": "postcondition not satisfied"
         }
@@ -490,14 +490,14 @@
       "defect": "Takes a digest for another at the first byte that differs.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/ended/ended_step.rs",
+          "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
           "function": "is_same_digest",
           "category": "postcondition not satisfied"
         }

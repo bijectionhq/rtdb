@@ -385,7 +385,7 @@ fn administrator_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenan
 mod administration_tests {
     use super::*;
     use rtdb_adapter_server::admin::database::DatabaseAdminAction::{Create, Delete, Fork, Restore, Resume, Suspend};
-    use rtdb_cell_records::records::Db;
+    use rtdb_cell_registers::records::Db;
     use rtdb_domain::tenant::TenantSelector;
 
     #[test]

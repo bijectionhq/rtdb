@@ -13,7 +13,7 @@ use rtdb_store::register::{Db, Millis, Pool};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-use rtdb_cell_records::records::CensusCoverage;
+use rtdb_cell_registers::records::CensusCoverage;
 use crate::membership::{Membership, PoolView};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -184,7 +184,7 @@ impl PoolEnvelopeSource {
     /// The pool's envelope from a fresh, complete publication.
     pub fn read(&self) -> Option<PoolEnvelope> {
         let view = self.membership.pool(&self.pool)?;
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if !view.is_fresh(now) || !view.coverage().is_complete() {
             return None;
         }
@@ -200,7 +200,7 @@ impl PoolEnvelopeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_records::records::{MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
+    use rtdb_cell_registers::records::{MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
     use rtdb_store::register::NodeId;
 
     #[test]
@@ -346,7 +346,7 @@ mod tests {
         let source = PoolEnvelopeSource::new(pool.clone(), limits, Arc::clone(&membership), Arc::clone(&wall));
         assert_eq!(source.read(), None);
 
-        let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
         membership.replace(&pool, None, Some(PoolView::published(&pool, 3, now, now + 60_000, vec![node("a", now + 60_000, 0.5, false)])));
         let envelope = source.read().unwrap();
         assert_eq!(envelope.pool, pool);

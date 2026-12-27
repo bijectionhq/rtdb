@@ -26,7 +26,7 @@ use rtdb_history::succession::Succession;
 use rtdb_lineage::birth_records::inherit_birth;
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_cell_records::records::Pool;
+use rtdb_cell_registers::records::Pool;
 use rtdb_row_deadlines::InheritedDeadlines;
 use uuid::Uuid;
 use rtdb_log::{PoolLog, RootBasis, log_error, write_error};
@@ -80,7 +80,7 @@ impl ImportedRoots {
         tokio::select! {
             biased;
             () = opener.settings().monotonic.sleep(BIRTH_BOUND.saturating_sub(BIRTH_IN_FLIGHT)) => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::ACT_OUTCOME, "The import attempt outlived its bound; retry",
+                rtdb_cell_registers::errors::ACT_OUTCOME, "The import attempt outlived its bound; retry",
             )),
             written = armed => written,
         }
@@ -156,7 +156,7 @@ fn birth_error(replacement: Uuid, unfinished: Unfinished<Anomaly>) -> Anomaly {
         Unfinished::Another => another_birth(),
         Unfinished::Failed(why) => why,
         Unfinished::Unsettled => Anomaly::from_code(
-            rtdb_cell_records::errors::ACT_OUTCOME, "An act of the import got the answer to another one; retry",
+            rtdb_cell_registers::errors::ACT_OUTCOME, "An act of the import got the answer to another one; retry",
         ).with_prior_use_unknown(),
     }
 }
@@ -244,7 +244,7 @@ impl ImportedRoots {
 }
 
 fn disposed(replacement: Uuid) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{replacement} is disposed"))
+    Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED, format!("{replacement} is disposed"))
 }
 
 fn another_birth() -> Anomaly {
@@ -421,11 +421,11 @@ pub(in crate::lifecycle) mod tests {
         let tombstones = records.tombstones(spent).await.unwrap();
         assert!(records.prepare_disposal_completion(&tombstones[0]).await.unwrap());
         records.forget_tombstones(tombstones).await.unwrap();
-        assert_eq!(roots.inherit(spent, SOURCE, &regions).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);
+        assert_eq!(roots.inherit(spent, SOURCE, &regions).await.unwrap_err().code, rtdb_cell_registers::errors::PLANNED_ENDED);
         assert!(!rtdb_lineage::birth_records::has_birth(cell.store().as_ref(), spent).await.unwrap());
         assert_eq!(armed(spent).await, 1, "the check and the write are two steps, so the timer stands beside a refusal too");
         rtdb_lineage::birth_records::inherit_birth(cell.store().as_ref(), spent, SOURCE, &regions).await.unwrap();
-        assert_eq!(roots.bear(&birth(spent)).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);
+        assert_eq!(roots.bear(&birth(spent)).await.unwrap_err().code, rtdb_cell_registers::errors::PLANNED_ENDED);
         assert!(!rtdb_lineage::birth_records::has_birth(cell.store().as_ref(), spent).await.unwrap());
         assert!(rtdb_lineage::birth_records::has_birth(cell.store().as_ref(), REPLACEMENT).await.unwrap());
 

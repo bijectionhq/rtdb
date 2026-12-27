@@ -5,7 +5,7 @@ mod copy_export_step;
 use std::sync::Arc;
 
 use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
-use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_trust::{
     actor,
     capability::{Chain, PoolCeiling, PoolRoots, RootRegisterRead},
@@ -21,7 +21,7 @@ use rtdb_domain::{
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_cell_records::{grant_roots::{GrantRootRegisters, GrantRoots, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource, ForkRetryKey}};
+use rtdb_cell_registers::{grant_roots::{GrantRootRegisters, GrantRoots, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource, ForkRetryKey}};
 
 use super::desk::LifecycleDesk;
 
@@ -183,7 +183,7 @@ impl LifecycleDesk {
 }
 
 fn not_admitted() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The requested copy source cannot admit publication")
+    Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "The requested copy source cannot admit publication")
 }
 
 #[cfg(test)]
@@ -194,7 +194,7 @@ mod tests {
     use rtdb_value::coord::TerminalCut;
     use uuid::Uuid;
 
-    use rtdb_cell_records::{records::{ForkSource, Pool}, registers::Registers};
+    use rtdb_cell_registers::{records::{ForkSource, Pool}, registers::Registers};
 
     use super::*;
 
@@ -248,12 +248,12 @@ mod tests {
 
         let mut expired = create();
         expired.expires_at = wall.now();
-        assert_eq!(expired.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);
+        assert_eq!(expired.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_registers::errors::ACCESS_DENIED);
         let mut stale = create();
         stale.fresh_until = monotonic.now();
-        assert_eq!(stale.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);
+        assert_eq!(stale.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_registers::errors::ACCESS_DENIED);
         let queued = create();
         records.revoke_principal(&cell, [5; 32]).await.unwrap();
-        assert_eq!(queued.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);
+        assert_eq!(queued.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_registers::errors::ACCESS_DENIED);
     }
 }

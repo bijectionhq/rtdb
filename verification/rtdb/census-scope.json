@@ -483,49 +483,49 @@
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/cell-membership/src/membership/gossip.rs::membership_gossips_log_entries_not_the_membership_to_a_keyless_client"
     },
-    "rust/crates/cell-records/src/records.rs::read_scanned_member": {
+    "rust/crates/cell-registers/src/records.rs::read_scanned_member": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/tests.rs::member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix"
+      "test": "rust/crates/cell-registers/src/records/tests.rs::member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix"
     },
-    "rust/crates/cell-records/src/records.rs::scan_member_advertisements": {
+    "rust/crates/cell-registers/src/records.rs::scan_member_advertisements": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/tests.rs::member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix"
+      "test": "rust/crates/cell-registers/src/records/tests.rs::member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix"
     },
-    "rust/crates/cell-records/src/records/receipt_clock.rs::ready_clock": {
+    "rust/crates/cell-registers/src/records/receipt_clock.rs::ready_clock": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/receipt_clock.rs::departing_pool_without_time_survives_restart_and_blocks_stale_through"
+      "test": "rust/crates/cell-registers/src/records/receipt_clock.rs::departing_pool_without_time_survives_restart_and_blocks_stale_through"
     },
-    "rust/crates/cell-records/src/records/routes/appender.rs::commit": {
+    "rust/crates/cell-registers/src/records/routes/appender.rs::commit": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+      "test": "rust/crates/cell-registers/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
     },
-    "rust/crates/cell-records/src/records/routes/appender.rs::drain": {
+    "rust/crates/cell-registers/src/records/routes/appender.rs::drain": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+      "test": "rust/crates/cell-registers/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
     },
-    "rust/crates/cell-records/src/records/routes/appender.rs::retire": {
+    "rust/crates/cell-registers/src/records/routes/appender.rs::retire": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+      "test": "rust/crates/cell-registers/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
     },
-    "rust/crates/cell-records/src/records/routes/appender.rs::run": {
+    "rust/crates/cell-registers/src/records/routes/appender.rs::run": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
+      "test": "rust/crates/cell-registers/src/records/routes/appender.rs::one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation"
     },
-    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::claim_with_terminal_revocations": {
+    "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::claim_with_terminal_revocations": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::a_claim_prepared_before_advancement_checks_the_accepted_successor"
+      "test": "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::a_claim_prepared_before_advancement_checks_the_accepted_successor"
     },
-    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::order": {
+    "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::order": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::a_cell_cannot_accept_a_new_snapshot_through_an_inflight_directory_order"
+      "test": "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::a_cell_cannot_accept_a_new_snapshot_through_an_inflight_directory_order"
     },
-    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::order_with_terminal_revocations": {
+    "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::order_with_terminal_revocations": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::row_verification_cannot_use_a_fresh_deadline_after_the_two_scans"
+      "test": "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::row_verification_cannot_use_a_fresh_deadline_after_the_two_scans"
     },
-    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::terminal_principal_revocations": {
+    "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::terminal_principal_revocations": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/cell-records/src/records/terminal_principal_revocations.rs::one_deadline_covers_both_complete_scans_even_for_an_empty_prefix"
+      "test": "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs::one_deadline_covers_both_complete_scans_even_for_an_empty_prefix"
     },
     "rust/crates/cell/src/agent.rs::due": {
       "model": "Passes",
@@ -2004,9 +2004,9 @@
       "reason": "compiled only under a test feature (rust/crates/blob/src/lib.rs:5)"
     },
     {
-      "prefix": "rust/crates/cell-records/src/receipt_watermark.rs",
+      "prefix": "rust/crates/cell-registers/src/receipt_watermark.rs",
       "tier": "out-of-scope",
-      "reason": "compiled only under a test feature (rust/crates/cell-records/src/lib.rs:14)"
+      "reason": "compiled only under a test feature (rust/crates/cell-registers/src/lib.rs:14)"
     },
     {
       "prefix": "rust/crates/cell/src/lifecycle/seats/physical.rs",

@@ -1,3 +1,4 @@
+use rtdb_cell_records::records::CreateOnlyScope;
 use crate::standing::ReceiptKey;
 use rtdb_store::register::{GrantClass, ScopeKind, WriteDiscipline};
 use rtdb_value::coord::Version;
@@ -143,19 +144,6 @@ fn a_receipt_of_one_log_keeps_its_bytes_without_the_fields_of_a_restore_of_shard
     assert_eq!(serde_json::from_value::<RestoreReceipt>(earlier).unwrap(), receipt, "a receipt written before S7 reads as one log's");
 }
 
-
-#[test]
-fn every_control_family_has_unique_name_and_declaring_crate_owner() {
-    let mut names = BTreeSet::new();
-    for family in ControlFamily::ALL {
-        let decl = family.declaration();
-        let owner = if matches!(family, ControlFamily::DestroyedKeeperStore) { "rtdb-cell-evidence" } else { env!("CARGO_PKG_NAME") };
-        assert_eq!(decl.owner().as_str(), owner);
-        assert!(names.insert(decl.family()), "duplicate family name {}", decl.family());
-        let key = family.key("scope-1", &["item"]).unwrap();
-        assert!(key.as_str().starts_with("rtdb/"));
-    }
-}
 
 #[test]
 fn routes_are_control_owned_and_name_binding_is_cell_create_only() {

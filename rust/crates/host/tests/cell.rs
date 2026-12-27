@@ -33,10 +33,10 @@ use rtdb_cell::lifecycle::acts::PreparedFork;
 use rtdb_cell::lifecycle::desk::{
     LifecycleRead, LifecycleReadAnswer, TerminalReplay,
 };
-use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell::peer::Verdict;
-use rtdb_cell_records::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
-use rtdb_cell_records::standing::SuspensionId;
+use rtdb_cell_registers::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
+use rtdb_cell_registers::standing::SuspensionId;
 use rtdb_blob::key::ObjectKey;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {
@@ -138,7 +138,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     };
     for (identity, shard) in [(reader.identity(), Some(0)), (reader.identity(), Some(1)), (foreign.identity(), None)] {
         let Err(refusal) = open(identity, database, shard).await else { panic!("Invalid owner opening was admitted") };
-        assert!(refusal.is(&rtdb_cell_records::errors::PEER_SCOPE.kind), "{refusal:?}");
+        assert!(refusal.is(&rtdb_cell_registers::errors::PEER_SCOPE.kind), "{refusal:?}");
     }
     let missing = DatabaseId::from_log_number(7);
     let Err(refusal) = open(reader.identity(), missing, None).await else { panic!("An unheld owner admitted a Mark session") };
@@ -648,7 +648,7 @@ async fn a_declared_loss_of_two_segments_is_refused_by_a_keeper_that_comes_back_
 
     cell.return_at_fence(segment.id, replaced[1]);
     let refused = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_REFUTED, "{refused:?}");
+    assert_eq!(refused.code, rtdb_cell_registers::errors::LOSS_REFUTED, "{refused:?}");
     assert!(refused.message.as_deref().unwrap().contains("came back while the loss was sealed"), "the register refused it, not an earlier question: {refused:?}");
     assert_eq!(node.head_version(db).await.unwrap(), (hot.value.clone(), hot.version), "a refused loss writes no head");
 
@@ -708,7 +708,7 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     assert!((kept..lost_at).contains(&position), "the checkpoint's cut, {position}, holds {kept} and not {lost_at}");
     assert_eq!(time_micros, Some(kept_micros), "the last batch at or below the cut is the kept write");
     let record = node.registers().control_records().loss_record(&rtdb_store::register::Cell::new(support::CELL), db).await.unwrap().unwrap();
-    assert_eq!((record.successor, record.surviving), (successor, Some(rtdb_cell_records::records::SurvivingCut { position, time_micros })),
+    assert_eq!((record.successor, record.surviving), (successor, Some(rtdb_cell_registers::records::SurvivingCut { position, time_micros })),
         "the lost database answers the prefix its successor shares");
 
     let acknowledged = [
@@ -1405,7 +1405,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     };
     let successor = Db(uuid::Uuid::new_v4());
     let refused = node.declare_lost(parent, "zebranameparent", successor, evidence).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_REFUTED, "every keeper of a healthy database answers the fence");
+    assert_eq!(refused.code, rtdb_cell_registers::errors::LOSS_REFUTED, "every keeper of a healthy database answers the fence");
     drop(session);
     wait_for_storage_disposal(&cell, &node, &[successor]).await;
     assert!(node.registers().control_records().dropped(&node.pool(), successor).await.unwrap().is_some(),
@@ -1567,7 +1567,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.le
 /// A birth that has not bound its database yet can still finish, so a wake of it is told to ask again and not that it is gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wake_of_a_database_whose_birth_is_under_way_asks_again() {
-    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_cell_registers::records::NamedRecord;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -1575,9 +1575,9 @@ async fn a_wake_of_a_database_whose_birth_is_under_way_asks_again() {
     assert_eq!(node.wake(db).await.unwrap(), Verdict::Gone, "nobody created it");
     let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
     let birth = NamedRecord { name: None, ..NamedRecord::new("unused", statement) };
-    let at = rtdb_cell_records::records::Cell::new(support::CELL);
+    let at = rtdb_cell_registers::records::Cell::new(support::CELL);
     node.registers().control_records().create_named(&at, db, &birth).await.unwrap();
-    assert_eq!(node.wake(db).await.unwrap_err().code, rtdb_cell_records::errors::DATABASE_UNDER_WAY);
+    assert_eq!(node.wake(db).await.unwrap_err().code, rtdb_cell_registers::errors::DATABASE_UNDER_WAY);
     node.kill().await;
 }
 
@@ -1824,7 +1824,7 @@ async fn a_move_asked_of_a_node_that_holds_no_writer_is_refused_and_moves_nothin
 
     let moved = other.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &holder.identity().node().to_string()).await;
     let refused = moved.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::MOVE_TO);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::MOVE_TO);
     assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
     assert_eq!(holder.head_version(db).await.unwrap().1, before);
     holder.kill().await;
@@ -1905,7 +1905,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let before = log.observe_head().await.unwrap();
     assert_eq!(before.head.version.0, handed.version);
 
-    let standing = rtdb_cell_records::standing::Standing::read_live(&log, &before.head).await.unwrap();
+    let standing = rtdb_cell_registers::standing::Standing::read_live(&log, &before.head).await.unwrap();
     let writer_epoch = before.writer_epoch;
     let revised = log.compare_control_annex(before.into_head(), standing.encode().unwrap()).await.unwrap();
     assert!(revised.version.0 > handed.version);
@@ -1927,7 +1927,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
 
 /// Quarantines the head of `db` as `node` reads it, and answers the head before and after the mark.
 async fn quarantined(node: &Node, db: Db) -> (logkeeper_contract::Versioned<Head>, logkeeper_contract::Versioned<Head>) {
-    use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent};
+    use rtdb_cell_registers::standing::{Quarantine, Standing, StandingEvent};
 
     let log = node.log().database(db.0);
     let judged = log.observe_head().await.unwrap().into_head();
@@ -1988,10 +1988,10 @@ async fn a_wake_never_accepts_over_a_held_seat_whose_head_is_quarantined() {
     node.kill().await;
 }
 
-async fn standing(node: &Node, db: Db) -> rtdb_cell_records::standing::Standing {
+async fn standing(node: &Node, db: Db) -> rtdb_cell_registers::standing::Standing {
     let log = node.log().database(db.0);
     let head = log.head().await.unwrap();
-    rtdb_cell_records::standing::Standing::read_live(&log, &head).await.unwrap()
+    rtdb_cell_registers::standing::Standing::read_live(&log, &head).await.unwrap()
 }
 
 /// Waits, without waking `db`, until `node` holds no writer of it.
@@ -2110,7 +2110,7 @@ async fn a_row_expiry_due_seats_a_writer_over_one_that_died() {
 // Must NOT happen: an answered equivocation without its mark; a lost acknowledged write.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_equivocating_writer_is_marked_before_it_answers_and_released_by_its_tick() {
-    use rtdb_cell_records::standing::Standing;
+    use rtdb_cell_registers::standing::Standing;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2171,8 +2171,8 @@ async fn an_equivocating_writer_is_marked_before_it_answers_and_released_by_its_
 async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_it_acknowledged() {
     use rtdb_cell::lifecycle::desk::DropScope;
     use rtdb_cell::{head_access::{AdmittedDatabase, SealedChangesError, SealedChangesReader}, head_evidence::NameGone};
-    use rtdb_cell_records::records::{DropBasis, DropRecord, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
-    use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
+    use rtdb_cell_registers::records::{DropBasis, DropRecord, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
+    use rtdb_cell_registers::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
@@ -2270,7 +2270,7 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
 #[tokio::test(flavor = "multi_thread")]
 async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine() {
     use rtdb_cell::admin::{Reply, Request};
-    use rtdb_cell_records::records::{DropCoverage, DropStatement};
+    use rtdb_cell_registers::records::{DropCoverage, DropStatement};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2290,7 +2290,7 @@ async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine(
         },
         holds_read_after_quarantine: quarantine, lost_keepers: None, owed_counters_abandoned: false,
     };
-    let code = rtdb_cell_records::errors::DROP_QUARANTINE.name;
+    let code = rtdb_cell_registers::errors::DROP_QUARANTINE.name;
     for named in [None, Some([8; 32])] {
         assert_eq!(cell.admin(order("disputed", db, named)).await.unwrap_err().code.name, code);
     }
@@ -3520,16 +3520,16 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
 
 /// Ends the frozen `db` as its owner does: the order names the frozen writer and its statement.
 async fn drop_frozen(
-    node: &Node, db: Db, name: &str, writer_epoch: u64, coverage: rtdb_cell_records::records::DropCoverage,
+    node: &Node, db: Db, name: &str, writer_epoch: u64, coverage: rtdb_cell_registers::records::DropCoverage,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
     drop_frozen_saying(node, db, name, writer_epoch, coverage, false).await
 }
 
 /// [`drop_frozen`], where the order also says whether the owner counters that `db` still owes are `abandoned`.
 async fn drop_frozen_saying(
-    node: &Node, db: Db, name: &str, writer_epoch: u64, coverage: rtdb_cell_records::records::DropCoverage, abandoned: bool,
+    node: &Node, db: Db, name: &str, writer_epoch: u64, coverage: rtdb_cell_registers::records::DropCoverage, abandoned: bool,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
-    use rtdb_cell_records::records::{DropCounters, DropBasis, DropOrigin, DropRecord, DropStatement};
+    use rtdb_cell_registers::records::{DropCounters, DropBasis, DropOrigin, DropRecord, DropStatement};
 
     let record = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000,
@@ -3540,10 +3540,10 @@ async fn drop_frozen_saying(
 }
 
 /// Suspends `db` at the writer epoch of its head, which the answer names.
-async fn freeze(node: &Node, db: Db, retry: u8) -> (u64, rtdb_cell_records::standing::SuspensionCut) {
+async fn freeze(node: &Node, db: Db, retry: u8) -> (u64, rtdb_cell_registers::standing::SuspensionCut) {
     let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
     let id = SuspensionId {
-        database_id: db.0, writer_epoch, retry_key: vec![retry; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+        database_id: db.0, writer_epoch, retry_key: vec![retry; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner"),
     };
     let LifecycleOutcome::Suspended { cut, .. } = node.suspend(db, id).await.unwrap() else { panic!("expected a suspension") };
     (writer_epoch, cut)
@@ -3557,7 +3557,7 @@ async fn freeze(node: &Node, db: Db, retry: u8) -> (u64, rtdb_cell_records::stan
 #[tokio::test(flavor = "multi_thread")]
 async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
     use rtdb_adapter_api::{data::v1::refusal::Reason, status::reason_for_anomaly};
-    use rtdb_cell_records::standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty};
+    use rtdb_cell_registers::standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty};
     use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
@@ -3609,7 +3609,7 @@ async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
 // 4. Both are disposed of, and no uploaded object is left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer() {
-    use rtdb_cell_records::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+    use rtdb_cell_registers::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3664,7 +3664,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it() {
     use rtdb_cell::agent::residency::WakeKind;
-    use rtdb_cell_records::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+    use rtdb_cell_registers::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -3692,7 +3692,7 @@ async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it
     assert!(beside.cut().basis.position() >= parked.cut().basis.position());
     drop(seat);
 
-    let family = |cut: rtdb_cell_records::standing::SuspensionCut| DropCoverage::Family {
+    let family = |cut: rtdb_cell_registers::standing::SuspensionCut| DropCoverage::Family {
         statement: [9; 32], fence_version: Some(cut.cut_version),
     };
     for epoch in [first_writer, writer] {
@@ -3731,7 +3731,7 @@ async fn uncertify(cell: &Cell, db: Db, end: u64) {
 // Must NOT happen: a copy destroyed on the word of its source.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
-    use rtdb_cell_records::records::DropCoverage;
+    use rtdb_cell_registers::records::DropCoverage;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3743,7 +3743,7 @@ async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
     node.restore(parent, first, None).await.unwrap();
     node.put(parent, &[(3, "after the restore")]).await.unwrap();
 
-    let family = |statement, cut: rtdb_cell_records::standing::SuspensionCut| DropCoverage::Family {
+    let family = |statement, cut: rtdb_cell_registers::standing::SuspensionCut| DropCoverage::Family {
         statement, fence_version: Some(cut.cut_version),
     };
     let (writer, cut) = freeze(&node, parent, 1).await;
@@ -3773,7 +3773,7 @@ async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_prepared_fork_of_a_dropped_parent_is_listed_and_discarded() {
     use rtdb_cell::lifecycle::{desk::ForkState, fork_list_step::ForkGrowth};
-    use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, DropCoverage};
+    use rtdb_cell_registers::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, DropCoverage};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3889,7 +3889,7 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
     let (position, _) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
     node.park(parent).await.unwrap();
     let source = node.registers().control_records().require_rebuildable(
-        &rtdb_cell_records::records::Cell::new(support::CELL), parent,
+        &rtdb_cell_registers::records::Cell::new(support::CELL), parent,
     ).await.unwrap();
     let kept = BirthPlan::Forked { custody_edep: None, kept_by: None, parent: source.clone(), cut_position: position, filter: None, window: None };
     let successor = BirthPlan::LossSuccessor {
@@ -3941,7 +3941,7 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so() {
     use rtdb_cell::lifecycle::desk::LifecycleRead;
-    use rtdb_cell_records::errors::FORK_ID_SPENT;
+    use rtdb_cell_registers::errors::FORK_ID_SPENT;
     use rtdb_lineage::lineage;
 
     let cell = Cell::new();
@@ -4103,7 +4103,7 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
 
 /// `kept`, the exact seal and the frame of a terminal cut: the frame is the one of version `at`, and opens under the seal.
 /// A fork's log counts its positions from 1, so only its versions follow the parent's.
-fn kept_seal(kept: Option<rtdb_cell_records::standing::KeptSeal>, at: u64) -> logkeeper_contract::BatchSeal {
+fn kept_seal(kept: Option<rtdb_cell_registers::standing::KeptSeal>, at: u64) -> logkeeper_contract::BatchSeal {
     let kept = kept.expect("a kept seal and its frame");
     let frame = kept.opened(rtdb_log::physical::Replication::Standard).unwrap();
     assert_eq!(frame.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap(), rtdb_value::coord::Version(at), "the frame at the cut");
@@ -4228,10 +4228,10 @@ async fn a_fork_and_the_copy_a_restore_keeps_take_the_window_of_their_parent() {
     let last_commit = node.last_commit(parent).await.unwrap();
     node.acts().restore(parent, rtdb_cell::lifecycle::acts::RestoreOrder {
         target: TerminalCut { position: first, time_micros: None },
-        statement: rtdb_cell_records::records::RestoreStatement {
-            restored: parent, basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit },
+        statement: rtdb_cell_registers::records::RestoreStatement {
+            restored: parent, basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit },
         },
-        sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
         keep_as: Some((DatabaseName::parse("before").unwrap(), kept)),
         window: None,
         retry_digest: [7; 32],
@@ -4272,10 +4272,10 @@ async fn a_restore_undoes_nothing_that_its_kept_copy_lacks() {
         let last_commit = node.last_commit(parent).await.unwrap();
         let order = |name: &str, kept: Db, retry: u8| rtdb_cell::lifecycle::acts::RestoreOrder {
             target: rtdb_value::coord::TerminalCut { position: at, time_micros: None },
-            statement: rtdb_cell_records::records::RestoreStatement {
-                restored: parent, basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit },
+            statement: rtdb_cell_registers::records::RestoreStatement {
+                restored: parent, basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit },
             },
-            sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+            sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
             keep_as: Some((DatabaseName::parse(name).unwrap(), kept)),
             window: None,
             retry_digest: [retry; 32],
@@ -4283,7 +4283,7 @@ async fn a_restore_undoes_nothing_that_its_kept_copy_lacks() {
         };
 
         let refused = node.acts().restore(parent, order("before", copy, 7)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND, "taken over: {taken_over}");
+        assert_eq!(refused.code, rtdb_cell_registers::errors::CLAIMED_ID_BOUND, "taken over: {taken_over}");
         assert_eq!(node.session(parent).await.unwrap().docs(None).await.unwrap(), all, "nothing was undone");
         assert_eq!(node.session(copy).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]), "the copy stays");
 
@@ -4298,7 +4298,7 @@ async fn a_restore_undoes_nothing_that_its_kept_copy_lacks() {
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
     use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan, VerifiedDiscardBirth};
-    use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget};
+    use rtdb_cell_registers::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget};
     use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
@@ -4310,7 +4310,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
 
     let child = Db(uuid::Uuid::new_v4());
     let source = node.registers().control_records().require_rebuildable(
-        &rtdb_cell_records::records::Cell::new(support::CELL), parent,
+        &rtdb_cell_registers::records::Cell::new(support::CELL), parent,
     ).await.unwrap();
     let born = node.seats().birth(child, &BirthPlan::Forked {
         custody_edep: None, kept_by: None,
@@ -4424,7 +4424,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     assert_eq!(frame, birth.frame);
     frame.verify(&witness, witness.genesis.base).unwrap();
 
-    let source = rtdb_cell_records::records::ForkSource {
+    let source = rtdb_cell_registers::records::ForkSource {
         parent, cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
     };
     // A prepared child already has a signed, archived birth. Its pending
@@ -4435,11 +4435,11 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         capture_digest: [5; 32], sealed_batch: None, split_source: None, retain_for: 60, retain_until_micros: None,
         split_children: vec![(child, header.birth().unwrap().filter_digest().unwrap().0), (Db(uuid::Uuid::new_v4()), [1; 32])],
     };
-    use rtdb_cell_records::records::SplitChildRefusal;
+    use rtdb_cell_registers::records::SplitChildRefusal;
     let pending = node.acts().seal_terminal(parent, split.clone()).await.unwrap_err();
     assert_eq!(SplitChildRefusal::from_anomaly(&pending), Some(SplitChildRefusal::NotReserved(child)));
     assert_eq!(seal_terminal(&node, parent, child, source.cut, 0).await.unwrap_err().code,
-        rtdb_cell_records::errors::NOT_FORKED_AT);
+        rtdb_cell_registers::errors::NOT_FORKED_AT);
     assert!(!matches!(head(&node, parent).await, Head::Ended { .. }));
 
     let attached = desk.attach(child, "child", reservation, source, b"filtered-fork").await.unwrap();
@@ -4450,7 +4450,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let missing = node.acts().seal_terminal(parent, split).await.unwrap_err();
     assert_eq!(SplitChildRefusal::from_anomaly(&missing), Some(SplitChildRefusal::NotReserved(other)));
     assert_eq!(seal_terminal(&node, parent, child, source.cut, 0).await.unwrap_err().code,
-        rtdb_cell_records::errors::NOT_FORKED_AT);
+        rtdb_cell_registers::errors::NOT_FORKED_AT);
     assert!(!matches!(head(&node, parent).await, Head::Ended { .. }));
     node.put_fork_docs(child, &[(b"patient", b"id-start", "changed"), (b"patient", b"z", "child only")], false).await.unwrap();
     let cut = header.birth().unwrap().forked().unwrap().branch().unwrap();
@@ -4478,7 +4478,7 @@ async fn a_terminal_seal_is_refused_while_the_database_owes_an_owner_counter() {
     let at = TerminalCut { position: through.0, time_micros: node.head_evidence(db).await.unwrap().time_micros };
     let (successor, _) = node.fork(db, "successor", Some(at.position), None).await.unwrap();
     let refused = seal_terminal(&node, db, successor, at, 0).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::TERMINAL_COUNTERS_PENDING);
     assert!(matches!(head(&node, db).await, Register::Sealed { .. }), "nothing ended");
     node.kill().await;
 }
@@ -4489,7 +4489,7 @@ async fn a_terminal_seal_is_refused_while_the_database_owes_an_owner_counter() {
 // 3. The suspension carries no mark of the refused drop, so its caller can resume the database.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
-    use rtdb_cell_records::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+    use rtdb_cell_registers::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4498,7 +4498,7 @@ async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
     node.add_owner_counter(db).await.unwrap();
     let (writer_epoch, frozen) = freeze(&node, db, 1).await;
     let refused = drop_frozen(&node, db, "owing", writer_epoch, DropCoverage::TargetOnly).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::TERMINAL_COUNTERS_PENDING);
     assert!(!matches!(head(&node, db).await, Register::Ended { .. }), "nothing ended");
     let records = node.registers().control_records();
     let _ = records.receipt_watermarks().create(&records.receipt_watermark_key(&node.pool()).unwrap(), &1).await.unwrap();
@@ -4518,7 +4518,7 @@ async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
 // Each answer says that one counter was lost, and a repeated order says the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drop_reports_the_owed_counters_where_nobody_can_settle_them_or_its_order_gives_them_up() {
-    use rtdb_cell_records::{records::DropCoverage, standing::SuspensionParty};
+    use rtdb_cell_registers::{records::DropCoverage, standing::SuspensionParty};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4592,7 +4592,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_was_told() {
     use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan};
-    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_cell_registers::records::NamedRecord;
     use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
@@ -4600,7 +4600,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
     let parent = cell.create("parent", &node).await.unwrap();
     let (version, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
     node.park(parent).await.unwrap();
-    let (records, cell_name) = (node.registers().control_records(), rtdb_cell_records::records::Cell::new(support::CELL));
+    let (records, cell_name) = (node.registers().control_records(), rtdb_cell_registers::records::Cell::new(support::CELL));
     let unopened = Db(uuid::Uuid::new_v4());
     records.create_named(&cell_name, unopened, &NamedRecord {
         birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
@@ -4678,7 +4678,7 @@ async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
             continue;
         }
         if owing {
-            assert_eq!(sealed.unwrap_err().code, rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING);
+            assert_eq!(sealed.unwrap_err().code, rtdb_cell_registers::errors::TERMINAL_COUNTERS_PENDING);
             assert!(!matches!(head(&node, parent).await, Head::Ended { .. }), "nothing ended");
             continue;
         }
@@ -4836,7 +4836,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let opening = node.storage().record_keys().open_fork_filter(&node.log().database(child.0)).await.unwrap().unwrap();
     assert_eq!(*opening.filter(), filter);
     assert!(opening.verifies(point.filter.unwrap()).unwrap());
-    let source = rtdb_cell_records::records::ForkSource { parent, cut };
+    let source = rtdb_cell_registers::records::ForkSource { parent, cut };
     let attached = desk.attach(child, "filtered", reservation, source, b"retained-fork").await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
     assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
@@ -4927,13 +4927,13 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
     let session = node.session(parent).await.unwrap();
     node.put(parent, &[(2, "parent only")]).await.unwrap();
     let epoch = node.serving_scope(parent).await.unwrap().r#ref.writer_epoch;
-    let id = SuspensionId { database_id: parent.0, writer_epoch: epoch, retry_key: vec![7; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let id = SuspensionId { database_id: parent.0, writer_epoch: epoch, retry_key: vec![7; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     assert!(matches!(node.suspend(parent, id).await.unwrap(), LifecycleOutcome::Suspended { .. }));
     drop(session);
 
     assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap(), prepared);
     let continued = PreparedFork { purpose: rtdb_history::lineage::ForkPurpose::Continue, ..fork.clone() };
-    assert_eq!(node.acts().prepare_fork(child, continued).await.unwrap_err().code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
+    assert_eq!(node.acts().prepare_fork(child, continued).await.unwrap_err().code, rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,
         "a branch is never reopened as the continuation of its parent");
     let fresh = Db(uuid::Uuid::new_v4());
     let fresh_refused = node.acts().prepare_fork(fresh, fork.clone()).await.unwrap_err();
@@ -4959,10 +4959,10 @@ async fn a_parked_database_is_suspended_with_the_epoch_it_was_served_at() {
     let parked = node.seats().observe(db).await.unwrap().unwrap();
     assert!(parked.writer_epoch.0 > served, "the park sealed an epoch of its own");
 
-    let newer = SuspensionId { database_id: db.0, writer_epoch: parked.writer_epoch.0 + 1, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let newer = SuspensionId { database_id: db.0, writer_epoch: parked.writer_epoch.0 + 1, retry_key: vec![6; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     assert_eq!(node.suspend(db, newer).await.unwrap_err().code, rtdb_writer::errors::FENCED);
 
-    let identity = SuspensionId { database_id: db.0, writer_epoch: served, retry_key: vec![7; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: served, retry_key: vec![7; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let suspended = node.suspend(db, identity.clone()).await.unwrap();
     let LifecycleOutcome::Suspended { cut, sealed, .. } = &suspended else { panic!("expected a suspension") };
     assert!(cut.head_position >= position);
@@ -5023,7 +5023,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     node.park(parked).await.unwrap();
     drop(parked_session);
     let epoch = node.serving_scope(suspended).await.unwrap().r#ref.writer_epoch;
-    let suspension = SuspensionId { database_id: suspended.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let suspension = SuspensionId { database_id: suspended.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     assert!(matches!(node.suspend(suspended, suspension).await.unwrap(), LifecycleOutcome::Suspended { .. }));
     drop(suspended_session);
     assert!(matches!(head(&node, parked).await, Head::Sealed { .. }));
@@ -5145,7 +5145,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     }, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(seeded.adapter, Some(Evidence::Applied { .. })), "the three seeded rows apply");
     let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
-    let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let suspended = node.suspend(db, identity).await.unwrap();
     drop(hold);
     assert!(matches!(suspended, LifecycleOutcome::Suspended { .. }));

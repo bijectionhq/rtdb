@@ -6,7 +6,7 @@
 //! process ended states it on its record, and it is then listed as ended.
 
 use logkeeper_effects::{Monotonic, WallClock};
-use rtdb_cell_records::records::{ControlRecords, EndEvidence, MemberCensusRequest, MemberRecord, MemberRole};
+use rtdb_cell_registers::records::{ControlRecords, EndEvidence, MemberCensusRequest, MemberRecord, MemberRole};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
@@ -115,7 +115,7 @@ impl Membership {
         wall: &dyn WallClock,
     ) -> Result<AdvertisedMember> {
         let settled = records.member_standing(pool, node).settle_ended(instance, evidence, wall).await?;
-        Ok(AdvertisedMember::of(settled, rtdb_cell_records::timing::wall_millis(wall)))
+        Ok(AdvertisedMember::of(settled, rtdb_cell_registers::timing::wall_millis(wall)))
     }
 
     /// Reads `pool`'s population from its members' own records, and those the published log names besides.
@@ -129,7 +129,7 @@ impl Membership {
 
     async fn control_population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock) -> Result<PoolPopulation> {
         let roster = records.read_control_roster().await?;
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         Ok(PoolPopulation {
             pool: pool.clone(),
             read_at_millis: now,
@@ -149,7 +149,7 @@ impl Membership {
             RegisterRead::Changed(summary) => Some(summary.value.through),
             RegisterRead::Missing | RegisterRead::Unchanged => None,
         };
-        let now = rtdb_cell_records::timing::wall_millis(wall);
+        let now = rtdb_cell_registers::timing::wall_millis(wall);
         let mut members: Vec<_> = census.members.into_iter().map(|record| AdvertisedMember::of(record, now)).collect();
         members.sort_by(|a, b| a.node.cmp(&b.node));
         Ok(PoolPopulation {
@@ -165,7 +165,7 @@ impl Membership {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::records::{CensusCoverage, MemberChange, MembershipDelta, MembershipSummaryRecord};
+    use rtdb_cell_registers::records::{CensusCoverage, MemberChange, MembershipDelta, MembershipSummaryRecord};
     use rtdb_effects::manual::FixedWall;
     use rtdb_store::register::RegisterStore;
     use uuid::Uuid;

@@ -135,7 +135,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "a listed member is checked before routing can use it": "if let Some\\(tagged\\) = &member \\{\\s+let record = &tagged\\.value;\\s+record\\.role\\.require_data_advertisement\\(\\)\\?;\\s+if record\\.node != \\*node"
@@ -143,7 +143,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/members.rs"
+        "rust/crates/cell-registers/src/records/members.rs"
       ],
       "require": {
         "data advertisement admission refuses Control and checks each endpoint": "fn require_data_advertisement\\(&self\\) -> Result<\\(\\)> \\{[\\s\\S]*?Self::Control \\{ \\.\\. \\} => return Err\\(Anomaly::from_code\\(\\s*crate::errors::CONTROL_POOL,[\\s\\S]*?for endpoint in std::iter::once\\(addr\\)\\.chain\\(client\\) \\{\\s*rtdb_domain::member_endpoint::check_member_endpoint\\(endpoint\\)\\?;"
@@ -154,7 +154,7 @@
         "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
-        "peer record admission returns address refusal": "let advertisement = records\\.read_member\\(pool, &NodeId::new\\(peer\\.node\\.to_string\\(\\)\\)\\)\\.await\\?;\\s*let now = rtdb_cell_records::timing::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and",
+        "peer record admission returns address refusal": "let advertisement = records\\.read_member\\(pool, &NodeId::new\\(peer\\.node\\.to_string\\(\\)\\)\\)\\.await\\?;\\s*let now = rtdb_cell_registers::timing::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and",
         "membership snapshots check addresses on both restore and gossip": "let record = MemberRecord::joined\\(advert, lease\\);\\s+if let Err\\(error\\) = record\\.role\\.require_data_advertisement\\(\\) \\{[\\s\\S]*?continue;\\s*\\}\\s+records\\.push\\(record\\);"
       }
     },

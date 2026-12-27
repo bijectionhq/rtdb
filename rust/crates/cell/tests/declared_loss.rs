@@ -18,13 +18,13 @@ use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell::seat::SeatKind;
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::records::{
     ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, LossStated, QuarantineEvidenceRecord,
     NamedRecord, RestoreReceipt, RouteClaim, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
-use rtdb_cell_records::standing::{Standing, TerminalDecision};
+use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use logkeeper_effects::Monotonic;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
@@ -114,15 +114,15 @@ impl HeadAuthority for QuietHeads {
         }))
     }
     async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
-    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
-    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_registers::standing::SuspensionCut, _: Option<rtdb_log::EvidenceDigest>) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
+    async fn kept_seal(&self, _: Db, _: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
     async fn selected_loss(&self, db: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> {
         Ok(self.orders.lock().get(&db).expect("the End selects its order").clone())
     }
     async fn admit_loss(&self, db: Db, version: u64, _: Db, _: &LossEvidence) -> Result<()> {
         assert_eq!(self.read_standing(db).await?.0, version);
         match self.unproven.load(std::sync::atomic::Ordering::SeqCst) {
-            true => Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, "the evidence names another segment's keepers")),
+            true => Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, "the evidence names another segment's keepers")),
             false => Ok(()),
         }
     }
@@ -158,7 +158,7 @@ impl HeadAuthority for QuietHeads {
         self.standings.lock().insert(db, (1, 10, Standing::default()));
         Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
-    async fn prepare_fork(&self, _: Db, _: rtdb_cell_records::records::Rebuildable, _: PreparedFork, _: futures::future::BoxFuture<'_, Result<()>>) -> Result<Born> { unreachable!() }
+    async fn prepare_fork(&self, _: Db, _: rtdb_cell_registers::records::Rebuildable, _: PreparedFork, _: futures::future::BoxFuture<'_, Result<()>>) -> Result<Born> { unreachable!() }
     async fn require_unused_media(&self, _: Db) -> Result<()> { Ok(()) }
     async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
@@ -176,12 +176,12 @@ impl HeadAuthority for QuietHeads {
     async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn fork_time(&self, _minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
-        rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+    async fn fork_time(&self, _minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
+        rtdb_cell_registers::timing::ForkTimeWitness::from_validated(
             100,
             200,
-            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-            rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+            rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
         )
     }
     async fn resolve_restore_time(&self, _: Db, _: i64) -> Result<(u64, TerminalCut)> { unreachable!() }
@@ -195,9 +195,9 @@ impl HeadAuthority for QuietHeads {
         Err(Anomaly::from_code(NOT_FOUND, "missing"))
     }
     async fn retire_unborn(&self, _: Db, _: ForkDiscard, _: &[u8]) -> Result<RetireOutcome> { unreachable!() }
-    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> { Ok(0) }
+    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_registers::records::MoveAuthority) -> Result<u64> { Ok(0) }
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
-    async fn retire_moved_dues(&self, _: &rtdb_cell_records::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
+    async fn retire_moved_dues(&self, _: &rtdb_cell_registers::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}
@@ -207,14 +207,14 @@ impl HeadAuthority for QuietHeads {
     async fn is_fenced_unborn(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
     async fn signed_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
-    async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
-    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }
+    async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> { Ok(None) }
+    async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn names_fork(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
-    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> { Ok(None) }
+    async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<rtdb_cell::lifecycle::acts::AbandonedUnborn> { Ok(rtdb_cell::lifecycle::acts::AbandonedUnborn::Occupied) }
     async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
@@ -322,7 +322,7 @@ fn an_unproven_loss_is_refused_before_it_waits_or_births() {
             )
             .await
             .expect("refused without the wait of the seal");
-            assert_eq!(refused.unwrap_err().code, rtdb_cell_records::errors::LOSS_EVIDENCE);
+            assert_eq!(refused.unwrap_err().code, rtdb_cell_registers::errors::LOSS_EVIDENCE);
             assert_eq!(heads.read_standing(db).await.unwrap().0, 2, "the head did not move");
             assert!(heads.read_standing(successor).await.is_err(), "no successor was born");
         })
@@ -387,7 +387,7 @@ fn a_loss_recorded_for_an_earlier_head_is_refused_before_it_waits_or_births() {
             )
             .await
             .expect("refused without the wait of the seal");
-            assert_eq!(refused.unwrap_err().code, rtdb_cell_records::errors::LIFECYCLE_CONFLICT);
+            assert_eq!(refused.unwrap_err().code, rtdb_cell_registers::errors::LIFECYCLE_CONFLICT);
             assert!(heads.read_standing(successor).await.is_err(), "no successor was born");
         })
     });

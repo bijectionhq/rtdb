@@ -78,12 +78,12 @@ async fn a_document_that_names_other_media_opens_none_of_them() {
     named.keys.directory = directory.path().join("empty-keys");
     let scope = PoolAddress::new("cell", "pool").unwrap();
     let bound = Bound::open(&right, rtdb_effects::system::effects()).await.unwrap();
-    let records = rtdb_cell_records::records::ControlRecords::new(register_store(&bound).await.unwrap());
+    let records = rtdb_cell_registers::records::ControlRecords::new(register_store(&bound).await.unwrap());
     records.bind_pool_domain(&rtdb_store::register::Pool::new("pool"), &right.binding().unwrap()).await.unwrap();
     bound_key_home(&bound, &records, &scope).await.unwrap();
     let misled = Bound::open(&wrong, rtdb_effects::system::effects()).await.unwrap();
     let refused = bound_key_home(&misled, &records, &scope).await.err().unwrap();
-    assert_eq!(refused.code, rtdb_cell_records::errors::POOL_DOMAIN);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::POOL_DOMAIN);
     assert!(!directory.path().join("empty-keys").exists(), "nothing is opened under the wrong name");
 }
 

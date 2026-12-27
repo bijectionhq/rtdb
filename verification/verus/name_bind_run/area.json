@@ -8,12 +8,12 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/cell-records/src/records/names.rs"
+    "rust/crates/cell-registers/src/records/names.rs"
   ],
   "required_functions": {
-    "proof::name_bind_run::begin": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
-    "proof::name_bind_run::BindRun::on": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
-    "proof::name_bind_run::BindRun::step": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+    "proof::name_bind_run::begin": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
+    "proof::name_bind_run::BindRun::on": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
+    "proof::name_bind_run::BindRun::step": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
     "proof::laws::a_binding_stands_on_its_reservation": "verification/verus/name_bind_run/laws.rs",
     "proof::laws::a_lost_binding_is_not_told": "verification/verus/name_bind_run/laws.rs",
     "proof::laws::a_sent_reservation_is_read_again": "verification/verus/name_bind_run/laws.rs"
@@ -57,14 +57,14 @@
       "defect": "The run asks for the name and waits for the answer of the binding.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "find": "    Next::Ask(Act::Read, BindRun { stage: Stage::Reading })\n",
           "replace": "    Next::Ask(Act::Read, BindRun { stage: Stage::Binding })\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "Two databases get their routes for one name, and the caller of the loser is told that it serves.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "find": "Next::Ask(Act::Reserve(held), BindRun { stage: Stage::Reserving })",
           "replace": "Next::Ask(Act::Claim(held), BindRun { stage: Stage::Claiming })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "The caller hears that the name serves its database while another writer can still take it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "find": "Next::Ask(Act::Bind(held, route), BindRun { stage: Stage::Binding })",
           "replace": "Next::Done(Ok(route))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "The pool takes no route, and the name stays reserved for a database that never serves it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "find": "Next::Ask(Act::Release(held), BindRun { stage: Stage::Releasing(why) })",
           "replace": "Next::Done(Err(Unfinished::Failed(why)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "A name that only moved once is refused as another's for good.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "find": "(Stage::Binding, Told::Moved) => Next::Done(Err(Unfinished::Again))",
           "replace": "(Stage::Binding, Told::Moved) => Next::Done(Err(Unfinished::Taken))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }

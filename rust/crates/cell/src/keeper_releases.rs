@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use futures::{StreamExt, stream};
 use rtdb_blob::{ListContinuation, ListingWalk, key::ObjectKey};
-use rtdb_cell_records::records::{ControlRecords, HeldPoolSegments};
+use rtdb_cell_registers::records::{ControlRecords, HeldPoolSegments};
 use rtdb_effects::Effects;
 use rtdb_log::PoolLog;
 use rtdb_reclaim_ledger::collection::{
@@ -97,7 +97,7 @@ impl Traversal {
 }
 
 fn issued_through(effects: &Effects) -> u64 {
-    let now = rtdb_cell_records::timing::wall_millis(effects.wall().as_ref());
+    let now = rtdb_cell_registers::timing::wall_millis(effects.wall().as_ref());
     bounds::issued_cutoff(now, KEEPER_RELEASE_RETRY.as_millis() as u64)
 }
 
@@ -651,7 +651,7 @@ mod tests {
         }
         // The later annex has passed both first comparisons. Only exact
         // exclusion can distinguish the cancelled rows from an exposed turn.
-        let standing = rtdb_cell_records::standing::Standing::at_birth().encode().unwrap();
+        let standing = rtdb_cell_registers::standing::Standing::at_birth().encode().unwrap();
         let cold = log.compare_control_annex(cold, standing).await.unwrap();
         assert!(!records.pool_holds_segments(&pool).await.unwrap());
         let mut first = worker();

@@ -36,7 +36,7 @@ pub struct NoControlProcess;
 #[async_trait::async_trait]
 impl RegisterDisposal for NoControlProcess {
     async fn dispose(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell_due::due_runner::Disposal> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this fixture", claimed.key())))
     }
 }
@@ -46,9 +46,9 @@ use rtdb_cell::lifecycle::node_heads::NodeHeads;
 use rtdb_cell::lifecycle::pool_heads::PoolHeads;
 use rtdb_cell::lifecycle::seats::{Seats, SeatsParts};
 use rtdb_cell::seat::SeatKind;
-use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_registers::name::DatabaseName;
 use rtdb_history::lineage::LineagePolicy;
-use rtdb_cell_records::records::{LifecycleOutcome, MemberRecord, MemberRole};
+use rtdb_cell_registers::records::{LifecycleOutcome, MemberRecord, MemberRole};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
@@ -683,7 +683,7 @@ struct OnlyNode(Arc<LifecycleActs>);
 impl rtdb_cell::lifecycle::desk::ActDispatcher for OnlyNode {
     async fn dispatch(
         &self, _: &Pool, act: rtdb_cell::lifecycle::desk::LifecycleAct, _: &rtdb_cell_membership::dispatch::DispatchBudget,
-    ) -> Result<rtdb_cell_records::records::LifecycleOutcome> { self.0.act(act).await }
+    ) -> Result<rtdb_cell_registers::records::LifecycleOutcome> { self.0.act(act).await }
     async fn read(
         &self, _: &Pool, read: rtdb_cell::lifecycle::desk::LifecycleRead, _: &rtdb_cell_membership::dispatch::DispatchBudget,
     ) -> Result<rtdb_cell::lifecycle::desk::LifecycleReadAnswer> { self.0.read(read).await }

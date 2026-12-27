@@ -1,12 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-records/src/records/routes/phase_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/routes/phase_step.rs"]
 mod phase_step;
 #[path = "../../../rust/crates/fold-persisted/src/row_groups_step.rs"]
 mod row_groups_step;
 #[path = "../../../rust/crates/typed/src/query/aggregate_step.rs"]
 mod aggregate_step;
-#[path = "../../../rust/crates/cell-records/src/records/routes/transition_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/routes/transition_step.rs"]
 mod transition_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/lineage_step.rs"]
 mod lineage_step;

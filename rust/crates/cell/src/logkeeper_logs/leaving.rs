@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use logkeeper_effects::WallClock;
 use crate::peer::keeper_probes::{KeeperProbes, Word};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::plan::drive;
 use rtdb_store::register::{NodeId, Pool};
 use rtdb_value::error::Result;
@@ -82,7 +82,7 @@ impl Leaving {
     }
 
     async fn win(&self) -> Told {
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let answer = match self.records.win_served_exit(&self.pool, &self.node, now).await {
             Ok(won) => Some(won),
             Err(error) => {

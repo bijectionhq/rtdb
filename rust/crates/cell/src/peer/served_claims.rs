@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use logkeeper_contract::{BoxFuture, Lsn, SegmentId};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{Membership, PoolView, WriterPeer}};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_log::served::PoolClaims;
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -60,7 +60,7 @@ impl ServedByPool {
     }
 
     async fn nodes(&self, key: &str) -> Result<Vec<WriterPeer>> {
-        let now = rtdb_cell_records::timing::wall_millis(self.dialer.wall());
+        let now = rtdb_cell_registers::timing::wall_millis(self.dialer.wall());
         let view = match self.held(now) {
             Some(view) => view,
             None => self.read_view().await?,
@@ -132,9 +132,9 @@ impl PoolClaims for ServedByPool {
 }
 
 fn no_node() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, served_claims_step::text(Fault::NoNode))
+    Anomaly::from_code(rtdb_cell_registers::errors::SERVED_CLAIMS, served_claims_step::text(Fault::NoNode))
 }
 
 fn another_answer() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, served_claims_step::text(Fault::AnotherAnswer))
+    Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, served_claims_step::text(Fault::AnotherAnswer))
 }

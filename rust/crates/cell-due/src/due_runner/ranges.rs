@@ -314,7 +314,7 @@ impl ShardDesk<'_> {
     }
 
     fn now(&self) -> Millis {
-        rtdb_cell_records::timing::wall_millis(self.runner.wall.as_ref())
+        rtdb_cell_registers::timing::wall_millis(self.runner.wall.as_ref())
     }
 
     /// The time of the first due that the desk holds. The one that its standby fires is no longer cached.

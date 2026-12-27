@@ -116,9 +116,9 @@ fn leave_refusal(db: Db, unfinished: leave_run::Unfinished<Anomaly>) -> Anomaly 
         leave_run::Unfinished::Refused(why) => match why {
             Why::Ended => Anomaly::ended(),
             Why::Elsewhere => head_moved(db, "the source does not own the keeper head"),
-            Why::Quarantined => rtdb_cell_records::standing::quarantined(db),
+            Why::Quarantined => rtdb_cell_registers::standing::quarantined(db),
             Why::Retired => Anomaly::from_code(
-                rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source"),
+                rtdb_cell_registers::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source"),
             ),
             Why::Resuming => log_error(Refusal::Busy),
             Why::NoRoom => log_error(Refusal::Exhausted),
@@ -502,11 +502,11 @@ impl Seats {
                     &self.registers, &self.cell, &selected,
                 ).await?;
                 let version = next_u64(adopted.head.version.0, || log_error(Refusal::Exhausted))?;
-                let mut standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
-                    .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+                let mut standing = fence.standing.step(rtdb_cell_registers::standing::StandingEvent::PoolMove { next_head_version: version })
+                    .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
                 // Only an attach moves a prepared fork, and its route stands by now. No other write passes the Move, so this
                 // one publishes the fork.
-                if matches!(guard.authority(), rtdb_cell_records::records::MoveAuthority::PreparedFork(_)) {
+                if matches!(guard.authority(), rtdb_cell_registers::records::MoveAuthority::PreparedFork(_)) {
                     standing = standing.bound();
                 }
                 selected.check().await?;

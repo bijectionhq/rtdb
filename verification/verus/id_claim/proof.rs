@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/claim_run.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/claim_run.rs"]
 mod claim_run;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/import_run.rs"]
 mod import_run;

@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{Ato
 
 use parking_lot::Mutex;
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_cell_records::records::NamedRecord;
+use rtdb_cell_registers::records::NamedRecord;
 use rtdb_crypto::Signer;
 use rtdb_effects::manual::SharedWall;
 use rtdb_fold_persisted::persisted::{ReadKey, prefetch};

@@ -6,7 +6,7 @@ mod read_set_step;
 mod prefetch_step;
 #[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs"]
 mod lifecycle_step;
-#[path = "../../../rust/crates/cell-records/src/records/members/members_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/members/members_step.rs"]
 mod members_step;
 #[path = "../../../rust/crates/value/src/zone/zone_step.rs"]
 mod zone_step;

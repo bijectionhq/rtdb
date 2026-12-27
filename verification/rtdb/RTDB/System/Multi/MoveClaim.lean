@@ -4,7 +4,7 @@ An order names the pool and the generation of the route that it leaves. Its refu
 is dropped. So it may hear `lost` only where no later state of the route lets any attempt of it in.
 
 Production correspondence:
-- `claim` and `usedUp`: `cell-records/src/records/move_claim.rs` (link area `move_claim`), which `reserve_route_move` follows.
+- `claim` and `usedUp`: `cell-registers/src/records/move_claim.rs` (link area `move_claim`), which `reserve_route_move` follows.
 - `Next`: the effects of the route writes (`RouteIntent::effect`), by reading and by shell rule `route-journal`. `finish` stands
   for a publication and its release, a cancellation and an abort: each gives its pool the next generation. While a published
   move waits for its source to be marked, the slot still holds it from the old generation.

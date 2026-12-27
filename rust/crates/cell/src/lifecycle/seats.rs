@@ -26,7 +26,7 @@ use logkeeper_contract::{
 };
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
-use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_writer::recovery::{ResealRefused, Way, Won};
@@ -95,12 +95,12 @@ use rtdb_dues::{Disposition, DueReporter, EndDisposition};
 use rtdb_attachment::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::records::{
     AdmittedRestore, ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope, later_commit,
 };
 use rtdb_cell_due::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
-use rtdb_cell_records::standing::{
+use rtdb_cell_registers::standing::{
     ExpectedHead, KeptSeal, ParkedCut, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId,
 };
 
@@ -178,7 +178,7 @@ fn standing_grant_inputs(standing: &Standing) -> (Stood, Option<(&SuspensionId, 
 pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell) -> Result<SeatGrant> {
     let (stood, suspension) = standing_grant_inputs(standing);
     match judge_grant(stood, kind == SeatKind::Erasure) {
-        Granted::Ended => Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_REFUSED, "An ended database has no writer")),
+        Granted::Ended => Err(Anomaly::from_code(rtdb_cell_registers::errors::SEAT_REFUSED, "An ended database has no writer")),
         Granted::Quarantined => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared")),
         // It holds no idle seat, and only a transient erase-only seat is admitted.
         Granted::Suspended => Err(suspension.map_or_else(
@@ -195,8 +195,8 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell)
 }
 
 /// The scope a suspension names: the database and the writer epoch it suspended, which `rtdb/suspended` carries.
-fn suspension_scope(identity: &rtdb_cell_records::standing::SuspensionId) -> rtdb_cell_records::records::ScopeRef {
-    rtdb_cell_records::records::ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch }
+fn suspension_scope(identity: &rtdb_cell_registers::standing::SuspensionId) -> rtdb_cell_registers::records::ScopeRef {
+    rtdb_cell_registers::records::ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch }
 }
 
 /// The fence a suspension parked at, which `rtdb/suspended` carries.
@@ -247,7 +247,7 @@ fn ended(db: Db) -> Anomaly {
 }
 
 /// The anomaly a definite refusal of a `Open` seal answers. A moved or ended head is read again by the act. A writer
-/// the keepers still hear (S1) answers [`WRITER_NOT_SILENT`](rtdb_cell_records::errors::WRITER_NOT_SILENT), with
+/// the keepers still hear (S1) answers [`WRITER_NOT_SILENT`](rtdb_cell_registers::errors::WRITER_NOT_SILENT), with
 /// Logkeeper's wait before a fence can land as its `retry_after`: the wake decides from where the head is whether that
 /// writer is another node's or a process of this node's own ([`crate::decide::wake_refused`]).
 pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
@@ -274,7 +274,7 @@ pub fn seat_refused_with_rate(db: Db, refusal: Refusal, max_rate_ppm: u32) -> An
         }
         (seats_step::SeatRefusalClass::EndedHeadMoved, Refusal::Ended { .. }) => head_moved(db, "it ended"),
         (seats_step::SeatRefusalClass::NotSilent, Refusal::NotSilent { remaining_ms }) => {
-            Anomaly::from_code(rtdb_cell_records::errors::WRITER_NOT_SILENT,
+            Anomaly::from_code(rtdb_cell_registers::errors::WRITER_NOT_SILENT,
                 format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
                 .with_retry_after(logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm))
         }
@@ -385,8 +385,8 @@ impl Seats {
         } else {
             let departure = self.records.departure(&self.cell, &self.pool, db, &observed.head).await?;
             Place::Ended { moved: match departure {
-                rtdb_cell_records::records::Departure::Moved(route) => Some(route.pool),
-                rtdb_cell_records::records::Departure::Gone => None,
+                rtdb_cell_registers::records::Departure::Moved(route) => Some(route.pool),
+                rtdb_cell_registers::records::Departure::Gone => None,
             } }
         };
         Ok(Some((observed.head.version.0, place)))
@@ -726,7 +726,7 @@ pub(crate) async fn keep_parked_fence(
 pub(crate) async fn keep_parked_seal(registers: &DueStore, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
     match registers.control_records().keep_parked_seal(cell, db, kept).await? {
         CasOutcome::Applied(_) => Ok(()),
-        CasOutcome::Conflict => Err(Anomaly::from_code(rtdb_cell_records::errors::PARKED_SEAL_MOVED, format!("{db}'s parked seal moved; park again"))),
+        CasOutcome::Conflict => Err(Anomaly::from_code(rtdb_cell_registers::errors::PARKED_SEAL_MOVED, format!("{db}'s parked seal moved; park again"))),
     }
 }
 
@@ -741,14 +741,14 @@ pub(super) use terminal::{can_pass, counters_pending, counters_unread};
 mod tests {
     use super::*;
     use logkeeper_contract::DurablePoint;
-    use rtdb_cell_records::standing::{Quarantine, TerminalDecision};
+    use rtdb_cell_registers::standing::{Quarantine, TerminalDecision};
 
     fn granted(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
         seat_grant(standing, kind, &Pool::new("pool"), &Cell::new("cell"))
     }
 
     fn suspended() -> Standing {
-        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_position: 9, cut_version: Version(109), head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
@@ -780,7 +780,7 @@ mod tests {
         let grant = granted(&suspended(), SeatKind::Erasure).unwrap();
         assert_eq!(grant, SeatGrant::ErasureOnly {
             retired_through: 0,
-            scope: Some(rtdb_cell_records::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
+            scope: Some(rtdb_cell_registers::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
             fence: Some(SuspensionFence { at: rtdb_value::coord::Lsn(9), version: Version(109), time_micros: None }),
         });
         let db = rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1));
@@ -800,21 +800,21 @@ mod tests {
         assert_eq!(granted(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         assert_eq!(granted(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 3 });
-        assert_eq!(granted(&ended, SeatKind::Serving).unwrap_err().code, rtdb_cell_records::errors::SEAT_REFUSED);
+        assert_eq!(granted(&ended, SeatKind::Serving).unwrap_err().code, rtdb_cell_registers::errors::SEAT_REFUSED);
         assert_eq!(standing_floor(&ended), u64::MAX);
     }
 
     #[test]
     fn a_resuming_standing_seats_a_serving_writer_that_retires_the_suspended_epochs() {
-        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_version: 6, head_position: 0, cut_version: rtdb_value::coord::Version(0), time_micros: None, frame_digest: None };
         let standing = Standing::Live {
             service: Service::Resuming {
                 identity,
                 retired_through: 4,
-                selected: Box::new(rtdb_cell_records::standing::ResumeSelection {
-                    order: rtdb_cell_records::standing::ResumeOrder {
-                        key: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                selected: Box::new(rtdb_cell_registers::standing::ResumeSelection {
+                    order: rtdb_cell_registers::standing::ResumeOrder {
+                        key: rtdb_cell_registers::standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
                         fingerprint: [2; 32], retry_key: vec![3; 16],
                     },
                     pool: Pool::new("pool"), fence: cut, cut, successor_epoch: 8, verified_through: 0,
@@ -845,7 +845,7 @@ mod tests {
         assert_eq!(seat_refused(db, Refusal::NotWriter).code.name, NOT_HELD);
         assert_eq!(seat_refused(db, Refusal::Fenced).code.name, NOT_HELD);
         let silent = seat_refused(db, Refusal::NotSilent { remaining_ms: 900 });
-        assert_eq!(silent.code, rtdb_cell_records::errors::WRITER_NOT_SILENT, "NotSilent keeps its wait, never NotHere");
+        assert_eq!(silent.code, rtdb_cell_registers::errors::WRITER_NOT_SILENT, "NotSilent keeps its wait, never NotHere");
         assert!(!silent.is_not_here());
         assert_eq!(silent.retry_after(), Some(logkeeper_contract::fence_retry_after(900)));
     }

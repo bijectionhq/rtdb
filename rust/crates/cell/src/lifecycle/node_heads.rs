@@ -30,12 +30,12 @@ use crate::PoolLogs;
 use crate::decide::Place;
 use rtdb_dues::{Disposition, EndDisposition};
 use rtdb_attachment::due::{DueSet, ReportPosition};
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt,
     TerminalSealEvidenceRecord,
 };
 use rtdb_writer::WriterAdmission;
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::standing::Standing;
 
 #[path = "node_heads_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -51,7 +51,7 @@ const BIRTH_ATTEMPT: Duration = super::seats::BIRTH_BOUND.saturating_sub(super::
 /// The evidence that `db` may be created again must be about `db`.
 fn require_source(source: Rebuildable, db: Db) -> Result<()> {
     if !step::is_about(source.db().0.as_u128(), db.0.as_u128()) {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("The rebuild of {db} was admitted for {}", source.db())));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, format!("The rebuild of {db} was admitted for {}", source.db())));
     }
     Ok(())
 }
@@ -319,7 +319,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_drop(db, version).await.inspect_err(|unread| self.seats.report_refused_loss(db, unread))
     }
 
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<rtdb_log::EvidenceDigest>) -> Result<super::acts::ResumeCut> {
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_registers::standing::SuspensionCut, fence_sealed: Option<rtdb_log::EvidenceDigest>) -> Result<super::acts::ResumeCut> {
         // Only its seat finishes a Resume that has begun, so it does not begin over a ledger that no writer opens on.
         if let Some(committed) = self.heads.read(db).await?
             && let Ok(Some(lost)) = LedgerReads::of(self.seats.opener()).refusal(db, &committed.head.value).await
@@ -329,7 +329,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.resume_cut(db, expected_version, fence, fence_sealed).await
     }
 
-    async fn kept_seal(&self, db: Db, named: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> {
+    async fn kept_seal(&self, db: Db, named: Option<rtdb_log::EvidenceDigest>) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> {
         self.seats.kept_seal(db, named).await
     }
 
@@ -387,7 +387,7 @@ impl HeadAuthority for NodeHeads {
 
     async fn signed_predecessor(&self, successor: Db) -> Result<Option<Db>> { self.seats.signed_predecessor(successor).await }
 
-    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
+    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> {
         self.heads.database_end(db).await
     }
 
@@ -473,7 +473,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.birth_evidence(db).await
     }
 
-    async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    async fn fork_time(&self, minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
         self.seats.fork_time(minimum).await
     }
 
@@ -508,7 +508,7 @@ impl HeadAuthority for NodeHeads {
         Ok(version)
     }
 
-    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_records::standing::KeptSeal>> {
+    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> {
         self.seats.terminal_cut_seal(db, evidence).await
     }
 
@@ -538,7 +538,7 @@ impl HeadAuthority for NodeHeads {
     /// Giving up is a crash of the attempt, and a retry finishes or refuses the birth.
     async fn birth_outlived(&self) -> Anomaly {
         self.monotonic.sleep(BIRTH_ATTEMPT).await;
-        Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The birth attempt outlived its bound; retry")
+        Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The birth attempt outlived its bound; retry")
     }
 
     async fn clear_unbound_birth(&self, armed: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> {
@@ -557,7 +557,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.arm_lost_collection(db).await
     }
 
-    async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> {
+    async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> {
         self.seats.surviving_cut(successor).await
     }
 
@@ -571,7 +571,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.loss_successor_status(lost, successor, seals_at).await
     }
 
-    async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> {
+    async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &rtdb_cell_registers::records::MoveAuthority) -> Result<u64> {
         self.heads.prepared_move_version(db, from_pool, authority).await
     }
 

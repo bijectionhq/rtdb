@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::{census::TableTotals, durable_roots::{ColdRoot, StoredRoots}};
 use rtdb_log::scoped_head::HeadObservation;
-use rtdb_cell_records::standing::{HeldSuspension, Standing};
+use rtdb_cell_registers::standing::{HeldSuspension, Standing};
 use rtdb_database::delivery::cleared::NoErasable;
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
@@ -100,19 +100,19 @@ struct RecordedTotals {
 }
 
 fn no_inventory() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The root of the table totals is unavailable on this node")
+    Anomaly::from_code(rtdb_cell_registers::errors::STORAGE_UNAVAILABLE, "The root of the table totals is unavailable on this node")
 }
 
 fn unread_totals() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The totals of the recorded head were not read")
+    Anomaly::from_code(rtdb_cell_registers::errors::STORAGE_UNAVAILABLE, "The totals of the recorded head were not read")
 }
 
 fn masks_changed() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::MASKS_CHANGED, "The table totals await an erase-aware cut")
+    Anomaly::from_code(rtdb_cell_registers::errors::MASKS_CHANGED, "The table totals await an erase-aware cut")
 }
 
 fn head_changing() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::HEAD_CHANGING, "The database's recorded head changed while its table totals were read")
+    Anomaly::from_code(rtdb_cell_registers::errors::HEAD_CHANGING, "The database's recorded head changed while its table totals were read")
 }
 
 impl HeadAccess {
@@ -242,7 +242,7 @@ impl HeadAccess {
             Head::Ended { .. } => true,
             Head::Sealed { .. } | Head::Open { .. } => false,
         };
-        match totals_step::head_fate(rtdb_cell_records::pool_name::holder(head)? != *here, ended) {
+        match totals_step::head_fate(rtdb_cell_registers::pool_name::holder(head)? != *here, ended) {
             HeadFate::Moved => Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal()),
             HeadFate::Ended => Err(Anomaly::ended()),
             HeadFate::Here => Ok(()),

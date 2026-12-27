@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/cells.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
     "rust/crates/adapter-server/src/cell/lifecycle.rs",
-    "rust/crates/cell-records/src/records/members.rs",
+    "rust/crates/cell-registers/src/records/members.rs",
     "rust/crates/value/src/zone.rs",
     "rust/crates/text/src/query/syntax.rs"
   ],
@@ -38,14 +38,14 @@
     "proof::lifecycle_step::same_id": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
     "proof::lifecycle_step::made_as_asked": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
     "proof::lifecycle_step::names_limit": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
-    "proof::members_step::same_role": "rust/crates/cell-records/src/records/members/members_step.rs",
-    "proof::members_step::drains": "rust/crates/cell-records/src/records/members/members_step.rs",
-    "proof::members_step::serves_cache": "rust/crates/cell-records/src/records/members/members_step.rs",
-    "proof::members_step::weighs_load": "rust/crates/cell-records/src/records/members/members_step.rs",
-    "proof::members_step::reads_needed": "rust/crates/cell-records/src/records/members/members_step.rs",
-    "proof::members_step::statement_fits": "rust/crates/cell-records/src/records/members/members_step.rs",
-    "proof::members_step::shard_of": "rust/crates/cell-records/src/records/members/members_step.rs",
-    "proof::members_step::is_whole": "rust/crates/cell-records/src/records/members/members_step.rs",
+    "proof::members_step::same_role": "rust/crates/cell-registers/src/records/members/members_step.rs",
+    "proof::members_step::drains": "rust/crates/cell-registers/src/records/members/members_step.rs",
+    "proof::members_step::serves_cache": "rust/crates/cell-registers/src/records/members/members_step.rs",
+    "proof::members_step::weighs_load": "rust/crates/cell-registers/src/records/members/members_step.rs",
+    "proof::members_step::reads_needed": "rust/crates/cell-registers/src/records/members/members_step.rs",
+    "proof::members_step::statement_fits": "rust/crates/cell-registers/src/records/members/members_step.rs",
+    "proof::members_step::shard_of": "rust/crates/cell-registers/src/records/members/members_step.rs",
+    "proof::members_step::is_whole": "rust/crates/cell-registers/src/records/members/members_step.rs",
     "proof::zone_step::form_of": "rust/crates/value/src/zone/zone_step.rs",
     "proof::zone_step::colon_stands": "rust/crates/value/src/zone/zone_step.rs",
     "proof::zone_step::is_digit": "rust/crates/value/src/zone/zone_step.rs",
@@ -447,14 +447,14 @@
       "defect": "Takes a worker for a node.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "(Role::Node, Role::Node) |",
           "replace": "(Role::Node, Role::Node) | (Role::Worker, Role::Node) |"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "same_role",
           "category": "postcondition not satisfied"
         }
@@ -464,14 +464,14 @@
       "defect": "A draining member still takes work.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "    stated.draining && !matches!(stated.role, Role::Control)",
           "replace": "    !stated.draining && !matches!(stated.role, Role::Control)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "drains",
           "category": "postcondition not satisfied"
         }
@@ -481,14 +481,14 @@
       "defect": "Asks a follower for the cache of its zone.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "        Role::Control | Role::Follower | Role::AnalyticalReader => false,\n    }\n}\n\n/// Whether placement",
           "replace": "        Role::Control | Role::Follower | Role::AnalyticalReader => true,\n    }\n}\n\n/// Whether placement"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "serves_cache",
           "category": "postcondition not satisfied"
         }
@@ -498,14 +498,14 @@
       "defect": "Places a database by the load of a worker.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "Role::Worker | Role::Control => false,",
           "replace": "Role::Worker | Role::Control => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "weighs_load",
           "category": "postcondition not satisfied"
         }
@@ -515,14 +515,14 @@
       "defect": "Gives work to a member that cannot read its schemas.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "Some(reads) => reads, None => true",
           "replace": "Some(_) => true, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "reads_needed",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Takes a statement that says nothing.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "    !blank && bytes <= most && !controls\n",
           "replace": "    let _ = blank;\n    bytes <= most && !controls\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "statement_fits",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "Puts every member in the first shard.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "    first as u16 % shards\n",
           "replace": "    let _ = (first, shards);\n    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "shard_of",
           "category": "postcondition not satisfied"
         }
@@ -566,14 +566,14 @@
       "defect": "Takes a census that could not be counted for a whole one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "find": "missing == 0, None => false",
           "replace": "missing == 0, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/members/members_step.rs",
+          "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
           "function": "is_whole",
           "category": "postcondition not satisfied"
         }

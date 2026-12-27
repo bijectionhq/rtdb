@@ -5,7 +5,7 @@ pub struct Db(pub u128);
 
 pub enum LineagePolicy { Mutable, Immutable }
 
-#[path = "../../../rust/crates/cell-records/src/records/rebuildable.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/rebuildable.rs"]
 mod rebuildable;
 
 fn main() {}

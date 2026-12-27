@@ -36,14 +36,14 @@
   },
   {
     "name": "pool_ignores_child_key",
-    "file": "rust/crates/cell-records/src/records/fork_step.rs",
+    "file": "rust/crates/cell-registers/src/records/fork_step.rs",
     "find": "if source && key { pool } else { None }",
     "replace": "if source { pool } else { None }",
     "theorem": "link_reservation_pool_spec"
   },
   {
     "name": "refusal_delegates_to_parent",
-    "file": "rust/crates/cell-records/src/records/fork_step.rs",
+    "file": "rust/crates/cell-registers/src/records/fork_step.rs",
     "find": "        OwnAudience::Refuses => ForkAudience::Refuses,",
     "replace": "        OwnAudience::Refuses => ForkAudience::AsksParent,",
     "theorem": "link_fork_audience_spec"

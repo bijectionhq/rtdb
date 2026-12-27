@@ -6,7 +6,7 @@ mod top_k_step;
 mod restore_step;
 #[path = "../../../rust/crates/sql-indexes/src/search/search_step.rs"]
 mod search_step;
-#[path = "../../../rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs"]
 mod receipt_reclamation_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/roots/roots_step.rs"]
 mod roots_step;

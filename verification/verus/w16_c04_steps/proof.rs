@@ -6,7 +6,7 @@ mod wkb_step;
 mod birth_step;
 #[path = "../../../rust/crates/value/src/keyed_step.rs"]
 mod keyed_step;
-#[path = "../../../rust/crates/cell-records/src/timing_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/timing_step.rs"]
 mod timing_step;
 #[path = "../../../rust/crates/native-api/src/grpc/session_service_step.rs"]
 mod session_service_step;

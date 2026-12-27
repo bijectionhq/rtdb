@@ -136,7 +136,7 @@
       ],
       "require": {
         "an open local head must park and only sealed heads classify as parked": "let owner = holder\\(current\\)\\?;\\s*let in_pool = owner\\.as_str\\(\\) == here\\.as_str\\(\\);\\s*let mine = matches!\\(&current\\.value, Head::Open \\{ writer, \\.\\. \\} if \\*writer == me\\);\\s*Ok\\(match \\(stand\\(in_pool, stage\\(&current\\.value\\), mine\\), &current\\.value\\) \\{\\s*\\(Stand::Elsewhere, _\\) => Place::Ended \\{ moved: Some\\(owner\\) \\},\\s*\\(Stand::Here, _\\) => Place::Here,\\s*\\(Stand::Other, Head::Open \\{ writer, \\.\\. \\}\\) => Place::Writer\\(\\*writer\\),\\s*\\(Stand::Parked, Head::Sealed \\{ \\.\\. \\}\\) => Place::Parked \\{ version: current\\.version \\},",
-        "an unrecorded fork refuses retryably": "Anomaly::from_code\\(rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!\\("
+        "an unrecorded fork refuses retryably": "Anomaly::from_code\\(rtdb_cell_registers::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!\\("
       }
     },
     {
@@ -284,7 +284,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/errors.rs"
+        "rust/crates/cell-registers/src/errors.rs"
       ],
       "require": {
         "TERMINAL_SUCCESSOR_UNRECORDED is declared rtdb.multi/terminal-successor-unrecorded with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+TERMINAL_SUCCESSOR_UNRECORDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/terminal\\-successor\\-unrecorded\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);"
@@ -469,7 +469,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/drop.rs"
+        "rust/crates/cell-registers/src/records/drop.rs"
       ],
       "require": {
         "only a confirmed drop create may answer with the proposed deadline": "let key = self\\.drop_key\\(pool, db\\)\\?;\\s*match create_row\\(&self\\.drops\\(\\), &key, record\\)\\.await \\{\\s*Ok\\(Created::Mine\\(_\\)\\) => Ok\\(record\\.clone\\(\\)\\),\\s*Ok\\(Created::Theirs\\(existing\\)\\) => Ok\\(existing\\.value\\),\\s*Err\\(Unfinished::Vanished\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,[\\s\\S]*?Err\\(Unfinished::Unsettled\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_store::errors::OUTCOME_UNKNOWN,",

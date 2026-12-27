@@ -91,7 +91,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/timing.rs"
+        "rust/crates/cell-registers/src/timing.rs"
       ],
       "require": {
         "offline evidence cannot enter ForkTime through the keeper producer": "(?s)pub fn from_witnessed.*?if !witnessed\\.is_online\\(\\).*?return Err.*?Self::from_verified"
@@ -118,7 +118,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "node heads forward the requested minimum": "async fn fork_time\\(\\&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_records::timing::ForkTimeWitness> \\{\\s+self\\.seats\\.fork_time\\(minimum\\)\\.await\\s+\\}"
+        "node heads forward the requested minimum": "async fn fork_time\\(\\&self, minimum: rtdb_cell_registers::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_registers::timing::ForkTimeWitness> \\{\\s+self\\.seats\\.fork_time\\(minimum\\)\\.await\\s+\\}"
       }
     },
     {
@@ -126,12 +126,12 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the pool obtains a fresh witness for the requested minimum": "pub async fn fork_time\\(\\&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_records::timing::ForkTimeWitness> \\{\\s+fork_time\\(\\&self\\.own, minimum\\)\\.await\\s+\\}[\\s\\S]*?async fn fork_time\\(\\s+pool: \\&rtdb_log::PoolLog, minimum: rtdb_cell_records::timing::ValidatedClockBounds,\\s+\\) \\-> Result<rtdb_cell_records::timing::ForkTimeWitness> \\{\\s+let witnessed = rtdb_log::KeeperTime::new\\(\\&pool\\.database\\(uuid::Uuid::nil\\(\\)\\)\\)\\s+\\.witness_scope_for_policy\\(minimum\\.into_inner\\(\\)\\)\\s+\\.await\\s+\\.map_err\\(\\|error\\| \\{\\s+Anomaly::from_code\\(\\s+rtdb_cell_records::errors::WITNESS_UNCHECKED,\\s+format!\\(\"The keepers' time witness for fork expiry does not check \\(\\{error\\}\\); retry\"\\),\\s+\\)\\s+\\}\\)\\?;\\s+rtdb_cell_records::timing::ForkTimeWitness::from_witnessed\\(witnessed\\)\\s+\\}"
+        "the pool obtains a fresh witness for the requested minimum": "pub async fn fork_time\\(\\&self, minimum: rtdb_cell_registers::timing::ValidatedClockBounds\\) \\-> Result<rtdb_cell_registers::timing::ForkTimeWitness> \\{\\s+fork_time\\(\\&self\\.own, minimum\\)\\.await\\s+\\}[\\s\\S]*?async fn fork_time\\(\\s+pool: \\&rtdb_log::PoolLog, minimum: rtdb_cell_registers::timing::ValidatedClockBounds,\\s+\\) \\-> Result<rtdb_cell_registers::timing::ForkTimeWitness> \\{\\s+let witnessed = rtdb_log::KeeperTime::new\\(\\&pool\\.database\\(uuid::Uuid::nil\\(\\)\\)\\)\\s+\\.witness_scope_for_policy\\(minimum\\.into_inner\\(\\)\\)\\s+\\.await\\s+\\.map_err\\(\\|error\\| \\{\\s+Anomaly::from_code\\(\\s+rtdb_cell_registers::errors::WITNESS_UNCHECKED,\\s+format!\\(\"The keepers' time witness for fork expiry does not check \\(\\{error\\}\\); retry\"\\),\\s+\\)\\s+\\}\\)\\?;\\s+rtdb_cell_registers::timing::ForkTimeWitness::from_witnessed\\(witnessed\\)\\s+\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/receipt_clock.rs"
+        "rust/crates/cell-registers/src/records/receipt_clock.rs"
       ],
       "require": {
         "stalled help preserves uncertainty": "(?s)const CLOCK_HELP_BUDGET: std::time::Duration = std::time::Duration::from_secs\\(5\\);.*?async fn ready_clock.*?tokio::time::timeout\\(CLOCK_HELP_BUDGET, self\\.help_clock\\(cell\\)\\)\\.await\\.map_err.*?rtdb_store::errors::OUTCOME_UNKNOWN",
@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/receipt_reclamation.rs"
+        "rust/crates/cell-registers/src/records/receipt_reclamation.rs"
       ],
       "require": {
         "ordinary receipt projection binds target and cell bounds": "let snapshot = self\\.ready_clock\\(cell\\)\\.await\\?;\\s+let persisted = self\\.pool_sweep_policy_floor\\(cell, pool\\)\\.await\\?\\.ok_or_else\\(\\|\\| \\{\\s+Anomaly::from_code\\(rtdb_store::errors::STORE, \"Missing acquired receipt policy\"\\)\\s+\\}\\)\\?;\\s+let effective = target_policy\\.join\\(persisted\\)\\.join\\(snapshot\\.value\\.bounds\\);\\s+if let ReceiptCutoff::AdvanceTo\\(through\\) = crate::timing::receipt_watermark_cutoff\\(\\s+\\&witness, effective, retry_for, max_future_skew_millis,\\s+\\) \\&\\& self\\.receipt_watermarks\\(\\)\\.read\\(\\&wm_key\\)\\.await\\?\\.is_none_or\\(\\|row\\| row\\.value < through\\) \\{\\s+if !leader\\.ranked\\(authority\\)\\.await\\? \\{\\s+return Ok\\(ReceiptReclaimOutcome \\{ fenced: true, more: true, \\.\\.Default::default\\(\\) \\}\\);\\s+\\}\\s+self\\.decide_clock\\(cell, \\&snapshot, Publication::Watermark \\{ pool: pool\\.clone\\(\\), through \\}\\)\\.await\\?;\\s+\\}"
@@ -148,7 +148,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/principal_receipt_births.rs"
+        "rust/crates/cell-registers/src/records/principal_receipt_births.rs"
       ],
       "require": {
         "principal projection checks the current policy and rank": "self\\.acquire_cell_policy\\(cell, target_policy\\.bounds\\(\\)\\)\\.await\\?;\\s+let snapshot = self\\.ready_clock\\(cell\\)\\.await\\?;\\s+if witness\\.covers\\(snapshot\\.value\\.bounds\\.into_inner\\(\\)\\)\\s+\\&\\& self\\.receipt_birth_floor\\(cell\\)\\.await\\?\\.is_none_or\\(\\|prior\\| prior\\.as_micros\\(\\) < witness\\.lo_micros\\(\\)\\)\\s+\\{\\s+if !leader\\.ranked\\(authority\\)\\.await\\? \\{\\s+return Err\\(Anomaly::from_code\\(rtdb_store::errors::CONTENDED, \"Receipt birth leadership changed\"\\)\\);\\s+\\}\\s+self\\.decide_clock\\(cell, \\&snapshot, Publication::Birth \\{ witness \\}\\)\\.await\\?;\\s+\\}"
@@ -177,7 +177,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/principal_receipt_births.rs"
+        "rust/crates/cell-registers/src/records/principal_receipt_births.rs"
       ],
       "require": {
         "the issued identity supplies the horizon at claim": "pub struct ReceiptBirthOwner \\{\\s+actor: TenantSelector,\\s+issued_key: BoundedIdentity,\\s+\\}[\\s\\S]*?let floor = control\\.receipt_birth_floor\\(cell\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s+let horizon = self\\.issued_key\\.horizon\\(\\);\\s+if lapsed\\(horizon, floor\\) \\{\\s+return Err\\(rtdb_domain::retry_key::expired_key\\(horizon\\)\\.with_prior_use_unknown\\(\\)\\);\\s+\\}",

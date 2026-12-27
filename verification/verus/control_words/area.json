@@ -1,10 +1,10 @@
 {
   "summary": "Three small records of the control plane. Who gets a seat in the roster of the control pool and which seats a write leaves out, when keepers may refuse the appends of an older generation of admitted builds, and that the first order to replace a pool key and the first word on it stand.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records/control_members.rs",
-    "rust/crates/cell-records/src/records/served_logs.rs",
-    "rust/crates/cell-records/src/records/store_admission.rs",
-    "rust/crates/cell-records/src/records/pool_kek.rs"
+    "rust/crates/cell-registers/src/records/control_members.rs",
+    "rust/crates/cell-registers/src/records/served_logs.rs",
+    "rust/crates/cell-registers/src/records/store_admission.rs",
+    "rust/crates/cell-registers/src/records/pool_kek.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -18,19 +18,19 @@
     "laws"
   ],
   "required_functions": {
-    "proof::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
-    "proof::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
-    "proof::roster_step::lease_held": "rust/crates/cell-records/src/records/roster_step.rs",
-    "proof::roster_step::settled_for_node": "rust/crates/cell-records/src/records/roster_step.rs",
-    "proof::admission_floor_step::generation_available": "rust/crates/cell-records/src/records/admission_floor_step.rs",
-    "proof::admission_floor_step::opening_floor": "rust/crates/cell-records/src/records/admission_floor_step.rs",
-    "proof::admission_floor_step::replay_candidate": "rust/crates/cell-records/src/records/admission_floor_step.rs",
-    "proof::admission_floor_step::last_acceptance": "rust/crates/cell-records/src/records/admission_floor_step.rs",
-    "proof::admission_floor_step::settling": "rust/crates/cell-records/src/records/admission_floor_step.rs",
-    "proof::admission_floor_step::wait_complete": "rust/crates/cell-records/src/records/admission_floor_step.rs",
-    "proof::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
-    "proof::kek_order_step::successor": "rust/crates/cell-records/src/records/kek_order_step.rs",
-    "proof::kek_order_step::telling": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::roster_step::seating": "rust/crates/cell-registers/src/records/roster_step.rs",
+    "proof::roster_step::stays": "rust/crates/cell-registers/src/records/roster_step.rs",
+    "proof::roster_step::lease_held": "rust/crates/cell-registers/src/records/roster_step.rs",
+    "proof::roster_step::settled_for_node": "rust/crates/cell-registers/src/records/roster_step.rs",
+    "proof::admission_floor_step::generation_available": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
+    "proof::admission_floor_step::opening_floor": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
+    "proof::admission_floor_step::replay_candidate": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
+    "proof::admission_floor_step::last_acceptance": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
+    "proof::admission_floor_step::settling": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
+    "proof::admission_floor_step::wait_complete": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
+    "proof::kek_order_step::ordering": "rust/crates/cell-registers/src/records/kek_order_step.rs",
+    "proof::kek_order_step::successor": "rust/crates/cell-registers/src/records/kek_order_step.rs",
+    "proof::kek_order_step::telling": "rust/crates/cell-registers/src/records/kek_order_step.rs",
     "proof::laws::a_running_seat_is_given_only_to_its_holder": "verification/verus/control_words/laws.rs",
     "proof::laws::only_an_ended_lease_is_left_out": "verification/verus/control_words/laws.rs",
     "proof::laws::the_floor_waits_for_every_older_append": "verification/verus/control_words/laws.rs",
@@ -43,14 +43,14 @@
       "defect": "The caller wins even when the settled register names another node.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "find": "matches!(named, Some(true))",
           "replace": "matches!(named, Some(_))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "function": "settled_for_node",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "A missing member row protects a node's logs indefinitely.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "find": "        None => false,\n        Some(expiry) => stays(expiry, now),",
           "replace": "        None => true,\n        Some(expiry) => stays(expiry, now),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "function": "lease_held",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "A new registration is refused at the instant a lease expires.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "find": "Some(seat) => seat.expires_at_millis <= now_millis,",
           "replace": "Some(seat) => seat.expires_at_millis < now_millis,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "function": "seating",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "A new process takes the seat of a replica whose lease runs.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "find": "Some(seat) => seat.expires_at_millis <= now_millis,\n        None",
           "replace": "Some(_) => true,\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "function": "seating",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "A caller with another registration changes the seat.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "find": "Some(seat) if names_one => seat.named,",
           "replace": "Some(_) if names_one => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "function": "seating",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "A write drops every other replica.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "find": "    expires_at_millis > now_millis\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "function": "stays",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "The last generation admits an edit with no successor.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "    expected != u64::MAX\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "generation_available",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Resubmitting the same builds over the observed generation skips the new generation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "    same_revisions && held != expected\n",
           "replace": "    same_revisions\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "replay_candidate",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "A later generation restores write access to excluded builds.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "Some(previous) => previous, None => 0",
           "replace": "Some(_) => 0, None => 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "opening_floor",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "The wait does not count how late a keeper may run.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "+ term_micros as i128 + behind_micros as i128",
           "replace": "+ term_micros as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "last_acceptance",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "The floor rises before the wait is over.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "Some(closes) => if wait_complete(lo_micros, closes) {",
           "replace": "Some(closes) => if !wait_complete(lo_micros, closes) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "settling",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "The last instant a keeper may accept an old append closes that generation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "    lo_micros > closes\n",
           "replace": "    lo_micros >= closes\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "wait_complete",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "An ordinary first round arms the longest possible wait.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "Some(last_acceptance(hi_micros, term_micros, behind_micros))",
           "replace": "Some(i64::MAX)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "settling",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "A round that began before the recorded generation settles it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": "held.generation != judged || held.floor == held.generation",
           "replace": "held.floor == held.generation"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "function": "settling",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "A rotation replaces a pool key generation with itself.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
           "find": "if replaced == u32::MAX { None } else { Some(replaced + 1) }",
           "replace": "if replaced == u32::MAX { None } else { Some(replaced) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
           "function": "successor",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "A later order replaces the first.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
           "find": "if stands { Ruling::Keep } else { Ruling::Write(()) }",
           "replace": "Ruling::Write(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
           "function": "ordering",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "A later word replaces the first.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
           "find": "if told { Ruling::Keep } else { Ruling::Write(order) }",
           "replace": "Ruling::Write(order)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
           "function": "telling",
           "category": "postcondition not satisfied"
         }
@@ -332,7 +332,7 @@
       "defect": "The contract lets the first round fix any wait.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "file": "rust/crates/cell-registers/src/records/admission_floor_step.rs",
           "find": " (next.closes_after_micros matches Some(closes)\n                && closes == (if hi_micros + term_micros + behind_micros > i64::MAX { i64::MAX as int }\n                    else { hi_micros + term_micros + behind_micros })),",
           "replace": " next.closes_after_micros is Some,"
         }

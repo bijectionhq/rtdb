@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use logkeeper_effects::{Pause, Tick};
-use rtdb_cell_records::records::{MemberRecord, MemberRole};
+use rtdb_cell_registers::records::{MemberRecord, MemberRole};
 use rtdb_identity::{PoolAddress, PoolRole};
 use rtdb_store::register::{Pool, RegisterStore};
 use uuid::Uuid;
@@ -45,7 +45,7 @@ impl Fixture {
     }
 
     /// Enters the process in the roster with a lease of 15 seconds from the time that the wall clock shows.
-    async fn enter(&self) -> rtdb_cell_records::records::MemberTag {
+    async fn enter(&self) -> rtdb_cell_registers::records::MemberTag {
         let node = NodeId::new(self.peer.node.to_string());
         let now = wall_millis(self.wall.as_ref());
         let member = MemberRecord {
@@ -57,7 +57,7 @@ impl Fixture {
         self.records.member_standing(&pool, &node).cas(None, &member, now).await.unwrap().applied().unwrap()
     }
 
-    async fn leave(&self, entry: &rtdb_cell_records::records::MemberTag) {
+    async fn leave(&self, entry: &rtdb_cell_registers::records::MemberTag) {
         let (pool, node) = (Pool::new(rtdb_identity::CONTROL_POOL), NodeId::new(self.peer.node.to_string()));
         assert!(self.records.member_standing(&pool, &node).withdraw(entry, wall_millis(self.wall.as_ref())).await.unwrap());
     }
@@ -68,7 +68,7 @@ impl Fixture {
 
 fn assert_retryable(refused: Result<()>) {
     let error = refused.unwrap_err();
-    assert_eq!(error.code, rtdb_cell_records::errors::CONTROL_UNSEEN);
+    assert_eq!(error.code, rtdb_cell_registers::errors::CONTROL_UNSEEN);
     assert_ne!(error.retry(), rtdb_value::error::Retry::Never);
     assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
 }

@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep, conflict};
 use crate::departure::{DepartureStep, Routed, departure_step};
-use crate::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
+use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::standing::ReceiptKey;
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord, move_claim::{Claim, claim}};
 

@@ -8,11 +8,11 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/exit_limit.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/exit_limit.rs"]
 mod exit_limit;
-#[path = "../../../rust/crates/cell-records/src/records/records_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/records_step.rs"]
 mod records_step;
-#[path = "../../../rust/crates/cell-records/src/records/roster_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/roster_step.rs"]
 mod roster_step;
 
 #[path = "../../../rust/crates/cell/src/head_access/listed_deadlines_step.rs"]

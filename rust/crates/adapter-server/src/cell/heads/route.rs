@@ -14,7 +14,7 @@ use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
-use rtdb_cell_records::records::Pool;
+use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
 use crate::protocol::decode::data::{TotalsQuery, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
@@ -516,7 +516,7 @@ impl BoundHeads {
         &self, asked: crate::protocol::decode::cell::DecodedRoute,
     ) -> Reply<(proto::route_reply::Outcome, AnswerRelease)> {
         use proto::route_reply::Outcome;
-        use rtdb_cell_records::records::{Db, ForkSource};
+        use rtdb_cell_registers::records::{Db, ForkSource};
         let database = asked.database;
         if let Some((child, cut, query)) = asked.reservation {
             let source = ForkSource { parent: Db(database.uuid()), cut };

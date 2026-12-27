@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the pairing of set members, the next standing and refusals of the key home.",
   "caller_sources": [
     "rust/crates/value/src/order/matching.rs",
-    "rust/crates/cell-records/src/standing/mod.rs",
+    "rust/crates/cell-registers/src/standing/mod.rs",
     "rust/crates/cell/src/pool_kek/key_home.rs"
   ],
   "flags": [
@@ -14,13 +14,13 @@
   ],
   "required_functions": {
     "proof::matching_step::places": "rust/crates/value/src/order/matching_step.rs",
-    "proof::next_step::passes_resume": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::next_step::retiring_act": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::next_step::order_time": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::next_step::same_database": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::next_step::selection": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::next_step::verified_through": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::next_step::one_suspension": "rust/crates/cell-records/src/standing/next_step.rs",
+    "proof::next_step::passes_resume": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::retiring_act": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::order_time": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::same_database": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::selection": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::verified_through": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::one_suspension": "rust/crates/cell-registers/src/standing/next_step.rs",
     "proof::pool_kek_step::refusal": "rust/crates/cell/src/pool_kek/key_home_step.rs",
     "proof::laws::every_member_has_a_place": "verification/verus/w28_c16_steps/laws.rs",
     "proof::laws::no_place_stands_twice": "verification/verus/w28_c16_steps/laws.rs",
@@ -50,14 +50,14 @@
       "defect": "The end of the database passes over a selected Resume.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "Act::WithdrawResume | Act::Move)",
           "replace": "Act::WithdrawResume | Act::Move | Act::End)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "passes_resume",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "A move over its own fence is refused as if under a quarantine.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "if names { Act::TakeBack }",
           "replace": "if !names { Act::TakeBack }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "retiring_act",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "The key of a fence rebuild is read as a time.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "    if by_control { None } else { issued }",
           "replace": "    if by_control { issued } else { issued }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "order_time",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "A suspension of another database takes over a withdrawn Resume.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "    held == named\n",
           "replace": "    held <= named\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "same_database",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "A selection with another seal is called unordered.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "        Selection::OtherSeal\n    } else",
           "replace": "        Selection::Unordered\n    } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "selection",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "A later answer takes the verified bound back.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "Some(at) => if at < through { through } else { at },\n        None => through,\n    }\n}",
           "replace": "Some(_) => through,\n        None => through,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "verified_through",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "Two suspensions with different seals are taken for one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "find": "    same_order && same_fence && same_seal\n}",
           "replace": "    same_order && same_fence\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/next_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
           "function": "one_suspension",
           "category": "postcondition not satisfied"
         }

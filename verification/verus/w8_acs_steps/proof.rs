@@ -12,7 +12,7 @@ pub mod data_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/pool_heads_step.rs"]
 pub mod pool_heads_step;
 
-#[path = "../../../rust/crates/cell-records/src/records/routes/routes_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/routes/routes_step.rs"]
 pub mod routes_step;
 
 #[path = "../../../rust/crates/s3/src/blob_store_step.rs"]

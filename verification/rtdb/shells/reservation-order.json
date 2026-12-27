@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/reservation_limits.rs"
+        "rust/crates/cell-registers/src/records/reservation_limits.rs"
       ],
       "require": {
         "an edit checks the routed database and the dedicated ceiling before its numbered exchange": "(?s)let ceiling = self\\.named\\(cell, db\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.value\\.ordering\\.dedicated\\(\\)\\).*?let routed = self\\.read_route\\(cell, db\\)\\.await\\?\\.is_some\\(\\);\\s*let asked = limits\\.map\\(charges\\);\\s*match admit_edit\\(routed, asked, charges\\(ceiling\\)\\) \\{\\s*EditAdmission::Unrouted => return Err\\(.*?EditAdmission::ExceedsBirth => return Err\\(.*?EditAdmission::Allowed => \\{\\}\\s*\\}\\s*let key = key\\(cell, db\\)\\?;\\s*let edit = self\\.reservation_limits\\(\\)\\.edit_numbered\\(\\s*&key, expected, \\|record\\| record\\.revision\\.get\\(\\), \\|record\\| repeats_edit\\(record\\.limits\\.map\\(charges\\), asked\\),",
@@ -308,7 +308,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
         "a birth record's ordering provision cannot be replaced under its current tag (P11)": "(?s)async fn write_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"

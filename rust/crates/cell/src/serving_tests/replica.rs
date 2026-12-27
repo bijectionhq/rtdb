@@ -260,7 +260,7 @@ impl rtdb_log::served::PoolClaims for Claims {
     ) -> logkeeper_contract::BoxFuture<'_, rtdb_value::error::Result<()>> {
         Box::pin(async move {
             if self.0.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "refused"));
+                return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::SERVED_CLAIMS, "refused"));
             }
             Ok(())
         })

@@ -12,7 +12,7 @@
 //! A write that was not confirmed can stay behind where its process stopped. The runner of that pool hands it over
 //! ([`crate::due_runner::DuePlace::Elsewhere`]).
 
-use rtdb_cell_records::records::RouteStamp;
+use rtdb_cell_registers::records::RouteStamp;
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
@@ -58,7 +58,7 @@ impl DatabaseDue {
 
     /// The follow-up that an [`crate::due_queue::DueKind::AfterErase`] carries.
     pub(crate) fn after_erase(&self) -> Result<rtdb_attachment::due::AfterErase> {
-        let invalid = || Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("{} carries no follow-up", self.marker.key()));
+        let invalid = || Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, format!("{} carries no follow-up", self.marker.key()));
         rtdb_attachment::due::AfterErase::decode_invitation(self.body.name().ok_or_else(invalid)?).ok().flatten().ok_or_else(invalid)
     }
 
@@ -80,7 +80,7 @@ impl DueStore {
             match self.peers() {
                 Some(peers) if peers.own() != (cell, &placed.pool) => {
                     if peers.own().0 != cell {
-                        return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("{db} is of another cell")));
+                        return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, format!("{db} is of another cell")));
                     }
                     for asked in asked_dues(db, asker, dues)? { peers.ask(&placed.pool, &asked).await?; }
                 }
@@ -152,7 +152,7 @@ fn asked_dues(database: Db, asker: Db, dues: &[DatabaseDue]) -> Result<Vec<Asked
 fn one_database(dues: &[DatabaseDue]) -> Result<Db> {
     let followed: Vec<Option<u128>> = dues.iter().map(|due| due.marker.moving_database().map(|db| db.0.as_u128())).collect();
     due_step::one_followed(&followed).map(|db| Db(uuid::Uuid::from_u128(db)))
-        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The dues do not all follow one database"))
+        .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "The dues do not all follow one database"))
 }
 
 fn unsettled(db: Db) -> Anomaly {
@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn only_a_due_of_another_cell_is_refused_for_good() {
         let reporter = CellDueReporter::new(DueStore::in_memory(), Cell::new("cell"), Pool::new("pool"), "n");
-        assert!(reporter.refuses_for_good(&Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "is of another cell")));
+        assert!(reporter.refuses_for_good(&Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, "is of another cell")));
         assert!(!reporter.refuses_for_good(&unsettled(Db(Uuid::from_u128(7)))));
     }
 
@@ -224,7 +224,7 @@ mod tests {
         let registers = DueStore::in_memory();
         let (pool, db) = (Pool::new("p"), Db(Uuid::from_u128(7)));
         let erasure = DueMarker::of_db(pool.clone(), 0, DueKind::Erasure, db);
-        assert_eq!(registers.timers().arm(&erasure, "n").await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
+        assert_eq!(registers.timers().arm(&erasure, "n").await.unwrap_err().code, rtdb_cell_registers::errors::DUE_KEY);
         assert!(!registers.timers().armed(&erasure).await.unwrap());
         let unbound = DueMarker::of_db(pool.clone(), 0, DueKind::Unbound, db);
         registers.timers().arm(&unbound, "n").await.unwrap();
@@ -235,7 +235,7 @@ mod tests {
     /// The route decides, whichever pool the caller sits in.
     #[tokio::test]
     async fn a_due_goes_where_the_published_route_names() {
-        use rtdb_cell_records::records::{MoveAdmission, MoveReservation, Relocation, RouteGeneration};
+        use rtdb_cell_registers::records::{MoveAdmission, MoveReservation, Relocation, RouteGeneration};
 
         let registers = DueStore::in_memory();
         let (cell, from, to) = (Cell::new("cell"), Pool::new("source"), Pool::new("destination"));

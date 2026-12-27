@@ -1,4 +1,4 @@
-use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_value::error::{BusyKind, Kind, OutcomeEffect, Retry};
 use rtdb_domain::tenant::TenantSelectors;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -73,7 +73,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));
-    let class = rtdb_cell_records::pool_class::PoolClass::parse("data").unwrap();
+    let class = rtdb_cell_registers::pool_class::PoolClass::parse("data").unwrap();
     let domain = rtdb_identity::issuer_records::StorageBinding::in_memory("one");
     for pool in [&source, &destination] {
         records.bind_pool_domain(pool, &domain).await.unwrap();
@@ -98,16 +98,16 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: owner.principal.clone() };
     let parent = Db(Uuid::from_u128(1));
-    records.create_named(&cell, parent, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&cell, parent, &rtdb_cell_registers::records::NamedRecord {
         birth_access: Some(TenantAccess::Open),
-        ..rtdb_cell_records::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        ..rtdb_cell_registers::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let admin = TenantAccess::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap();
-    records.create_named(&cell, child, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&cell, child, &rtdb_cell_registers::records::NamedRecord {
         fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
         fork_reservation_pool: Some(source.clone()),
-        preparation: Some(rtdb_cell_records::records::ForkPreparation { retry_digest: [1; 32], reservation: [3; 32], filtered: false, audience: admin.audience().digest() }),
-        ..rtdb_cell_records::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        preparation: Some(rtdb_cell_registers::records::ForkPreparation { retry_digest: [1; 32], reservation: [3; 32], filtered: false, audience: admin.audience().digest() }),
+        ..rtdb_cell_registers::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
         source: ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }, feed_key: Vec::new(),
@@ -129,7 +129,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
 
     records.end_fork_attach(&cell, &source, child).await.unwrap();
-    for now in [0, rtdb_cell_records::records::ENDED_ATTACH_KEPT_MILLIS] {
+    for now in [0, rtdb_cell_registers::records::ENDED_ATTACH_KEPT_MILLIS] {
         records.forget_ended_attach(&cell, &source, child, now).await.unwrap();
     }
     crate::lifecycle::seed_receipt_watermark(&records, &source, retry.issued_at_millis).await.unwrap();
@@ -166,12 +166,12 @@ impl ActDispatcher for ForkNodes {
                 self.records.end_fork_attach(&self.cell, pool, db).await?;
                 // Another process that carries the same attach reserved for it before it read the end.
                 self.records.reserve_birth_pool(&self.cell, &Pool::new("destination"), db).await?;
-                Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "the fork ended"))
+                Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_CONFLICT, "the fork ended"))
             }
             LifecycleAct::MovePool { to_pool, .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 8 }),
             LifecycleAct::Adopt { .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 8 }),
             LifecycleAct::Attach { name: Some(name), .. } => {
-                self.records.bind_name(&self.cell, pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await?;
+                self.records.bind_name(&self.cell, pool, name.as_str(), db, rtdb_cell_registers::records::RouteClaim::Claim).await?;
                 Ok(LifecycleOutcome::Created { database: db, writer_epoch: 2, pool: pool.clone(), birth_bytes: Vec::new() })
             }
             LifecycleAct::MarkMoved { to_pool, .. } => Ok(LifecycleOutcome::MoveMarked { database: db, to_pool }),
@@ -187,7 +187,7 @@ async fn prepared_fork(source_does: ForkSourceDoes) -> (LifecycleDesk, ControlRe
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));
-    let class = rtdb_cell_records::pool_class::PoolClass::parse("data").unwrap();
+    let class = rtdb_cell_registers::pool_class::PoolClass::parse("data").unwrap();
     let domain = rtdb_identity::issuer_records::StorageBinding::in_memory("one");
     for pool in [&source, &destination] {
         records.bind_pool_domain(pool, &domain).await.unwrap();
@@ -203,17 +203,17 @@ async fn prepared_fork(source_does: ForkSourceDoes) -> (LifecycleDesk, ControlRe
         issued_at_millis: owner.issued_at_millis,
     }).await.unwrap().unwrap();
     let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
-    records.create_named(&cell, parent, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&cell, parent, &rtdb_cell_registers::records::NamedRecord {
         birth_access: Some(TenantAccess::Open),
-        ..rtdb_cell_records::records::NamedRecord::new("parent", statement)
+        ..rtdb_cell_registers::records::NamedRecord::new("parent", statement)
     }).await.unwrap();
     let account = rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]);
     let admin = TenantAccess::for_local("c1".to_owned().try_into().unwrap(), "admin", account).unwrap();
-    records.create_named(&cell, child, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&cell, child, &rtdb_cell_registers::records::NamedRecord {
         fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
         fork_reservation_pool: Some(source.clone()),
-        preparation: Some(rtdb_cell_records::records::ForkPreparation { retry_digest: [1; 32], reservation: [3; 32], filtered: false, audience: admin.audience().digest() }),
-        ..rtdb_cell_records::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        preparation: Some(rtdb_cell_registers::records::ForkPreparation { retry_digest: [1; 32], reservation: [3; 32], filtered: false, audience: admin.audience().digest() }),
+        ..rtdb_cell_registers::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let nodes = Arc::new(ForkNodes { records: records.clone(), cell: cell.clone(), source_does });
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), HistoryPolicy::default(), 30_000,
@@ -244,12 +244,12 @@ async fn a_fork_whose_name_was_taken_attaches_under_another_one_with_the_same_re
     for first in [true, false] {
         let refused = desk.admit(&caller, &order, 1_001, attach("taken")).await.unwrap_err();
         assert_eq!((refused.code.clone(), refused.effect(), refused.is_without_effect()),
-            (rtdb_cell_records::errors::NAME_TAKEN, OutcomeEffect::NotApplied, first), "the claim went with the name");
+            (rtdb_cell_registers::errors::NAME_TAKEN, OutcomeEffect::NotApplied, first), "the claim went with the name");
     }
     let created = desk.admit(&caller, &order, 1_002, attach("free")).await.unwrap();
     assert!(matches!(&created, LifecycleOutcome::Created { pool, .. } if *pool == Pool::new("destination")));
     assert_eq!(desk.admit(&caller, &order, 1_003, attach("free")).await.unwrap(), created);
-    assert_eq!(desk.admit(&caller, &order, 1_004, attach("other")).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    assert_eq!(desk.admit(&caller, &order, 1_004, attach("other")).await.unwrap_err().code, rtdb_cell_registers::errors::RETRY_CONFLICT);
 }
 
 /// (Unrun.) The claim stands and Control goes on with it, so the first caller may not hear that nothing was recorded.
@@ -285,10 +285,10 @@ async fn an_order_that_is_done_is_never_told_as_not_applied() {
             request_fingerprint: [8; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
             outcome: None, issued_at_millis: key.issued_at_millis,
         }).await?.unwrap();
-        Ok(LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) })
+        Ok(LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_registers::records::RoutePosition(1) })
     }).await.unwrap_err();
     assert_eq!((refused.code.clone(), refused.effect(), refused.is_without_effect()),
-        (rtdb_cell_records::errors::RETRY_CONFLICT, OutcomeEffect::MayHaveApplied, false));
+        (rtdb_cell_registers::errors::RETRY_CONFLICT, OutcomeEffect::MayHaveApplied, false));
 }
 
 /// (Unrun.) Two sends of one order run at once. The first is refused for certain, but the second may do it.
@@ -300,7 +300,7 @@ async fn an_attempt_speaks_for_its_key_only_while_it_is_alone() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000,
         Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let busy = || Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "refused before any write"));
+    let busy = || Err(Anomaly::from_code(rtdb_cell_registers::errors::RETRY_CONFLICT, "refused before any write"));
     for (name, beside) in [("alone", false), ("beside", true)] {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: name.into() };
         let refused = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
@@ -322,7 +322,7 @@ async fn an_attach_whose_fork_ended_leaves_no_reservation() {
     let child = Db(Uuid::from_u128(2));
     for _ in 0..2 {
         let refused = desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err();
-        assert_eq!((refused.code.clone(), refused.is_without_effect()), (rtdb_cell_records::errors::FORK_DISCARD_SELECTED, false),
+        assert_eq!((refused.code.clone(), refused.is_without_effect()), (rtdb_cell_registers::errors::FORK_DISCARD_SELECTED, false),
             "the recovery can have published the fork before it ended");
         assert!(records.birth_pool(desk.cell(), child).await.unwrap().is_none());
     }
@@ -332,7 +332,7 @@ async fn an_attach_whose_fork_ended_leaves_no_reservation() {
 
 #[tokio::test]
 async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
-    use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_RESERVATION_MISSING};
+    use rtdb_cell_registers::errors::{FORK_DISCARD_SELECTED, FORK_RESERVATION_MISSING};
 
     let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
     let (caller, order) = attach_order();
@@ -352,7 +352,7 @@ async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
 
 #[tokio::test]
 async fn an_attach_of_a_fork_that_is_not_prepared_waits_for_its_expiry_and_not_for_its_key() {
-    use rtdb_cell_records::errors::{FORK_BIRTH_PENDING, FORK_DISCARD_SELECTED};
+    use rtdb_cell_registers::errors::{FORK_BIRTH_PENDING, FORK_DISCARD_SELECTED};
 
     let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
     let (caller, order) = attach_order();
@@ -378,7 +378,7 @@ async fn an_attach_whose_forked_child_was_disposed_of_claims_nothing() {
     let (caller, order) = attach_order();
     let child = Db(Uuid::from_u128(2));
     records.forget_named(desk.cell(), child).await.unwrap();
-    assert_eq!(desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err().code, rtdb_cell_records::errors::FORK_DISCARD_SELECTED);
+    assert_eq!(desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err().code, rtdb_cell_registers::errors::FORK_DISCARD_SELECTED);
     assert!(records.fork_disposition(&Pool::new("source"), child).await.unwrap().is_none());
 }
 
@@ -440,7 +440,7 @@ async fn a_lost_dispatch_reply_reopens_the_matching_original_receipt() {
         Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: "original".into() };
     let fingerprint = [7; 32];
-    let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) };
+    let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_registers::records::RoutePosition(1) };
 
     let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
         desk.complete_receipt(&pool, &key, 1_000, fingerprint, expected.clone()).await.unwrap();
@@ -457,10 +457,10 @@ async fn pool_retirement_retries_share_one_receipt_and_closure() {
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
         dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let id = rtdb_cell_records::records::RetryId::new("retire-pool:caller", b"one");
+    let id = rtdb_cell_registers::records::RetryId::new("retire-pool:caller", b"one");
     let key = ReceiptKey { issued_at_millis: 1_000, principal: id.principal, key: id.key };
 
-    let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(2) };
+    let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_registers::records::RoutePosition(2) };
     let first_budget = DispatchBudget::standard(&desk.monotonic);
     let retry_budget = DispatchBudget::standard(&desk.monotonic);
     let (first, retry) = futures::join!(
@@ -469,7 +469,7 @@ async fn pool_retirement_retries_share_one_receipt_and_closure() {
     );
     assert_eq!(first.unwrap(), expected);
     assert_eq!(retry.unwrap(), expected);
-    use rtdb_cell_records::records::{RouteChanges, RoutePosition};
+    use rtdb_cell_registers::records::{RouteChanges, RoutePosition};
     let RouteChanges::Page(events) = records.route_changes(&cell, &pool, RoutePosition::ORIGIN, 8).await.unwrap()
         else { panic!("expected the retirement events") };
     assert_eq!(events.iter().map(|event| event.position).collect::<Vec<_>>(), vec![RoutePosition(1), RoutePosition(2)], "the drain and the closure");
@@ -488,9 +488,9 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
         dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, UNAVAILABLE);
-    records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&cell, db, &rtdb_cell_registers::records::NamedRecord {
         birth_access: Some(database.birth_access(&cell).unwrap()),
-        ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        ..rtdb_cell_registers::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let birth = records.named(&cell, db).await.unwrap().unwrap().value;
     assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &birth).await.unwrap(), Some(pool.clone()), "the timer leaves it to genesis");
@@ -501,7 +501,7 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let mut other_statement = birth.clone();
     other_statement.statement = Some(rtdb_history::lineage::BirthStatement::new([0x5b; 32]).unwrap());
     assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &other_statement).await.unwrap(), None);
-    records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
+    records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_registers::records::RouteClaim::Claim).await.unwrap();
     desk.genesis_database(&database).await.unwrap();
     let birth = records.named(&cell, db).await.unwrap().unwrap().value;
     assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &birth).await.unwrap(), None, "genesis finished");
@@ -516,9 +516,9 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     assert!(records.read_named_route(&cell, name.as_str()).await.unwrap().is_none());
     assert!(records.name(&pool, name.as_str()).await.unwrap().is_none());
     let changed = GenesisDatabase { stale_work_bound_micros: Some(0), ..database.clone() };
-    assert_eq!(desk.genesis_database(&changed).await.unwrap_err().code, rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT);
+    assert_eq!(desk.genesis_database(&changed).await.unwrap_err().code, rtdb_cell_registers::errors::GENESIS_DATABASE_CONFLICT);
     let replacement = GenesisDatabase { database_id: Db(Uuid::from_u128(13)), ..database };
-    assert_eq!(desk.genesis_database(&replacement).await.unwrap_err().code, rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT);
+    assert_eq!(desk.genesis_database(&replacement).await.unwrap_err().code, rtdb_cell_registers::errors::GENESIS_DATABASE_CONFLICT);
 }
 
 #[tokio::test]
@@ -533,21 +533,21 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
         explicit_ceilings: Default::default(),
     };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord {
+    records.create_named(&cell, db, &rtdb_cell_registers::records::NamedRecord {
         birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::provision(
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "bob".to_owned(),
                 incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             }, None,
         ).unwrap(), Default::default())),
-        ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        ..rtdb_cell_registers::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
-    records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
+    records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_registers::records::RouteClaim::Claim).await.unwrap();
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
         dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
 
-    assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT);
+    assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, rtdb_cell_registers::errors::GENESIS_DATABASE_CONFLICT);
     assert!(dispatcher.0.lock().is_empty());
     let access = records.binding(&cell, db).await.unwrap().unwrap().access;
     assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
@@ -564,7 +564,7 @@ async fn a_drop_carries_the_configured_legal_erasure_bound() {
         &rtdb_effects::system::effects(),
         Cell::new("c1"), records, HistoryPolicy::default(), 30_000, dispatcher, bound,
     );
-    let record = desk.drop_record(1_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropBasis::Unbound, Default::default()).unwrap();
+    let record = desk.drop_record(1_000, rtdb_cell_registers::records::DropOrigin::default(), rtdb_cell_registers::records::DropBasis::Unbound, Default::default()).unwrap();
     assert_eq!(record.unreadable_by_micros, 1_000 + 90 * 86_400 * 1_000_000 + 7_000_000);
     let default = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_ne!(record.unreadable_by_micros, 1_000 + default, "not the default bound");
@@ -582,7 +582,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
         Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(),
         Duration::from_secs(10 * 86_400),
     );
-    let promised = before.drop_record(5_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropBasis::Unbound, Default::default()).unwrap();
+    let promised = before.drop_record(5_000, rtdb_cell_registers::records::DropOrigin::default(), rtdb_cell_registers::records::DropBasis::Unbound, Default::default()).unwrap();
     assert_eq!(records.record_drop(&pool, db, &promised).await.unwrap(), promised);
 
     let after = LifecycleDesk::new(
@@ -590,7 +590,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
         Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher,
         Duration::from_secs(400 * 86_400),
     );
-    let retried = after.drop_record(9_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropBasis::Unbound, Default::default()).unwrap();
+    let retried = after.drop_record(9_000, rtdb_cell_registers::records::DropOrigin::default(), rtdb_cell_registers::records::DropBasis::Unbound, Default::default()).unwrap();
     assert_ne!(retried.unreadable_by_micros, promised.unreadable_by_micros);
     assert_eq!(records.record_drop(&pool, db, &retried).await.unwrap(), promised, "the first record answers a retry");
     assert_eq!(records.dropped(&pool, db).await.unwrap(), Some(promised));
@@ -620,11 +620,11 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let mut changed = request.clone();
     let LifecycleRequest::Create { founder, .. } = &mut changed else { unreachable!() };
     *founder = FounderProvision::Declare { stale_work_bound_micros: Some(40), id_chosen: false };
-    assert_eq!(desk.admit(&caller, &key, 1_001, changed).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    assert_eq!(desk.admit(&caller, &key, 1_001, changed).await.unwrap_err().code, rtdb_cell_registers::errors::RETRY_CONFLICT);
     let mut restated = request.clone();
     let LifecycleRequest::Create { statement, .. } = &mut restated else { unreachable!() };
     *statement = rtdb_history::lineage::BirthStatement::new([0x5b; 32]).unwrap();
-    assert_eq!(desk.admit(&caller, &key, 1_001, restated).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT,
+    assert_eq!(desk.admit(&caller, &key, 1_001, restated).await.unwrap_err().code, rtdb_cell_registers::errors::RETRY_CONFLICT,
         "a replay never changes what the birth states");
     desk.admit(&caller, &key, 1_001, request).await.unwrap();
     assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First, IdClaim::Again]);
@@ -632,7 +632,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
 
 #[tokio::test]
 async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
-    use rtdb_cell_records::records::{NamedRecord, Provisioned, RetryId};
+    use rtdb_cell_registers::records::{NamedRecord, Provisioned, RetryId};
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
@@ -664,7 +664,7 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
 
     desk.admit(&alice, &key("alice", "monday"), 1_000, request(&provision)).await.unwrap_err();
     let taken = desk.admit(&bob, &key("bob", "wednesday"), 1_000, request(&provision)).await.unwrap_err();
-    assert_eq!(taken.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "another caller continues nothing");
+    assert_eq!(taken.code, rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "another caller continues nothing");
     desk.admit(&alice, &key("alice", "wednesday"), 1_000, request(&provision)).await.unwrap();
     assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First, IdClaim::Again], "a fresh key of the same birth claims nothing anew");
 
@@ -679,7 +679,7 @@ struct FencedPool(std::sync::atomic::AtomicBool);
 impl ActDispatcher for FencedPool {
     async fn ended_unborn(&self, _pool: &Pool, _db: Db) -> Result<bool> { Ok(self.0.load(Ordering::SeqCst)) }
     async fn dispatch(&self, _pool: &Pool, _act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-        Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "the id is spent"))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::PLANNED_ENDED, "the id is spent"))
     }
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
@@ -689,8 +689,8 @@ impl ActDispatcher for FencedPool {
 
 #[tokio::test]
 async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_after_disposal() {
-    use rtdb_cell_records::errors::{BIRTH_ENDED_UNBORN, PLANNED_ENDED};
-    use rtdb_cell_records::records::UnbornBirth;
+    use rtdb_cell_registers::errors::{BIRTH_ENDED_UNBORN, PLANNED_ENDED};
+    use rtdb_cell_registers::records::UnbornBirth;
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
@@ -755,10 +755,10 @@ async fn no_birth_is_reserved_in_a_pool_that_retires_before_its_timer_is_armed()
     let (cell, pool, db) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(32)));
     records.require_open_route_pool(&cell, &pool).await.unwrap();
 
-    let birth = rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+    let birth = rtdb_cell_registers::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
     let refused = desk.reserve_birth(&pool, db, &birth).await.unwrap_err();
 
-    assert_eq!(refused.code, rtdb_cell_records::errors::POOL_CLOSED);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::POOL_CLOSED);
     assert!(records.named(&cell, db).await.unwrap().is_none());
 }
 
@@ -770,7 +770,7 @@ impl ActDispatcher for BornElsewhere {
         let LifecycleAct::Create { db, claim, .. } = act else { panic!("unexpected act {act:?}") };
         self.0.lock().push(claim);
         if claim == IdClaim::First {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "a birth root stands"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "a birth root stands"));
         }
         Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new() })
     }
@@ -809,10 +809,10 @@ async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
     let held = records.named(&Cell::new("c1"), Db(Uuid::from_u128(21))).await.unwrap().unwrap().value.provisioned.unwrap();
     assert_eq!(held.held_until_micros, Some(1_000_000 + 7 * 86_400 * 1_000_000), "counted from the first request");
     let other = desk.admit(&alice, &key("friday"), 1_000, request("billing", 21, true)).await.unwrap_err();
-    assert_eq!(other.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "another request continues nothing");
+    assert_eq!(other.code, rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "another request continues nothing");
 
     let planned = desk.admit(&alice, &key("sunday"), 1_000, request("planned", 22, false)).await.unwrap_err();
-    assert_eq!(planned.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
+    assert_eq!(planned.code, rtdb_cell_registers::errors::CLAIMED_ID_TAKEN);
     assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First]);
 }
 
@@ -1001,7 +1001,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
 
 #[tokio::test]
 async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_watermark_race() {
-    use rtdb_cell_records::receipt_watermark::advance_after_write;
+    use rtdb_cell_registers::receipt_watermark::advance_after_write;
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 
     let blob = MemoryBlobStore::new("ns-desk");
@@ -1048,7 +1048,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
 }
 
 fn assert_indeterminate_expiry(error: &Anomaly) {
-    assert_eq!(error.code, rtdb_cell_records::errors::RECEIPT_EXPIRED);
+    assert_eq!(error.code, rtdb_cell_registers::errors::RECEIPT_EXPIRED);
     assert_eq!(error.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(error.retry(), Retry::ResolveFirst);
 }
@@ -1073,7 +1073,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
             dispatched.fetch_add(1, Ordering::SeqCst);
             crate::lifecycle::seed_receipt_watermark(&records, &pool, receipt.issued_at_millis).await.unwrap();
             records.delete_unfinished_receipt(&pool, &receipt, fingerprint).await.unwrap();
-            Ok(LifecycleOutcome::Dropped { database: db, end_position: 10, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropBasis::Unbound).unwrap() })
+            Ok(LifecycleOutcome::Dropped { database: db, end_position: 10, record: rtdb_cell_registers::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_registers::records::DropBasis::Unbound).unwrap() })
         }
     }).await.unwrap_err();
     assert_eq!(dispatched.load(Ordering::SeqCst), 1);
@@ -1082,7 +1082,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
 
 #[tokio::test]
 async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
-    use rtdb_cell_records::records::{MoveAdmission, MoveReservation};
+    use rtdb_cell_registers::records::{MoveAdmission, MoveReservation};
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Start {
@@ -1110,7 +1110,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
                 }
                 LifecycleAct::Adopt { name, db, .. } => {
                     if let Some(name) = name {
-                        self.records.bind_name(&Cell::new("c1"), pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Keep).await?;
+                        self.records.bind_name(&Cell::new("c1"), pool, name.as_str(), db, rtdb_cell_registers::records::RouteClaim::Keep).await?;
                     }
                     Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 10 })
                 }
@@ -1125,8 +1125,8 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
                     }
                     if let Some(name) = name {
                         let cell = Cell::new("c1");
-                        let guard = rtdb_cell_records::records::MoveGuard::new(
-                            &self.records, &cell, db, pool, &to_pool, &authority, rtdb_cell_records::records::MovePhase::MarkSource,
+                        let guard = rtdb_cell_registers::records::MoveGuard::new(
+                            &self.records, &cell, db, pool, &to_pool, &authority, rtdb_cell_registers::records::MovePhase::MarkSource,
                         );
                         self.records.mark_name_moved(name.as_str(), &guard).await?;
                     }
@@ -1154,7 +1154,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
             calls: parking_lot::Mutex::default(), records: records.clone(), start, through_millis: key.issued_at_millis,
         });
         let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-        records.bind_name(&cell, &source, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
+        records.bind_name(&cell, &source, name.as_str(), db, rtdb_cell_registers::records::RouteClaim::Claim).await.unwrap();
         for pool in [&source, &destination] {
             records.bind_pool_domain(pool, &rtdb_identity::issuer_records::StorageBinding::in_memory("one")).await.unwrap();
         }
@@ -1219,13 +1219,13 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         }
         assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.pool, destination);
         assert_eq!(records.name(&source, "orders").await.unwrap().unwrap().value,
-            rtdb_cell_records::records::NameRecord::Moved { db, pool: destination });
+            rtdb_cell_registers::records::NameRecord::Moved { db, pool: destination });
     }
 }
 
 #[tokio::test]
 async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
-    use rtdb_cell_records::records::{MoveAdmission, MoveReservation, RouteClaim};
+    use rtdb_cell_registers::records::{MoveAdmission, MoveReservation, RouteClaim};
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
@@ -1250,7 +1250,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     let MoveReservation::Selected(winner_admission) = records.reserve_route_move(
         &cell, &source, &winner, db, RouteGeneration::FIRST, &winning_intent, MoveAdmission::Order { name: None },
     ).await.unwrap() else { panic!("expected a selected move"); };
-    use rtdb_cell_records::records::{MoveAuthority, MoveGuard, MovePhase};
+    use rtdb_cell_registers::records::{MoveAuthority, MoveGuard, MovePhase};
     let authority = MoveAuthority::Route(winner_admission);
     MoveGuard::new(&records, &cell, db, &source, &winner, &authority, MovePhase::Adopt).check().await.unwrap();
     assert_eq!(records.reserve_route_move(
@@ -1264,7 +1264,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let loss = desk.admit(&caller, &retry, 3_001, request.clone()).await.unwrap();
-    assert!(matches!(&loss, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
+    assert!(matches!(&loss, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_registers::errors::MOVE_CONFLICT.name));
     let stored = records.receipts().read(&records.receipt_key(&source, &retry).unwrap()).await.unwrap().unwrap().value;
     assert_eq!(stored.outcome.as_ref(), Some(&loss));
     assert_eq!(desk.admit(&caller, &retry, 3_002, request).await.unwrap(), loss);
@@ -1277,10 +1277,10 @@ async fn a_keyless_move_from_another_pool_learns_nothing_of_a_route_at_its_targe
     let cell = Cell::new("c1");
     let pool = Pool::new("p1");
     let name = DatabaseName::parse("orders").unwrap();
-    records.bind_name(&cell, &pool, name.as_str(), Db(Uuid::from_u128(14)), rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
+    records.bind_name(&cell, &pool, name.as_str(), Db(Uuid::from_u128(14)), rtdb_cell_registers::records::RouteClaim::Claim).await.unwrap();
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records, HistoryPolicy::default(), 30_000, Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let elsewhere = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p2") };
-    assert_eq!(desk.move_named(&elsewhere, name, pool, 3_000, &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await.unwrap_err().code, rtdb_cell_records::errors::POOL_SCOPE);
+    assert_eq!(desk.move_named(&elsewhere, name, pool, 3_000, &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await.unwrap_err().code, rtdb_cell_registers::errors::POOL_SCOPE);
 }
 
 #[test]
@@ -1357,7 +1357,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_an_immutable_lineage_
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let ledger = Db(Uuid::from_u128(80));
-    let named = rtdb_cell_records::records::NamedRecord { lineage_policy: LineagePolicy::Immutable, ..rtdb_cell_records::records::NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
+    let named = rtdb_cell_registers::records::NamedRecord { lineage_policy: LineagePolicy::Immutable, ..rtdb_cell_registers::records::NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
     records.create_named(&cell, ledger, &named).await.unwrap();
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
@@ -1382,21 +1382,21 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_an_immutable_lineage_
         pool: Pool::new("p1"),
         db: ledger,
         target: TerminalCut { position: 4, time_micros: None },
-        statement: standalone(ledger), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        statement: standalone(ledger), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,
     };
     for (index, request) in [fork, restore].into_iter().enumerate() {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
         let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
+        assert_eq!(refused.code, rtdb_cell_registers::errors::IMMUTABLE_LINEAGE);
         assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
     }
     let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
     let lost = LossDeclaration { name: journal, evidence: complete_evidence(), custody_edep: None };
     let refused = desk.declare_loss(&operator, &loss_key(1), 1_000, lost, async { Ok(Some((Pool::new("p1"), ledger))) },
         &DispatchBudget::standard(rtdb_effects::system::effects().monotonic())).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::IMMUTABLE_LINEAGE);
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
 }
 
@@ -1411,8 +1411,8 @@ impl ActDispatcher for ReadDispatcher {
         Ok(LifecycleReadAnswer::ForkTime {
             lo_micros: 1,
             hi_micros: 2,
-            policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-            effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+            policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+            effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
         })
     }
     async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
@@ -1439,8 +1439,8 @@ async fn a_read_is_scoped_like_an_act_and_dispatched_without_a_receipt() {
     assert_eq!(answer, LifecycleReadAnswer::ForkTime {
         lo_micros: 1,
         hi_micros: 2,
-        policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-        effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+        policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+        effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
     });
     assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::fork_time())]);
 }
@@ -1458,7 +1458,7 @@ async fn a_retired_lifecycle_order_creates_no_receipt_and_dispatches_no_act() {
         order: ExtensionPayload::new("desk-test/v1", b"1".to_vec()),
     };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "extension".into() };
-    assert_eq!(desk.admit(&caller, &key, 1_000, request).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
+    assert_eq!(desk.admit(&caller, &key, 1_000, request).await.unwrap_err().code, rtdb_cell_registers::errors::EXTENSION_UNSUPPORTED);
     let stored_key = records.receipt_key(&pool, &key).unwrap();
     assert!(records.receipts().read(&stored_key).await.unwrap().is_none());
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
@@ -1598,7 +1598,7 @@ async fn two_calls_that_race_for_a_fresh_loss_key_dispatch_one_plan() {
 /// successor and version, and never makes a second successor.
 #[tokio::test]
 async fn a_new_loss_key_for_a_sealed_loss_plans_the_sealed_successor() {
-    use rtdb_cell_records::standing::{Standing, TerminalDecision};
+    use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 
     let (pool, desk, budget) = losing_desk(0);
     let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
@@ -1613,7 +1613,7 @@ async fn a_new_loss_key_for_a_sealed_loss_plans_the_sealed_successor() {
 
     pool.head.lock().standing = Standing::Ended(TerminalDecision::Dropped { end_position: 9 });
     let refused = desk.declare_loss(&operator, &loss_key(7), 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_NOT_HOT);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::LOSS_NOT_HOT);
 }
 
 #[tokio::test]
@@ -1625,17 +1625,17 @@ async fn a_loss_key_refuses_another_statement_and_another_form() {
     desk.declare_loss(&operator, &key, 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap();
     let other = declared_loss(LossEvidence { statement: "another statement".into(), ..complete_evidence() });
     let refused = desk.declare_loss(&operator, &key, 1_000, other, bound(), &budget).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::RETRY_CONFLICT);
     // Two digests, one before 1970 and one in the far future, and a key without a time.
     for unstamped in [[0xff; 32], [0x5a; 32], [0; 32]] {
         let refused = desk.declare_loss(&operator, &unstamped, 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_RETRY_KEY);
+        assert_eq!(refused.code, rtdb_cell_registers::errors::LOSS_RETRY_KEY);
     }
     let years_later = desk.declare_loss(&operator, &key, 100_000_000_000, declared_loss(complete_evidence()), bound(), &budget).await;
     assert!(years_later.is_ok(), "no key of a loss expires");
     let tenant = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let refused = desk.declare_loss(&tenant, &loss_key(4), 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::ACCESS_DENIED);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::ACCESS_DENIED);
     assert_eq!(pool.asked.lock().len(), 1);
 }
 
@@ -1652,8 +1652,8 @@ async fn a_declared_loss_without_complete_evidence_is_refused_before_any_dispatc
 
 #[test]
 fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner() {
-    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropBasis::Unbound).unwrap() };
-    let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropBasis::Unbound).unwrap() };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: rtdb_cell_registers::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_registers::records::DropBasis::Unbound).unwrap() };
+    let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6, record: rtdb_cell_registers::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_registers::records::DropBasis::Unbound).unwrap() };
     let pending = ExistingReceipt { fingerprint_matches: true, outcome: None };
     let finished = ExistingReceipt { fingerprint_matches: true, outcome: Some(winner.clone()) };
     let other = ExistingReceipt { fingerprint_matches: false, outcome: None };
@@ -1666,12 +1666,12 @@ fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner
 
     assert_eq!(finish_receipt_step(winner.clone(), true, Some(&finished)), FinishReceiptStep::Recorded(winner.clone()));
     assert_eq!(finish_receipt_step(loser, false, Some(&finished)), FinishReceiptStep::ReplayWinner(winner));
-    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropBasis::Unbound).unwrap() }, false, Some(&other)), FinishReceiptStep::Conflict);
-    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropBasis::Unbound).unwrap() }, false, Some(&pending)), FinishReceiptStep::Unavailable);
+    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_registers::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_registers::records::DropBasis::Unbound).unwrap() }, false, Some(&other)), FinishReceiptStep::Conflict);
+    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_registers::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_registers::records::DropBasis::Unbound).unwrap() }, false, Some(&pending)), FinishReceiptStep::Unavailable);
 }
 
 fn standalone(restored: Db) -> RestoreStatement {
-    RestoreStatement { restored, basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit: 15 } }
+    RestoreStatement { restored, basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit: 15 } }
 }
 
 /// Two orders for the same cut are two restores. The record of the first must not answer the second.
@@ -1680,7 +1680,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     let db = Db(Uuid::from_u128(72));
     let order = |pool: &str, time_micros| LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
-        statement: standalone(db), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
+        statement: standalone(db), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: key.into() };
     let first = order("p1", None).restore_digest(&key("first")).unwrap();
@@ -1690,7 +1690,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     assert_ne!(order("p1", None).fingerprint().unwrap(), order("p1", Some(5)).fingerprint().unwrap());
     let elsewhere = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
-        statement: standalone(Db(Uuid::from_u128(73))), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
+        statement: standalone(Db(Uuid::from_u128(73))), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
     };
     assert_ne!(order("p1", None).fingerprint().unwrap(), elsewhere.fingerprint().unwrap());
 }
@@ -1712,8 +1712,8 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
             Ok(LifecycleReadAnswer::ForkTime {
                 lo_micros,
                 hi_micros: lo_micros + 100,
-                policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-                effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+                policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+                effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
             })
         }
 
@@ -1752,7 +1752,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     let parent = Db(Uuid::from_u128(70));
     let restore = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: pool.clone(), db: parent, target: TerminalCut { position: 15, time_micros: None },
-        statement: standalone(parent), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        statement: standalone(parent), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
         keep_as: Some(DatabaseName::parse("before-restore").unwrap()), history_window: None,
     };
     let restore_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "restore".into() };
@@ -1762,7 +1762,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     assert_eq!(*dispatcher.restores.lock(), [selected, selected]);
 
     let child = Db(Uuid::from_u128(71));
-    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_registers::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     records.publish_unnamed_route(&Cell::new("c1"), &pool, parent).await.unwrap();
     let fork = LifecycleRequest::PrepareFork {
         reservation: [3; 32],
@@ -1781,7 +1781,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
 }
 
 fn refused() -> LifecycleOutcome {
-    LifecycleOutcome::Refused { code: rtdb_cell_records::errors::MOVE_CONFLICT.name.into(), message: "The source refused the Move".into() }
+    LifecycleOutcome::Refused { code: rtdb_cell_registers::errors::MOVE_CONFLICT.name.into(), message: "The source refused the Move".into() }
 }
 
 #[tokio::test]
@@ -1821,7 +1821,7 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
         name: None, from_pool: source.clone(), to_pool: destination, db, route_generation: RouteGeneration::FIRST,
     };
     let first = desk.admit(&caller, &key, 10, request.clone()).await.unwrap();
-    assert!(matches!(&first, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
+    assert!(matches!(&first, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_registers::errors::MOVE_CONFLICT.name));
     let recorded = records.receipts().read(&records.receipt_key(&source, &key).unwrap()).await.unwrap().unwrap();
     assert_eq!(recorded.value.outcome, Some(first.clone()));
     assert!(!records.holds_move_reservation(&cell, db, &Relocation::Lifecycle(key.clone())).await.unwrap());
@@ -1849,7 +1849,7 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
                 // The first question finds the quarantine cleared: the move can still be made, and its route must stay.
                 LifecycleAct::RefuseMove { db, .. } if pool == &self.source && db == self.database => {
                     if self.asked.fetch_add(1, Ordering::SeqCst) == 0 {
-                        return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "The Move can still be made"));
+                        return Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_CONFLICT, "The Move can still be made"));
                     }
                     Ok(refused())
                 }
@@ -1880,7 +1880,7 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
     assert!(records.holds_move_reservation(&cell, db, &Relocation::Lifecycle(key.clone())).await.unwrap());
     assert_eq!(records.receipts().read(&records.receipt_key(&source, &key).unwrap()).await.unwrap().unwrap().value.outcome, None);
     let refused = desk.admit(&caller, &key, 11, request).await.unwrap();
-    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
+    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_registers::errors::MOVE_CONFLICT.name));
     let receipt = records.receipt_key(&source, &key).unwrap();
     assert_eq!(records.receipts().read(&receipt).await.unwrap().unwrap().value.outcome, Some(refused));
     records.retire_route_pool(&cell, &destination).await.unwrap();
@@ -1888,7 +1888,7 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
 
 #[test]
 fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_what_it_likes() {
-    use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
+    use rtdb_cell_registers::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
 
     let db = Db(Uuid::from_u128(61));
     let view = |standing| HeadView { version: 4, position: rtdb_value::coord::Lsn(10), time_micros: None, writer_epoch: 2, standing };
@@ -1901,12 +1901,12 @@ fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_wha
     assert_eq!(DropScope::ordered(db, &serving, None).unwrap(), DropScope::Ordinary);
     for named in [None, Some([8; 32])] {
         let refused = DropScope::ordered(db, &quarantined, named).unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::DROP_QUARANTINE);
+        assert_eq!(refused.code, rtdb_cell_registers::errors::DROP_QUARANTINE);
         let told = refused.message.unwrap();
         assert!(told.contains("read_quarantine") && told.contains("legal holds"), "{told}");
         assert!(!told.contains(&rtdb_value::ordered_hex::hex_bytes(&[9; 32])), "the operator reads the digest, and the refusal does not hand it over");
     }
-    assert_eq!(DropScope::ordered(db, &serving, Some([9; 32])).unwrap_err().code, rtdb_cell_records::errors::DROP_QUARANTINE);
+    assert_eq!(DropScope::ordered(db, &serving, Some([9; 32])).unwrap_err().code, rtdb_cell_registers::errors::DROP_QUARANTINE);
     for named in [None, Some([9; 32])] {
         assert_eq!(DropScope::ordered(db, &ended, named).unwrap(), DropScope::Ordinary, "the first drop ended it");
     }
@@ -1914,7 +1914,7 @@ fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_wha
 
 #[test]
 fn a_view_of_a_suspension_carries_exactly_the_seal_that_its_standing_names() {
-    use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+    use rtdb_cell_registers::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
 
     let seal = |byte| KeptSeal { seal: vec![byte; 40], frame: vec![byte; 8] };
     let suspended = |named| {
@@ -1930,7 +1930,7 @@ fn a_view_of_a_suspension_carries_exactly_the_seal_that_its_standing_names() {
     let named = view(suspended(Some(seal(1).digest().unwrap())));
     let refused = |view: &HeadView, given: Option<KeptSeal>| {
         let refused = SealedView::of(view.clone(), given.clone()).unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::READ_ANSWER);
+        assert_eq!(refused.code, rtdb_cell_registers::errors::READ_ANSWER);
         // The receiver of an answer refuses the same as the node that built it.
         let wire = serde_json::to_vec(&SealedParts { view: view.clone(), fence_seal: given }).unwrap();
         assert!(serde_json::from_slice::<SealedView>(&wire).is_err());

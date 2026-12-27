@@ -75,7 +75,7 @@ pub trait PartnerNode: Send + Sync {
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
 
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms) -> Result<rtdb_cell_records::records::ServingScope>;
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope>;
 
     /// Record, for a loss the family of `database` was imported from, that the lost Cell's storage is destroyed. Returns
     /// the statement that stands.
@@ -184,7 +184,7 @@ pub enum PartnerAnswer {
     /// The certificate read was refused: unavailable, or with `integrity`, the evidence failed to check.
     CertificateRefused { integrity: bool, refusal: Anomaly },
     Born(PartnerBirth),
-    Opened(rtdb_cell_records::records::ServingScope),
+    Opened(rtdb_cell_registers::records::ServingScope),
     /// The statement that stands, which an earlier request may have recorded.
     Destroyed(RegionDestruction),
     Spent(bool),
@@ -206,7 +206,7 @@ fn check_replacement(birth: &ReplacementBirth<'_>) -> Result<()> {
     ) {
         BirthCheck::Mismatch => Err(fault("A replacement birth disagrees with its checked image")),
         BirthCheck::Immutable => Err(Anomaly::from_code(
-            rtdb_cell_records::errors::IMMUTABLE_LINEAGE, "An immutable lineage is never succeeded from surviving history",
+            rtdb_cell_registers::errors::IMMUTABLE_LINEAGE, "An immutable lineage is never succeeded from surviving history",
         )),
         BirthCheck::Admit => Ok(()),
     }
@@ -467,7 +467,7 @@ impl PartnerRecovery {
 }
 
 fn spent_replacement(replacement: Uuid) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!(
         "The id {replacement} is spent, so the import can never bear it; repeat the failover, which frees its source, and import it \
          under another id",
     ))

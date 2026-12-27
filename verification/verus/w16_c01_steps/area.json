@@ -2,8 +2,8 @@
   "summary": "Pure decisions for pin slots and hold names, grant roots, authority cuts, adapter submissions, prefix evidence and replayed records.",
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
-    "rust/crates/cell-records/src/grant_roots.rs",
-    "rust/crates/cell-records/src/records/authority_cut.rs",
+    "rust/crates/cell-registers/src/grant_roots.rs",
+    "rust/crates/cell-registers/src/records/authority_cut.rs",
     "rust/crates/writer/src/pipeline/adapter_submit.rs",
     "rust/crates/writer/src/pipeline/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
@@ -22,17 +22,17 @@
     "proof::history_pin_slot_step::upper_half": "rust/crates/history/src/history_pin_slot_step.rs",
     "proof::history_pin_slot_step::lower_half": "rust/crates/history/src/history_pin_slot_step.rs",
     "proof::history_pin_slot_step::hex_digit": "rust/crates/history/src/history_pin_slot_step.rs",
-    "proof::roots_step::admits_snapshot": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
-    "proof::roots_step::installed_epoch": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
-    "proof::roots_step::is_published": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
-    "proof::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "proof::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "proof::cut_rule_step::closure_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "proof::cut_rule_step::complete_item": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "proof::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "proof::cut_rule_step::stands_at": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "proof::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
-    "proof::cut_rule_step::holds_family": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+    "proof::roots_step::admits_snapshot": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::roots_step::installed_epoch": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::roots_step::is_published": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::cut_rule_step::any_set": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::can_bootstrap": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::closure_stands": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::complete_item": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::plan_stands": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::stands_at": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::next_separator": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
+    "proof::cut_rule_step::holds_family": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
     "proof::submit_step::generation_ended": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::bound_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::other_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
@@ -172,14 +172,14 @@
       "defect": "A valid root set without a stream incarnation crosses the register boundary.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "find": "incarnation != 0 && valid && (is_published(version) || count == 0)",
           "replace": "valid && (is_published(version) || count == 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "function": "admits_snapshot",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "A losing installer accepts any existing incarnation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "find": "Some(found) => found == requested,",
           "replace": "Some(found) => found != 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "function": "installed_epoch",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "Shows the empty predecessor of the stream as a published set.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "find": "    version != 0\n",
           "replace": "    version != 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "function": "is_published",
           "category": "postcondition not satisfied"
         }
@@ -223,14 +223,14 @@
       "defect": "Takes a stated digest for the empty one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "            return true;\n        }\n        at += 1;",
           "replace": "            return false;\n        }\n        at += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "any_set",
           "category": "postcondition not satisfied"
         }
@@ -240,14 +240,14 @@
       "defect": "A restart activates a plan whose scans do not certify an empty cell.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "    legacy_count == 0 && sole_grant_root && empty_scans\n",
           "replace": "    legacy_count == 0 && sole_grant_root\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "can_bootstrap",
           "category": "postcondition not satisfied"
         }
@@ -257,14 +257,14 @@
       "defect": "A closure installs predecessors for different owners than the plan names.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "same_inventory && same_owners && disposed && installed",
           "replace": "same_inventory && disposed && installed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "closure_stands",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +274,14 @@
       "defect": "The plan accepts a resource with no authenticated predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "any_set(owner) && any_set(resource) && any_set(predecessor)",
           "replace": "any_set(owner) && any_set(resource)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "complete_item",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +291,14 @@
       "defect": "An empty list is sorted and has no invalid owner, but installs nobody.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "let owned = owners != 0 && sorted && identified;",
           "replace": "let owned = sorted && identified;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "plan_stands",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +308,14 @@
       "defect": "Records a plan that left a family out of its scans.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "    named && !unscanned && inventoried && owned\n",
           "replace": "    named && inventoried && owned\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "plan_stands",
           "category": "postcondition not satisfied"
         }
@@ -325,14 +325,14 @@
       "defect": "Takes a key of another family for one of this.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "            return false;\n        }\n        seen += 1;",
           "replace": "            return true;\n        }\n        seen += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "stands_at",
           "category": "postcondition not satisfied"
         }
@@ -342,14 +342,14 @@
       "defect": "Reads over the separator that ends a scope.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "        if key[next] == b'/' { return next; }\n",
           "replace": "        if key[next] == b'/' { return key.len(); }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "next_separator",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +359,14 @@
       "defect": "Takes a family whose name only begins with the asked one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "find": "    end < key.len() && key[end] == b'/'\n",
           "replace": "    end < key.len()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs",
           "function": "holds_family",
           "category": "postcondition not satisfied"
         }

@@ -22,8 +22,8 @@ use super::wake_run::{self, Act, End, Looked, Told, Unfinished};
 use super::{LifecycleActs, MoveFenceTarget, SealOp, SealOutcome};
 use crate::decide::{self, Place, Wake, WakeRefused};
 use rtdb_cell_membership::outcome::Outcome;
-use rtdb_cell_records::records::under_way;
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::records::under_way;
+use rtdb_cell_registers::standing::Standing;
 use rtdb_cell_membership::membership::WriterAbsence;
 use rtdb_dues::Disposition;
 use rtdb_attachment::due::ReportPosition;
@@ -385,11 +385,11 @@ fn wake_unfinished(db: Db, unfinished: Unfinished<Anomaly>) -> Anomaly {
     match unfinished {
         Unfinished::UnderWay => under_way(db),
         Unfinished::Contended =>
-            Anomaly::from_code(rtdb_cell_records::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry")),
+            Anomaly::from_code(rtdb_cell_registers::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry")),
         Unfinished::Quarantined => Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED,
             format!("{db}'s writer equivocated while seating; database quarantined")),
         Unfinished::Unreported(error) | Unfinished::Failed(error) => error,
-        Unfinished::Unsettled => Anomaly::from_code(rtdb_cell_records::standing::errors::STANDING_STATE,
+        Unfinished::Unsettled => Anomaly::from_code(rtdb_cell_registers::standing::errors::STANDING_STATE,
             format!("A step of {db}'s wake answered another one")),
     }
 }

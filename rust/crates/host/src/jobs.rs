@@ -7,7 +7,7 @@ use std::sync::Arc;
 use logkeeper_effects::WallClock;
 use rtdb_catalog::PublishRecord;
 use rtdb_cell_membership::membership::Membership;
-use rtdb_cell_records::{errors::WRITER_UNSEEN, records::ControlRecords};
+use rtdb_cell_registers::{errors::WRITER_UNSEEN, records::ControlRecords};
 use rtdb_identity::{Certified, network_caps::{Job, MemberAcceptor, MemberRoute}};
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, serve_connection};
 use rtdb_unit_store::publication::lease::UploadLease;
@@ -95,7 +95,7 @@ mod tests {
     use std::time::Duration;
     use rtdb_net::{NetAddress, MemoryNetwork, Network};
 
-    use rtdb_cell_records::records::{MemberRecord, MemberRole};
+    use rtdb_cell_registers::records::{MemberRecord, MemberRole};
     use rtdb_identity::{
         NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
         network_caps::{self, JobClient, JobServer, MemberContext, NamedMember},
@@ -154,7 +154,7 @@ mod tests {
             held: Default::default(),
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
-        let now = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
         let node = rtdb_store::register::NodeId::new(writer.node().to_string());
         let entry = MemberRecord {
             node: node.clone(), instance: Uuid::nil(), revision: None, zone: "zone".into(),

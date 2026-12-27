@@ -15,7 +15,7 @@ mod pool_connections_step;
 
 #[path = "../../../rust/crates/query-operators/src/runtime_schema/schema_step.rs"]
 mod schema_step;
-#[path = "../../../rust/crates/cell-records/src/records/ended/ended_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/ended/ended_step.rs"]
 mod ended_step;
 #[path = "../../../rust/crates/identity/src/certificate/certificate_step.rs"]
 mod certificate_step;

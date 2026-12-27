@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Cell.Standing
 
-/-! `cell-records/src/standing/parked_step.rs` `erasing` and `resuming`, the contracts of `erase_step` and `resume_step` in
+/-! `cell-registers/src/standing/parked_step.rs` `erasing` and `resuming`, the contracts of `erase_step` and `resume_step` in
 Verus area `parked_step`, are the suspended arms of Lean `RTDB.Cell.Standing.liveStep` for `eraseWhileSuspended` and, without
 a quarantine, `beginResume`. Lean takes no selection, so a resume is compared where its selection names the parked cut. -/
 

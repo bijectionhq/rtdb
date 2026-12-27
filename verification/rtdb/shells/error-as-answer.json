@@ -48,7 +48,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs",
         "rust/crates/budget/src/memory.rs",
         "rust/crates/cell-membership/src/membership.rs",
-        "rust/crates/cell-records/src/records.rs",
+        "rust/crates/cell-registers/src/records.rs",
         "rust/crates/cell/src/agent/residency.rs",
         "rust/crates/cell/src/edge/ingress.rs",
         "rust/crates/cell/src/head_access/footprint.rs",
@@ -94,7 +94,7 @@
         "rust/crates/catalog/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-due/src/**/*.rs",
-        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/erase-ledger/src/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",
         "rust/crates/gc/src/**/*.rs",
@@ -113,7 +113,7 @@
         "rust/crates/token-issuer/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/cell-records/src/records/members.rs",
+        "rust/crates/cell-registers/src/records/members.rs",
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "forbid": {

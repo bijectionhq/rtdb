@@ -179,7 +179,7 @@ async fn inherited_version(
     let sealed = if let Head::Sealed { cut, .. } = &observed.head.value { Some(cut.through.0) } else { None };
     if !floors_w41_step::wrote_nothing(sealed) { return Ok(None); }
     let roots = roots.ok_or_else(|| Anomaly::from_code(
-        rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The root that the database was born on is unavailable on this node",
+        rtdb_cell_registers::errors::STORAGE_UNAVAILABLE, "The root that the database was born on is unavailable on this node",
     ))?;
     let image = StoredRoots(roots).image_of_head(&log.db, &observed.head).await?
         .ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;

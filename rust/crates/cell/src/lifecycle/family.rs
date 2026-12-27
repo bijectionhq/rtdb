@@ -1,7 +1,7 @@
 //! The end of a whole fork tree under one decision.
 //!
 //! The Drop of a root says in its record whether it also ends every database that descends from the root
-//! ([`DropOrigin::cascade_forks`](rtdb_cell_records::records::DropOrigin::cascade_forks)). Its End selects that record with one
+//! ([`DropOrigin::cascade_forks`](rtdb_cell_registers::records::DropOrigin::cascade_forks)). Its End selects that record with one
 //! write, so the decision about the tree is made or not made, never in part. What follows only carries it out: each descendant
 //! is dropped under the record of the root, and an end that stands is passed over. So everybody who finds the decision can
 //! finish it. The caller's repeat does, and so does the timer that disposes of the root, which cannot free the root before its
@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_cell_records::{name::DatabaseName, records::{ControlRecords, DropRecord, LifecycleOutcome}};
+use rtdb_cell_registers::{name::DatabaseName, records::{ControlRecords, DropRecord, LifecycleOutcome}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -78,7 +78,7 @@ impl Families<'_> {
         let act = LifecycleAct::Drop { name, db, record: record.clone(), scope: DropScope::Ordinary, lost: None };
         match self.acts.dispatch(self.pool, act, budget).await? {
             LifecycleOutcome::Dropped { .. } => Ok(()),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered the drop of a fork with something else")),
+            _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_ANSWER, "A node answered the drop of a fork with something else")),
         }
     }
 
@@ -93,10 +93,10 @@ impl Families<'_> {
                     after = page.next;
                 }
                 LifecycleReadAnswer::Forks(None) => return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::DATABASE_UNDER_WAY, format!("{parent} has no head whose forks could be listed"),
+                    rtdb_cell_registers::errors::DATABASE_UNDER_WAY, format!("{parent} has no head whose forks could be listed"),
                 )),
                 _ => return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else",
+                    rtdb_cell_registers::errors::READ_ANSWER, "A node answered a lifecycle read with something else",
                 )),
             }
         }
@@ -137,7 +137,7 @@ impl LifecycleDesk {
 }
 
 fn elsewhere(root: Db, member: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::FAMILY_ELSEWHERE, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::FAMILY_ELSEWHERE, format!(
         "{member} descends from {root}, and this pool cannot tell whether it lives. If another pool serves it, move it here or drop \
          it there, and repeat the drop"
     ))
@@ -145,7 +145,7 @@ fn elsewhere(root: Db, member: Db) -> Anomaly {
 
 /// The answer to an order for the whole tree of `root` when an earlier drop ended `root` alone.
 pub fn dropped_alone(root: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::DROPPED_ALONE, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::DROPPED_ALONE, format!(
         "{root} was already dropped without its forks, and its drop is not decided again. Drop each fork that is left"
     ))
 }

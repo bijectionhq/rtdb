@@ -17,7 +17,7 @@ pub struct DispatchBudget {
 
 impl DispatchBudget {
     pub fn standard(clock: &Arc<dyn Monotonic>) -> Self {
-        Self::within(clock, rtdb_cell_records::timing::ACT_TIMEOUT)
+        Self::within(clock, rtdb_cell_registers::timing::ACT_TIMEOUT)
     }
 
     pub fn within(clock: &Arc<dyn Monotonic>, duration: Duration) -> Self {
@@ -33,8 +33,8 @@ impl DispatchBudget {
         Self::until(&self.clock, self.deadline.min(self.clock.now() + duration))
     }
 
-    pub(crate) fn register_deadline(&self) -> rtdb_cell_records::timing::ReadBefore<'_> {
-        rtdb_cell_records::timing::ReadBefore::new(self.clock.as_ref(), self.deadline)
+    pub(crate) fn register_deadline(&self) -> rtdb_cell_registers::timing::ReadBefore<'_> {
+        rtdb_cell_registers::timing::ReadBefore::new(self.clock.as_ref(), self.deadline)
     }
 
     pub fn expired(&self) -> bool { dispatch_step::is_spent(self.clock.now().cmp(&self.deadline)) }

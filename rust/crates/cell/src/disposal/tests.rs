@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_erase_ledger::masking_mark::MaskingMarkRegisters;
-use rtdb_cell_records::records::{ForkDisposition, ForkPublication, LossRecord, LossStage, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus, SurvivingCut};
+use rtdb_cell_registers::records::{ForkDisposition, ForkPublication, LossRecord, LossStage, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus, SurvivingCut};
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
@@ -11,7 +11,7 @@ use rtdb_writer::{DatabaseOpener, WriterHandle};
 use uuid::Uuid;
 
 use super::*;
-use rtdb_cell_records::records::NameRecord;
+use rtdb_cell_registers::records::NameRecord;
 use rtdb_cell_due::due_queue::DueMarker;
 
 #[tokio::test]
@@ -77,7 +77,8 @@ impl DatabaseHeads for FinalHead {
 
 #[tokio::test]
 async fn register_disposal_collects_only_unselected_terminal_evidence() {
-    use rtdb_cell_records::records::{ControlFamily, TerminalSealEvidenceRecord};
+    use rtdb_cell_records::records::ControlFamily;
+    use rtdb_cell_registers::records::{TerminalSealEvidenceRecord};
     use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions};
     use rtdb_value::coord::TerminalCut;
 
@@ -171,7 +172,7 @@ impl crate::PoolLogs for OneLog {
 #[tokio::test]
 async fn an_ended_head_keeps_its_evidence_through_the_disposal_and_answers_the_same_after_it() {
     use crate::lifecycle::pool_heads::PoolHeads;
-    use rtdb_cell_records::standing::Standing;
+    use rtdb_cell_registers::standing::Standing;
     use rtdb_log::{EvidenceKind, scoped_head::{HeadCensus, ScopedHeadRegisters}};
 
     let (cell, pool, node) = (Cell::new("cell"), Pool::new("pool"), NodeId::new("n"));
@@ -211,7 +212,7 @@ async fn an_ended_head_keeps_its_evidence_through_the_disposal_and_answers_the_s
     let own = logs.observer_pool().with_scoped_heads(Arc::new(ScopedHeadRegisters::new(Arc::new(node_objects))));
     let read = PoolHeads::new(cell.clone(), pool.clone(), own.clone(), Arc::new(OneLog(own)), registers.control_records());
     let before = (read.read(db).await.unwrap().unwrap().standing, read.selected_drop(db, head.version.0).await.unwrap());
-    assert!(matches!(&before.0, Standing::Ended(rtdb_cell_records::standing::TerminalDecision::Dropped { .. })));
+    assert!(matches!(&before.0, Standing::Ended(rtdb_cell_registers::standing::TerminalDecision::Dropped { .. })));
 
     RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 81, &key).await.unwrap();
     let left = evidence(keys(&store).await);
@@ -319,7 +320,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             }, None).unwrap(),
             ceilings: Default::default(),
-            owner: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
+            owner: rtdb_cell_registers::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
             placement: pool.clone(),
             birth_bytes: Vec::new(),
             export: None,
@@ -407,7 +408,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 let records = registers.control_records();
                 for location in [&former, &pool] {
                     assert!(matches!(records.fork_disposition(location, db).await.unwrap().unwrap().value, ForkDisposition::Ended { .. }));
-                    for now in [0, rtdb_cell_records::records::ENDED_ATTACH_KEPT_MILLIS] {
+                    for now in [0, rtdb_cell_registers::records::ENDED_ATTACH_KEPT_MILLIS] {
                         records.forget_ended_attach(&cell, location, db, now).await.unwrap();
                     }
                 }
@@ -420,7 +421,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                     let late = registers.control_records().apply_due_report(
                         &cell, location, db, rtdb_attachment::due::ReportPosition::cover(9), rtdb_attachment::due::DueSet::empty(),
                     ).await.unwrap();
-                    assert!(matches!(late, rtdb_cell_records::records::ApplyReportOutcome::Ignored));
+                    assert!(matches!(late, rtdb_cell_registers::records::ApplyReportOutcome::Ignored));
                 }
                 assert!(!has_family(&keys(&store).await, family, &db_str), "a late report brought {family:?} back");
             }
@@ -489,8 +490,8 @@ mod drop_record_tests {
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
     use crate::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
-    use rtdb_cell_records::timing::RETRY_FOR;
-    use rtdb_cell_records::records::DropRecord;
+    use rtdb_cell_registers::timing::RETRY_FOR;
+    use rtdb_cell_registers::records::DropRecord;
     use rtdb_cell_due::due_queue::DueKind;
     use rtdb_cell_due::due_store::DueStore;
 
@@ -507,7 +508,7 @@ mod drop_record_tests {
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
-        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
         let drops = registers.control_records();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
@@ -544,7 +545,7 @@ mod drop_record_tests {
         let pool = Pool::new("p");
         let other_pool = Pool::new("other");
         let db = Db(uuid::Uuid::from_u128(1));
-        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
         registers.control_records().record_drop(&pool, db, &record).await.unwrap();
         let expiry = rtdb_cell_due::due_queue::DueMarker::of_db(pool.clone(), rtdb_cell_due::due_runner::drop_expiry_at(&record), DueKind::Dispose, db);
         registers.timers().arm(&expiry, "node").await.unwrap();
@@ -557,7 +558,7 @@ mod drop_record_tests {
 
         let next = collect_drop_record(&registers, &pool, db, expiry.at - 1, &unavailable).await.unwrap();
         assert_eq!(next, Some(expiry.at));
-        assert_eq!(expiry.at, 10 + rtdb_cell_records::timing::millis(RETRY_FOR) + 1);
+        assert_eq!(expiry.at, 10 + rtdb_cell_registers::timing::millis(RETRY_FOR) + 1);
 
         let restarted = DueStore::new(space);
         let rebuilt = restarted.timers().due(&pool, &expiry.prefix(), expiry.at, 8).await.unwrap();

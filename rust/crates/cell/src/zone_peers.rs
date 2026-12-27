@@ -42,13 +42,13 @@ impl PeerRoster for RosterPeers {
     /// so an asker reads the provider.
     fn admits(&self, peer: &Certified) -> bool {
         step::admitted(self.membership.pool(&self.pool).map(|view| {
-            view.admits_member(&self.cell, &self.pool, peer, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
+            view.admits_member(&self.cell, &self.pool, peer, rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()))
         }))
     }
 
     fn route(&self, cache: NodeId) -> Option<MemberAddress> {
         step::routed(self.membership.pool(&self.pool).map(|view| {
-            view.cache_route(&self.zone, cache, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
+            view.cache_route(&self.zone, cache, rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()))
         }))
     }
 }
@@ -56,7 +56,7 @@ impl PeerRoster for RosterPeers {
 impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<NodeId> {
         step::roster(self.membership.pool(&self.pool).map(|snapshot| {
-            snapshot.cache_peers(&self.zone, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
+            snapshot.cache_peers(&self.zone, rtdb_cell_registers::timing::wall_millis(self.wall.as_ref()))
         }))
     }
 }

@@ -16,7 +16,7 @@ mod predecessor_w41_step;
 mod principal_w41_step;
 #[path = "../../../rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs"]
 mod signing_domain_w41_step;
-#[path = "../../../rust/crates/cell-records/src/standing/standing_w41_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/standing/standing_w41_step.rs"]
 mod standing_w41_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs"]
 mod submission_w41_step;

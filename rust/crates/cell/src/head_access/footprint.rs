@@ -165,7 +165,7 @@ impl HeadAccess {
     /// the birth key (`covers`) is `Unauthorized`, whatever state the database is in.
     pub async fn footprint_binding(
         &self, database: Uuid, audience: FootprintAudience<'_>, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
-    ) -> Result<std::result::Result<(Binding, rtdb_cell_records::records::RouteGeneration), BindingRefusal>> {
+    ) -> Result<std::result::Result<(Binding, rtdb_cell_registers::records::RouteGeneration), BindingRefusal>> {
         let admits = |access: &AttachmentAccess| audience.admits(access);
         let told = head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, |_| Ok(true), covers).await?;
         Ok(self.judged(Db(database), told).await?.map(|binding| {

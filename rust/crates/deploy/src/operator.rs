@@ -8,9 +8,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rtdb_cell::peer::{own_cell, own_pool};
-use rtdb_cell_records::grant_roots::GrantRoots;
-use rtdb_cell_records::records::{Cell, ControlRecords, NodeId, Pool};
-use rtdb_cell_records::timing::{ACT_TIMEOUT, wall_millis};
+use rtdb_cell_registers::grant_roots::GrantRoots;
+use rtdb_cell_registers::records::{Cell, ControlRecords, NodeId, Pool};
+use rtdb_cell_registers::timing::{ACT_TIMEOUT, wall_millis};
 use rtdb_effects::Effects;
 use rtdb_head_look::{AskedHead, BirthLook, HeadReport, told_end::NamedPlace};
 use rtdb_identity::PoolAddress;
@@ -30,7 +30,7 @@ pub use rtdb_adapter_server::admin::root_admin::{OperatorDialer, OperatorRootAdm
 pub use rtdb_cell::admin::{PoolPopulation, Reply, Request, RevisionSet};
 pub use rtdb_cell::peer::parse_db_id;
 use rtdb_cell_evidence::DestroyedKeeperStore;
-pub use rtdb_cell_records::records::StoreAdmissionRecord;
+pub use rtdb_cell_registers::records::StoreAdmissionRecord;
 
 /// Dials the operator listeners of a cell with the operator's own identity from `source`, under the anchors at `trust`.
 pub async fn dial(trust: &Path, source: &IdentitySource, environment: &Environment, effects: &Effects) -> Result<OperatorDialer> {

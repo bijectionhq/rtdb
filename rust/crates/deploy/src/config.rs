@@ -41,7 +41,7 @@ pub struct Runtime;
 
 impl Fields for Runtime {
     type Deployment = Deployment;
-    type PoolClass = rtdb_cell_records::pool_class::PoolClass;
+    type PoolClass = rtdb_cell_registers::pool_class::PoolClass;
     type AccountId = rtdb_domain::cell_account::AccountId;
     type AssignmentRoot = AssignmentRoot;
     type GenesisDatabase = GenesisDatabase;
@@ -278,7 +278,7 @@ impl NodeSpec for NodeProcess<Runtime> {
             local_compaction: self.local_compaction,
             drain_within: chosen(config_step::short_drain(local).map(Duration::from_secs), rtdb_host::process::DRAIN_WITHIN),
             agent,
-            history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
+            history_policy: rtdb_cell_registers::records::HistoryPolicy::default(),
             pool_class: self.pool_class.clone(),
             max_nodes: self.max_nodes,
             follower_read_target: self.follower_read_target,

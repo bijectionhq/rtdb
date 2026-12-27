@@ -20,7 +20,7 @@ verus = [
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell/verus",
-    "rtdb-cell-records/verus",
+    "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
     "rtdb-dr-recovery/verus",
     "rtdb-head-look/verus",
@@ -38,6 +38,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-records.workspace = true
 rtdb-deploy-config.workspace = true
 rtdb-cell-evidence.workspace = true
 rtdb-aws-dr.workspace = true
@@ -65,7 +66,7 @@ rtdb-adapter-server.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob.workspace = true
 rtdb-cell.workspace = true
-rtdb-cell-records.workspace = true
+rtdb-cell-registers.workspace = true
 rtdb-effects.workspace = true
 rtdb-host.workspace = true
 rtdb-identity.workspace = true

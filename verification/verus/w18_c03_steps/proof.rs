@@ -8,7 +8,7 @@ mod pass_step;
 mod period_step;
 #[path = "../../../rust/crates/writer/src/pipeline/fences/enrollment_step.rs"]
 mod enrollment_step;
-#[path = "../../../rust/crates/cell-records/src/records/fork/attach_end_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/fork/attach_end_step.rs"]
 mod attach_end_step;
 #[path = "../../../rust/crates/index/src/section/part/part_step.rs"]
 mod part_step;

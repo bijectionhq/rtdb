@@ -8,7 +8,7 @@ use placed_caller_step as step;
 use std::sync::Arc;
 
 use logkeeper_effects::{Monotonic, WallClock};
-use rtdb_cell_records::{
+use rtdb_cell_registers::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };
 use rtdb_domain::{admission::PermitOrigin, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
@@ -132,9 +132,9 @@ impl LifecycleDesk {
         };
         let Some(prepared) = prepared.filter(|_| reserved) else {
             return Err(if step::reservation_expired(reservation.issued_at_millis, self.expired_through(asked).await?) {
-                rtdb_cell_records::errors::receipt_expired()
+                rtdb_cell_registers::errors::receipt_expired()
             } else {
-                Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "The reservation forked no such child")
+                Anomaly::from_code(rtdb_cell_registers::errors::FORK_RESERVATION_MISSING, "The reservation forked no such child")
             });
         };
         let Some(source) = prepared.fork_source else { return Ok(false) };
@@ -175,12 +175,12 @@ pub(crate) fn covers_only(ceiling: &PoolCeiling, pool: &Pool) -> bool {
 
 /// The refusal of a repeat whose chain does not cover the pool of the earlier attempt. That attempt can have taken effect.
 pub(crate) fn uncovered() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::BIRTH_POOL_UNCOVERED,
+    Anomaly::from_code(rtdb_cell_registers::errors::BIRTH_POOL_UNCOVERED,
         "The capability does not cover the pool of the earlier attempt; repeat the request with one that does").with_prior_use_unknown()
 }
 
 fn not_admitted() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The caller's capability does not admit this order")
+    Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "The caller's capability does not admit this order")
 }
 
 #[cfg(test)]

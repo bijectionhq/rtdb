@@ -4,7 +4,7 @@
     "rust/crates/writer/src/pipeline/erasure/hold.rs",
     "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/value/src/zone_label.rs",
-    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-registers/src/records.rs",
     "rust/crates/host/src/meters/key_home.rs",
     "rust/crates/row-deadlines/src/lib.rs",
     "rust/crates/tx/src/index_derive.rs",
@@ -23,8 +23,8 @@
     "proof::sealed_frame_w41_step::covers_marker": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
     "proof::sealed_frame_w41_step::marker_depth": "rust/crates/log/src/sealed_frame/sealed_frame_w41_step.rs",
     "proof::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs",
-    "proof::records_w41_step::overfills": "rust/crates/cell-records/src/records/records_w41_step.rs",
-    "proof::records_w41_step::known_is_next": "rust/crates/cell-records/src/records/records_w41_step.rs",
+    "proof::records_w41_step::overfills": "rust/crates/cell-registers/src/records/records_w41_step.rs",
+    "proof::records_w41_step::known_is_next": "rust/crates/cell-registers/src/records/records_w41_step.rs",
     "proof::key_home_w41_step::added": "rust/crates/host/src/meters/key_home/key_home_w41_step.rs",
     "proof::lib_w41_step::strictly_after": "rust/crates/row-deadlines/src/lib_w41_step.rs",
     "proof::index_derive_w41_step::serves": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
@@ -127,14 +127,14 @@
       "defect": "Cuts the page of a census, which must read every key.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_w41_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_w41_step.rs",
           "find": "    probe && keys > limit\n",
           "replace": "    keys > limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_w41_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_w41_step.rs",
           "function": "overfills",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "Lets the known members take one read more than their half.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/records_w41_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_w41_step.rs",
           "find": "    known_reads < reads / 2\n",
           "replace": "    known_reads <= reads / 2\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/records_w41_step.rs",
+          "file": "rust/crates/cell-registers/src/records/records_w41_step.rs",
           "function": "known_is_next",
           "category": "postcondition not satisfied"
         }

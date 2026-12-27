@@ -8,8 +8,8 @@ use rtdb_cell_membership::routing::CellRouter;
 use rtdb_cell::edge::ingress::{Splice, IngressOptions, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_cell_records::records::{MemberRecord, MemberRole};
-use rtdb_cell_records::records::NameRecord;
+use rtdb_cell_registers::records::{MemberRecord, MemberRole};
+use rtdb_cell_registers::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 
@@ -272,8 +272,8 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         rtdb_domain::errors::MEMBER_IPV4,
     );
     assert_eq!(
-        records.member_by_writer(&pool, peer.key, wall_millis, rtdb_cell_records::timing::ReadBefore::within(
-            rtdb_effects::system::monotonic().as_ref(), rtdb_cell_records::timing::ACT_TIMEOUT,
+        records.member_by_writer(&pool, peer.key, wall_millis, rtdb_cell_registers::timing::ReadBefore::within(
+            rtdb_effects::system::monotonic().as_ref(), rtdb_cell_registers::timing::ACT_TIMEOUT,
         ))
             .await.unwrap_err().code,
         rtdb_domain::errors::MEMBER_IPV4,
@@ -323,7 +323,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     settings.configuration.grpc = Some(Default::default());
     settings.configuration.pgwire = Some(Default::default());
     settings.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") };
-    settings.pool_class = Some(rtdb_cell_records::pool_class::PoolClass::parse("data").unwrap());
+    settings.pool_class = Some(rtdb_cell_registers::pool_class::PoolClass::parse("data").unwrap());
     let (node, driver) = assemble(node, media.providers("pool-a").await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(driver.run());
     for handle in [&control, &node] {

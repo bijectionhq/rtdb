@@ -117,11 +117,11 @@ fn observe(answer: PoolKekAnswer) -> step::Observation {
 
 /// The refusal of a request that names neither the newest generation nor the one just replaced.
 fn other_pool_kek(pool: &Pool, replaces: u32, newest: u32) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::POOL_KEK_GENERATION, format!(
+    Anomaly::from_code(rtdb_cell_registers::errors::POOL_KEK_GENERATION, format!(
         "The newest KEK of pool {pool} is generation {newest}, so generation {replaces} cannot be replaced",
     ))
 }
 
 fn unexpected_pool_kek() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The node answered another request than the one about its pool's KEK")
+    Anomaly::from_code(rtdb_cell_registers::errors::UNEXPECTED_ANSWER, "The node answered another request than the one about its pool's KEK")
 }

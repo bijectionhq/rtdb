@@ -20,8 +20,8 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_cell_records::standing::ReceiptKey;
-use rtdb_cell_records::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
+use rtdb_cell_registers::standing::ReceiptKey;
+use rtdb_cell_registers::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
 use rtdb_cell_membership::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
 async fn created<L>(registers: &DueStore, node: &Node<L>, name: &str) -> Db {
@@ -158,8 +158,8 @@ struct AdmittedMove {
     a: Pool,
     b: Pool,
     db: Db,
-    order: rtdb_cell_records::records::Relocation,
-    authority: rtdb_cell_records::records::MoveAuthority,
+    order: rtdb_cell_registers::records::Relocation,
+    authority: rtdb_cell_registers::records::MoveAuthority,
 }
 
 impl AdmittedMove {
@@ -194,7 +194,7 @@ impl AdmittedMove {
     }
 
     async fn quarantine(&self) {
-        use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
+        use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
         let incident = QuarantineEvidenceRecord { database: self.db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
         let evidence_digest = incident.digest();
         let records = self.registers.control_records();
@@ -207,15 +207,15 @@ impl AdmittedMove {
     /// The operator accepts the disputed history.
     async fn clear(&self) {
         let (expected_version, _, standing) = self.x.acts.heads().read_standing(self.db).await.unwrap();
-        let next_standing = standing.step(rtdb_cell_records::standing::StandingEvent::ClearQuarantine).unwrap();
+        let next_standing = standing.step(rtdb_cell_registers::standing::StandingEvent::ClearQuarantine).unwrap();
         self.x.acts.heads().apply_seal(self.db, rtdb_cell::lifecycle::acts::SealOp::CommitStanding { expected_version, next_standing }).await.unwrap();
     }
 }
 
 async fn admit_move(
     registers: &DueStore, cell: &rtdb_store::register::Cell, from: &Pool, to: &Pool, db: Db, order: u128,
-) -> (rtdb_cell_records::records::Relocation, rtdb_cell_records::records::MoveAuthority) {
-    use rtdb_cell_records::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation};
+) -> (rtdb_cell_registers::records::Relocation, rtdb_cell_registers::records::MoveAuthority) {
+    use rtdb_cell_registers::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation};
     let records = registers.control_records();
     let generation = records.read_route(cell, db).await.unwrap().unwrap().value.generation;
     let order = Relocation::Balance(uuid::Uuid::from_u128(order));
@@ -232,11 +232,11 @@ async fn a_refused_move_is_never_made_after_its_quarantine_is_cleared() {
     let m = AdmittedMove::new().await;
     m.quarantine().await;
     let refused = m.refuse().await.unwrap();
-    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
+    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_registers::errors::MOVE_CONFLICT.name));
     m.clear().await;
 
     let before = head(&m.x.log, m.db).await;
-    assert_eq!(m.fence().await.unwrap_err().code, rtdb_cell_records::errors::MOVE_CONFLICT);
+    assert_eq!(m.fence().await.unwrap_err().code, rtdb_cell_registers::errors::MOVE_CONFLICT);
     assert!(m.adopt().await.is_err());
     assert_eq!(head(&m.x.log, m.db).await, before);
     assert_eq!(m.refuse().await.unwrap(), refused, "a retry of either desk gets the same refusal");
@@ -260,10 +260,10 @@ async fn a_move_that_can_still_be_made_is_not_refused() {
     assert!(cleared.refuse().await.is_err());
     cleared.fence().await.unwrap();
     let closes = || async { cleared.registers.control_records().retire_route_pool(cleared.x.acts.cell(), &cleared.b).await };
-    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_records::errors::POOL_NOT_EMPTY);
+    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_registers::errors::POOL_NOT_EMPTY);
     cleared.adopt().await.unwrap();
     assert!(cleared.refuse().await.is_err());
-    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_records::errors::POOL_NOT_EMPTY, "the head is in this pool");
+    assert_eq!(closes().await.unwrap_err().code, rtdb_cell_registers::errors::POOL_NOT_EMPTY, "the head is in this pool");
 }
 
 /// The destination never answers. The source takes the fenced head back and writes again, a late fence and a late adoption find
@@ -274,8 +274,8 @@ async fn a_fenced_source_takes_its_database_back() {
     m.fence().await.unwrap();
     assert!(!matches!(m.x.wake(m.db).await, Ok(Outcome::Writing { .. })), "nobody serves a fenced database");
     let refused = m.refuse().await.unwrap();
-    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
-    assert_eq!(m.fence().await.unwrap_err().code, rtdb_cell_records::errors::MOVE_CONFLICT);
+    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_registers::errors::MOVE_CONFLICT.name));
+    assert_eq!(m.fence().await.unwrap_err().code, rtdb_cell_registers::errors::MOVE_CONFLICT);
     assert!(m.adopt().await.is_err());
     assert_eq!(m.refuse().await.unwrap(), refused, "a retry hears the same");
     m.abort().await;
@@ -341,7 +341,7 @@ struct StoppedMove {
     caller: CallerScope,
     key: ReceiptKey,
     request: LifecycleRequest,
-    found: rtdb_cell_records::records::UnfinishedMove,
+    found: rtdb_cell_registers::records::UnfinishedMove,
 }
 
 impl StoppedMove {
@@ -373,7 +373,7 @@ impl StoppedMove {
         assert!(page.next.is_none());
         let [found] = page.unfinished.as_slice() else { panic!("{stop:?}: expected one unfinished move, got {:?}", page.unfinished) };
         assert_eq!((&found.source.pool, &found.to), (&a, &b));
-        assert_eq!(found.order, rtdb_cell_records::records::Relocation::Lifecycle(key.clone()));
+        assert_eq!(found.order, rtdb_cell_registers::records::Relocation::Lifecycle(key.clone()));
         let found = found.clone();
         Self { registers, x, y, a, b, db, desk, dispatch, caller, key, request, found }
     }
@@ -522,7 +522,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
 
     let name = DatabaseName::parse("n").unwrap();
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     let outcome = x.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("drop");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
     assert!(matches!(head(&x.log, db).await.value, Head::Ended { cause: EndCause::Closed { .. }, .. }));
@@ -554,7 +554,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
 
         let dropper = if elsewhere { &y } else { &x };
         let name = DatabaseName::parse("n").unwrap();
-        let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+        let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
         let address = x.log.database(db.0).db.clone();
         logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
         let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
@@ -596,7 +596,7 @@ async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_
 
     heads.refuse(2);
     let name = DatabaseName::parse("n").unwrap();
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     x.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("the same drop parks, then ends");
     assert_eq!(heads.outstanding(), 0, "the seal met both refusals");
     let ended = head(&x.log, db).await;
@@ -609,7 +609,7 @@ async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_
 #[tokio::test]
 async fn a_suspension_that_landed_is_answered_without_another_read_of_the_head() {
     use rtdb_cell::lifecycle::acts::{SealOp, SealOutcome};
-    use rtdb_cell_records::standing::{SuspensionId, SuspensionParty};
+    use rtdb_cell_registers::standing::{SuspensionId, SuspensionParty};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -636,7 +636,7 @@ async fn a_suspension_that_landed_is_answered_without_another_read_of_the_head()
 /// has other bytes refuses the Resume before the head changes, and a cut without a seal is never what the caller reads.
 #[tokio::test]
 async fn a_missing_or_altered_seal_object_refuses_the_resume() {
-    use rtdb_cell_records::standing::{ResumeOrder, ResumeTarget, SuspensionId, SuspensionParty};
+    use rtdb_cell_registers::standing::{ResumeOrder, ResumeTarget, SuspensionId, SuspensionParty};
     use rtdb_value::coord::TerminalCut;
 
     let registers = registers();
@@ -678,7 +678,7 @@ async fn a_missing_or_altered_seal_object_refuses_the_resume() {
 #[tokio::test]
 async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
     use rtdb_cell::lifecycle::acts::WakeBasis;
-    use rtdb_cell_records::standing::{ResumeOrder, ResumeTarget, Service, Standing, SuspensionId, SuspensionParty};
+    use rtdb_cell_registers::standing::{ResumeOrder, ResumeTarget, Service, Standing, SuspensionId, SuspensionParty};
     use rtdb_value::coord::TerminalCut;
 
     for suspends_first in [false, true] {
@@ -724,7 +724,7 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
             y.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err();
         }
         let name = DatabaseName::parse("n").unwrap();
-        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
         // The parked database can owe an owner counter. Nobody can read or deliver it, so it does not keep the Drop.
         let outcome = y.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("a Drop ends it");
         let LifecycleOutcome::Dropped { database, record, .. } = outcome else { panic!("dropped: {outcome:?}") };
@@ -807,7 +807,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
     logs.advance_head(&x.log.database(db.0).db.clone(), HeadVersion(u64::MAX - 2)).await;
 
     let name = DatabaseName::parse("n").unwrap();
-    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
     assert_eq!(routed.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
     assert_eq!(head(&x.log, db).await.version, HeadVersion(u64::MAX - 2));
@@ -838,7 +838,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 
     let name = DatabaseName::parse("n").unwrap();
-    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     let refused = x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect_err("End with a live instance");
     assert!(refused.message.as_deref().is_some_and(|message| message.starts_with("hold-draining")), "{refused:?}");
     assert!(registers.control_records().dropped(&p, db).await.unwrap().is_none(), "nothing of the End was sealed");
@@ -984,7 +984,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
 #[tokio::test]
 async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_disposal() {
     use rtdb_cell::lifecycle::acts::SealOp;
-    use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
+    use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
     use rtdb_format::log_record::scope::FreezeAttempt;
     use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
@@ -1009,7 +1009,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     x.acts.heads().apply_seal(db, SealOp::RecordQuarantine { mark }).await.expect("quarantine");
     let quarantined = head(&x.log, db).await;
 
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     let scope = DropScope::Quarantined { version: quarantined.version.0, evidence_digest };
     let outcome = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope, None).await.expect("no writer can drain it");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
@@ -1020,7 +1020,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
 #[tokio::test]
 async fn a_quarantined_parent_is_not_forked() {
     use rtdb_cell::lifecycle::acts::SealOp;
-    use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
+    use rtdb_cell_registers::{records::QuarantineEvidenceRecord, standing::Quarantine};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());

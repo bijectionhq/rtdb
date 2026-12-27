@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_history::{lineage::{BirthTerms, ForkPurpose}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -24,8 +24,8 @@ use rtdb_writer::EquivocationReport;
 
 use rtdb_dues::{Disposition, DueReporter};
 use rtdb_attachment::due::{DueSet, ReportPosition};
-use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
     AdmittedRestore, MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, RestoreStatement,
     SuspensionOrder, TerminalSealEvidenceRecord,
@@ -41,7 +41,7 @@ use crate::lifecycle::seats::{KeptLook, Reopening, Rolled};
 use crate::lifecycle::started::StartedActs;
 use crate::lifecycle::tenure::Permit;
 use crate::residency::{Residency, Tenancy, TenancyState};
-use rtdb_cell_records::standing::{
+use rtdb_cell_registers::standing::{
     CompletedResume, ExpectedHead, KeptSeal, Quarantine, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut, SuspensionParty,
     SuspensionId, TerminalDecision, quarantined,
 };
@@ -250,7 +250,7 @@ pub struct RestoreOrder {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its lineage policy.
-    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, lineage_policy: rtdb_history::lineage::LineagePolicy, custody_edep: Option<u64> },
+    Created { founder: rtdb_cell_registers::records::OpenedFounder, window: Duration, lineage_policy: rtdb_history::lineage::LineagePolicy, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
     /// It keeps `window`, or its parent's where none was asked.
     /// `kept_by` is the restore whose undone head the child keeps. It alone may copy the suspended database it restores.
@@ -285,7 +285,7 @@ pub struct Born {
     pub birth_bytes: Vec<u8>,
     /// What the successor of a declared loss shares with the database it continues. `None` for any other birth, and in the
     /// order of a loss that was sealed before this was recorded.
-    pub loss_cut: Option<rtdb_cell_records::records::LossRecord>,
+    pub loss_cut: Option<rtdb_cell_registers::records::LossRecord>,
 }
 
 /// The parked cut selected by Resume, with the name of the stored exact seal of the batch holding it. The suspension names the fence's own.
@@ -305,7 +305,7 @@ pub struct LossOrder {
     pub custody_edep: Option<u64>,
     pub evidence: LossEvidence,
     /// Who made the statement in `evidence`, when, and with what answer about legal holds.
-    pub stated: rtdb_cell_records::records::LossStated,
+    pub stated: rtdb_cell_registers::records::LossStated,
     pub born: Born,
 }
 
@@ -335,7 +335,7 @@ pub enum NameWrite {
     /// `Bound{db} → Dropped{db}`: the drop's `End` stands.
     Drop { name: DatabaseName, db: Db },
     /// `Bound{lost} → Bound{successor}`: the declared loss's `End` stands.
-    Succeed { name: DatabaseName, lost: Db, successor: Db, loss_cut: Option<rtdb_cell_records::records::LossRecord> },
+    Succeed { name: DatabaseName, lost: Db, successor: Db, loss_cut: Option<rtdb_cell_registers::records::LossRecord> },
 }
 
 fn drop_projections(db: Db, evidence: DropEvidence) -> Vec<PostSealRecord> {
@@ -480,10 +480,10 @@ pub trait HeadAuthority: Send + Sync {
     /// no loss, and when no signed birth is left to read.
     async fn signed_predecessor(&self, successor: Db) -> Result<Option<Db>>;
     /// How `db` ended, as its head says. `None` while it lives, and for an id that nothing was born under. It writes nothing.
-    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>>;
+    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>>;
     /// The cut that `successor` shares with the lost database that it continues, the same at every call. `None` when it
     /// continues none, or was disposed of.
-    async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>>;
+    async fn surviving_cut(&self, successor: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>>;
     /// Whether no later attempt can fork `parent` as `child`: the parent opens no fork edge any more, and no birth image of
     /// `child` stands that a retry could still adopt. An attempt whose edge is open can still finish.
     async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool>;
@@ -503,7 +503,7 @@ pub trait HeadAuthority: Send + Sync {
     async fn lost_erases(&self, db: Db) -> Result<LostErases>;
     /// The databases born of `db`, and the attempts to bear one, as its lineage register tells them. Wakes nothing.
     async fn recorded_forks(&self, _db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
-        Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "These heads have no lineage register"))
+        Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "These heads have no lineage register"))
     }
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
@@ -522,7 +522,7 @@ pub trait HeadAuthority: Send + Sync {
     async fn is_unopened(&self, db: Db) -> Result<bool>;
     async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>>;
     /// The keepers' witnessed time, checked, carrying exact `policy_floor` and `effective_bounds`.
-    async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness>;
+    async fn fork_time(&self, minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness>;
     /// The exact cut `db` restores to as of `as_of_micros`, from a head this node may seal (a restore's
     /// pending basis first), with that head's writer epoch.
     async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)>;
@@ -868,7 +868,7 @@ impl LifecycleActs {
             match record {
                 PostSealRecord::DropEvidence(ev) => {
                     if self.records.record_drop(&self.pool, db, &ev).await? != ev {
-                        return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED,
+                        return Err(Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED,
                             "The Drop projection disagrees with the selected keeper evidence"));
                     }
                 }

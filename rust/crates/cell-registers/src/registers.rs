@@ -1,6 +1,6 @@
 //! Typed cell records over the byte store.
 //!
-//! All control-plane register families are declared once in [`crate::records::ControlFamily`]
+//! All control-plane register families are declared once in [`rtdb_cell_records::records::ControlFamily`]
 //! using [`rtdb_store::register::RegisterFamily`], emitting
 //! `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment and
 //! no duplicated key table or Terraform family list (Pass C §3.6, T45–T47).

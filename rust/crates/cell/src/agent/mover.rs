@@ -92,7 +92,7 @@ fn turn_of(budget: &DispatchBudget, last: bool) -> DispatchBudget {
 fn not_taken(db_id: DatabaseId, candidate: &WriterPeer, answer: Result<Answer>) -> Anomaly {
     match answer {
         Ok(Answer::Refused(refusal)) => refusal,
-        Ok(other) => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?})", candidate.addr())),
+        Ok(other) => Anomaly::from_code(rtdb_cell_registers::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?})", candidate.addr())),
         Err(error) => error,
     }
 }
@@ -188,7 +188,7 @@ impl Mover {
     /// Whether this pool currently has at least one live, undrained read follower.
     pub fn has_read_followers(&self) -> bool {
         let scope = self.followers.identity().scope();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         !self.presence.membership().resolve_followers(&scope, "", now, 1, 0).is_empty()
     }
 
@@ -207,7 +207,7 @@ impl Mover {
     ) -> Option<rtdb_identity::network_caps::CellChannel> {
         let scope = self.followers.identity().scope();
         let key = Db(db_id.uuid()).to_string();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         // Keep the demand-selected primary. For a single placement only,
         // reserve the next ranked peer for a failed connection. Never issue
         // a second read once a peer has accepted the relay.
@@ -226,7 +226,7 @@ impl Mover {
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget).await.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!("{node} advertises no member record"))
+            Anomaly::from_code(rtdb_cell_registers::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over(db_id, &candidate, budget).await
     }
@@ -244,7 +244,7 @@ impl Mover {
     ) -> Result<PreWarmReady> {
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget).await.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!("{node} advertises no member record"))
+            Anomaly::from_code(rtdb_cell_registers::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over_prewarmed(db_id, &candidate, pre_warm, config, cancel).await
     }
@@ -310,7 +310,7 @@ impl Mover {
             }
             _ => return Ok(FireOutcome::Rerouted),
         };
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let delay = step::retry_millis(self.residency.maintenance_retry().as_millis());
         Ok(maintenance_fire_outcome(work, progress, now, delay))
     }
@@ -376,10 +376,10 @@ impl Mover {
         &self, db: Db, due: &rtdb_attachment::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::HoldCloseOutcome> {
         let seats = self.residency.seats();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let marker = rtdb_cell_due::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);
         if marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
         }
         let hold = Self::hold_for_due(&self.residency, self.dialer.monotonic(), db).await?;
         self.residency.run_hold_close(hold).await
@@ -394,9 +394,9 @@ impl Mover {
         &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::MaintenanceProgress> {
         let seats = self.residency.seats();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
         }
         let clock = Arc::clone(self.dialer.monotonic());
         let pass = match self.asked_passes.begin(db, work, clock.now()) {
@@ -414,7 +414,7 @@ impl Mover {
             let result = match ended.result {
                 Ok(progress) => Ok(left_when(progress.into(), ended.stopped_short).into()),
                 // It did nothing, and the due comes back as it does for a pass that goes on.
-                Err(error) if error.code == rtdb_cell_records::errors::TURN_KEPT => Ok(MaintenanceProgress::StillRunning),
+                Err(error) if error.code == rtdb_cell_registers::errors::TURN_KEPT => Ok(MaintenanceProgress::StillRunning),
                 Err(error) => Err(error),
             };
             match &result {
@@ -453,7 +453,7 @@ impl Mover {
         match self.hand_over_to(db_id, std::slice::from_ref(candidate), budget, target).await? {
             HandedOver::Taken => Ok(()),
             HandedOver::NotHeld => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::MOVE_TO, format!("This node holds no writer of {db_id}, so it moved nothing"),
+                rtdb_cell_registers::errors::MOVE_TO, format!("This node holds no writer of {db_id}, so it moved nothing"),
             )),
         }
     }
@@ -531,7 +531,7 @@ impl Mover {
     pub(super) fn successor(&self, db_id: DatabaseId) -> Option<WriterPeer> {
         let seats = self.residency.seats();
         let key = Db(db_id.uuid()).to_string();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let admitted = seats.held(Db(db_id.uuid())).and_then(|seat| seat.writer().admitted_schemas());
         self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now, admitted.as_ref())
     }
@@ -539,7 +539,7 @@ impl Mover {
     fn successors(&self, db_id: DatabaseId) -> Vec<WriterPeer> {
         let seats = self.residency.seats();
         let key = Db(db_id.uuid()).to_string();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let admitted = seats.held(Db(db_id.uuid())).and_then(|seat| seat.writer().admitted_schemas());
         self.presence.membership().handoff_successors(seats.cell(), seats.pool(), &key, self.presence.node(), now, admitted.as_ref())
     }

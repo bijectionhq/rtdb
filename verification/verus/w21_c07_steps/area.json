@@ -2,7 +2,7 @@
   "summary": "Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells.",
   "caller_sources": [
     "rust/crates/typed/src/owner_counter.rs",
-    "rust/crates/cell-records/src/records/drop.rs",
+    "rust/crates/cell-registers/src/records/drop.rs",
     "rust/crates/eval/src/run/column/nested.rs",
     "rust/crates/identity/src/trust.rs",
     "rust/crates/query-operators/src/flat_keys.rs",
@@ -45,8 +45,8 @@
     "proof::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::trust_step::last_place": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::address::address_step::end_agrees": "rust/crates/typed/src/owner_counter/address_step.rs",
-    "proof::drop_step::check_restore": "rust/crates/cell-records/src/records/drop/drop_step.rs",
-    "proof::drop_step::label_fits": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+    "proof::drop_step::check_restore": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
+    "proof::drop_step::label_fits": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
     "proof::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::place_number": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::fixed_hash": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
@@ -614,14 +614,14 @@
       "defect": "The statement names another restore, which leaves another state.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
           "find": "if named == hidden { Ok(()) }",
           "replace": "if named.is_some() == hidden.is_some() { Ok(()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
           "function": "check_restore",
           "category": "postcondition not satisfied"
         }
@@ -631,14 +631,14 @@
       "defect": "The drop refusal sends the caller back to the restore it already named.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
           "find": "else { Err(hidden) }",
           "replace": "else { Err(named) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
           "function": "check_restore",
           "category": "postcondition not satisfied"
         }
@@ -648,14 +648,14 @@
       "defect": "Refuses a label at the limit.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
           "find": "    bytes <= limit\n",
           "replace": "    bytes < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",
+          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
           "function": "label_fits",
           "category": "postcondition not satisfied"
         }

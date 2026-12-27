@@ -8,7 +8,7 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/receipt_write_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/receipt_write_step.rs"]
 mod receipt_write_step;
 
 mod laws;

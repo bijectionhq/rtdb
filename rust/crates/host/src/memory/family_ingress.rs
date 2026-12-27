@@ -33,7 +33,7 @@ pub(super) fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> Process
         local_compaction: true,
         drain_within: crate::process::DRAIN_WITHIN,
         agent: rtdb_cell::agent::AgentOptions::default(),
-        history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
+        history_policy: rtdb_cell_registers::records::HistoryPolicy::default(),
         pool_class: None,
         max_nodes: None,
         follower_read_target: None,
@@ -47,7 +47,7 @@ pub(super) fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, cla
     node.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser {
         password: rtdb_auth::Secret::new("secret"),
     };
-    node.pool_class = Some(rtdb_cell_records::pool_class::PoolClass::parse(class).unwrap());
+    node.pool_class = Some(rtdb_cell_registers::pool_class::PoolClass::parse(class).unwrap());
     spec
 }
 
@@ -110,7 +110,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     }) };
     let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
-    let grants = rtdb_cell_records::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
+    let grants = rtdb_cell_registers::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
     let mut nodes = Vec::new();
     for pool in ["pool-a", "pool-b"] {
         let custody = media.key_home.due_signing_keys(MEMORY_CELL, pool).unwrap();
@@ -185,26 +185,26 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
 
     let root = nodes[0].1.attach("family-root").await.unwrap();
     let root_id = root.serving_scope().r#ref.database_id;
-    let founder = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())
+    let founder = rtdb_cell_registers::records::ControlRecords::new(media.registers.clone())
         .founder_authority(&Cell::new(MEMORY_CELL), root_id).await.unwrap();
     assert_eq!(founder.founder(), *root_id.0.as_bytes());
     assert_eq!(founder.stale_work_bound(), rtdb_domain::stale_work::StaleWorkBound::Undeclared);
     nodes[0].1.node_agent().seats().held(root_id).unwrap().maintenance().retained_root(None).await.unwrap();
     let local_id = Db(uuid::Uuid::new_v4());
-    let local_name = rtdb_cell_records::name::DatabaseName::parse("family-local").unwrap();
+    let local_name = rtdb_cell_registers::name::DatabaseName::parse("family-local").unwrap();
     let local = nodes[0].1.node_agent().acts().fork(
         root_id, local_id, &local_name, 0, None, None, None,
     ).await.unwrap();
-    assert!(matches!(local, rtdb_cell_records::records::LifecycleOutcome::Forked { child, pool, .. }
+    assert!(matches!(local, rtdb_cell_registers::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == local_id && pool.as_str() == "pool-a"));
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
-    let child_name = rtdb_cell_records::name::DatabaseName::parse("family-child").unwrap();
+    let child_name = rtdb_cell_registers::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
         root_id, child_id, &child_name, 0, None, None, None,
     ).await.unwrap();
-    assert!(matches!(fork, rtdb_cell_records::records::LifecycleOutcome::Forked { child, pool, .. }
+    assert!(matches!(fork, rtdb_cell_registers::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == child_id && pool.as_str() == "pool-b"));
-    let child_entry = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())
+    let child_entry = rtdb_cell_registers::records::ControlRecords::new(media.registers.clone())
         .founder_authority(&Cell::new(MEMORY_CELL), child_id).await.unwrap_err();
     assert!(child_entry.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NotAFounder)));
 

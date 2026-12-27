@@ -5,7 +5,7 @@
 mod damaged_receipts_step;
 use damaged_receipts_step as step;
 
-use rtdb_cell_records::records::DamagedReceipt;
+use rtdb_cell_registers::records::DamagedReceipt;
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 

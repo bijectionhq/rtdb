@@ -1,4 +1,4 @@
-use rtdb_cell_records::records::StoreAdmissionEdit;
+use rtdb_cell_registers::records::StoreAdmissionEdit;
 use rtdb_domain::revision::RevisionSet;
 use rtdb_log::memory::KeeperCell;
 use rtdb_store::register::RegisterStore;

@@ -185,7 +185,7 @@ async fn a_page_opens_a_bounded_number_of_forks_and_names_the_rest() {
     let page = family.access.clear_deadlines(&family.reader, &family.pool, listed(&forks).await, |_| true).await.unwrap().split().0;
     assert_eq!(page.deadlines.len(), FORK_OPENS_PER_PAGE);
     assert_eq!(page.beyond, BTreeSet::from([Db(forks[FORK_OPENS_PER_PAGE])]));
-    assert_eq!(page.within_bound().unwrap_err().code, rtdb_cell_records::errors::DEADLINE_PAGE_FORKS);
+    assert_eq!(page.within_bound().unwrap_err().code, rtdb_cell_registers::errors::DEADLINE_PAGE_FORKS);
     let fewer = family.access.clear_deadlines(&family.reader, &family.pool, listed(&forks[1..]).await, |_| true).await.unwrap().split().0;
     assert_eq!(fewer.within_bound().unwrap().deadlines.len(), FORK_OPENS_PER_PAGE, "a smaller limit is served");
 }

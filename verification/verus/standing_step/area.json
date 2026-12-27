@@ -1,16 +1,16 @@
 {
   "summary": "Which standing of a database may follow which. A suspended, resuming or quarantined database becomes active only when its Resume completes, a Restore ends the suspension or a clearance ends the quarantine (STANDING-STEP-1, STANDING-STEP-3), nothing follows an end (STANDING-STEP-2), a published birth stays published (STANDING-STEP-4), and an edit of the head annex begins and ends no suspension. A move is refused for good only under a quarantine or over its own fence.",
   "caller_sources": [
-    "rust/crates/cell-records/src/standing/mod.rs"
+    "rust/crates/cell-registers/src/standing/mod.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::lawful_step::same": "rust/crates/cell-records/src/standing/lawful_step.rs",
-    "proof::lawful_step::may_follow": "rust/crates/cell-records/src/standing/lawful_step.rs",
-    "proof::lawful_step::retires": "rust/crates/cell-records/src/standing/lawful_step.rs",
-    "proof::lawful_step::annex_keeps": "rust/crates/cell-records/src/standing/lawful_step.rs",
+    "proof::lawful_step::same": "rust/crates/cell-registers/src/standing/lawful_step.rs",
+    "proof::lawful_step::may_follow": "rust/crates/cell-registers/src/standing/lawful_step.rs",
+    "proof::lawful_step::retires": "rust/crates/cell-registers/src/standing/lawful_step.rs",
+    "proof::lawful_step::annex_keeps": "rust/crates/cell-registers/src/standing/lawful_step.rs",
     "proof::laws::only_three_acts_free_a_database": "verification/verus/standing_step/laws.rs",
     "proof::laws::an_end_is_final": "verification/verus/standing_step/laws.rs",
     "proof::laws::a_clearance_ends_no_suspension": "verification/verus/standing_step/laws.rs",
@@ -22,14 +22,14 @@
       "defect": "A step is admitted on a database that has ended.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "    if same(from.place, Place::Ended) { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "An erase under a suspension leaves the database serving.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "Act::Erase => same(from.place, Place::Suspended) && same(to.place, Place::Suspended)",
           "replace": "Act::Erase => same(from.place, Place::Suspended) && same(to.place, Place::Serving)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "An edit of the annex may say of a published birth that nobody was told of it, and its timer ends the database.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "(from.unbound || !to.unbound) && match from.place",
           "replace": "match from.place"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "annex_keeps",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "A suspension or a quarantine may drop the mark of an unpublished birth, so nobody ends it, or put it on a published one.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "    if to.retired < from.retired || to.unbound != from.unbound { return false; }\n",
           "replace": "    if to.retired < from.retired { return false; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "A step that says nothing of the quarantine may drop its mark.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "        _ => from.quarantined == to.quarantined,\n",
           "replace": "        _ => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "A step may lower the highest retired epoch.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "    if to.retired < from.retired || to.unbound != from.unbound { return false; }\n",
           "replace": "    if to.unbound != from.unbound { return false; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "An edit of the head annex, which seals nothing, may leave a suspended database serving.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "Place::Suspended => one_suspension && same(to.place, Place::Suspended)",
           "replace": "Place::Suspended => one_suspension && same(to.place, Place::Serving)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "annex_keeps",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "A serving database is taken to be in any other place too.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "(Place::Serving, Place::Serving) |",
           "replace": "(Place::Serving, _) |"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -209,12 +209,12 @@
       "defect": "The contract and the judgement let a suspension or a quarantine mark a published birth as unpublished, and its timer ends the database.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "        &&& to.unbound == from.unbound || act is End\n",
           "replace": ""
         },
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "    if to.retired < from.retired || to.unbound != from.unbound { return false; }\n",
           "replace": "    if to.retired < from.retired { return false; }\n"
         }
@@ -231,14 +231,14 @@
       "defect": "A desk refuses its move over the fence of another one, and that one loses its fence.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "        Some(held) => held == named && !quarantined,\n        None => quarantined,",
           "replace": "        Some(_) => !quarantined,\n        None => quarantined,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "retires",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "A desk refuses a move that can still be made: the head is neither quarantined nor fenced.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "        Some(held) => held == named && !quarantined,\n        None => quarantined,",
           "replace": "        Some(held) => held == named && !quarantined,\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "function": "retires",
           "category": "postcondition not satisfied"
         }
@@ -265,12 +265,12 @@
       "defect": "The contract and the judgement let any fence retire the move.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "        Some(held) => held == named && !quarantined,\n        None => quarantined,",
           "replace": "        Some(_) => !quarantined,\n        None => quarantined,"
         },
         {
-          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
           "find": "Some(held) => held == named && !quarantined, None => quarantined }",
           "replace": "Some(held) => !quarantined, None => quarantined }"
         }

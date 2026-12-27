@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell-records/src/records/terminal_principal_revocations.rs"
+        "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs"
       ],
       "require": {
         "a private Control order keeps its cell observation guard through the conditional write": "(?s)async fn order<T, F: Future<Output = Result<T>>>\\(.*?let cell = self\\.cell\\(based_on\\.cell\\(\\)\\);\\s*let held = cell\\.lock\\(\\)\\.await;.*?let outcome = use_current\\(current\\)\\?\\.await;\\s*drop\\(held\\);\\s*outcome",
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/terminal_principal_revocations.rs"
+        "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs"
       ],
       "require": {
         "a complete scan is accepted under the latest observation guard": "let cell = self\\.cell\\(observed\\.cell\\(\\)\\);\\s*let mut held = cell\\.lock\\(\\)\\.await;\\s*if let Some\\(accepted\\) = held\\.as_ref\\(\\) \\{\\s*match seeing\\(observed\\.covers\\(accepted\\), accepted\\.rows\\(\\)\\.len\\(\\) == observed\\.rows\\(\\)\\.len\\(\\)\\) \\{\\s*Ruling::Refuse\\(LostRevocation\\) => return Err\\(unavailable\\([^\\n]+\\)\\),[\\s\\S]+?\\*held = Some\\(Arc::clone\\(&observed\\)\\);[\\s\\S]+?self\\.revocation_observations\\.accept\\(rows\\)\\.await"
@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/registers.rs"
+        "rust/crates/cell-registers/src/registers.rs"
       ],
       "require": {
         "the register assembly starts with its supplied store and a fresh observation guard": "fn on\\(shared: SharedRegisters\\) -> Self \\{\\s*Self \\{\\s*shared, revocation_observations: Arc::default\\(\\),\\s*route_appender: None,\\s*\\}\\s*\\}",

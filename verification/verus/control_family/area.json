@@ -1,7 +1,7 @@
 {
   "summary": "What the register families of the control plane declare. No two families share a name, a family whose grant only creates never replaces a record, and each grant class and scope has a key segment of its own, so an access policy over one covers no other.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-registers/src/records.rs",
     "rust/crates/store/src/register.rs",
     "rust/crates/iam/src/register_access.rs"
   ],

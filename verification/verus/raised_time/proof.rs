@@ -8,7 +8,7 @@ pub mod register {
     pub use crate::exchange::Ruling;
 }
 
-#[path = "../../../rust/crates/cell-records/src/records/raise_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/records/raise_step.rs"]
 mod raise_step;
 
 mod laws;

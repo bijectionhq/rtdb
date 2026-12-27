@@ -5,7 +5,7 @@
 //! nothing, and nothing proven quarantines ([`excludes_dispute`] answers `false`).
 
 use logkeeper_contract::{BatchSeal, DurablePoint, EvidenceVerifier, Head, Refusal, SegmentGenesis};
-use rtdb_cell_records::records::QuarantineEvidenceRecord;
+use rtdb_cell_registers::records::QuarantineEvidenceRecord;
 use rtdb_log::segment_continuity::SegmentContinuation as _;
 use rtdb_store::register::Db;
 

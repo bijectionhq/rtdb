@@ -743,7 +743,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let cell = CellId::new("cell");
     let registers = rtdb_cell_due::due_store::DueStore::in_memory();
     let records = registers.control_records();
-    use rtdb_cell_records::records::{NameRecord, NamedRecord};
+    use rtdb_cell_registers::records::{NameRecord, NamedRecord};
     let birth = NamedRecord {
         birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
         ..NamedRecord::new("tenant", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
@@ -1439,8 +1439,8 @@ mod pool_desk {
     use rtdb_cell::lifecycle::desk::{
         ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     };
-    use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
-    use rtdb_cell_records::name::DatabaseName;
+    use rtdb_cell_registers::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
+    use rtdb_cell_registers::name::DatabaseName;
     use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
     use rtdb_frame_evidence::frame_facts::AlignedFacts;
     use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
@@ -1466,7 +1466,7 @@ mod pool_desk {
                 LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
                 LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
                     identity,
-                    cut: rtdb_cell_records::standing::SuspensionCut {
+                    cut: rtdb_cell_registers::standing::SuspensionCut {
                         head_position: 0, head_version: 2, cut_version: rtdb_value::coord::Version(0), time_micros: None, frame_digest: None,
                     },
                     sealed: None,
@@ -1480,8 +1480,8 @@ mod pool_desk {
                 LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
                     lo_micros: 1_000,
                     hi_micros: 2_000,
-                    policy_floor: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
-                    effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT,
+                    policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
+                    effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
                 }),
                 other => panic!("unexpected read: {other:?}"),
             }
@@ -1495,7 +1495,7 @@ mod pool_desk {
     #[async_trait::async_trait]
     impl rtdb_cell::lifecycle::placement::BirthPlacement for TestPlacement {
         async fn create(
-            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate,
+            &self, order: &rtdb_cell_registers::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate,
             _: rtdb_cell::lifecycle::placed_caller::CallerProof,
         ) -> std::result::Result<LifecycleOutcome, rtdb_cell::lifecycle::desk::OrderRefused> {
             use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
@@ -1513,7 +1513,7 @@ mod pool_desk {
         }
 
         async fn create_database(
-            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::DatabaseCreate,
+            &self, order: &rtdb_cell_registers::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::DatabaseCreate,
         ) -> Result<LifecycleOutcome> {
             self.1.creates_at_control.lock().unwrap().push(request.clone());
             let pool = Pool::new("p");
@@ -1558,11 +1558,11 @@ mod pool_desk {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), id_chosen: true, actor: actor("https://one.example"),
         };
-        let order = rtdb_cell_records::standing::ReceiptKey {
+        let order = rtdb_cell_registers::standing::ReceiptKey {
             issued_at_millis: now, principal: rtdb_trust::actor::administrator_principal(&actor("https://two.example")), key: "key".into(),
         };
         let error = request.admit(&desk, Pool::new("p"), rtdb_store::register::NodeId::new("n"), &order, now).await.unwrap_err();
-        assert_eq!(error.code, rtdb_cell_records::errors::ACCESS_DENIED);
+        assert_eq!(error.code, rtdb_cell_registers::errors::ACCESS_DENIED);
         assert!(pool.acts.lock().unwrap().is_empty());
     }
 

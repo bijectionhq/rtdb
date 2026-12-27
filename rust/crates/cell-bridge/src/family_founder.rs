@@ -1,9 +1,9 @@
 //! The founder authority of a family member, whose birth record alone names its founder.
 
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_lineage::birth_records;
 use rtdb_store::register::{Cell, Db};
-use rtdb_cell_records::founder_declaration::FounderAuthority;
+use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 
@@ -20,7 +20,7 @@ mod tests {
     use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
-    use rtdb_cell_records::{records::FounderRaise, standing::ReceiptKey};
+    use rtdb_cell_registers::{records::FounderRaise, standing::ReceiptKey};
     use rtdb_domain::names::NodeId;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec, local::LocalAuthority};
@@ -56,7 +56,7 @@ mod tests {
             birth_records::write_birth(&domain, founder.0, founder.0).await.unwrap();
             birth_records::write_birth(&domain, child.0, founder.0).await.unwrap();
             birth_records::write_birth(&domain, successor.0, child.0).await.unwrap();
-            let mut successor_birth = rtdb_cell_records::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
+            let mut successor_birth = rtdb_cell_registers::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             successor_birth.succeeds = Some(child);
             records.create_named(&cell, successor, &successor_birth).await.unwrap();
 
@@ -103,7 +103,7 @@ mod tests {
             let region = rtdb_recovery_proof::replaced::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", rtdb_value::timestamp::Timestamp(17), rtdb_value::timestamp::Timestamp(17)).unwrap();
             let region = rtdb_recovery_proof::replaced::ReplacedRegions::default().followed_by(region).unwrap();
             birth_records::inherit_birth(&domain, replacement.0, founder.0, &region).await.unwrap();
-            let mut birth = rtdb_cell_records::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
+            let mut birth = rtdb_cell_registers::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             birth.succeeds = Some(Db(Uuid::from_u128(1)));
             records.create_named(&cell, replacement, &birth).await.unwrap();
             assert!(member_founder_authority(&records, &cell, &domain, replacement).await.unwrap_err()

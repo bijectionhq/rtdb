@@ -16,7 +16,7 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::{Lsn, SegmentRef};
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_registers::records::ControlRecords;
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_crypto::Signer;
 use rtdb_attachment::access::AttachmentAccess;

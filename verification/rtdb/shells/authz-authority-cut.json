@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs"
+        "rust/crates/cell-registers/src/records/authority_cut/cut_rule_step.rs"
       ],
       "require": {
         "activation requires both exact inventories and every disposition and predecessor": "fn closure_stands\\(same_inventory: bool, disposed: bool, same_owners: bool, installed: bool\\) -> bool \\{\\s*same_inventory && same_owners && disposed && installed\\s*\\}",
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/authority_cut.rs"
+        "rust/crates/cell-registers/src/records/authority_cut.rs"
       ],
       "require": {
         "cut addresses exclude predecessor identity and every item supplies evidence": "let address = \\|item: &InventoryItem\\| \\(item\\.family, item\\.owner, item\\.resource\\);\\s*let valid = cut_rule_step::plan_stands\\(\\s*named, unscanned,\\s*self\\.legacy\\.is_sorted_by\\(\\|left, right\\| address\\(left\\) < address\\(right\\)\\),\\s*self\\.legacy\\.iter\\(\\)\\.all\\(\\|item\\| cut_rule_step::complete_item\\(&item\\.owner, &item\\.resource, &item\\.predecessor\\)\\),",
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/authority_cut.rs"
+        "rust/crates/cell-registers/src/records/authority_cut.rs"
       ],
       "require": {
         "a fresh plan follows two complete scans that find no authority record": "(?s)async fn fresh_plan.*?for _ in 0\\.\\.2 \\{\\s*if !self\\.scan_authority_records\\(cell\\)\\.await\\?\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);",
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/grant_roots.rs"
+        "rust/crates/cell-registers/src/grant_roots.rs"
       ],
       "require": {
         "the register checks the root snapshot before both encoding and admission": "(?s)pub fn encode\\(incarnation: Uuid, roots: &RootSet\\).*?if !valid_snapshot\\(incarnation, roots\\) \\{\\s*return Err\\(invalid_roots\\(\\)\\);\\s*\\}\\s*encode_envelope\\(GRANT_ROOTS_FORMAT, &Snapshot \\{ incarnation, roots: roots\\.clone\\(\\) \\}\\).*?let Snapshot \\{ incarnation, roots \\} = decode_envelope::<Snapshot>\\(GRANT_ROOTS_FORMAT, &bytes\\)\\?;\\s*if !valid_snapshot\\(incarnation, &roots\\) \\{\\s*return Err\\(invalid_roots\\(\\)\\);\\s*\\}\\s*Ok\\(Some\\(Tagged \\{ value: HeldRoots \\{ incarnation, roots \\}, tag \\}\\)\\)",
@@ -92,7 +92,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records/authority_cut.rs"
+        "rust/crates/cell-registers/src/records/authority_cut.rs"
       ],
       "require": {
         "the stream predecessor is installed before activation": "install_epoch\\(cell, plan\\.successor\\)\\.await\\?;\\s*self\\.activate_authority_cut\\(cell, plan, closure\\)\\.await\\?;"
@@ -194,7 +194,7 @@
         "rust/crates/cell/src/control/revocation_carry.rs"
       ],
       "require": {
-        "a carry of revocations that keeps failing reaches an operator": "(?s)let failed = plane\\.carry_terminal_revocations\\(\\)\\.await\\.err\\(\\);.*?let open = failed\\.iter\\(\\)\\.map\\(\\|_\\| \\(\\)\\)\\.collect\\(\\);\\s*let now = rtdb_cell_records::timing::millis\\(self\\.began\\.elapsed\\(plane\\.dialer\\.monotonic\\(\\)\\)\\);\\s*for \\(\\) in self\\.failing\\.left\\(&open, now\\) \\{.*?tracing::error!\\(target: \"rtdb::incident\", code,"
+        "a carry of revocations that keeps failing reaches an operator": "(?s)let failed = plane\\.carry_terminal_revocations\\(\\)\\.await\\.err\\(\\);.*?let open = failed\\.iter\\(\\)\\.map\\(\\|_\\| \\(\\)\\)\\.collect\\(\\);\\s*let now = rtdb_cell_registers::timing::millis\\(self\\.began\\.elapsed\\(plane\\.dialer\\.monotonic\\(\\)\\)\\);\\s*for \\(\\) in self\\.failing\\.left\\(&open, now\\) \\{.*?tracing::error!\\(target: \"rtdb::incident\", code,"
       }
     }
   ]

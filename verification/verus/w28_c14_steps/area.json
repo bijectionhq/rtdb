@@ -2,7 +2,7 @@
   "summary": "Definition searches, admission rounds, range postings and local listener addresses.",
   "caller_sources": [
     "rust/crates/query/src/lib.rs",
-    "rust/crates/cell-records/src/records/store_admission.rs",
+    "rust/crates/cell-registers/src/records/store_admission.rs",
     "rust/crates/history/src/change_positions.rs",
     "rust/crates/host/src/spec.rs"
   ],
@@ -22,14 +22,14 @@
     "proof::definition_search_step::ordinal": "rust/crates/query/src/definition_search_step.rs",
     "proof::definition_search_step::definition": "rust/crates/query/src/definition_search_step.rs",
     "proof::definition_search_step::lease": "rust/crates/query/src/definition_search_step.rs",
-    "proof::store_admission_step::opening": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
-    "proof::store_admission_step::held_floor": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
-    "proof::store_admission_step::advanced": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
-    "proof::store_admission_step::round": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
-    "proof::store_admission_step::written": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
-    "proof::store_admission_step::unchanged": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
-    "proof::store_admission_step::exhausted": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
-    "proof::store_admission_step::settled": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::opening": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::held_floor": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::advanced": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::round": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::written": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::unchanged": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::exhausted": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
+    "proof::store_admission_step::settled": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
     "proof::positions_step::levels": "rust/crates/history/src/change_positions/positions_step.rs",
     "proof::positions_step::suffix_bits": "rust/crates/history/src/change_positions/positions_step.rs",
     "proof::positions_step::block_start": "rust/crates/history/src/change_positions/positions_step.rs",
@@ -196,14 +196,14 @@
       "defect": "Settles a generation at its birth.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out.generation == held",
           "replace": "    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out.generation == held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Forgets the wait that a round fixed.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "    HeldFloor { generation: held.generation, floor: held.floor, closes_after_micros: held.closes_after_micros }",
           "replace": "    HeldFloor { generation: held.generation, floor: held.floor, closes_after_micros: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "held_floor",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Moves the floor to the generation before its wait is over.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }\n}\n\n/// A round",
           "replace": "    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }\n}\n\n/// A round"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "advanced",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Writes the settled record as another generation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "Ruling::Write((record, advanced(judged, next))),",
           "replace": "Ruling::Write((record, advanced(0, next))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "round",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Loses the record that the exchange wrote.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "    Ending::Stands(Some(record))\n",
           "replace": "    Ending::Stands(None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "written",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Loses the record that stood.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "    Ending::Stands(current)\n",
           "replace": "    Ending::Stands(None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "unchanged",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "Reads spent attempts as an absent record.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "    Ending::Exhausted\n",
           "replace": "    Ending::Stands(None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "exhausted",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Answers spent attempts with no record.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "find": "        Ending::Stands(current) => Ok(current),\n        Ending::Exhausted => Err(()),",
           "replace": "        Ending::Stands(current) => Ok(current),\n        Ending::Exhausted => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/store_admission/store_admission_step.rs",
+          "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }

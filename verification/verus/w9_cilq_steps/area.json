@@ -6,7 +6,7 @@
     "rust/crates/lineage/src/lineage/fork_fence.rs",
     "rust/crates/cell/src/node_dues.rs",
     "rust/crates/cell/src/control.rs",
-    "rust/crates/cell-records/src/records/names.rs",
+    "rust/crates/cell-registers/src/records/names.rs",
     "rust/crates/eval/src/parameters.rs"
   ],
   "flags": [
@@ -83,18 +83,18 @@
     "proof::control_step::database_id_nonzero": "rust/crates/cell/src/control/control_step.rs",
     "proof::control_step::claim_route_vacant": "rust/crates/cell/src/control/control_step.rs",
     "proof::control_step::append_routes_peer_admitted": "rust/crates/cell/src/control/control_step.rs",
-    "proof::names_step::next_generation_u64": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::bind_name_blocked": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::bind_conflict_taken": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::local_bound_replaceable": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::succession_bound_replaceable": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::unserved_database_ended": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::drop_target_unserved_admitted": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::claim_error_releases_reservation": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::succeed_name_action": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::named_move_action": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::directory_move_step": "rust/crates/cell-records/src/records/names/names_step.rs",
-    "proof::names_step::forget_route_name_action": "rust/crates/cell-records/src/records/names/names_step.rs",
+    "proof::names_step::next_generation_u64": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::bind_name_blocked": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::bind_conflict_taken": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::local_bound_replaceable": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::succession_bound_replaceable": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::unserved_database_ended": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::drop_target_unserved_admitted": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::claim_error_releases_reservation": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::succeed_name_action": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::named_move_action": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::directory_move_step": "rust/crates/cell-registers/src/records/names/names_step.rs",
+    "proof::names_step::forget_route_name_action": "rust/crates/cell-registers/src/records/names/names_step.rs",
     "proof::parameters_step::parameter_index_in_bounds": "rust/crates/eval/src/parameters_step.rs",
     "proof::parameters_step::parameter_width_matches": "rust/crates/eval/src/parameters_step.rs",
     "proof::parameters_step::arrow_position_valid": "rust/crates/eval/src/parameters_step.rs",
@@ -1243,14 +1243,14 @@
       "defect": "Next generation allows zero prior generation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    if prior >= 1 && prior < u64::MAX {\n        Some(prior + 1)",
           "replace": "    if prior < u64::MAX {\n        Some(prior + 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "next_generation_u64",
           "category": "postcondition not satisfied"
         }
@@ -1260,14 +1260,14 @@
       "defect": "Bind name block check ignores retiring record.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    is_retiring || serves_other\n}",
           "replace": "    serves_other\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "bind_name_blocked",
           "category": "postcondition not satisfied"
         }
@@ -1277,14 +1277,14 @@
       "defect": "Bind conflict treats successful reread as taken.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    cas_conflict && !reread_serves_target\n}",
           "replace": "    cas_conflict\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "bind_conflict_taken",
           "category": "postcondition not satisfied"
         }
@@ -1294,14 +1294,14 @@
       "defect": "Local bound replacement ignores vacant flag.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    !has_old_pool || (!vacant && same_pool) || ended_unbound\n}",
           "replace": "    !has_old_pool || same_pool || ended_unbound\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "local_bound_replaceable",
           "category": "postcondition not satisfied"
         }
@@ -1311,14 +1311,14 @@
       "defect": "Succession replacement ignores lost database match.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    same_lost && (!has_old_pool || same_pool)\n}",
           "replace": "    !has_old_pool || same_pool\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "succession_bound_replaceable",
           "category": "postcondition not satisfied"
         }
@@ -1328,14 +1328,14 @@
       "defect": "Unserved ended check ignores decided loss.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    dropped || loss_decided || ended_record\n}",
           "replace": "    dropped || ended_record\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "unserved_database_ended",
           "category": "postcondition not satisfied"
         }
@@ -1345,14 +1345,14 @@
       "defect": "Drop target admits unserved fork with reservation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    name_matches && !has_succeeds && !has_fork_reservation\n}",
           "replace": "    name_matches && !has_succeeds\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "drop_target_unserved_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1362,14 +1362,14 @@
       "defect": "Claim error releases reservation even for lost predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "        || (!is_claiming && is_pool_closed && !is_lost_predecessor)\n}",
           "replace": "        || (!is_claiming && is_pool_closed)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "claim_error_releases_reservation",
           "category": "postcondition not satisfied"
         }
@@ -1379,14 +1379,14 @@
       "defect": "Succeed name re-binds when successor already serves.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    } else if serves_successor {\n        SucceedNameAction::AlreadySuccessor",
           "replace": "    } else if serves_successor {\n        SucceedNameAction::BindSuccessor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "succeed_name_action",
           "category": "postcondition not satisfied"
         }
@@ -1396,14 +1396,14 @@
       "defect": "Named move selection ignores lifecycle principal match.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    } else if !is_routed && is_moving_lifecycle && incarnation_matches && pool_eq_to && principal_matches {",
           "replace": "    } else if !is_routed && is_moving_lifecycle && incarnation_matches && pool_eq_to {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "named_move_action",
           "category": "postcondition not satisfied"
         }
@@ -1413,14 +1413,14 @@
       "defect": "Directory move finishes instead of conflicting on Published.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "                    DirAdmissionKind::Published => DirectoryMoveStep::Conflict,",
           "replace": "                    DirAdmissionKind::Published => DirectoryMoveStep::Finish,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "directory_move_step",
           "category": "postcondition not satisfied"
         }
@@ -1430,14 +1430,14 @@
       "defect": "Forget route name vacates even while route still exists.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    if has_route || !db_matches {\n        ForgetNameAction::Keep",
           "replace": "    if !db_matches {\n        ForgetNameAction::Keep"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/names/names_step.rs",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "function": "forget_route_name_action",
           "category": "postcondition not satisfied"
         }

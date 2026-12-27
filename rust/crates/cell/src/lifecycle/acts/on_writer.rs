@@ -13,7 +13,7 @@ use on_writer_step::{self as step, Failure, Reason, Refusal, Seat, Wake};
 use std::future::Future;
 use std::time::Duration;
 
-use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
@@ -22,9 +22,9 @@ use super::{LifecycleActs, SealOutcome, WriterSeat};
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::seat::SeatKind;
-use rtdb_cell_records::records::LifecycleOutcome;
+use rtdb_cell_registers::records::LifecycleOutcome;
 use crate::residency::Tenancy;
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_registers::standing::Standing;
 
 fn wake_answer(outcome: Outcome) -> Wake<Pool> {
     match outcome {
@@ -40,7 +40,7 @@ fn not_writing_here(db: Db, refusal: Refusal<Pool>) -> Anomaly {
     let code = match step::reason(&refusal) {
         Reason::NotHeld => rtdb_attachment::errors::DATABASE_NOT_HELD,
         Reason::Standing => STANDING_STATE,
-        Reason::WakeAnswer => rtdb_cell_records::errors::WAKE_ANSWER,
+        Reason::WakeAnswer => rtdb_cell_registers::errors::WAKE_ANSWER,
     };
     let message = match refusal {
         Refusal::NotHeld(None) => format!("{db}: another node writes it; its writer acts on it"),

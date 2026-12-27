@@ -11,14 +11,14 @@
   ],
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/acts/terminal.rs",
-    "rust/crates/cell-records/src/records/fork.rs"
+    "rust/crates/cell-registers/src/records/fork.rs"
   ],
   "required_functions": {
     "proof::expire_run::begin": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
     "proof::expire_run::ExpireRun::on": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
     "proof::expire_run::ExpireRun::step": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
-    "proof::fork_step::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::fork_step::attach_step": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::fork_step::may_follow": "rust/crates/cell-registers/src/records/fork_step.rs",
+    "proof::fork_step::attach_step": "rust/crates/cell-registers/src/records/fork_step.rs",
     "proof::laws::put": "verification/verus/expire_run/laws.rs",
     "proof::laws::end": "verification/verus/expire_run/laws.rs",
     "proof::laws::carry_out": "verification/verus/expire_run/laws.rs",

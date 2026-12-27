@@ -10,7 +10,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::settlement::entry_settles": "rust/crates/cell-records/src/settlement.rs",
+    "proof::settlement::entry_settles": "rust/crates/cell-registers/src/settlement.rs",
     "proof::laws::an_entry_settles_at_the_revision_it_landed_under": "verification/verus/control_settlement/laws.rs",
     "proof::laws::an_overtaken_entry_is_signed_anew": "verification/verus/control_settlement/laws.rs"
   },
@@ -19,14 +19,14 @@
       "defect": "A founder entry settles under a revision that did not sign it.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/settlement.rs",
+          "file": "rust/crates/cell-registers/src/settlement.rs",
           "find": "    signed == current\n}",
           "replace": "    signed <= current\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/settlement.rs",
+          "file": "rust/crates/cell-registers/src/settlement.rs",
           "function": "entry_settles",
           "category": "postcondition not satisfied"
         }
@@ -36,7 +36,7 @@
       "defect": "The founder step promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/settlement.rs",
+          "file": "rust/crates/cell-registers/src/settlement.rs",
           "find": "    ensures out == (signed == current),",
           "replace": "    ensures true,"
         }

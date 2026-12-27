@@ -1,7 +1,7 @@
 //! Where a reserved fork waits for its attach, and whose audience decides over a fork.
 
-use rtdb_cell_records::records::{ControlRecords, NamedRecord};
-use rtdb_cell_records::records::fork_step::{ForkAudience, OwnAudience, fork_audience, reservation_pool};
+use rtdb_cell_registers::records::{ControlRecords, NamedRecord};
+use rtdb_cell_registers::records::fork_step::{ForkAudience, OwnAudience, fork_audience, reservation_pool};
 use rtdb_attachment::access::AttachmentAccess;
 use rtdb_domain::tenant::TenantMember;
 use rtdb_value::error::Result;
@@ -14,7 +14,7 @@ impl HeadAccess {
     /// binding is indistinguishable from no reservation. The adapter checks
     /// the pool ceiling before releasing the answer.
     pub async fn fork_reservation_route(
-        &self, source: rtdb_cell_records::records::ForkSource, child: Db, feed_key: &[u8],
+        &self, source: rtdb_cell_registers::records::ForkSource, child: Db, feed_key: &[u8],
         member: Option<TenantMember<'_>>, may_read: impl FnOnce(Option<&str>, &[u8]) -> Result<bool>,
     ) -> Result<Option<(Pool, Vec<u8>, Option<String>)>> {
         let records = self.registers.control_records();

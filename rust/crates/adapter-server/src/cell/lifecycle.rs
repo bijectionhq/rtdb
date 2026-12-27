@@ -24,7 +24,7 @@ use std::{fmt, sync::Arc};
 use prost::Message;
 use rtdb_cell::lifecycle::placement::BirthPlacement;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
-use rtdb_cell_records::records::Pool;
+use rtdb_cell_registers::records::Pool;
 use logkeeper_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::trust_roots::AdmittedCapability;
@@ -83,7 +83,7 @@ pub enum ForkAnswer {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ForkedChild {
-    pub child: rtdb_cell_records::records::Db,
+    pub child: rtdb_cell_registers::records::Db,
     pub scope: proto::ServingScope,
     pub birth: proto::ForkBirthEvidence,
     pub audience_salt: Option<bytes::Bytes>,
@@ -389,7 +389,7 @@ impl DatabaseLifecycle for PoolLifecycle {
     async fn delete_database(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
         self.api.require_current_administrator(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
-        if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_records::records::DropOrigin::without_writer()); }
+        if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_registers::records::DropOrigin::without_writer()); }
         let statement = drop_statement(request.statement.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
         let response = match self.api.delete_database(&caller, &request, statement).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.name, &dropped)),
@@ -474,7 +474,7 @@ struct AccountOrders<'a> {
 impl in_place::Orders for AccountOrders<'_> {
     async fn order(&self, step: Request) -> Ordered<Done> { self.api.dispatch_as(&self.caller, Some(self.actor), None, self.acts, step).await }
 
-    async fn serving(&self, database: rtdb_cell_records::records::Db) -> Reply<proto::ServingScope> { self.api.serving(&self.caller, database).await }
+    async fn serving(&self, database: rtdb_cell_registers::records::Db) -> Reply<proto::ServingScope> { self.api.serving(&self.caller, database).await }
 }
 
 /// The anomaly of an order under the caller's own retry key that has no answer of its kind. It says what is known of every

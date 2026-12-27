@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Cell.Settlement
 
-/-! The last write of a founder entry. `cell-records/src/settlement.rs` decides each next write, and `RTDB.Cell.Settlement` states what no sequence of them does. -/
+/-! The last write of a founder entry. `cell-registers/src/settlement.rs` decides each next write, and `RTDB.Cell.Settlement` states what no sequence of them does. -/
 
 namespace RTDB.Link.control_settlement
 

@@ -15,7 +15,7 @@
 //!
 //! It NEVER reads or seals a database head.
 
-use rtdb_cell_records::extension::ExtensionPayload;
+use rtdb_cell_registers::extension::ExtensionPayload;
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_registers::name::DatabaseName;
 
 use super::caller_step::{CallerStep, Stand, caller_step};
 
@@ -41,8 +41,8 @@ mod genesis;
 
 use desk_step::{self as step, Order, Plan};
 pub use genesis::{GenesisCreator, GenesisDatabase};
-use rtdb_cell_records::standing::{KeptSeal, ReceiptKey};
-use rtdb_cell_records::records::{
+use rtdb_cell_registers::standing::{KeptSeal, ReceiptKey};
+use rtdb_cell_registers::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
     HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RestoreStatement, RouteGeneration,
     TerminalSealEvidenceRecord,
@@ -50,7 +50,7 @@ use rtdb_cell_records::records::{
 use rtdb_history::fork_scope::ForkScopeFilter;
 use crate::decide::LossEvidence;
 use super::drop_park_step::{OrderedScope, ordered_scope};
-use rtdb_cell_records::standing::{ResumeTarget, SuspensionId, SuspensionParty};
+use rtdb_cell_registers::standing::{ResumeTarget, SuspensionId, SuspensionParty};
 pub use super::receipt_step::{
     AttachClaim, AttachReceipt, ExistingReceipt, FinishReceiptStep, ForkReceipt, OutsiderStep, ReceiptAdmissionStep, ReceiptRoute,
     UnseenOrder, admit_receipt_step, finish_receipt_step, freed_receipt, keeps_every_receipt, no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
@@ -109,9 +109,9 @@ pub enum DropScope {
 }
 
 impl DropScope {
-    pub(crate) fn observed(version: u64, standing: &rtdb_cell_records::standing::Standing) -> Self {
+    pub(crate) fn observed(version: u64, standing: &rtdb_cell_registers::standing::Standing) -> Self {
         match standing {
-            rtdb_cell_records::standing::Standing::Live { quarantine: Some(mark), .. } =>
+            rtdb_cell_registers::standing::Standing::Live { quarantine: Some(mark), .. } =>
                 Self::Quarantined { version, evidence_digest: mark.evidence_digest },
             _ => Self::Ordinary,
         }
@@ -133,7 +133,7 @@ impl DropScope {
         match ordered_scope(view.standing.is_ended(), quarantined, holds_read_after.is_some(), names_it) {
             OrderedScope::Repetition => Ok(Self::Ordinary),
             OrderedScope::AsRead => Ok(read),
-            OrderedScope::Unnamed => Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
+            OrderedScope::Unnamed => Err(Anomaly::from_code(rtdb_cell_registers::errors::DROP_QUARANTINE, format!(
                 "The drop of {db} does not name the quarantine that stands. This database is quarantined: send `read_quarantine`, \
                     then read its legal holds, and then name its `digest` as `holds_read_after_quarantine`",
             ))),
@@ -143,7 +143,7 @@ impl DropScope {
 
     /// The refusal of an order that names a quarantine where none stands.
     pub(crate) fn no_quarantine(db: Db) -> Anomaly {
-        Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
+        Anomaly::from_code(rtdb_cell_registers::errors::DROP_QUARANTINE, format!(
             "The drop of {db} names a quarantine, and none stands. Suspend the database, then read its legal holds, and then order \
                 the drop with the suspended epoch and its fence, without `holds_read_after_quarantine`",
         ))
@@ -264,7 +264,7 @@ pub enum LifecycleRequest {
         from_pool: Pool,
         to_pool: Pool,
         db: Db,
-        route_generation: rtdb_cell_records::records::RouteGeneration,
+        route_generation: rtdb_cell_registers::records::RouteGeneration,
     },
     EditHistoryWindow {
         name: DatabaseName,
@@ -380,7 +380,7 @@ impl LifecycleRequest {
     fn fingerprint(&self) -> Result<[u8; 32]> {
         fn json<T: serde::Serialize>(h: &mut Sha256, value: &T) -> Result<()> {
             let bytes = serde_json::to_vec(value)
-                .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
+                .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::REQUEST_FINGERPRINT, error.to_string()))?;
             h.update((bytes.len() as u64).to_be_bytes());
             h.update(bytes);
             Ok(())
@@ -566,10 +566,10 @@ impl LifecycleRequest {
     /// record. Refused for any other request.
     pub(super) fn restore_digest(&self, key: &ReceiptKey) -> Result<[u8; 32]> {
         let Self::Restore { db, target, statement, keep_as, history_window, custody_edep, name: _, pool: _, sender: _ } = self else {
-            return Err(rtdb_cell_records::extension::unsupported());
+            return Err(rtdb_cell_registers::extension::unsupported());
         };
         let order = serde_json::to_vec(&(key, db, target, statement, keep_as, history_window, custody_edep))
-            .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::REQUEST_FINGERPRINT, error.to_string()))?;
         Ok(Sha256::new_with_prefix(b"rtdb.restore-order/v1\0").chain_update(order).finalize().into())
     }
 }
@@ -582,7 +582,7 @@ pub enum FounderProvision {
         /// The caller chose the planned id, so a later order can come again for the same birth.
         id_chosen: bool,
     },
-    Reserved(rtdb_cell_records::records::Provisioned),
+    Reserved(rtdb_cell_registers::records::Provisioned),
 }
 
 /// Whether a create's planned id is claimed by this dispatch: the first dispatch of a receipt claims it, and is
@@ -662,7 +662,7 @@ pub enum LifecycleAct {
         retry_digest: [u8; 32],
     },
     Suspend { db: Db, identity: SuspensionId },
-    Resume { db: Db, suspension: ResumeTarget, expected_cut: TerminalCut, order: rtdb_cell_records::standing::ResumeOrder },
+    Resume { db: Db, suspension: ResumeTarget, expected_cut: TerminalCut, order: rtdb_cell_registers::standing::ResumeOrder },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { db: Db, to_pool: Pool, authority: MoveAuthority },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.
@@ -683,7 +683,7 @@ pub enum LifecycleAct {
         expected_version: u64,
         window: Duration, evidence: LossEvidence,
         /// Who declared the loss, and when. The End records it.
-        stated: rtdb_cell_records::records::LossStated },
+        stated: rtdb_cell_registers::records::LossStated },
     Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }
 
@@ -751,7 +751,7 @@ pub enum LifecycleRead {
         log_cut: Option<(Db, TerminalCut, Vec<u8>)>,
     },
     /// The keepers' witnessed time, which a fork's evidence expires by.
-    ForkTime { minimum: rtdb_cell_records::timing::ValidatedClockBounds },
+    ForkTime { minimum: rtdb_cell_registers::timing::ValidatedClockBounds },
     /// The exact cut `db` restores to as of `as_of_micros`, and the writer epoch of the head it read.
     RestoreTime { db: Db, as_of_micros: i64 },
     /// The version that a fork of `db` at its head is cut at: that of a reader at the latest head, so it holds every commit that
@@ -778,18 +778,18 @@ pub enum TerminalReplay {
     /// The database is still live (no terminal decision stands).
     NoDecision,
     /// A single-successor terminal seal stands with its verified evidence record.
-    Sealed { decision: rtdb_cell_records::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    Sealed { decision: rtdb_cell_registers::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
     /// A multi-child split terminal seal stands with its verified evidence record.
-    Split { decision: rtdb_cell_records::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    Split { decision: rtdb_cell_registers::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
     /// The database ended otherwise (dropped, moved, or declared lost).
-    Ended(rtdb_cell_records::standing::TerminalDecision),
+    Ended(rtdb_cell_registers::standing::TerminalDecision),
     /// No head exists for the database.
     Gone,
 }
 
 impl LifecycleRead {
     pub fn fork_time() -> Self {
-        Self::ForkTime { minimum: rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT }
+        Self::ForkTime { minimum: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT }
     }
 
     /// The database the read is of; `None` for a pool-wide read.
@@ -860,7 +860,7 @@ pub struct HeadView {
     pub position: Lsn,
     pub time_micros: Option<i64>,
     pub writer_epoch: u64,
-    pub standing: rtdb_cell_records::standing::Standing,
+    pub standing: rtdb_cell_registers::standing::Standing,
 }
 
 /// A committed head with the seal of the suspension fence that its standing names. The node that answers a client holds no log
@@ -885,7 +885,7 @@ struct SealedParts {
 impl SealedView {
     /// Refuses a seal that is not exactly the one that the standing in `view` names, and a named one that is not given.
     pub fn of(view: HeadView, fence_seal: Option<KeptSeal>) -> Result<Self> {
-        let refused = |detail: &str| Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, detail.to_owned());
+        let refused = |detail: &str| Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, detail.to_owned());
         match (view.standing.fence_sealed(), &fence_seal) {
             (None, None) => {}
             (Some(_), None) => return Err(refused("The standing names the seal of its suspension fence, and none was given")),
@@ -939,12 +939,12 @@ pub enum LifecycleReadAnswer {
     ForkUnsettled,
     /// The child was born and ended. `birth` is its signed birth while that can still be read, and `unread` says that the
     /// attempt to read it failed, so its absence proves nothing.
-    ForkEnded { end: rtdb_cell_records::records::DatabaseEnd, birth: Option<Vec<u8>>, unread: bool },
+    ForkEnded { end: rtdb_cell_registers::records::DatabaseEnd, birth: Option<Vec<u8>>, unread: bool },
     ForkTime {
         lo_micros: i64,
         hi_micros: i64,
-        policy_floor: rtdb_cell_records::timing::ValidatedClockBounds,
-        effective_bounds: rtdb_cell_records::timing::ValidatedClockBounds,
+        policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds,
+        effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds,
     },
     RestoreTime { writer_epoch: u64, cut: rtdb_value::coord::TerminalCut },
     /// `None` before the database's birth.
@@ -958,11 +958,11 @@ pub enum LifecycleReadAnswer {
 }
 
 impl LifecycleReadAnswer {
-    /// Extracts a validated [`rtdb_cell_records::timing::ForkTimeWitness`] from a `ForkTime` answer.
-    pub fn fork_time_witness(&self) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
+    /// Extracts a validated [`rtdb_cell_registers::timing::ForkTimeWitness`] from a `ForkTime` answer.
+    pub fn fork_time_witness(&self) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
         match *self {
             Self::ForkTime { lo_micros, hi_micros, policy_floor, effective_bounds } => {
-                rtdb_cell_records::timing::ForkTimeWitness::from_validated(
+                rtdb_cell_registers::timing::ForkTimeWitness::from_validated(
                     lo_micros,
                     hi_micros,
                     policy_floor,
@@ -970,7 +970,7 @@ impl LifecycleReadAnswer {
                 )
             }
             _ => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::ACT_ANSWER,
+                rtdb_cell_registers::errors::ACT_ANSWER,
                 "The pool did not answer with a ForkTime witness",
             )),
         }
@@ -1019,7 +1019,7 @@ impl LifecycleDesk {
         let budget = &DispatchBudget::standard(&self.monotonic);
         match self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(step::may_move(head.map(|head| (head.standing.is_ended(), head.standing.is_quarantined())))),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
+            _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }
     }
 
@@ -1041,11 +1041,11 @@ impl LifecycleDesk {
     /// The record of a drop this desk admits now, its deadline `fork_time_lo_micros` plus the configured legal erasure
     /// bound (K11: stamped per drop, never recomputed).
     pub fn drop_record(
-        &self, fork_time_lo_micros: i64, origin: rtdb_cell_records::records::DropOrigin, basis: rtdb_cell_records::records::DropBasis,
-        counters: rtdb_cell_records::records::DropCounters,
-    ) -> Result<rtdb_cell_records::records::DropRecord> {
-        let stamped = rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, basis)?;
-        Ok(rtdb_cell_records::records::DropRecord { counters, ..stamped })
+        &self, fork_time_lo_micros: i64, origin: rtdb_cell_registers::records::DropOrigin, basis: rtdb_cell_registers::records::DropBasis,
+        counters: rtdb_cell_registers::records::DropCounters,
+    ) -> Result<rtdb_cell_registers::records::DropRecord> {
+        let stamped = rtdb_cell_registers::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, basis)?;
+        Ok(rtdb_cell_registers::records::DropRecord { counters, ..stamped })
     }
 
     pub(crate) fn entropy(&self) -> &dyn logkeeper_effects::Entropy { self.entropy.as_ref() }
@@ -1079,7 +1079,7 @@ impl LifecycleDesk {
     pub(crate) async fn rotate_grant_root(
         &self, rotation: rtdb_trust::rotation::Rotation,
     ) -> Result<u64> {
-        rtdb_cell_records::grant_roots::GrantRoots::new(self.records.store().space().clone(), self.cell.clone())
+        rtdb_cell_registers::grant_roots::GrantRoots::new(self.records.store().space().clone(), self.cell.clone())
             .rotate(rotation).await
     }
 }

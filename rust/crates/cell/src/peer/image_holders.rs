@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use logkeeper_contract::Head;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HomeWriter, Membership, WriterPeer}};
-use rtdb_cell_records::{records::ControlRecords, timing::wall_millis};
+use rtdb_cell_registers::{records::ControlRecords, timing::wall_millis};
 use logkeeper_effects::WallClock;
 use rtdb_recovery_proof::cell::DatabaseCut;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -76,7 +76,7 @@ fn shipped(answer: Answer) -> Result<DatabaseCut> {
         _ => Shipment::Unexpected,
     };
     image_holders_step::shipment(reply).unwrap_or_else(|| Err(Anomaly::from_code(
-        rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The holding node answered another request",
+        rtdb_cell_registers::errors::UNEXPECTED_ANSWER, "The holding node answered another request",
     )))
 }
 
@@ -120,7 +120,7 @@ impl ImageHolders for PeerImageHolders {
                 Refresh::Stop(error) => return Err(error),
                 Refresh::Next(error) => refusal = error,
                 Refresh::Unexpected => return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The routed node answered another request",
+                    rtdb_cell_registers::errors::UNEXPECTED_ANSWER, "The routed node answered another request",
                 )),
             }
         }

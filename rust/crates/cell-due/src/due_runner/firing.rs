@@ -112,7 +112,7 @@ impl DueRunner {
                 () = self.monotonic.sleep(ceiling / 4) => {
                     let send_tick = self.monotonic.now();
                     let send_boot = self.monotonic.through_suspend();
-                    let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                    let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
                     match timers.retime(&held, now, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
                         Ok(Some(renewed)) => {
                             last_confirmed_send = send_tick;
@@ -186,7 +186,7 @@ impl DueRunner {
 
     async fn fire_in_place(&self, work: &DueWork) -> Result<()> {
         let timers = self.registers.timers();
-        let read_at = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let read_at = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if self.stands_ahead(work, read_at) { return self.bring_back(work, read_at).await; }
         if !timers.current(work).await? {
             return Ok(());
@@ -197,7 +197,7 @@ impl DueRunner {
         // A blocked move read must not age the successor outside the measured lease.
         let claim_send = self.monotonic.now();
         let claim_boot = self.monotonic.through_suspend();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         if held {
             if let Some(waiting) = timers.retime(work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await? {
                 self.late.stands(&work.marker, &waiting, Some(true), now, now.saturating_add(millis(ceiling)), "");
@@ -231,7 +231,7 @@ impl DueRunner {
 
     async fn finish_claim(&self, work: &DueWork, claim: Retimed, outcome: FireOutcome) -> Result<()> {
         let ceiling = self.config.escalation_ceiling;
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         let failed = matches!(&outcome, FireOutcome::Failed { .. } | FireOutcome::NotHandedOver { .. });
         let outcome = if gives_back(self.claims.closed(), failed) { FireOutcome::GivenBack } else { outcome };
         let told = match &outcome {
@@ -571,7 +571,7 @@ fn act_outcome(answer: Result<FireOutcome>, stopped_short: bool) -> FireOutcome 
         }
         Err(error) => {
             let unsettled = [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code);
-            match firing_step::refused_as(error.code == rtdb_cell_records::errors::TURN_KEPT, unsettled) {
+            match firing_step::refused_as(error.code == rtdb_cell_registers::errors::TURN_KEPT, unsettled) {
                 Refused::NotYet => FireOutcome::NotYet,
                 Refused::Deferred => FireOutcome::Deferred,
                 // The reason is logged, so it names the code alone: a message can quote what the act read.
@@ -604,11 +604,11 @@ fn after_erase_payload(marker: &DueMarker, payload: &str) -> Result<rtdb_attachm
 }
 
 fn malformed(marker: &DueMarker, what: &str) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("{} names no {what}", marker.key()))
+    Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, format!("{} names no {what}", marker.key()))
 }
 
 pub(super) fn extension_required() -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
+    Anomaly::from_code(rtdb_cell_registers::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
 }
 
 /// What a holder leaves unused of a claim of `ceiling` ([`super::lease_step`]).

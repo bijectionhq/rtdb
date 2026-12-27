@@ -1,7 +1,7 @@
 //! Pure name-generation, bind conflict, replacement authority, drop-target, succession,
 //! named-move, directory-move, and forget-name state machines carved from `cell-records::records::names`.
 //!
-//! `verification/verus/w9_cilq_steps` mounts this file and `rust/crates/cell-records` verifies it in place.
+//! `verification/verus/w9_cilq_steps` mounts this file and `rust/crates/cell-registers` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

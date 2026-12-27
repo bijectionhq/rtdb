@@ -74,7 +74,7 @@ impl InUse {
     /// A birth singleton survives handoff. Confirm the writer which answered this wake
     /// against the very observation from which the singleton was opened.
     pub(crate) async fn require_active_writer(
-        &self, scope: &rtdb_cell_records::records::ServingScope, observed: &rtdb_log::scoped_head::HeadObservation,
+        &self, scope: &rtdb_cell_registers::records::ServingScope, observed: &rtdb_log::scoped_head::HeadObservation,
     ) -> Result<()> {
         let node = self.residency.upgrade().ok_or_else(not_held)?;
         let seat = self.attachment.upgrade().ok_or_else(not_held)?;
@@ -247,7 +247,7 @@ impl NodeServing {
     fn active_scope_matches(
         &self,
         db_id: DatabaseId,
-        scope: &rtdb_cell_records::records::ServingScope,
+        scope: &rtdb_cell_registers::records::ServingScope,
         observed: &rtdb_log::scoped_head::HeadObservation,
         seat: &Arc<Seat>,
         epoch: u64,
@@ -359,7 +359,7 @@ impl NodeServing {
     /// A departed database has no local attachment. Its published binding can still answer a wake with a redirect.
     async fn departed_wake(&self, db: Db) -> Result<Verdict> {
         use crate::head_evidence;
-        use rtdb_cell_records::records::Departure;
+        use rtdb_cell_registers::records::Departure;
 
         let registers = self.seats.registers();
         let records = registers.control_records();
@@ -375,7 +375,7 @@ impl NodeServing {
         Ok(match records.departure(cell, source, db, &observed.head).await? {
             Departure::Moved(route) => match residency_step::departed_move_verdict(route.pool == binding.pool, route.generation == binding.route_generation) {
                 residency_step::DepartedMoveVerdict::Moved => Verdict::Moved { pool: route.pool, route_generation: route.generation },
-                residency_step::DepartedMoveVerdict::InFlight => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
+                residency_step::DepartedMoveVerdict::InFlight => return Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
             },
             Departure::Gone => Verdict::Gone,
         })
@@ -457,7 +457,7 @@ impl NodeServing {
         let named = head.version.0 == asked.head && head.value.segment().is_some_and(|current| current.id == segment)
             && matches!(&head.value, Head::Open { writer, .. } if *writer == asker);
         if !named {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_MOVING, "The head is not the one the question names"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_MOVING, "The head is not the one the question names"));
         }
         self.log().database(asked.db.0).probe_keys(segment).await
     }
@@ -500,8 +500,8 @@ impl NodeServing {
     /// `Accept` at the serving scope of the held writer's tenure.
     fn accept(&self, db: Db, writer_epoch: u64) -> Verdict {
         Verdict::Accept {
-            scope: rtdb_cell_records::records::ServingScope {
-                r#ref: rtdb_cell_records::records::ScopeRef { database_id: db, writer_epoch },
+            scope: rtdb_cell_registers::records::ServingScope {
+                r#ref: rtdb_cell_registers::records::ScopeRef { database_id: db, writer_epoch },
                 pool: self.seats.pool().clone(),
                 cell: self.seats.cell().clone(),
             },
@@ -517,10 +517,10 @@ impl NodeServing {
                 let records = self.seats.registers().control_records();
                 let observed = self.seats.observe(db).await?.ok_or_else(not_held)?;
                 Ok(match records.departure(self.seats.cell(), self.seats.pool(), db, &observed.head).await? {
-                    rtdb_cell_records::records::Departure::Moved(route) => {
+                    rtdb_cell_registers::records::Departure::Moved(route) => {
                         Verdict::Moved { pool: route.pool, route_generation: route.generation }
                     }
-                    rtdb_cell_records::records::Departure::Gone => Verdict::Gone,
+                    rtdb_cell_registers::records::Departure::Gone => Verdict::Gone,
                 })
             }
             Ok(Outcome::Gone) => Ok(Verdict::Gone),
@@ -822,7 +822,7 @@ impl NodeServing {
             residency_step::ExpireStageOutcome::Retire => self.retire_expired_index_stage(db, hold, seat, expiry).await,
             residency_step::ExpireStageOutcome::RetrySoon => Ok(MaintenanceProgress::RetrySoon),
             residency_step::ExpireStageOutcome::Refused => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::DUE_EXECUTOR,
+                rtdb_cell_registers::errors::DUE_EXECUTOR,
                 format!("Index stage expiry answered {:?}", receipt.adapter),
             )),
         }
@@ -943,7 +943,7 @@ impl NodeServing {
 
     async fn reclaim_birth_floor(&self, db: Db) {
         let Ok(witnessed) = rtdb_log::KeeperTime::new(&self.seats.pool_log().database(db.0)).witness_scope().await else { return };
-        let Ok(witness) = rtdb_cell_records::timing::ForkTimeWitness::from_witnessed(witnessed) else { return };
+        let Ok(witness) = rtdb_cell_registers::timing::ForkTimeWitness::from_witnessed(witnessed) else { return };
         if let Err(error) = self.control.reclaim_expired_receipt_births(witness, 64).await {
             tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
         }
@@ -1405,7 +1405,7 @@ impl NodeServing {
     }
 
     async fn arm_maintenance_due(&self, db: Db, immediate: bool) -> Result<()> {
-        let now = rtdb_cell_records::timing::wall_millis(self.presence.wall.as_ref());
+        let now = rtdb_cell_registers::timing::wall_millis(self.presence.wall.as_ref());
         let delay = if immediate { 0 } else { residency_step::clamp_nonnegative_i64(self.job_delay.as_millis()) };
         let due = [rtdb_cell_due::database_dues::DatabaseDue::after(
             self.seats.pool(), db, DueKind::Maintenance, now, delay, self.presence.node().as_str(),
@@ -1460,7 +1460,7 @@ const SEAT_UNREAD_FOR: Duration = Duration::from_secs(600);
 pub(super) const UNREAD_SEATS_EVERY: Duration = Duration::from_secs(5);
 // Between two looks, and behind one act that has the seat's turn.
 const _: () = assert!(rtdb_reclaim::plaintext_hold::fits(
-    SEAT_UNREAD_FOR.saturating_add(UNREAD_SEATS_EVERY).saturating_add(rtdb_cell_records::timing::ACT_TIMEOUT),
+    SEAT_UNREAD_FOR.saturating_add(UNREAD_SEATS_EVERY).saturating_add(rtdb_cell_registers::timing::ACT_TIMEOUT),
     rtdb_reclaim::plaintext_hold::PlaintextPlace::WriterRows,
 ));
 

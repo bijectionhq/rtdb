@@ -6,7 +6,7 @@
     "rust/crates/database/src/delivery/egress.rs",
     "rust/crates/index/src/generation.rs",
     "rust/crates/typed/src/optimizer.rs",
-    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs",
+    "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs",
     "rust/crates/read-tiers/src/peer_server.rs"
   ],
   "flags": [
@@ -34,12 +34,12 @@
     "proof::optimizer_step::ceiling": "rust/crates/typed/src/optimizer_step.rs",
     "proof::optimizer_step::without": "rust/crates/typed/src/optimizer_step.rs",
     "proof::optimizer_step::ended": "rust/crates/typed/src/optimizer_step.rs",
-    "proof::revocations_step::may_act": "rust/crates/cell-records/src/records/revocations_step.rs",
-    "proof::revocations_step::complete_page": "rust/crates/cell-records/src/records/revocations_step.rs",
-    "proof::revocations_step::distinct_page": "rust/crates/cell-records/src/records/revocations_step.rs",
-    "proof::revocations_step::identified_row": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::revocations_step::may_act": "rust/crates/cell-registers/src/records/revocations_step.rs",
+    "proof::revocations_step::complete_page": "rust/crates/cell-registers/src/records/revocations_step.rs",
+    "proof::revocations_step::distinct_page": "rust/crates/cell-registers/src/records/revocations_step.rs",
+    "proof::revocations_step::identified_row": "rust/crates/cell-registers/src/records/revocations_step.rs",
     "proof::laws::only_a_settled_local_revocation_can_be_checked": "verification/verus/w21_c09_steps/laws.rs",
-    "proof::revocations_step::settled_row": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::revocations_step::settled_row": "rust/crates/cell-registers/src/records/revocations_step.rs",
     "proof::peer_cache_step::key_length": "rust/crates/read-tiers/src/peer_wire_step.rs",
     "proof::peer_cache_step::key_fits": "rust/crates/read-tiers/src/peer_wire_step.rs",
     "proof::peer_cache_step::request_bytes": "rust/crates/read-tiers/src/peer_wire_step.rs",
@@ -353,14 +353,14 @@
       "defect": "A page with missing names certifies an absence.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "find": "!(missing_names || unreadable != 0 || prefixes != 0)",
           "replace": "!(unreadable != 0 || prefixes != 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "function": "complete_page",
           "category": "postcondition not satisfied"
         }
@@ -370,14 +370,14 @@
       "defect": "A repeated key within a page or across pages counts toward a complete scan.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "find": "total >= prior && total - prior == supplied",
           "replace": "total >= prior && total - prior <= supplied"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "function": "distinct_page",
           "category": "postcondition not satisfied"
         }
@@ -387,14 +387,14 @@
       "defect": "A nil revocation identity is accepted in the right cell.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "find": "if same_cell && identity != 0 { Some(row) }",
           "replace": "if same_cell { Some(row) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "function": "identified_row",
           "category": "postcondition not satisfied"
         }
@@ -404,14 +404,14 @@
       "defect": "Lets a revoked principal act.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "find": "    !revoked && member\n",
           "replace": "    member\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "function": "may_act",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "Loses the row of the create that won.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "find": "        Found::Other(held) => held,\n",
           "replace": "        Found::Other(_) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "file": "rust/crates/cell-registers/src/records/revocations_step.rs",
           "function": "settled_row",
           "category": "postcondition not satisfied"
         }
