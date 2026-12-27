@@ -70,7 +70,7 @@
         "aws/terraform/rtdb-pool/main.tf"
       ],
       "require": {
-        "every pool node takes its authn from the pool contract's configured access policy": "RTDB_AUTHN\\s+= \\\"authn: \\$\\{indent\\(2, var\\.cell\\.configured_access\\)\\}\\\""
+        "every pool node takes its authn from the pool contract's configured access policy": "RTDB_AUTHN\\s+= \\\"authn: \\$\\{indent\\(2, var\\.cell\\.process\\.configured_access\\)\\}\\\""
       },
       "forbid": {
         "no pool renders its own node authn": "(?m)^\\s*authn:"

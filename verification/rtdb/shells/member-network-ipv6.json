@@ -27,7 +27,7 @@
       "require": {
         "the member routes each peer aggregate using the IPv6 destination": "^  destination_ipv6_cidr_block\\s*= each\\.value\\.cidr$",
         "the member checks subnet coverage using its IPv6 CIDR": "tonumber\\(split\\(\"/\", subnet\\.ipv6_cidr_block\\)\\[1\\]\\) >= tonumber\\(split\\(\"/\", cidr\\)\\[1\\]\\)",
-        "transit admission uses the single IPv6 prefix list": "^  prefix_list_id\\s*= var\\.cell\\.trusted_prefix_lists\\.ipv6$"
+        "transit admission uses the single IPv6 prefix list": "^  prefix_list_id\\s*= var\\.cell\\.network\\.trusted_prefix_lists\\.ipv6$"
       },
       "forbid": {
         "member transit has no IPv4 route": "^\\s*destination_cidr_block\\s*=",

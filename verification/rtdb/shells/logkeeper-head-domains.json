@@ -46,7 +46,7 @@
         "aws/terraform/rtdb-pool/iam.tf"
       ],
       "require": {
-        "pool task role head grants inherit the cell domain": "(?m)^\\s*domain\\s*= var\\.cell\\.domain$"
+        "pool task role head grants inherit the cell domain": "(?m)^\\s*domain\\s*= var\\.cell\\.storage\\.domain$"
       }
     },
     {
