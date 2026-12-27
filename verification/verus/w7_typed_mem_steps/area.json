@@ -1586,6 +1586,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "yield_keeps_a_partial_window": {
+      "defect": "The yield leaves one call counted in the new window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if previous >= 127 { 0 } else { previous + 1 }",
+          "replace": "if previous >= 127 { 1 } else { previous + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "window_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_a_partial_tail_for_the_whole_history": {
+      "defect": "The last event controls the entire history even when it covers only part of valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "Some((event, true)) => Some(event),",
+          "replace": "Some((event, _)) => Some(event),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "latest_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overflow_discards_a_completed_prefix": {
+      "defect": "A page with a completed prefix reports failure on history overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if ended { return Ok(true); }",
+          "replace": "if ended { return Err(error); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "history_overflow_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
