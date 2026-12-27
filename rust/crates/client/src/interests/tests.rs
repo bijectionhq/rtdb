@@ -7,7 +7,7 @@ use rtdb_client_api::{
     COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage, Pin,
     ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
 };
-use rtdb_history::history_pin::RaisedFloor;
+use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{
     changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, model::TableName, submit::Submit,
 };

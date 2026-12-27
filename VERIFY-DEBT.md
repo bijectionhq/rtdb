@@ -11786,3 +11786,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-adapter-api changes_refuses_retired_delivery_evidence`, `cargo test --locked -p rtdb-adapter-services feed_codec`, `cargo test --locked -p rtdb-adapter-services relayed_frames`, `cargo test --locked -p rtdb-grpc router`, `cargo test --locked -p rtdb-host --test sealed_changes` and `dev/check-static.sh`.
   Requalify the descriptor inventory, authz-read-release shell and cell_idx_engine_steps proofs.
   Exercise direct, owner, sealed and multi-hop feeds with forged headers, missing or late frames, interrupted commands and pin failures.
+
+- feat(client): encapsulate hosted assignment, grants and hedged submissions (unverified)
+  Run `cargo test --locked -p rtdb-client assignment`, `cargo test --locked -p rtdb-client grants`, `cargo test --locked -p rtdb-client hedge`, `cargo test --locked -p rtdb-client interests`, `cargo test --locked -p rtdb-adapter-api evidence`, `cargo test --locked -p rtdb-client-api schema` and `cargo test --locked -p rtdb-embedded --test session`.
+  Exercise TLS operator rotation, assignment retries and expiry, copy consent, replay and loss, pool routing, Arrow reads and change registration from a consumer using only SDK types.
+  Qualify the submission race under cancellation and ambiguous outcomes and recheck client and adapter verification coverage.

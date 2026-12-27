@@ -1,4 +1,8 @@
 -- allium: 3
+-- A client issues a leaf directly from a root or from its signed delegation chain.
+-- Each rotation signature binds the cell, root, installing version, ceiling and next rule.
+-- Assignment requires a capability and sends no account login.
+-- Consent to publish a fresh audience names the prepared child, effective feed, fork key, timed source, name and audience terms.
 -- Clients project commissioned accounts and stable capability members through the same receipt owner encoding as authentication.
 -- A prospective receipt namespace grants no authority.
 -- Symmetric primitives consume caller-provided keys and nonces.

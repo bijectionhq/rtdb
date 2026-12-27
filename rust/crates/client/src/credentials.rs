@@ -34,7 +34,7 @@ impl Chain {
         Ok(Self(value))
     }
 
-    pub(crate) fn bytes(&self) -> Bytes { Bytes::copy_from_slice(self.0.as_bytes()) }
+    pub fn bytes(&self) -> Bytes { Bytes::copy_from_slice(self.0.as_bytes()) }
 }
 
 /// Signs a token that permits only the reads of `grant`, out of the capability that `signer` holds as its last delegate.

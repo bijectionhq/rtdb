@@ -21,8 +21,11 @@ pub mod schema;
 mod view;
 
 use async_trait::async_trait;
-use rtdb_typed_model::submit::{EraseUnits, Mutation, Refusal, Submit};
-use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+pub use rtdb_typed_model::{filter, interest, model, query, submit};
+pub use rtdb_domain::{scope, table_versions, typed_tables};
+pub use rtdb_value::{coord::Cut, hash::Digest, key_range::KeyRange};
+pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Refusal, Submit};
+pub use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
@@ -35,7 +38,8 @@ pub use view::{ViewPage, ViewRequest};
 /// The strength of a [`CommitReceipt`].
 pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 /// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
-pub use rtdb_history::history_pin::{FloorClamp, PinClass, RaisedFloor};
+mod retention;
+pub use retention::{FloorClamp, FloorHolder, PinClass, RaisedFloor};
 
 /// A hold on the history after one version, under a name of the caller's choice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

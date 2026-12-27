@@ -33,6 +33,7 @@ bytes.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 prost.workspace = true
+serde_json.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-arrow-ipc.workspace = true
 rtdb-client-api.workspace = true

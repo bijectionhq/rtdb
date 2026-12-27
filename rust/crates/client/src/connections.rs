@@ -98,7 +98,7 @@ impl Lanes {
 /// Shared HTTP/2 channels for one admitted origin. Its owner supplies
 /// the origin with its network and client credentials, the runtime and the lifetime. Long-lived
 /// watches never occupy the pool used for ordinary calls.
-pub struct Channels {
+struct Channels {
     calls: Lanes,
     feeds: Lanes,
 }
@@ -107,8 +107,6 @@ impl Channels {
     pub fn open(origin: &Origin) -> Self {
         Self { calls: Lanes::open(&origin.0, CALL_CONNECTIONS), feeds: Lanes::open(&origin.0, FEED_CONNECTIONS) }
     }
-
-    pub fn call(&self) -> Channel { self.calls.channel(self.calls.turn()) }
 
     pub fn feed(&self) -> Channel { self.feeds.channel(self.feeds.turn()) }
 }
@@ -120,18 +118,23 @@ pub(crate) type AdminCalls = AdminClient<Channel>;
 pub struct Connections {
     channels: Channels,
     pub(crate) hedges: Hedges,
+    pub(crate) submit_hedges: Hedges,
     pub(crate) effects: Effects,
 }
 
 impl Connections {
     /// Connects to nothing yet. Call it inside a Tokio runtime, which then drives the connections.
     pub fn new(origin: &Origin, effects: Effects) -> Self {
-        Self { channels: Channels::open(origin), hedges: Hedges::new(), effects }
+        Self { channels: Channels::open(origin), hedges: Hedges::new(), submit_hedges: Hedges::new(), effects }
     }
 
     pub(crate) fn turn(&self) -> Lane { self.channels.calls.turn() }
 
     pub(crate) fn call(&self, lane: Lane) -> DataClient<Channel> { DataClient::new(self.channels.calls.channel(lane)) }
+
+    pub(crate) fn operator(&self) -> rtdb_adapter_api::OperatorClient<Channel> {
+        rtdb_adapter_api::OperatorClient::new(self.channels.calls.channel(self.turn()))
+    }
 
     pub(crate) fn admin(&self, lane: Lane) -> AdminCalls { AdminClient::new(self.channels.calls.channel(lane)) }
 

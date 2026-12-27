@@ -4176,6 +4176,7 @@ dependencies = [
  "rtdb-typed-model",
  "rtdb-value",
  "rtdb-wire",
+ "serde_json",
  "tokio",
  "tonic",
 ]

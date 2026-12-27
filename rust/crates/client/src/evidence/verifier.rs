@@ -38,6 +38,12 @@ impl EvidenceVerifier {
 
     /// Checks the exact record and the writer's committed prefix independently of the serving connection.
     pub fn commit_proof(&self, database: DatabaseId, version: Version, proof: &CommitProof) -> Result<VerifiedCut, Anomaly> {
+        self.verified_page(database, version, proof).map(|(verified, _)| verified)
+    }
+
+    pub(crate) fn verified_page(
+        &self, database: DatabaseId, version: Version, proof: &CommitProof,
+    ) -> Result<(VerifiedCut, proto::ReadPage), Anomaly> {
         let bytes = proof::open(proof::HOSTED_CUT_V1, proof.as_bytes()).ok_or_else(malformed)?;
         let page: proto::ReadPage = read(&bytes)?;
         if page.encode_to_vec() != bytes { return Err(malformed()); }
@@ -45,8 +51,8 @@ impl EvidenceVerifier {
         if cut.basis.version() != version { return Err(malformed()); }
         let verifier = self.anchors.replies(database);
         let record = super::record_of(verifier.page_record(&page).map_err(unproven)?);
-        verifier.read_page(&page).and_then(|signed| signed.committed()).map_err(unproven)?;
-        Ok(VerifiedCut::new(cut, record, true))
+        let _committed = verifier.read_page(&page).and_then(|signed| signed.committed()).map_err(unproven)?;
+        Ok((VerifiedCut::new(cut, record, true), page))
     }
 
     /// Reconstructs the expected decision from the caller's submission, never from the proof.

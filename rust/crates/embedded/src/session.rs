@@ -8,7 +8,8 @@ use rtdb_client_api::{
     Fetched, Follow, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
     VerifiedCut, Verify, require_log, schema::{self, Awaited, SchemaHost},
 };
-use rtdb_history::history_pin::{FeedPinRequest, PinTerms, RaisedFloor};
+use rtdb_history::history_pin::{FeedPinRequest, PinTerms};
+use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange},
     filter::Keyset, query::{Answer, Query, SectionCursor}, read::arrow_rows::answered_batch, submit::Submit,
@@ -383,7 +384,7 @@ impl Database for EmbeddedDatabase<Bound> {
 
     async fn pin(&self, pin: Pin) -> Result<TimedCut, Anomaly> {
         let Pin { id: client_id, after, until, class } = pin;
-        let request = FeedPinRequest { database: self.owner.shared.id, client_id, after, until, class };
+        let request = FeedPinRequest { database: self.owner.shared.id, client_id, after, until, class: class.into() };
         self.turn(|database| database.pin_feed(request, &self.owner.principal, PinTerms::default())).map_err(unsettled)?
     }
 
@@ -394,7 +395,7 @@ impl Database for EmbeddedDatabase<Bound> {
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot().map_err(storage)?.retained_floor())) }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
-        self.turn(|database| database.raise_floor(floor)).map_err(unsettled)?
+        self.turn(|database| database.raise_floor(floor)).map_err(unsettled)?.map(Into::into)
     }
 
     /// The time that the log goes by. It goes on from the last signed time where the host's clock jumped.

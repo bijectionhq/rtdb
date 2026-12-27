@@ -7,6 +7,7 @@ use std::{future::Future, pin::{Pin, pin}, time::Duration};
 
 use logkeeper_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
+use rtdb_client_api::{Decision, SubmitError};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
 
 use crate::{hedge_step::{self, Answer}, sketch::Sketch};
@@ -95,6 +96,35 @@ impl Hedges {
         let refreshed = *state.refreshed.get_or_insert(now);
         let open = now.saturating_duration_since(refreshed);
         if hedge_w38_step::is_due(state.latencies.count(), WINDOW, open.as_nanos(), REFRESH.as_nanos()) { state.refresh(now); }
+    }
+
+    /// Race the same keyed order on two connections, keeping both sends inside one pipeline turn.
+    pub(crate) async fn submit<F>(
+        &self, clock: &dyn Monotonic, send: impl Fn(Copied) -> F,
+    ) -> Result<Decision, SubmitError>
+    where F: Future<Output = Result<Decision, SubmitError>> {
+        let start = clock.now();
+        let mut first = pin!(send(Copied::First));
+        let answer = async {
+            tokio::select! {
+                biased;
+                result = &mut first => return result,
+                () = clock.sleep(self.delay()) => {}
+            }
+            let Some(_permit) = self.permit() else { return first.await };
+            let mut second = pin!(send(Copied::Second));
+            let (early, pending) = tokio::select! {
+                result = &mut first => (result, second),
+                result = &mut second => (result, first),
+            };
+            if early.as_ref().is_ok_and(|d| d.settles_the_key()) { return early; }
+            combine(early, pending.await)
+        }.await;
+        if answer.as_ref().is_ok_and(|d| d.settles_the_key()) {
+            let now = clock.now();
+            self.finished(now, now.saturating_duration_since(start));
+        }
+        answer
     }
 
     /// Asks once, and a second time if the answer is late and the budget allows it. The first answer wins, and dropping the
@@ -266,4 +296,24 @@ mod tests {
             assert!((told - delay).abs() <= delay * 0.02, "{told}");
         }
     }
+}
+
+fn combine(early: Result<Decision, SubmitError>, late: Result<Decision, SubmitError>) -> Result<Decision, SubmitError> {
+    use SubmitError::{Forgotten, Unknown};
+    if late.as_ref().is_ok_and(|d| d.settles_the_key()) { return late; }
+    match (early, late) {
+        (Err(Forgotten(e)), _) | (_, Err(Forgotten(e))) => Err(Forgotten(e)),
+        (Err(Unknown(e)), _) | (_, Err(Unknown(e))) => Err(Unknown(e)),
+        (Ok(d), _) => Ok(d),
+        (_, result) => result,
+    }
+}
+
+#[test]
+fn an_unanswered_submission_is_still_open_after_a_refused_copy() {
+    use rtdb_client_api::SubmitError::{NotApplied, Unknown};
+    let lost = Err(Unknown(crate::answers::unanswered()));
+    let refused = Err(NotApplied(crate::answers::invalid("refused")));
+    assert_eq!(combine(lost.clone(), refused.clone()), lost);
+    assert_eq!(combine(refused, lost.clone()), lost);
 }

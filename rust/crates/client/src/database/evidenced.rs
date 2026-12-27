@@ -225,6 +225,7 @@ impl HostedDatabase {
                 challenge: Bytes::copy_from_slice(&challenge),
             });
             credentials::admit(&mut request, self.config.credentials.chain().await?.as_ref());
+            if let Some(login) = &self.login { login.admit(&mut request); }
             target(&mut request, pool);
             let mut client = self.connections.cell(self.connections.turn());
             let reply = client.database_end(request).await.map_err(answers::failed)?.into_inner();

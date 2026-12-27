@@ -12,7 +12,7 @@ use rtdb_client_api::{
     SchemaError, SchemaStatus, SubmitError, Verify, require_log, schema,
 };
 use rtdb_domain::names::PoolName;
-use rtdb_history::history_pin::RaisedFloor;
+use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{query::join_read::JOIN_FEATURE, read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use {rtdb_value::{coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
 use rtdb_wire::grpc::pool::target_database;
@@ -74,6 +74,7 @@ pub struct HostedDatabase {
     pub(crate) config: HostedConfig,
     pub(crate) session: DatabaseSession,
     idle: IdleFeeds,
+    login: Option<crate::admin::Login>,
 }
 
 /// Open feeds whose followers have a page and will ask for the next one. The oldest makes room.
@@ -107,7 +108,13 @@ impl Drop for Followed<'_> {
 
 impl HostedDatabase {
     pub fn new(connections: Arc<Connections>, config: HostedConfig) -> Self {
-        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()) }
+        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()), login: None }
+    }
+
+    /// Use the same configured account for every data call, including stream registration.
+    pub fn with_login(mut self, login: crate::admin::Login) -> Self {
+        self.login = Some(login);
+        self
     }
 
     pub(crate) fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
@@ -120,6 +127,7 @@ impl HostedDatabase {
     }
 
     fn route<T>(&self, request: &mut Request<T>) {
+        if let Some(login) = &self.login { login.admit(request); }
         target_database(request, self.session.target(), self.config.binding.pool.as_ref());
     }
 
@@ -237,14 +245,14 @@ impl HostedDatabase {
     }
 
     async fn submit_once(
-        &self, sent: &Sent<'_>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
+        &self, sent: &Sent<'_>, lane: Lane, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
     ) -> Result<Decision, SubmitError> {
         use typed::submit_stream::{Exchange, Failure};
         let Sent { message, floor, verified_by } = sent;
         let exchange = Exchange::new(message, *floor).map_err(|_| SubmitError::NotApplied(malformed()))?;
         let request = self.admitted(stream::iter([proto::SubmitRequest::clone(message)])).await.map_err(SubmitError::NotApplied)?;
         let decided = self.in_time(async {
-            let mut client = self.connections.call(self.connections.turn());
+            let mut client = self.connections.call(lane);
             let mut replies = client.submit(request).await.map_err(answers::failed)?.into_inner();
             let told = |position, generation| progress(SpeculativeCut { position: Version(position), generation });
             match exchange.receive_stream(&mut replies, told).await {
@@ -282,7 +290,7 @@ impl HostedDatabase {
     pub async fn submit_phased(
         &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
     ) -> Result<Decision, SubmitError> {
-        self.send_submission(request, basis, progress, false).await
+        self.send_submission(request, basis, progress, false, false).await
     }
 
     /// Requires independently verified keeper votes even for a replay.
@@ -290,12 +298,17 @@ impl HostedDatabase {
         if self.config.evidence.is_none() {
             return Err(SubmitError::NotApplied(answers::invalid("Quorum verification requires cell trust anchors")));
         }
-        self.send_submission(request, None, &mut |_| {}, true).await
+        self.send_submission(request, None, &mut |_| {}, true, false).await
+    }
+
+    /// Spend a bounded copy budget on slow keyed writes. Both sends carry the same request and retry identity.
+    pub async fn submit_hedged(&self, request: &Submit) -> Result<Decision, SubmitError> {
+        self.send_submission(request, None, &mut |_| {}, false, !request.ops.is_empty()).await
     }
 
     async fn send_submission(
         &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
-        require_keeper_quorum: bool,
+        require_keeper_quorum: bool, hedge: bool,
     ) -> Result<Decision, SubmitError> {
         require_log(self.config.id, request)?;
         let mut message = typed::submit_to_wire(
@@ -311,7 +324,17 @@ impl HostedDatabase {
         let _place = self.session.turn(Footprint::of(request)).await;
         let (mut sends, mut told) = (Sends::new(), Told::default());
         loop {
-            let error = match told.hear(self.submit_once(&sent, progress).await) {
+            let lane = self.connections.turn();
+            let answer = if hedge {
+                let sent = &sent;
+                self.connections.submit_hedges.submit(&*self.connections.effects.clock, |copy| async move {
+                    let lane = if copy == Copied::First { lane } else { lane.beside() };
+                    self.submit_once(sent, lane, &mut |_| {}).await
+                }).await
+            } else {
+                self.submit_once(&sent, lane, progress).await
+            };
+            let error = match told.hear(answer) {
                 Next::Return(answer) => return answer,
                 Next::SendAgain(error) => error,
             };
@@ -578,10 +601,10 @@ impl Database for HostedDatabase {
 
 impl HostedDatabase {
     fn raised(&self, asked: Version, raised: &proto::RaisedFloor) -> Result<RaisedFloor<TimedCut>, Anomaly> {
-        let RaisedFloor { floor, clamp } =
+        let rtdb_history::history_pin::RaisedFloor { floor, clamp } =
             rtdb_adapter_api::evidence::floors::admit_raise(&self.config.id.0, asked.0, raised).map_err(|_| malformed())?;
         let system_time = Timestamp(floor.time_micros.ok_or_else(malformed)?);
-        Ok(RaisedFloor { floor: TimedCut { basis: Cut::new(floor.database, floor.position), system_time }, clamp })
+        Ok(rtdb_history::history_pin::RaisedFloor { floor: TimedCut { basis: Cut::new(floor.database, floor.position), system_time }, clamp }.into())
     }
 }
 

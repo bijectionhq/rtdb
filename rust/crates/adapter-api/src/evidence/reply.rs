@@ -355,6 +355,21 @@ impl<'a> ReplyVerifier<'a> {
     }
 
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
+    /// A terminal receipt for a nonempty database must open the named version under a certified writer.
+    pub fn terminal_version(&self, receipt: &cell::TerminalSealed) -> Result<()> {
+        use rtdb_frame_evidence::frame_facts::FrameFacts;
+        let cut = required(&receipt.r#final)?;
+        if cut.database_id.as_ref() != self.database || receipt.database_id != cut.database_id {
+            return Err(Invalid::Identity.anomaly());
+        }
+        if cut.position == Some(0) && receipt.sealed.is_none() && receipt.frame.is_none() { return Ok(()); }
+        let frame = super::certificate::sealed_frame(required(&receipt.sealed)?, required(&receipt.frame)?)?;
+        self.admit_writer(&frame)?;
+        let opened = frame.verified_opening().map_err(Invalid::anomaly)?;
+        if Some(AlignedFacts.home_version(&opened)?.0) != cut.position { return Err(Invalid::Identity.anomaly()); }
+        Ok(())
+    }
+
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
         let named = &frame.genesis.log_ref;
         admit_segment(

@@ -2,10 +2,11 @@
 //!
 //! [`AdminClient`] speaks `rtdb.admin.v1`. Every order names its database by its id, and the router of the cell finds the pool.
 //! An order can be sent again as it was, and then gets the same answer, so a lost answer is asked for once more here.
-//! [`AdminClient::failover_region`] is the one order that goes to the operator listener of a cell.
+//! Region failover and grant root management use the operator listener.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admin_step;
 mod messages;
+pub mod assignment;
 
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -34,6 +35,10 @@ impl std::fmt::Debug for Login {
 }
 
 impl Login {
+    pub(crate) fn admit<M>(&self, request: &mut Request<M>) {
+        request.metadata_mut().insert("authorization", self.0.clone());
+    }
+
     pub fn password(user: &str, secret: &str) -> Result<Self, Anomaly> {
         if !admin_step::account_fits(user.is_empty(), user.contains(':')) {
             return Err(invalid("The name of an account is not empty and has no colon"));
@@ -243,7 +248,7 @@ pub struct FailoverRegion {
 
 /// Gives the orders of one account to one cell.
 pub struct AdminClient {
-    connections: Arc<Connections>,
+    pub(crate) connections: Arc<Connections>,
     config: AdminConfig,
 }
 
@@ -374,11 +379,11 @@ impl AdminClient {
     }
 
     fn signed<M>(&self, mut request: Request<M>) -> Request<M> {
-        if let Some(Login(value)) = &self.config.login { request.metadata_mut().insert("authorization", value.clone()); }
+        if let Some(login) = &self.config.login { login.admit(&mut request); }
         request
     }
 
-    async fn in_time<T>(&self, call: impl Future<Output = Result<Response<T>, Status>>) -> Result<T, Anomaly> {
+    pub(crate) async fn in_time<T>(&self, call: impl Future<Output = Result<Response<T>, Status>>) -> Result<T, Anomaly> {
         tokio::select! {
             biased;
             answer = call => answer.map(Response::into_inner).map_err(answers::failed),

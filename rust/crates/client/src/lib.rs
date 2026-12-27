@@ -13,6 +13,10 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod admin;
+pub mod grants;
+pub use grants::GrantRoots;
+pub use rtdb_client_api as api;
+pub use rtdb_domain::names::{CellName, PoolName, RootId};
 mod answers;
 mod arrow;
 mod caller;
@@ -34,7 +38,7 @@ mod session;
 mod window_step;
 mod window;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod watch;
+mod watch;
 mod sketch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_step;
@@ -44,7 +48,7 @@ mod test_clock;
 pub use arrow::{ERROR_HEADER, ReadError, ReadStatus};
 pub use caller::{DatabaseGrant, EffectiveCapabilities, Reach};
 pub use capabilities::Capabilities;
-pub use connections::{Channels, Connections, Effects, Origin};
+pub use connections::{Connections, Effects, Origin};
 pub use credentials::{Chain, Credentials, FixedCredentials, narrow_read_token};
 /// The network and the TLS that an [`Origin`] is made of.
 pub use rtdb_net::{MemoryNetwork, Network, TcpNetwork};
@@ -54,10 +58,8 @@ pub use admin::AdminClient;
 pub use database::{Binding, EraseProgress, HostedConfig, HostedDatabase, SpeculativeCut};
 pub use evidence::{CellTrustAnchors, EvidenceVerifier, HandleEvidence, PoolKey};
 pub use interests::{Followed, FollowedPage, Follower, InterestHub, Subscription, Touched, Wake};
-pub use session::DatabaseSession;
-pub use window::{FeedRecovery, FeedWindow};
-pub use window_step::{PageStep, Registration};
-pub use footprint::Footprint as SubmissionFootprint;
-pub use pipeline::{Pipeline as SubmissionQueue, Place as SubmissionTurn};
-pub use hedge::{HedgeEvent, Hedges as ExactReads};
-pub use hedge_step::{Answer as ReadDisposition, Copied as ReadCopy};
+use session::DatabaseSession;
+use window::FeedWindow;
+use window_step::{PageStep, Registration};
+use footprint::Footprint as SubmissionFootprint;
+use pipeline::{Pipeline as SubmissionQueue, Place as SubmissionTurn};

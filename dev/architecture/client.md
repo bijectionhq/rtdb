@@ -186,18 +186,27 @@ An `Origin` names the network that carries it: `TcpNetwork` in a process, and `M
 A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
 The client reads no pool envelope, and asks for the route only to learn which pool seals the evidence of a database.
 `DatabaseSession` owns the highest generation and bounded retries of an ordinary exact read for both clients.
-An adapter passes only unobserved, retryable failures to the session and retains custody of all other answers.
+Session state, watch registration, head fences and restore walks stay inside the client.
+The client API owns the public retention results and pin choices.
+The hosted and embedded handles both implement `CommitProver`.
+A saved proof is data until the verifier checks its kind, database, version and writer.
+`submit_hedged` holds one pipeline turn across both sends of the keyed order and charges a separate copy budget.
+Only an answer that settles the key can win while another send is outstanding.
 Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
 A database that the cell does not have, and one in a pool that the client's certificate does not grant, are refused alike.
 
 ### Administration
 
 `AdminClient` gives the orders of `rtdb.admin.v1` for one account: create, fork, suspend, resume, restore and delete.
-Its types are those of the caller's world, and no message of `rtdb.cell.v1`, route, grant root or serving scope confirmation reaches the caller.
+The SDK keeps `rtdb.cell.v1` private.
+`AdminClient::apply_assignment` sends capability-authorized placement orders to a named pool and checks birth, discard and terminal evidence.
+`AdminClient::grant_roots` uses operator connections to read and publish typed rules, rotate roots and fetch a pool key.
+`grants` signs root leaves, delegations, narrowed leaves and root rotations.
+A delegated parent can also supply `narrow_read_token`.
 
 An order to create goes to the pool that the host configured as its entry.
 Every other order names its database by its id, as a read does, and the router of the cell finds the pool.
-The account is proved by the certificate of the connection or by a password. A capability administers nothing.
+The account is proved by the certificate of the connection or by a password. A capability authorizes assignment separately from account administration.
 
 `failover_region` is the exception to both. It carries every order about a lost cell: read what can be taken over, take databases over into this one, and record that the lost cell is destroyed ([storage.md](storage.md)). Only an operator can give one.
 So the connections of that client lead to the operator listener of the cell's Control, under the certificate of an operator. A pool does not have the call.

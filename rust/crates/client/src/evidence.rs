@@ -84,7 +84,7 @@ impl CellTrustAnchors {
         TransportSecurity::VerifiedTls { anchors: self.connection_cas.clone(), server_name: None, client_identity: caller }
     }
 
-    fn replies(&self, id: DatabaseId) -> ReplyVerifier<'_> { ReplyVerifier::new(self.cell.as_str(), id.0, &*self.writers) }
+    pub(crate) fn replies(&self, id: DatabaseId) -> ReplyVerifier<'_> { ReplyVerifier::new(self.cell.as_str(), id.0, &*self.writers) }
 }
 
 impl std::fmt::Debug for CellTrustAnchors {
@@ -107,7 +107,7 @@ impl PoolKey {
     const FIELDS: u64 = 4;
 
     /// The operator verified Control's identity and asked for this pool's roots over that connection.
-    pub fn from_operator(cell: CellName, pool: PoolName, roots: &rtdb_adapter_api::operator::v1::GrantRootSet) -> Result<Self, Anomaly> {
+    pub(crate) fn from_operator(cell: CellName, pool: PoolName, roots: &rtdb_adapter_api::operator::v1::GrantRootSet) -> Result<Self, Anomaly> {
         Ok(Self::told(cell, pool, rtdb_adapter_api::evidence::pool_signer::of_roots(roots)?))
     }
 
