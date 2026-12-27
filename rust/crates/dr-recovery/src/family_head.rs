@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_recovery_proof::HeadIdentity;
+use rtdb_recovery_proof::{CertificateBody, HeadIdentity};
 use rtdb_keys::errors::{KEY_HOME, KEY_HOME_FAULT};
 
 pub mod erase_retirement;
@@ -156,7 +156,7 @@ pub trait FamilyMaterialRead: Send + Sync {
 #[async_trait]
 pub trait FamilyMaterial: FamilyMaterialRead {
     /// List immutable attempts, including those without a published certificate.
-    async fn registered_shipments(&self) -> Result<Vec<(String, recovery::CertificateBody)>>;
+    async fn registered_shipments(&self) -> Result<Vec<(String, CertificateBody)>>;
 
     /// Create the canonical `FamilyHeader::encode` bytes by digest and verify
     /// the exact header and its complete referenced state,

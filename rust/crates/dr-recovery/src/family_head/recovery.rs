@@ -21,7 +21,8 @@ use rtdb_domain::storage_domain::StorageDomain;
 use crate::family_head::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyWitnessRead, open_checked};
 use rtdb_recovery_proof::{
     Bucket, CertificateBody, CertificateReadRefusal, CertificateReadReport, ClosureLink, HeadIdentity, IssuerMark, Object,
-    RegionalKey, canonical, recovery_step, verify_issuer_interval,
+    RegionalKey, canonical, cell::{DatabaseCut, ReaderGrant, WriterFence}, recovery_step,
+    verified::{FencedDatabaseCut, VerifiedCellCut}, verify_issuer_interval,
 };
 
 pub mod witness;
@@ -531,9 +532,9 @@ pub trait RecoveryAuthority: Send + Sync {
 }
 
 pub struct RecoveryExposure<'a> {
-    pub cut: &'a cell::DatabaseCut,
+    pub cut: &'a DatabaseCut,
     pub region: &'a RegionalKey,
-    pub fence: &'a cell::WriterFence,
+    pub fence: &'a WriterFence,
     pub observed_family: HeadIdentity,
     pub replacement: Uuid,
     /// A fresh online keeper round, taken for this registration, on which the fence's reader is admitted.
@@ -553,9 +554,9 @@ pub trait RecoveryImageBuilder: Send + Sync {
 }
 
 pub struct RestoreRequest<'a> {
-    pub verified: &'a cell::VerifiedCellCut<'a>,
+    pub verified: &'a VerifiedCellCut<'a>,
     pub source: Uuid,
-    pub grant: &'a cell::ReaderGrant,
+    pub grant: &'a ReaderGrant,
     pub member: Uuid,
 }
 
@@ -600,7 +601,7 @@ impl VerifiedCertificateRead {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CommittedCertificatePublication {
     pub revision: NonZeroU64,
-    pub cut: cell::DatabaseCut,
+    pub cut: DatabaseCut,
 }
 
 /// A read of the existing publication journal at a quorum-confirmed ReadIndex.
@@ -647,7 +648,7 @@ impl RegionalFamilyRead {
     }
 
     pub async fn read_fenced_certificate<B: RecoveryImageBuilder>(
-        &self, active: &RecoveryActivation, selected: &cell::FencedDatabaseCut<'_>,
+        &self, active: &RecoveryActivation, selected: &FencedDatabaseCut<'_>,
         reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
     ) -> Result<(VerifiedCertificateRead, B::Image)> {
         if self.region() != selected.fence().loss.partner_region {
@@ -679,7 +680,7 @@ impl RegionalFamilyRead {
 
 /// Check the exact committed cut selected by an authoritative publication or settled regional loss.
 async fn verify_certificate_read<B: RecoveryImageBuilder>(
-    active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut,
+    active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &DatabaseCut,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<(VerifiedCertificateRead, B::Image)> {
     let bucket = &cut.bucket;
@@ -744,7 +745,7 @@ struct CertificateReadOpening {
 }
 
 async fn open_regional_image<B: RecoveryImageBuilder>(
-    active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut, regional: &RegionalKey,
+    active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &DatabaseCut, regional: &RegionalKey,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<(B::Image, CertificateReadOpening)> {
     let bucket = &cut.bucket;

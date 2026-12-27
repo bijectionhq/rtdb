@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
-use rtdb_recovery_proof::{Bucket, CertificateBody, canonical};
+use rtdb_recovery_proof::{Bucket, CertificateBody, REGISTRATION_PREFIX, canonical};
 use crate::family_head::recovery::{
     RecoveryCustody, RegisteredDestination, fault, family_state::RegionalMedium,
     witness::authority_step::{Custody, custody_medium, same_name},

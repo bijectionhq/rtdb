@@ -8,6 +8,7 @@ use logkeeper_proto::Bucket;
 use rtdb_effects::plan::drive;
 use rtdb_domain::erasure_assurance::ErasureAssurance;
 use rtdb_value::ordered_hex::hex_bytes;
+use uuid::Uuid;
 
 use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, Leases, UNLEASED}, page};
 use crate::bucket::{KeyBucket, pair_drift};
