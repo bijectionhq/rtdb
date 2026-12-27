@@ -114,11 +114,28 @@ pub fn malformed_retirement() -> Anomaly {
 }
 
 /// Keep the first permanent refusal even when a transient sibling answered earlier.
-fn record_recovery_error(failure: &mut Option<Anomaly>, error: Anomaly) {
-    use rtdb_value::error::Retry;
-    if failure.as_ref().is_none_or(|first| first.retry() != Retry::Never && error.retry() == Retry::Never) {
-        *failure = Some(error);
+fn recovery_error(first: Option<Anomaly>, next: Anomaly) -> Anomaly {
+    match first {
+        Some(error) if keep_first_error(error.retry(), next.retry()) => error,
+        _ => next,
     }
+}
+
+fn keep_first_error(first: rtdb_value::error::Retry, next: rtdb_value::error::Retry) -> bool {
+    use rtdb_value::error::Retry;
+    first == Retry::Never || next != Retry::Never
+}
+
+fn failed_drop(refusal: DropCoveredError, follow: DropCoveredError) -> DropCoveredError {
+    let retry = |error: &DropCoveredError| match error {
+        DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error.clone()).retry(),
+        DropCoveredError::Evidence(error) => error.retry(),
+    };
+    if keep_first_error(retry(&refusal), retry(&follow)) { refusal } else { follow }
+}
+
+fn record_recovery_error(failure: &mut Option<Anomaly>, error: Anomaly) {
+    *failure = Some(recovery_error(failure.take(), error));
 }
 
 /// Typed key codec for the unified plaintext `collection/` family.
@@ -1699,6 +1716,7 @@ impl<'a> CollectionRecords<'a> {
             Ok(send_drop_run::Sent::StillNeeded) => Ok(DropDisposition::StillNeeded),
             Ok(send_drop_run::Sent::Pending) => Ok(DropDisposition::Pending),
             Err(send_drop_run::Unfinished::Failed(error)) => Err(error),
+            Err(send_drop_run::Unfinished::RefusedAndFailed { refusal, follow }) => Err(failed_drop(refusal, follow)),
             Err(send_drop_run::Unfinished::Mismatch) => Err(DropCoveredError::Evidence(malformed_retirement())),
         }
     }
@@ -1790,12 +1808,13 @@ impl<'a> CollectionRecords<'a> {
         let (mut dropped, mut window, mut overflow_pending, mut failure) = (Vec::new(), BTreeMap::new(), 0_usize, None);
         let mut walk = rtdb_blob::ListingWalk::begin();
         while let Some(after) = walk.asks() {
-            let page = self.store.list_page(&prefix, after, SEGMENT_JOURNAL_LIST_PAGE).await?;
-            walk.advance(page.next, Some(&prefix))?;
+            let page = self.store.list_page(&prefix, after, SEGMENT_JOURNAL_LIST_PAGE).await
+                .map_err(|error| recovery_error(failure.take(), error.into()))?;
+            walk.advance(page.next, Some(&prefix)).map_err(|error| recovery_error(failure.take(), error.into()))?;
             for loaded in self.segment_rows(database, &page.entries).await {
                 match loaded {
                     Ok((segment, retirement)) => Self::record_drop_window_row(resumed, &mut dropped, &mut window, &mut overflow_pending, segment, retirement),
-                    Err(error) => { failure.get_or_insert(error); }
+                    Err(error) => record_recovery_error(&mut failure, error),
                 }
             }
         }
@@ -1831,13 +1850,15 @@ impl<'a> CollectionRecords<'a> {
                 Ok(DropDisposition::Dropped) => dropped.push(id),
                 Ok(DropDisposition::Pending) => pending += 1,
                 Ok(DropDisposition::StillNeeded) => {}
-                Err(error) => { failure.get_or_insert(error); }
+                Err(error) => record_recovery_error(&mut failure, error),
             }
         }
         forget(&dropped);
         // Only a completed attempt window may move the hint. A competing winner already
         // paid for a window from this tag. Never replay a stale position against its new tag.
-        self.save_segment_drop_cursor(&cursor, observed, last, overflow_pending).await?;
+        if let Err(error) = self.save_segment_drop_cursor(&cursor, observed, last, overflow_pending).await {
+            record_recovery_error(&mut failure, error);
+        }
         failure.map_or(Ok(pending), Err)
     }
 
@@ -2037,14 +2058,7 @@ impl<'a> CollectionRecords<'a> {
             ).await;
             let page = match page {
                 Ok(page) => page,
-                Err(error) => {
-                    if matches!(drop_step::sweep_error_cursor(attempted != after), drop_step::SweepErrorAction::SaveCursor) {
-                        self.save_key_sweep_cursor(log.database(), tag, KeySweepCursor {
-                            format: COLLECTION_FORMAT, scope, after: attempted.map(|id| Uuid::from_u128(id.0)), saw_work: true,
-                        }).await?;
-                    }
-                    return Err(error);
-                }
+                Err(error) => return Err(self.failed_key_sweep(log.database(), tag, scope, after, attempted, error).await),
             };
             self.recover_segment_leases(log).await?;
             let waiting = if key_sweep::check_leases(page.reconciliation_complete, page.next_after.is_some()) {
@@ -2093,6 +2107,24 @@ impl<'a> CollectionRecords<'a> {
         let cursor: KeySweepCursor = serde_json::from_slice(&bytes).map_err(|_| malformed_retirement())?;
         if !key_step::format_matches(cursor.format, COLLECTION_FORMAT) { return Err(malformed_retirement()); }
         Ok(Some((cursor, tag)))
+    }
+
+    /// A failed attempt can advance only a dirty cursor.
+    /// A concurrent cursor winner must never turn a permanent key refusal into a retryable conflict.
+    pub async fn failed_key_sweep(
+        &self, database: Uuid, tag: Option<&Tag>, scope: KeySweepScope, after: Option<SegmentId>,
+        attempted: Option<SegmentId>, error: Anomaly,
+    ) -> Anomaly {
+        if matches!(drop_step::sweep_error_cursor(attempted != after), drop_step::SweepErrorAction::KeepCursor) {
+            return error;
+        }
+        let cursor = KeySweepCursor {
+            format: COLLECTION_FORMAT, scope, after: attempted.map(|id| Uuid::from_u128(id.0)), saw_work: true,
+        };
+        match self.save_key_sweep_cursor(database, tag, cursor).await {
+            Ok(()) => error,
+            Err(save) => recovery_error(Some(error), save),
+        }
     }
 
     /// The page belongs to exactly the observation that supplied its starting position.
@@ -3572,6 +3604,27 @@ mod tests {
         let written = CollectionRecords::new(&successor).record_outstanding_segment_drop(db, segment, refined).await.unwrap();
         assert_ne!(remembered, vec![(segment, written)]);
         assert_eq!(records.segment_retirements(db).await.unwrap(), vec![(segment, written)]);
+    }
+
+    #[test]
+    fn a_refused_live_drop_and_a_failed_follow_keep_the_permanent_error() {
+        use rtdb_effects::plan::Next;
+        use send_drop_run::{Act, Refused, SendDropRun, Stage, Told, Unfinished};
+        let denied = rtdb_log::segment_log::log_error(Refusal::StorageDenied {
+            operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
+        });
+        let drop = SendDropRun { stage: Stage::Dropping(None) };
+        let request = drop.on::<(), ()>(Told::Refused(Refused::Other(DropCoveredError::Log(denied.clone()))));
+        let Next::Ask(Act::Reconcile, run) = request else { panic!("expected a follow") };
+        let failed = run.on::<(), ()>(Told::Failed(DropCoveredError::Evidence(rtdb_log::log_error(Refusal::Busy))));
+        let Next::Done(Err(Unfinished::RefusedAndFailed { refusal, follow })) = failed else {
+            panic!("expected both failures")
+        };
+        assert!(matches!(failed_drop(refusal, follow), DropCoveredError::Log(error) if error == denied));
+
+        let first = DropCoveredError::Log(rtdb_log::SegmentLogError::Unavailable);
+        let second = DropCoveredError::Evidence(malformed_retirement());
+        assert!(matches!(failed_drop(first, second), DropCoveredError::Evidence(error) if error == malformed_retirement()));
     }
 
     #[test]
@@ -5476,6 +5529,9 @@ mod tests {
             record_recovery_error(&mut failure, rtdb_log::log_error(Refusal::Unreachable));
             assert_eq!(failure, Some(denied.clone()));
         }
+        assert_eq!(recovery_error(Some(denied.clone()), malformed_retirement()), denied);
+        let busy = rtdb_log::log_error(Refusal::Busy);
+        assert_eq!(recovery_error(Some(busy.clone()), rtdb_log::log_error(Refusal::Unreachable)), busy);
     }
 
     #[test]
@@ -5544,6 +5600,34 @@ mod tests {
         let deferred = records.register_segment_lease(db, SegmentId(999), Lsn(3), Lsn(5)).await.unwrap_err();
         assert_eq!(deferred.code, rtdb_log::log_error(Refusal::Busy).code);
         assert_eq!(records.retired_key_leases(db).await.unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn a_failed_key_sweep_preserves_a_denial_across_both_cursor_races() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(915);
+        let denied = rtdb_log::log_error(Refusal::StorageDenied {
+            operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
+        });
+        let scope = KeySweepScope::Terminal { end: 9 };
+        let first = Some(SegmentId(1));
+        let next = Some(SegmentId(2));
+        let loser = Some(SegmentId(3));
+        assert_eq!(records.failed_key_sweep(db, None, scope.clone(), None, None, denied.clone()).await, denied);
+        assert!(records.key_sweep_cursor(db).await.unwrap().is_none());
+
+        assert_eq!(records.failed_key_sweep(db, None, scope.clone(), None, first, denied.clone()).await, denied);
+        assert_eq!(records.failed_key_sweep(db, None, scope.clone(), None, loser, denied.clone()).await, denied);
+        let (initial, tag) = records.key_sweep_cursor(db).await.unwrap().unwrap();
+        assert_eq!(initial, KeySweepCursor {
+            format: COLLECTION_FORMAT, scope: scope.clone(), after: Some(Uuid::from_u128(1)), saw_work: true,
+        });
+
+        assert_eq!(records.failed_key_sweep(db, Some(&tag), scope.clone(), first, next, denied.clone()).await, denied);
+        assert_eq!(records.failed_key_sweep(db, Some(&tag), scope, first, loser, denied.clone()).await, denied);
+        let (winner, _) = records.key_sweep_cursor(db).await.unwrap().unwrap();
+        assert_eq!(winner, KeySweepCursor { after: Some(Uuid::from_u128(2)), ..initial });
     }
 
     #[tokio::test]

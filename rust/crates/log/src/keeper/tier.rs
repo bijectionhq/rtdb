@@ -288,6 +288,11 @@ impl LogTier {
         tier_w33_step::is_own_scope(self.cell == scope.cell, self.pool == scope.pool).then(|| self.inspection.clone())
     }
 
+    /// Host jobs over this tier use the same timeline as its client.
+    pub fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.ports.monotonic.as_ref() }
+
+    pub(crate) fn quiet(&self) -> Duration { self.config.quiet }
+
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 
     /// Returns the same client for every database address this node serves.

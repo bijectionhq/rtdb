@@ -150,11 +150,11 @@ impl EndedNodes {
         }
         let Some((logs, claims)) = &ended.logs else { return Ok(Err(Stays::NotDone)) };
         let Ok(end) = drive(begin(given_up), |act| async move {
-            let done = tokio::time::timeout(STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
+            let done = bijection_effects::within(self.clock.as_ref(), STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
             let code = match done {
-                Ok(Ok(told)) => return Ok::<_, Infallible>(told),
-                Ok(Err(error)) => error.code.name,
-                Err(_) => "no answer",
+                Some(Ok(told)) => return Ok::<_, Infallible>(told),
+                Some(Err(error)) => error.code.name,
+                None => "no answer",
             };
             tracing::warn!(node = %node.as_str(), ?act, code, "A step for the own logs of an ended node was not done, or nobody knows");
             Ok(Told::Not)

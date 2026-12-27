@@ -72,6 +72,8 @@ pub enum Unfinished<F> {
     /// The answer belongs to another act.
     Mismatch,
     Failed(F),
+    /// An unsuccessful follow says nothing about the initial drop refusal.
+    RefusedAndFailed { refusal: F, follow: F },
 }
 
 pub enum Stage<F> {
@@ -254,6 +256,8 @@ impl<F> SendDropRun<F> {
                         out == Next::<Act<G, R>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Failed(why))),
                 },
                 (Stage::Withdrawing, Told::Withdrawn) => out == ended::<G, F, R>(Sent::StillNeeded),
+                (Stage::Reconciling(_, Refused::Other(refusal)), Told::Failed(follow)) =>
+                    out == Next::<Act<G, R>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::RefusedAndFailed { refusal, follow })),
                 (_, Told::Failed(why)) => out == Next::<Act<G, R>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Failed(why))),
                 _ => out == Next::<Act<G, R>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Mismatch)),
             },
@@ -280,6 +284,8 @@ impl<F> SendDropRun<F> {
                 (Refused::Other(why), _) => Next::Done(Err(Unfinished::Failed(why))),
             },
             (Stage::Withdrawing, Told::Withdrawn) => Next::Done(Ok(Sent::StillNeeded)),
+            (Stage::Reconciling(_, Refused::Other(refusal)), Told::Failed(follow)) =>
+                Next::Done(Err(Unfinished::RefusedAndFailed { refusal, follow })),
             (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),
             (_, _) => Next::Done(Err(Unfinished::Mismatch)),
         }

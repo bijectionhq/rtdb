@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    CellId, ClockBounds, DbRef, Ending, EvidenceVerifier, FeedKey, Head, HeadReads, Heads, Lsn, Next, NodeId, PoolId, Refusal, RetireUnborn,
+    ClockBounds, DbRef, Ending, FeedKey, Head, HeadReads, Heads, Lsn, Next, NodeId, Refusal, RetireUnborn,
     RetireUnbornOutcome, SealEnvelope, WriteError,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -67,23 +67,21 @@ pub struct EndedNodeLogs {
     client: Arc<logkeeper::Log>,
     heads: Arc<NodeHeads>,
     bounds: ClockBounds,
-    /// Kept evidence: the served log of an ended node was written before now, and maybe under a CA that has retired since.
-    verifier: Arc<dyn EvidenceVerifier>,
 }
 
 impl EndedNodeLogs {
     /// The logs of `node`, which has ended. `registers` takes heads of them from here on. `client` writes for the pool that
     /// the node was in.
     pub fn of(
-        client: Arc<logkeeper::Log>, registers: &ScopedHeadRegisters, verifier: Arc<dyn EvidenceVerifier>,
-        cell: CellId, pool: PoolId, node: NodeId, bounds: ClockBounds,
+        client: Arc<logkeeper::Log>, registers: &ScopedHeadRegisters, node: NodeId, bounds: ClockBounds,
     ) -> Result<Self> {
         if !ended_node_step::can_take_over(client.node().0, node.0) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
-        let heads = Arc::new(NodeHeads::ended(client.clone(), cell, pool, node));
+        let owner = registers.served_database(&client, client.node()).map_err(crate::log_error)?;
+        let heads = Arc::new(NodeHeads::ended(client.clone(), owner.cell, owner.pool, node));
         registers.settle_ended_node(heads.served(), heads.probe());
-        Ok(Self { client, heads, verifier, bounds })
+        Ok(Self { client, heads, bounds })
     }
 
     pub fn database(&self, log: NodeLog) -> &DbRef {
@@ -117,7 +115,7 @@ impl EndedNodeLogs {
     /// The node's claims. Opening them takes the served log over from the ended node, and tells every incident in it.
     pub fn claims(&self) -> Revocations {
         Revocations::over(
-            self.heads.clone(), Arc::clone(&self.client) as Arc<dyn HeadReads>, self.heads.served().clone(), Arc::clone(&self.verifier),
+            self.heads.clone(), Arc::clone(&self.client) as Arc<dyn HeadReads>, self.heads.served().clone(), self.client.shared_evidence_verifier(),
             self.client.monotonic().clone(), self.bounds,
         )
     }

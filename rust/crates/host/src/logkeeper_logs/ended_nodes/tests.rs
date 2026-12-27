@@ -83,7 +83,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     drop((served, written, gone));
 
     let wall = rtdb_effects::system::wall();
-    let clock = Arc::new(Moved(std::time::Instant::now(), Default::default()));
+    let clock = Arc::new(Moved::new());
     let job = EndedNodes {
         logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
         membership: pool_of(&node_of(&stays), &pool, rtdb_cell_records::timing::wall_millis(wall.as_ref())),
@@ -101,8 +101,9 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     let mut seen = BTreeMap::new();
     job.pass(&mut seen).await.unwrap();
     assert!(seen[node.as_str()].logs.is_none(), "a node that was just missed can come back");
-    clock.1.fetch_add(GONE_AFTER.as_secs(), Ordering::Relaxed);
+    clock.seconds.fetch_add(GONE_AFTER.as_secs(), Ordering::Relaxed);
     job.pass(&mut seen).await.unwrap();
+    assert!(clock.timers.load(Ordering::Relaxed) > 0, "ended-node steps use the injected clock");
     let ended = &seen[node.as_str()];
     assert!(ended.logs.is_some() && ended.stuck.is_none(), "the segment is still written, so the job waits");
     assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Open);
@@ -136,7 +137,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     again.open().await.unwrap();
     assert_eq!(again.raised(), told);
     drop(again);
-    clock.1.fetch_add(GONE_AFTER.as_secs(), Ordering::Relaxed);
+    clock.seconds.fetch_add(GONE_AFTER.as_secs(), Ordering::Relaxed);
     let mut owed = 0;
     for _ in 0..PASSES {
         job.pass(&mut seen).await.unwrap();
@@ -178,7 +179,7 @@ async fn a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_
 
     let wall = rtdb_effects::system::wall();
     let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
-    let clock = Arc::new(Moved(std::time::Instant::now(), Default::default()));
+    let clock = Arc::new(Moved::new());
     let job = EndedNodes {
         logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
         membership: pool_of(&node_of(&stays), &pool, now), cell: cell.clone(), pool: pool.clone(), node: node_of(&stays),
@@ -186,7 +187,7 @@ async fn a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_
     };
     let mut seen = BTreeMap::new();
     for (after, told) in [(0, false), (GONE_AFTER.as_secs(), false), (TOLD_AFTER.as_secs(), true)] {
-        clock.1.fetch_add(after, Ordering::Relaxed);
+        clock.seconds.fetch_add(after, Ordering::Relaxed);
         job.pass(&mut seen).await.unwrap();
         assert_eq!(seen[node.as_str()].told, told);
     }

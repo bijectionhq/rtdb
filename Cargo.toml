@@ -107,22 +107,22 @@ rtdb-trust = { path = "rust/crates/trust" }
 # round of opening a segment waits one more call timeout for a silent keeper. From 6333ac229 up to the commit before
 # 3c0e326f8, restoring the feed index of a keeper can take quadratic time.
 # Later pins also end the match of some source patterns under verification/rtdb/dependencies; VERIFY-DEBT.md lists them.
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-bijection-effects = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-bijection-primitives = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-logkeeper-durable = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5", default-features = false }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+bijection-effects = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+bijection-primitives = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+logkeeper-durable = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8", default-features = false }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
 # The simulation engine and the fault sites have no tie to the other crates of that repository, so they have a revision of
 # their own, which must be one: the engine decides for the sites of the crate that it links.
-dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "48ea0c0ce90ffd9d7fffb8e5b604b7210624ebd5" }
+dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "7e1e7f042d6be1cc31a483c8d6c0adfcc7c06ea8" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }

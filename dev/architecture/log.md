@@ -119,6 +119,10 @@ An unavailable inventory cannot certify a sweep. A page containing only retired 
 Logkeeper checks both regions before initiating a retirement, including at a missing name.
 This keeps a secondary-only tombstone visible as divergence and lets a primary-only tombstone resume with its own failure cause.
 The database log reobserves both buckets before handing the acknowledgement to reclamation.
+Logkeeper validates raw segment names before suppressing paired tombstones and owns the mapping from observation errors to typed refusals.
+RTDB preserves a permanent refusal across failed follows and cursor races. A changed scope ends a sweep. A failed observation of the same scope reports the failure.
+Hosted pool logs and node claim readers take their evidence verifier from the bound client.
+The client and head register must agree before the host can register either log of a departed node.
 One head at `head/<domain>/<hh>/<db:032x>` holds the authoritative pool and writer.
 A destination node pulls a move with one conditional swap.
 Logkeeper supports a direct Hot move, but RTDB admits only a Cold move.

@@ -47,11 +47,11 @@ impl Simulation {
     pub(crate) fn open(&self) -> io::Result<Site> {
         let disk = self.0.disk();
         let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
-        self.0.recover_publication(&session, CREATING)?;
+        let recovered = Self(self.0.recover_publication(&session, CREATING)?);
         if !disk.host_files()?.iter().any(|name| name == IMAGES) {
             return Err(io::ErrorKind::NotFound.into());
         }
-        Ok(self.site(session))
+        Ok(recovered.site(session))
     }
 
     fn site(&self, session: Session) -> Site {
@@ -83,6 +83,17 @@ mod tests {
 
     use super::*;
 
+    fn initialize_keeper(site: &Site) -> io::Result<()> {
+        use crate::client::{Client, Opening};
+
+        let client = Client::open(
+            &site.medium, logkeeper_contract::Key32::new([7; 32]), crate::own_installation(&[3; 16])?,
+            Arc::default(), logkeeper::NodePorts::host(), Opening::Create,
+        )?;
+        client.close();
+        Ok(())
+    }
+
     fn cut_power() -> SimDiskFaults {
         SimDiskFaults { enabled: true, power_loss_ppm: 1_000_000, ..SimDiskFaults::calm() }
     }
@@ -94,6 +105,8 @@ mod tests {
         let disk = simulation.memory().disk();
         let site = simulation.create()?;
         assert_eq!(other.create().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(site.created().unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        initialize_keeper(&site)?;
         site.files.put("root", b"unfinished")?;
         disk.set_faults(cut_power());
         assert!(site.created().is_err());
@@ -106,6 +119,7 @@ mod tests {
         assert_eq!(other.open().err().unwrap().kind(), io::ErrorKind::NotFound);
         let site = other.create()?;
         assert!(site.files.names()?.is_empty());
+        initialize_keeper(&site)?;
         site.files.put("root", b"finished")?;
         site.created()?;
         assert_eq!(simulation.open().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
@@ -120,6 +134,7 @@ mod tests {
         let simulation = Simulation::over(LocalMemory::new(2, SimDiskFaults::calm()));
         let disk = simulation.memory().disk();
         let site = simulation.create()?;
+        initialize_keeper(&site)?;
         site.files.put("root", b"before")?;
         disk.set_faults(SimDiskFaults { enabled: true, fail_before_sync_ppm: 1_000_000, ..SimDiskFaults::calm() });
         assert!(site.created().is_err());

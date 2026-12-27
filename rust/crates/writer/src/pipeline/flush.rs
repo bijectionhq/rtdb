@@ -534,8 +534,15 @@ impl ResidualSweep {
         let same_head_version = observed.head.version == self.auth.head_version();
         let same_drop_limit = self.auth.drop_limit() == drop_limit;
         let same_register = same_head_version && same_drop_limit && records.read_root_register(db).await? == self.register;
-        let checkpoint_verified = same_register
-            && self.basis.checkpoint().verify(log.verifier.as_ref(), database.options.parent_roots.as_ref()).await.is_ok();
+        // A changed scope ends this pass. An unreadable root in the same scope
+        // is a failed observation and keeps its refusal.
+        let checkpoint_verified = if same_register {
+            self.basis.checkpoint().verify(log.verifier.as_ref(), database.options.parent_roots.as_ref())
+                .await.map_err(|error| rtdb_log::log_error(error.into()))?;
+            true
+        } else {
+            false
+        };
         if !plan_step::sweep_scope_valid(same_head_version, same_drop_limit, same_register, checkpoint_verified) {
             return Ok(false);
         }
@@ -575,15 +582,7 @@ impl ResidualSweep {
                 seat.stand().mark_fenced();
                 return Err(error);
             }
-            Err(error) => {
-                if attempted != after {
-                    records.save_key_sweep_cursor(db, tag, KeySweepCursor {
-                        format: COLLECTION_FORMAT, scope, after: attempted.map(|id| uuid::Uuid::from_u128(id.0)),
-                        saw_work: true,
-                    }).await?;
-                }
-                return Err(error);
-            }
+            Err(error) => return Err(records.failed_key_sweep(db, tag, scope, after, attempted, error).await),
             Ok(page) => page,
         };
         records.recover_segment_leases(log).await?;
@@ -2286,6 +2285,17 @@ impl FlushWriter<'_> {
     }
 
     pub(super) async fn drop_prepared_segments(
+        &mut self, writer_epoch: AppendAuthority, evidence: SegmentEvidence,
+    ) -> Result<()> {
+        // The journal can fail independently of the fresh sweep. Let the sweep
+        // process writer authority. Only a permanent refusal takes precedence
+        // over a fresh routing or fencing error.
+        let permanent = evidence.resumed.as_ref().err()
+            .filter(|error| error.retry() == rtdb_value::error::Retry::Never).cloned();
+        self.sweep_prepared_segments(writer_epoch, evidence).await.map_err(|error| permanent.unwrap_or(error))
+    }
+
+    async fn sweep_prepared_segments(
         &mut self, writer_epoch: AppendAuthority, evidence: SegmentEvidence,
     ) -> Result<()> {
         self.database.flush_read().require_settled_root(writer_epoch)?;

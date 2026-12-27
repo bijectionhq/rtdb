@@ -748,6 +748,8 @@ rule EraseFrameDestruction {
     -- `finish_segment_drops` streams `collection/segment-drops/<db>` in bounded pages, selects at most 16 pending rows cyclically after the stored (base, end, segment) while tracking the earliest omitted position and withdrawn span, and preserves the exact total pending count so collection dues remain armed under backlog.
     -- Each window runs oldest first, withholding live retry authority behind any omitted predecessor or unreadable row.
     -- Only reconciliation of an existing decision can cross a blocked predecessor.
+    -- Across row reads, later list failures, drop refusals, failed follows and cursor saves, return the first permanent refusal, otherwise the first failure.
+    -- The writer still processes fresh authority and fencing when a resumed journal has failed.
     -- After attempting the window, conditionally record its last cyclic position at collection/segment-drop-cursor/<db> against the discovery tag, including when a selected row refused.
     -- A racing loser cannot overwrite the winning turn and a crash before persistence can repeat the window.
     -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold and the refusal, and the follow-up backs off and runs again.
@@ -767,9 +769,10 @@ rule EraseFrameDestruction {
     -- A checked dropped or unsealed-fork ending whose disposal is admitted (retention hold elapsed and tombstone written) blocks read entry points and retires its own dropped log segments immediately during Sweep while keeping patches and lineage links needed by live forks until Gone (F13-9).
     -- Terminal segment disposal retires local segments oldest-first so interrupted passes retire older predecessors before newer segments.
     -- The log of a released or dropped database is over, so every key left under its name may be deleted.
-    -- Where the chain does not account for the whole log, the pass advances a bounded, restartable two-region `KeySweepCursor` (`collection/key-sweep/<db>`) through pages of at most 64 unretired keys (including corrupt 12-byte and one-region objects), deleting at most 64 keys per pass with two-region tombstone confirmation.
+    -- Where the chain does not account for the whole log, the pass advances a bounded, restartable two-region `KeySweepCursor` (`collection/key-sweep/<db>`) through pages of at most 64 raw names per region (including corrupt 12-byte and one-region objects), deleting at most 64 keys per pass with two-region tombstone confirmation.
     -- Each cursor replacement or clear is conditional on the original discovery tag.
-    -- A failed key operation can advance only a dirty cursor and still returns its error.
+    -- Live, terminal and ended-node failures can advance only a dirty cursor after a new attempt.
+    -- A cursor race cannot mask a permanent retirement refusal. A permanent cursor failure outranks a transient operation failure.
     -- A dirty prefix prevents a clean suffix from certifying the namespace and forces a new round from the start.
     -- A terminal sweep with an unresolved residual identity restarts discovery and withholds whole-log evidence even if both regional listings are empty.
     -- `LogKeysRetired` is recorded with a keeper-witnessed `L_KEY` lease deadline read after an uninterrupted clean two-region sweep from the start of the namespace to the end observes zero unretired keys, and `sweep_segment_journals` removes `KeySweepCursor` alongside `LogKeysRetired` on disposal while retaining the sealed lease row.

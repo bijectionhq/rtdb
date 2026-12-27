@@ -43,7 +43,7 @@ impl Leaving {
             tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(TRY_EVERY) => {}
+                () = self.watch.clock().sleep(TRY_EVERY) => {}
             }
             let end = self.leave().await;
             if let Some(Err(why)) = &end {

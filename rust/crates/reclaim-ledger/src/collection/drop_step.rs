@@ -158,7 +158,7 @@ pub(crate) fn ready_write_action(is_create: bool, is_raise: bool, is_stands: boo
     }
 }
 
-/// Decides whether an error during a terminal key sweep advanced the cursor position and must save it.
+/// Decides whether a failed key sweep advanced the cursor position and must save it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     SweepErrorAction::SaveCursor => attempted_moved,
     SweepErrorAction::KeepCursor => !attempted_moved,

@@ -244,12 +244,6 @@ pub enum KeyObsKind {
     Present,
     Absent,
     Unsettled,
-    Retry,
-    Conflict,
-    Unavailable,
-    Denied,
-    Corrupt,
-    Invalid,
 }
 
 /// Classified `SegmentKeyState` tag produced from a key-home observation.
@@ -261,12 +255,6 @@ pub enum KeyStateTag {
     Live,
     Missing,
     Unsettled,
-    Busy,
-    KeyConflict,
-    Unreachable,
-    StorageDenied,
-    Corrupted,
-    InvalidSegmentKey,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -275,12 +263,6 @@ pub enum KeyStateTag {
         out is Live <==> obs is Present,
         out is Missing <==> obs is Absent,
         out is Unsettled <==> obs is Unsettled,
-        out is Busy <==> obs is Retry,
-        out is KeyConflict <==> obs is Conflict,
-        out is Unreachable <==> obs is Unavailable,
-        out is StorageDenied <==> obs is Denied,
-        out is Corrupted <==> obs is Corrupt,
-        out is InvalidSegmentKey <==> obs is Invalid,
 ))]
 pub fn classify_key_observation(obs: KeyObsKind) -> KeyStateTag {
     match obs {
@@ -288,12 +270,6 @@ pub fn classify_key_observation(obs: KeyObsKind) -> KeyStateTag {
         KeyObsKind::Present => KeyStateTag::Live,
         KeyObsKind::Absent => KeyStateTag::Missing,
         KeyObsKind::Unsettled => KeyStateTag::Unsettled,
-        KeyObsKind::Retry => KeyStateTag::Busy,
-        KeyObsKind::Conflict => KeyStateTag::KeyConflict,
-        KeyObsKind::Unavailable => KeyStateTag::Unreachable,
-        KeyObsKind::Denied => KeyStateTag::StorageDenied,
-        KeyObsKind::Corrupt => KeyStateTag::Corrupted,
-        KeyObsKind::Invalid => KeyStateTag::InvalidSegmentKey,
     }
 }
 

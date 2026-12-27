@@ -630,13 +630,26 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
 }
 
 /// A clock that a test moves.
-pub(super) struct Moved(pub(super) std::time::Instant, pub(super) std::sync::atomic::AtomicU64);
+pub(super) struct Moved {
+    origin: std::time::Instant,
+    pub(super) seconds: std::sync::atomic::AtomicU64,
+    pub(super) timers: std::sync::atomic::AtomicU64,
+}
+
+impl Moved {
+    pub(super) fn new() -> Self {
+        Self { origin: std::time::Instant::now(), seconds: Default::default(), timers: Default::default() }
+    }
+}
 
 impl bijection_effects::Monotonic for Moved {
     fn now(&self) -> bijection_effects::Tick {
-        bijection_effects::Tick::from_std(self.0 + Duration::from_secs(self.1.load(std::sync::atomic::Ordering::Relaxed)))
+        bijection_effects::Tick::from_std(self.origin + Duration::from_secs(self.seconds.load(std::sync::atomic::Ordering::Relaxed)))
     }
-    fn sleep_until(&self, _: bijection_effects::Tick) -> bijection_effects::Pause<'_> { Box::pin(std::future::pending()) }
+    fn sleep_until(&self, _: bijection_effects::Tick) -> bijection_effects::Pause<'_> {
+        self.timers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Box::pin(std::future::pending())
+    }
     fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
     fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
 }
@@ -651,8 +664,8 @@ async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
     let revocations = Arc::clone(logs.own_claims().unwrap());
     revocations.open().await.unwrap();
 
-    let clock = Arc::new(Moved(std::time::Instant::now(), Default::default()));
-    let pass = |seconds| clock.1.fetch_add(seconds, std::sync::atomic::Ordering::Relaxed);
+    let clock = Arc::new(Moved::new());
+    let pass = |seconds| clock.seconds.fetch_add(seconds, std::sync::atomic::Ordering::Relaxed);
     let watch = Arc::new(ServedLogWatch::new("node-1".into(), Arc::clone(&revocations), clock.clone()));
     let registry = crate::metrics::Registry::new(
         "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
@@ -679,7 +692,9 @@ async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
     pass(59);
     assert!(!watch.look().await);
     pass(1);
+    assert_eq!(clock.timers.load(std::sync::atomic::Ordering::Relaxed), 0);
     assert!(watch.look().await);
+    assert_eq!(clock.timers.load(std::sync::atomic::Ordering::Relaxed), 1, "the lookup deadline belongs to the watch clock");
     assert_eq!(gauge(), (60.0, true), "the head register still names the served segment");
     pass(60);
     assert!(!watch.look().await, "one break is told once");

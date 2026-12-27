@@ -49,6 +49,8 @@ impl ServedLogWatch {
         Self { node, revocations, clock, seen: parking_lot::Mutex::new(None) }
     }
 
+    pub(super) fn clock(&self) -> &dyn Monotonic { self.clock.as_ref() }
+
     /// The break that stands and how long it was seen. Another break than the one seen before starts anew.
     fn standing(&self) -> Option<(Break, Duration)> {
         let mut seen = self.seen.lock();
@@ -106,8 +108,8 @@ impl ServedLogWatch {
     /// Tells of a break once, when it has lasted for [`TOLD_AFTER`]. Answers whether it told.
     pub(super) async fn look(&self) -> bool {
         let Some(standing) = self.untold() else { return false };
-        let segment = tokio::time::timeout(HEAD_WITHIN, self.revocations.segment()).await
-            .ok().and_then(Result::ok).flatten();
+        let segment = bijection_effects::within(self.clock(), HEAD_WITHIN, self.revocations.segment()).await
+            .and_then(Result::ok).flatten();
         // The log can have come back while the head was read.
         let Some((standing, lasted)) = self.standing_still(standing.number) else { return false };
         self.mark_told(standing.number, segment);
@@ -121,7 +123,7 @@ impl ServedLogWatch {
             tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(LOOK_EVERY) => {}
+                () = self.clock.sleep(LOOK_EVERY) => {}
             }
             self.look().await;
         }

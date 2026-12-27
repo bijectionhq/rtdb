@@ -2807,6 +2807,8 @@ class WriterShellTests(ShellCase):
              "journal_settles_log(tiled.is_some(), false, outside)", "journal_settles_log(tiled.is_some(), false, false)"),
             ("the terminal sweep uses the current ending and the pending row for both settlement routes",
              "filter(|cursor| cursor.scope == scope)", "filter(|_| true)"),
+            ("failed sweeps record only dirty progress and preserve permanent refusals",
+             "Err(save) => recovery_error(Some(error), save)", "Err(save) => save"),
             ("terminal pages carry prior work and read leases before claiming a fresh deadline",
              "Some(!self.retired_key_leases(log.database()).await?.pending_segments.is_empty())", "Some(false)"),
             ("terminal pages carry prior work and read leases before claiming a fresh deadline",

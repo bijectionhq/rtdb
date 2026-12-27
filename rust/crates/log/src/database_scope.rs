@@ -737,9 +737,12 @@ impl PoolLog {
     /// One tier supplies both the node's client and the register that tracks its installations.
     /// The host shares its claim keeper across all routed pools in the same cell and domain.
     pub fn for_node(
-        tier: &crate::keeper::LogTier, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
+        tier: &crate::keeper::LogTier, limits: CellLimits, scope: Scope,
         claims: ClaimKeeper,
     ) -> std::io::Result<Self> {
+        if limits.quiet() != tier.quiet() || !limits.clock_bounds.is_valid() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid clock bounds or mismatched keeper silence"));
+        }
         let log = tier.log()?;
         let registers = tier.scoped_heads();
         let served = registers.served_database(&log, log.node())
@@ -748,7 +751,7 @@ impl PoolLog {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "pool outside the node's cell or domain"));
         }
         let mut pool = Self::assemble(
-            log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, claims,
+            log.monotonic().clone(), log.clone(), log.segment_keys().clone(), log.shared_evidence_verifier(), limits, scope, claims,
             HeadAuthority::Scoped(registers),
         );
         pool.view.native = Some(log);
@@ -1597,7 +1600,7 @@ impl DatabaseLog {
             return Ok(None);
         }
         for retired in walked_tombstoned {
-            if !self.segment_key_state(retired.db(), retired.id).await.is_tombstoned() {
+            if !self.segment_key_state(retired.db(), retired.id).await.retired()? {
                 return Ok(None);
             }
         }
@@ -1619,7 +1622,7 @@ impl DatabaseLog {
         if !key_step::opens(
             bounds, drop_limit.0, basis.covers(&self.db, drop_limit), accounted.covers(self.database(), barrier.end),
         )
-            || !self.barrier_purged(barrier.segment, members).await
+            || !self.barrier_purged(barrier.segment, members).await?
         {
             return Ok(None);
         }
@@ -1811,13 +1814,15 @@ impl DatabaseLog {
     }
 
     /// The keepers are asked only once the key is gone.
-    async fn barrier_purged(&self, segment: SegmentId, members: &[logkeeper_contract::Member]) -> bool {
-        let key = self.segment_key_state(&self.db, segment).await.told();
-        if !matches!(key, key_step::Key::Tombstoned) { return false; }
-        older_keys::purged(key, match self.segments().genesis(&self.db, segment, members).await {
+    async fn barrier_purged(&self, segment: SegmentId, members: &[logkeeper_contract::Member]) -> Result<bool> {
+        let state = self.segment_key_state(&self.db, segment).await;
+        let key = state.told();
+        if !state.retired()? { return Ok(false); }
+        Ok(older_keys::purged(key, match self.segments().genesis(&self.db, segment, members).await {
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => older_keys::Keepers::Without,
-            Ok(_) | Err(_) => older_keys::Keepers::Other,
-        })
+            Ok(_) => older_keys::Keepers::Other,
+            Err(refusal) => return Err(crate::log_error(refusal)),
+        }))
     }
 
     async fn check_retirement_head(&self, auth: &PreBarrierAuthorization) -> Result<()> {
@@ -3124,16 +3129,7 @@ impl DatabaseLog {
 
 /// Use the same typed refusal for opening the inventory, paging, following and observing.
 pub fn retirement_error(error: SegmentKeyObservationError) -> Anomaly {
-    crate::log_error(retirement_refusal(error))
-}
-
-// Keep retirement conflicts and malformed requests distinct from throttling and scope misses.
-fn retirement_refusal(error: SegmentKeyObservationError) -> Refusal {
-    match error {
-        SegmentKeyObservationError::Conflict => Refusal::SegmentKeyConflict,
-        SegmentKeyObservationError::Invalid(_) => Refusal::InvalidSegmentKey,
-        other => other.into(),
-    }
+    crate::log_error(Refusal::from(error))
 }
 
 pub(crate) fn segment_key_state_from_observation(
@@ -3141,7 +3137,7 @@ pub(crate) fn segment_key_state_from_observation(
 ) -> SegmentKeyState {
     let ok = match observation {
         Ok(ok) => ok,
-        Err(error) => return SegmentKeyState::Inaccessible(retirement_refusal(error)),
+        Err(error) => return SegmentKeyState::Inaccessible(Refusal::from(error)),
     };
     let kind = match ok {
         SegmentKeyRetirement::Retired => crate::scope_step::KeyObsKind::Retired,
@@ -3153,7 +3149,7 @@ pub(crate) fn segment_key_state_from_observation(
         crate::scope_step::KeyStateTag::Tombstoned => SegmentKeyState::Tombstoned,
         crate::scope_step::KeyStateTag::Live => SegmentKeyState::Live,
         crate::scope_step::KeyStateTag::Missing => SegmentKeyState::Missing,
-        _ => SegmentKeyState::Unsettled,
+        crate::scope_step::KeyStateTag::Unsettled => SegmentKeyState::Unsettled,
     }
 }
 
@@ -4094,6 +4090,7 @@ mod retirement_observation_tests {
             ),
         ] {
             mem_keys.set_observe_override(DbId(db.as_u128()), seg, Some(Err(error)));
+            assert_eq!(db_log.barrier_purged(seg, &[]).await.unwrap_err(), crate::log_error(expected.clone()));
             assert_eq!(
                 db_log.segment_key_state(&db_log.db, seg).await,
                 SegmentKeyState::Inaccessible(expected.clone())

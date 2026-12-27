@@ -704,7 +704,9 @@ mod tests {
         let client = tier.log().unwrap();
         let scope = Scope { cell: cell.clone(), pool: pool.clone() };
         let fixture = PoolLog::new(client.clone(), keepers.identities(), CellLimits::TEST_DEFAULT, scope.clone());
-        let source = PoolLog::for_node(&tier, keepers.identities(), CellLimits::TEST_DEFAULT, scope, fixture.claims().clone()).unwrap();
+        let source = PoolLog::for_node(
+            &tier, CellLimits::from_quiet_ms(1000, 64 << 20, 1 << 20), scope, fixture.claims().clone(),
+        ).unwrap();
         let records = ControlRecords::on(RegisterStore::in_memory());
         let store = Arc::new(rtdb_unit_store::memory::units());
         let ledger = CollectionRecords::new(&store);

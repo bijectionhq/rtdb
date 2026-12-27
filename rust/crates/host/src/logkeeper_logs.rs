@@ -175,7 +175,6 @@ pub(crate) struct LogkeeperLogs {
     writes: KeeperWrites,
     cell_id: CellId,
     limits: CellLimits,
-    verifier: Arc<dyn EvidenceVerifier>,
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`rtdb_writer::OpenerParts::parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
@@ -241,12 +240,13 @@ struct SettlingDesk<'a> {
 
 impl Sources<Settling, SettlingNews> for SettlingDesk<'_> {
     fn sources(&mut self, core: &Settling) -> Vec<(SettlingSource, BoxFuture<'_, SettlingNews>)> {
+        let clock = self.logs.tier.monotonic();
         let failed = matches!(core, Settling::Waiting { retry: true });
         let wait = Duration::from_secs(step::settling_pause(failed, SERVED_SETTLER_IDLE_SECS, SERVED_SETTLER_RETRY_SECS));
         vec![
             (SettlingSource::Owed, self.revocations.owed().map(|()| SettlingNews::Owed).boxed()),
             (SettlingSource::Timer, async move {
-                tokio::time::sleep(wait).await;
+                clock.sleep(wait).await;
                 SettlingNews::TimeUp
             }.boxed()),
         ]
@@ -300,7 +300,7 @@ impl LogkeeperLogs {
     fn ended_node_logs(&self, node: &rtdb_store::register::NodeId) -> Result<rtdb_log::ended_node::EndedNodeLogs> {
         self.writes.member()?;
         rtdb_log::ended_node::EndedNodeLogs::of(
-            self.client()?, &self.tier.scoped_heads(), Arc::clone(&self.verifier), self.cell_id.clone(), self.own.clone(),
+            self.client()?, &self.tier.scoped_heads(),
             ended_nodes::log_node(node)?, self.limits.clock_bounds,
         )
     }
@@ -375,7 +375,7 @@ impl LogkeeperLogs {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => return,
-                _ = tokio::time::sleep(KEEPER_HINTS_EVERY) => {}
+                _ = self.tier.monotonic().sleep(KEEPER_HINTS_EVERY) => {}
             }
             if tracing::enabled!(tracing::Level::DEBUG) && let Some(totals) = self.append_capacity.try_totals() {
                 tracing::debug!(cell = %self.cell_id.as_str(), pool = %self.own.name.as_str(),
@@ -441,7 +441,7 @@ impl LogkeeperLogs {
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
         let (claims, keeper_probe) = claim_keeper(&writes, readers, || {
-            served_claims(&tier, identity, &feed_keys, &cell, &own, &verifier, limits.clock_bounds)
+            served_claims(&tier, identity, &feed_keys, limits.clock_bounds)
         })?;
         let served_watch = claims.own().map(|own| Arc::new(ServedLogWatch::new(
             identity.node().to_string(), Arc::clone(own), Arc::clone(effects.monotonic()),
@@ -451,7 +451,6 @@ impl LogkeeperLogs {
             writes,
             cell_id: cell,
             limits,
-            verifier,
             parent_roots,
             #[cfg(test)]
             head_objects: heads,
@@ -525,21 +524,22 @@ fn claim_keeper(
 /// What a node serves from unended tails is kept in its own served log, the same database across restarts. Its probe log
 /// is another one, and a row names the node before either is born.
 fn served_claims(
-    tier: &LogTier, identity: &NodeIdentity, records: &rtdb_cell_records::records::ControlRecords, cell: &CellId, own: &PoolId,
-    verifier: &Arc<dyn EvidenceVerifier>, bounds: logkeeper_contract::ClockBounds,
+    tier: &LogTier, identity: &NodeIdentity, records: &rtdb_cell_records::records::ControlRecords,
+    bounds: logkeeper_contract::ClockBounds,
 ) -> Result<Claims> {
     let roles = tier.log().map_err(tier_error)?;
     let monotonic = Arc::clone(roles.monotonic());
     let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
     let served = tier.scoped_heads().served_database(&roles, node).map_err(rtdb_log::log_error)?;
+    let verifier = roles.shared_evidence_verifier();
     let row = leaving::NodeRow {
-        records: records.clone(), pool: Pool::new(own.name.as_str()),
+        records: records.clone(), pool: Pool::new(served.pool.name.as_str()),
         node: rtdb_store::register::NodeId::new(identity.node().to_string()),
     };
-    let heads = Arc::new(NodeHeads::running(roles.clone(), Arc::new(row), cell.clone(), own.clone(), node));
+    let heads = Arc::new(NodeHeads::running(roles.clone(), Arc::new(row), served.cell.clone(), served.pool.clone(), node));
     let probe = ProbeLog::of(Arc::clone(&heads), Arc::clone(&roles) as Arc<dyn logkeeper_contract::HeadReads>);
     let revocations = Arc::new(Revocations::over(
-        heads, roles as Arc<dyn logkeeper_contract::HeadReads>, served, Arc::clone(verifier),
+        heads, roles as Arc<dyn logkeeper_contract::HeadReads>, served, verifier,
         Arc::clone(&monotonic), bounds,
     ));
     let probe = NodeProbe::new(probe, Arc::clone(&revocations), monotonic);
@@ -561,7 +561,7 @@ impl PoolLogs for LogkeeperLogs {
         }
         let own = pool == self.own;
         let log = PoolLog::for_node(
-            &self.tier, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone(),
+            &self.tier, self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone(),
         )
             .map_err(tier_error)?
             .with_wall_gap(Arc::clone(&self.wall_gap));
@@ -932,16 +932,18 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
-        let deadline = tokio::time::Instant::now() + bound;
-        loop {
+        let clock = self.tier.monotonic();
+        let deadline = clock.now().saturating_add(bound);
+        let wait = async {
             let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
-            let held = self.advances.wait(log, range.clone(), owner_cursor.clone());
-            match tokio::time::timeout_at(deadline, held).await {
-                Err(_) => return Ok(AdvanceWait::Elapsed),
-                Ok(Ok(AdvanceWait::Elapsed)) if tokio::time::Instant::now() < deadline => continue,
-                Ok(answer) => return answer,
+            loop {
+                match self.advances.wait(log.clone(), range.clone(), owner_cursor.clone()).await {
+                    Ok(AdvanceWait::Elapsed) if clock.now() < deadline => clock.yield_now().await,
+                    answer => return answer,
+                }
             }
-        }
+        };
+        bijection_effects::within(clock, bound, wait).await.unwrap_or(Ok(AdvanceWait::Elapsed))
     }
 }
 

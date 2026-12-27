@@ -10706,3 +10706,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes builds of the hosted and embedded consumers and tests of `rtdb-embedded` with sim and test-support, `rtdb-cell`, `rtdb-log`, `rtdb-host`, `rtdb-writer` and `rtdb-reclaim-ledger`.
   Source review only. Exercise mixed images, crash ownership, runtime shutdown, typed settlement, fence timing, divergent keys, stalled recovery probes and filtered ended-node pages.
   Revisit the affected shell controls, W11-CCHB, W14-C05, W32-C02, W33-C02 and Reclaim.Log. Physical power loss remains unqualified.
+- **fix(storage): bind log authority and preserve retirement failures (unverified)**
+  Owes `cargo test --locked -p rtdb-log -p rtdb-cell -p rtdb-host -p rtdb-reclaim-ledger -p rtdb-writer --lib` and `cargo test --locked -p rtdb-embedded --features sim,test-support --lib --test power_loss`.
+  Source review only. Exercise foreign register rejection, clock ownership, failed publication, divergent inventories, checkpoint refusals and concurrent retirement cursor replacements.
+  Revisit the archive and disposal shell controls, log engine and drop state machine. Physical power loss remains unqualified.

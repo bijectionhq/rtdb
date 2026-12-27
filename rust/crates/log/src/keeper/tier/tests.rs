@@ -165,13 +165,25 @@ async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let cell = CellId::new("cell").unwrap();
     let pool = logkeeper_testkit::test_pool("pool");
+    let other = tier(&keepers, &cell, &pool, &cell);
     let tier = tier(&keepers, &cell, &pool, &cell);
     let scope = Scope { cell: cell.clone(), pool: pool.clone() };
     let limits = crate::CellLimits::TEST_DEFAULT;
     let fixture = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), limits, scope.clone());
-    let open = |scope| crate::PoolLog::for_node(&tier, keepers.identities(), limits, scope, fixture.claims().clone());
+    let claims = fixture.claims().clone();
+    assert!(crate::PoolLog::for_node(&tier, limits, scope.clone(), claims.clone()).is_err());
+    let limits = crate::CellLimits::from_quiet_ms(1000, 64 << 20, 1 << 20);
+    let open = |scope| crate::PoolLog::for_node(&tier, limits, scope, claims.clone());
 
-    let own = open(scope).unwrap();
+    let own = open(scope.clone()).unwrap();
+    let client = tier.log().unwrap();
+    assert!(Arc::ptr_eq(&own.verifier, &client.shared_evidence_verifier()));
+    let ended = |registers: &crate::scoped_head::ScopedHeadRegisters| {
+        crate::ended_node::EndedNodeLogs::of(client.clone(), registers, NodeId(2), limits.clock_bounds)
+    };
+    other.log().unwrap();
+    assert!(ended(&other.scoped_heads()).is_err());
+    assert!(ended(&tier.scoped_heads()).is_ok());
     let routed = open(Scope { cell: cell.clone(), pool: logkeeper_testkit::test_pool("peer") }).unwrap();
     let registers = tier.scoped_heads();
     let id = uuid::Uuid::from_u128(51);

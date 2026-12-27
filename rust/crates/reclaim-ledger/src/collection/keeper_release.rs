@@ -600,18 +600,12 @@ impl CollectionRecords<'_> {
             let prior_work = saved.is_some_and(|cursor| cursor.saw_work);
             let mut attempted = after;
             let progress = log.retire_remaining_keys(&ended, &mut attempted, prior_work).await;
-            let cursor = |after: SegmentId, saw_work| KeySweepCursor {
-                format: COLLECTION_FORMAT, scope, after: Some(Uuid::from_u128(after.0)), saw_work,
-            };
             match progress {
-                Err(error) => {
-                    if let Some(id) = attempted.filter(|id| Some(*id) != after) {
-                        self.save_key_sweep_cursor(database, tag, cursor(id, true)).await?;
-                    }
-                    return Err(error);
-                }
+                Err(error) => return Err(self.failed_key_sweep(database, tag, scope, after, attempted, error).await),
                 Ok(NodeKeySweep::Continue { after, saw_work }) => {
-                    self.save_key_sweep_cursor(database, tag, cursor(after, saw_work)).await?;
+                    self.save_key_sweep_cursor(database, tag, KeySweepCursor {
+                        format: COLLECTION_FORMAT, scope, after: Some(Uuid::from_u128(after.0)), saw_work,
+                    }).await?;
                     return Ok(false);
                 }
                 Ok(NodeKeySweep::Restart) => {
