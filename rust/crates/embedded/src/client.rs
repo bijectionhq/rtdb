@@ -17,16 +17,42 @@ use crate::{images::Roots, site::Medium};
 mod client_w33_step;
 use client_w33_step::counted_on;
 
-struct Worker(Option<Runtime>);
+struct Worker {
+    runtime: Option<Runtime>,
+    /// One thread at a time runs the caller, a call of the log or the tasks that the log left behind.
+    #[cfg(feature = "sim")]
+    alone: bool,
+}
 
 impl Worker {
     fn start() -> io::Result<Self> {
-        Builder::new_multi_thread().worker_threads(2).thread_name("rtdb-embedded").enable_all().build().map(Some).map(Self)
+        let runtime = Builder::new_multi_thread().worker_threads(2).thread_name("rtdb-embedded").enable_all().build()?;
+        Ok(Self {
+            runtime: Some(runtime),
+            #[cfg(feature = "sim")]
+            alone: false,
+        })
+    }
+
+    /// A log whose every wait ends by `idle`, so that the same calls take the same turns.
+    #[cfg(feature = "sim")]
+    fn alone(idle: crate::Idle) -> io::Result<Self> {
+        let runtime = Builder::new_current_thread().on_thread_park(move || idle()).enable_all().build()?;
+        Ok(Self { runtime: Some(runtime), alone: true })
     }
 
     fn run<T: Send + 'static, F: Future<Output = T>>(&self, work: impl FnOnce() -> F + Send + 'static) -> io::Result<T> {
         let stopped = || io::Error::other("the log's runtime stopped");
-        let runtime = self.0.as_ref().ok_or_else(stopped)?;
+        let runtime = self.runtime.as_ref().ok_or_else(stopped)?;
+        #[cfg(feature = "sim")]
+        if self.alone {
+            // The caller can be inside a runtime, which refuses to block on another one. It waits here for the whole call.
+            return std::thread::scope(|scope| {
+                let call = std::thread::Builder::new().name("rtdb-embedded".into())
+                    .spawn_scoped(scope, move || runtime.block_on(work()))?;
+                call.join().map_err(|_| stopped())
+            });
+        }
         let handle = runtime.handle().clone();
         let (reply, answer) = mpsc::sync_channel(1);
         runtime.spawn_blocking(move || {
@@ -39,7 +65,7 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        if let Some(runtime) = self.0.take() { runtime.shutdown_background(); }
+        if let Some(runtime) = self.runtime.take() { runtime.shutdown_background(); }
     }
 }
 
@@ -102,7 +128,11 @@ impl Client {
     pub(crate) fn open(
         medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, effects: NodePorts, opening: Opening,
     ) -> io::Result<Self> {
-        let worker = Arc::new(Worker::start()?);
+        let worker = Arc::new(match medium {
+            #[cfg(feature = "sim")]
+            Medium::Memory(_, Some(idle)) => Worker::alone(idle.clone())?,
+            _ => Worker::start()?,
+        });
         let mut config = LocalConfig::new(key, installation, scope()?);
         config.roots = roots;
         config.ports = effects;
@@ -122,7 +152,7 @@ impl Client {
                 })?
             }
             #[cfg(feature = "sim")]
-            Medium::Memory(memory) => {
+            Medium::Memory(memory, _) => {
                 let memory = memory.clone();
                 worker.run(move || async move {
                     if let Some(bound) = config.ports.monotonic.on_current_runtime() {

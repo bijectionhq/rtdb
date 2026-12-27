@@ -14,6 +14,8 @@ A call works on the caller's thread and holds the database for that long.
 Only `changes` waits, and it holds nothing while it does: each turn that can have committed wakes it, and it looks again.
 Work that the host does on the database itself, such as a sweep or a checkpoint, goes through `Session::turn`, so that followers hear of it.
 
+[`Simulation::stepped`](../../rust/crates/embedded/src/simulation.rs) runs the log on one thread and on the host's clock, so that a run repeats from its seed.
+
 ## The decision log
 
 `DecisionLog` is the port between the typed writer and the log.

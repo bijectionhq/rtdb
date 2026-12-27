@@ -102,7 +102,7 @@ pub(crate) trait Files: Send + Sync {
 pub(crate) enum Medium {
     Directory(PathBuf),
     #[cfg(feature = "sim")]
-    Memory(LocalMemory),
+    Memory(LocalMemory, Option<crate::Idle>),
 }
 
 /// One site, held by this opening.
@@ -138,7 +138,8 @@ impl Site {
         session: Session, image_turn: Session, memory: LocalMemory, files: Arc<dyn Files>,
         simulation: crate::simulation::Simulation,
     ) -> Self {
-        Self { session, image_turn, medium: Medium::Memory(memory), files, creation: Creation::Memory(simulation) }
+        let medium = Medium::Memory(memory, simulation.idle().cloned());
+        Self { session, image_turn, medium, files, creation: Creation::Memory(simulation) }
     }
 }
 

@@ -10,6 +10,9 @@ mod simulation_step;
 // The host mount is flat. An empty file stands for the images directory, even if it loses every image.
 const IMAGE_PREFIX: &str = "images-";
 
+/// Called when every task of the log waits. It ends the earliest wait of the clock that the log was opened with.
+pub type Idle = Arc<dyn Fn() + Send + Sync>;
+
 /// What stays of an embedded database when its process ends. Clones share it. Keep one, drop the database, crash the disk
 /// ([`LocalMemory::disk`]) and open the database again.
 #[derive(Clone)]
@@ -17,11 +20,21 @@ pub struct Simulation {
     memory: LocalMemory,
     /// Every opening has its own, as the session keeps all others out and a crash ends the locks of a process.
     turns: Arc<ImageTurns>,
+    idle: Option<Idle>,
 }
 
 impl Simulation {
     /// Every handle over the same memory shares the site, including its session lock.
-    pub fn over(memory: LocalMemory) -> Self { Self { memory, turns: Arc::default() } }
+    pub fn over(memory: LocalMemory) -> Self { Self { memory, turns: Arc::default(), idle: None } }
+
+    /// The same, and the log runs on one thread, on the time of the host's clock. The clock never ends a wait by itself:
+    /// `idle` does, whenever nothing else is left to run.
+    pub fn stepped(memory: LocalMemory, idle: Idle) -> Self { Self { idle: Some(idle), ..Self::over(memory) } }
+
+    /// The site as one session opened it.
+    fn opened(&self, memory: LocalMemory) -> Self { Self { idle: self.idle.clone(), ..Self::over(memory) } }
+
+    pub(crate) fn idle(&self) -> Option<&Idle> { self.idle.as_ref() }
 
     pub fn memory(&self) -> &LocalMemory { &self.memory }
 
@@ -42,7 +55,7 @@ impl Simulation {
         if names.iter().any(|name| name != IMAGES && name != CREATING && !name.starts_with(IMAGE_PREFIX)) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        let creator = Self::over(self.memory.begin_creation(&session, CREATING)?);
+        let creator = self.opened(self.memory.begin_creation(&session, CREATING)?);
         for name in self.names()? { self.remove(&name)?; }
         disk.put_companion(IMAGES, &[])?;
         creator.site(session)
@@ -51,7 +64,7 @@ impl Simulation {
     pub(crate) fn open(&self) -> io::Result<Site> {
         let disk = self.memory.disk();
         let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
-        let recovered = Self::over(self.memory.recover_publication(&session, CREATING)?);
+        let recovered = self.opened(self.memory.recover_publication(&session, CREATING)?);
         if !disk.companions()?.iter().any(|name| name == IMAGES) {
             return Err(io::ErrorKind::NotFound.into());
         }

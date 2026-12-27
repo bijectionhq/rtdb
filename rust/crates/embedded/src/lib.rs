@@ -47,7 +47,7 @@ pub use logkeeper_local::InstallationId;
 pub use rtdb_effects::journal::JournalDirectory;
 use rtdb_history::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
 #[cfg(feature = "sim")]
-pub use simulation::Simulation;
+pub use simulation::{Idle, Simulation};
 pub use session::Session;
 pub use site::AlreadyOpen;
 
