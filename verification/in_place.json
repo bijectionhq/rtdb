@@ -39855,7 +39855,9 @@
         "rtdb_fold_persisted::row_groups::row_groups_step::time_fields": "rust/crates/fold-persisted/src/row_groups_step.rs",
         "rtdb_fold_persisted::row_groups::row_groups_step::time_word": "rust/crates/fold-persisted/src/row_groups_step.rs",
         "rtdb_fold_persisted::row_groups::row_groups_step::valid_window": "rust/crates/fold-persisted/src/row_groups_step.rs",
-        "rtdb_file_rewrite::unit_search::held_step::earliest_due": "rust/crates/file-rewrite/src/unit_search/held_step.rs"
+        "rtdb_file_rewrite::unit_search::held_step::candidate": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+        "rtdb_file_rewrite::unit_search::held_step::earliest_due": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+        "rtdb_file_rewrite::unit_search::held_step::has_hit": "rust/crates/file-rewrite/src/unit_search/held_step.rs"
       },
       "controls": {
         "a_delete_of_an_erased_row_stays": {
@@ -39875,6 +39877,30 @@
           "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
           "find": "(EventOp::Erase, _) => true,",
           "replace": "(EventOp::Erase, _) => false,"
+        },
+        "bloom_miss_keeps_unit": {
+          "function": "rtdb_file_rewrite::unit_search::held_step::candidate",
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "if let Ok(false) = filter { return false; }",
+          "replace": "if let Ok(false) = filter { return true; }"
+        },
+        "missing_set_excludes_unit": {
+          "function": "rtdb_file_rewrite::unit_search::held_step::candidate",
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        },
+        "exact_miss_keeps_unit": {
+          "function": "rtdb_file_rewrite::unit_search::held_step::candidate",
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "Some(held) => held,",
+          "replace": "Some(held) => true,"
+        },
+        "zero_deadline_loses_hit": {
+          "function": "rtdb_file_rewrite::unit_search::held_step::has_hit",
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "    deadline.is_some()",
+          "replace": "    matches!(deadline, Some(by) if by != 0)"
         },
         "earliest_due_returns_none": {
           "function": "rtdb_file_rewrite::unit_search::held_step::earliest_due",

@@ -12,19 +12,18 @@ use rtdb_value::{error::Result, key_id::KeyId};
 mod held_step;
 pub use held_step::{Due, earliest_due};
 
-/// Whether the Bloom filter of `file` does not rule `unit` out. It rules out nothing if there is none, or if it cannot be read.
-fn admitted_by_filter(file: &publication::File, unit: &[u8; 32]) -> bool { file.may_contain_units([KeyId(*unit)]).unwrap_or(true) }
-
 /// The earliest deadline of the `due` units that `file` holds, by its Bloom filter and its exact `set`. A file with no set may
 /// hold every unit that the filter does not rule out.
 fn held_by(file: &publication::File, set: Option<&UnitSet>, due: &[Due]) -> Option<i64> {
-    earliest_due(due, |unit: &[u8; 32]| admitted_by_filter(file, unit) && set.is_none_or(|set| set.contains(unit_fingerprint(unit))))
+    earliest_due(due, |unit: &[u8; 32]| {
+        held_step::candidate(file.may_contain_units([KeyId(*unit)]), || set.map(|set| set.contains(unit_fingerprint(unit))))
+    })
 }
 
 /// Whether `file` holds one of the `due` units, and by when the earliest of them must be gone: the Bloom filter first, the exact
 /// set only on a hit.
 async fn file_hit(file: &publication::File, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Option<i64>> {
-    if held_by(file, None, due).is_none() { return Ok(None); }
+    if !held_step::has_hit(held_by(file, None, due)) { return Ok(None); }
     let set = match CatalogTrie::published(file)?.unit_set() {
         Some(set) => read_unit_set(store, set, memory).await?,
         None => None,
@@ -40,7 +39,7 @@ pub async fn may_hold_units(
     file: &rtdb_catalog::proto::publication::File, units: &[[u8; 32]], store: &UnitStore, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     let due: Vec<Due> = units.iter().map(|unit| Due { unit: *unit, erase_by: 0 }).collect();
-    Ok(file_hit(file, &due, store, memory).await?.is_some())
+    Ok(held_step::has_hit(file_hit(file, &due, store, memory).await?))
 }
 
 #[cfg(test)]

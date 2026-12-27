@@ -132,10 +132,11 @@
         "rust/crates/file-rewrite/src/unit_search.rs"
       ],
       "require": {
-        "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if held_by\\(file, None, due\\)\\.is_none\\(\\) \\{ return Ok\\(None\\); \\}",
-        "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "&& set\\.is_none_or\\(\\|set\\| set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\)",
-        "a file with no set is a candidate for every unit the filter hit (K11)": "earliest_due\\(due, \\|unit: &\\[u8; 32\\]\\| admitted_by_filter\\(file, unit\\) && set\\.is_none_or\\(",
-        "a file whose Bloom filter is absent rules out no unit (K11)": "\\{ file\\.may_contain_units\\(\\[KeyId\\(\\*unit\\)\\]\\)\\.unwrap_or\\(true\\) \\}"
+        "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if !held_step::has_hit\\(held_by\\(file, None, due\\)\\) \\{ return Ok\\(None\\); \\}",
+        "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "\\|\\| set\\.map\\(\\|set\\| set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\)\\s*\\}\\)",
+        "a file with no set is a candidate for every unit the filter hit (K11)": "earliest_due\\(due, \\|unit: &\\[u8; 32\\]\\| \\{\\s*held_step::candidate\\(file\\.may_contain_units\\(\\[KeyId\\(\\*unit\\)\\]\\), \\|\\| set\\.map\\(",
+        "a file whose Bloom filter is absent rules out no unit (K11)": "held_step::candidate\\(file\\.may_contain_units\\(\\[KeyId\\(\\*unit\\)\\]\\), \\|\\|",
+        "a purge receipt counts even a zero deadline as a hit (K11)": "Ok\\(held_step::has_hit\\(file_hit\\(file, &due, store, memory\\)\\.await\\?\\)\\)"
       }
     },
     {

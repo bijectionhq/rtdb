@@ -27,6 +27,30 @@ pub open spec fn answered<F: Fn(&[u8; 32]) -> bool>(asked: F, unit: [u8; 32], ma
 
 }
 
+/// Only negative evidence rules out a unit. A Bloom miss needs no exact lookup.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires filter != Ok::<bool, E>(false) ==> call_requires(exact, ()),
+    ensures
+        filter == Ok::<bool, E>(false) ==> !out,
+        filter != Ok::<bool, E>(false) ==> call_ensures(exact, (), Some(out))
+            || (out && call_ensures(exact, (), None::<bool>)),
+))]
+pub(super) fn candidate<E, F: FnOnce() -> Option<bool>>(filter: Result<bool, E>, exact: F) -> bool {
+    if let Ok(false) = filter { return false; }
+    match exact() {
+        Some(held) => held,
+        None => true,
+    }
+}
+
+/// A deadline, including zero, witnesses a hit on either pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (deadline is Some),
+))]
+pub(super) fn has_hit(deadline: Option<i64>) -> bool {
+    deadline.is_some()
+}
+
 /// The earliest deadline of the units of `due` that the file may hold. `None` says that it holds none of them, so each unit has
 /// been ruled out by itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -67,6 +91,16 @@ pub fn earliest_due<F: Fn(&[u8; 32]) -> bool>(due: &[Due], asked: F) -> Option<i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_negative_answer_rules_out_a_unit() {
+        assert!(!candidate(Ok::<_, ()>(false), || panic!("a Bloom miss must skip the set")));
+        assert!(candidate(Err(()), || None));
+        assert!(!candidate(Err(()), || Some(false)));
+        assert!(candidate(Ok::<_, ()>(true), || Some(true)));
+        assert!(has_hit(Some(0)));
+        assert!(!has_hit(None));
+    }
 
     #[test]
     fn only_the_units_that_the_file_may_hold_set_its_deadline() {

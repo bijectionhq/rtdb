@@ -13623,10 +13623,9 @@ rust/crates/fold-persisted/src/row_groups.rs	read	shell	Reserves decoder memory 
 rust/crates/fold-persisted/src/row_groups.rs	rewrite_beside	shell	Keeps the cancellation guard alive while the blocking worker rewrites the file.
 rust/crates/fold-persisted/src/row_groups.rs	rows_of	shell	Feeds the event identifiers and ordered coordinate words to the digest in row order.
 rust/crates/fold-persisted/src/row_groups.rs	unlike_written	shell	Builds the typed readback mismatch anomaly.
-rust/crates/file-rewrite/src/unit_search.rs	admitted_by_filter	shell	Asks the published file for Bloom evidence and keeps the candidate if the filter cannot be read.
-rust/crates/file-rewrite/src/unit_search.rs	file_hit	shell	Reads the optional unit set only after held_by reports a Bloom candidate and returns the refined deadline.
-rust/crates/file-rewrite/src/unit_search.rs	held_by	shell	Supplies the Bloom and optional exact-set membership checks to earliest_due.
-rust/crates/file-rewrite/src/unit_search.rs	may_hold_units	shell	Projects the units to a common deadline and reports whether file_hit found any candidate.
+rust/crates/file-rewrite/src/unit_search.rs	file_hit	shell	Fetches the catalog set only on has_hit and passes the available evidence to held_by.
+rust/crates/file-rewrite/src/unit_search.rs	held_by	shell	Supplies the Bloom result and lazy fingerprint lookup to candidate for each unit in earliest_due.
+rust/crates/file-rewrite/src/unit_search.rs	may_hold_units	shell	Wraps each unit with a zero deadline and projects the search result through has_hit.
 rust/crates/flight-sql/src/actions.rs	action	shell	runs one action until its call is cancelled and publishes the counts
 rust/crates/flight-sql/src/actions.rs	allocation	shell	names the refusal of a charge that overflows
 rust/crates/flight-sql/src/actions.rs	answer	shell	gives each named action to its own handler
