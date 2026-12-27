@@ -384,7 +384,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`section-coverage`](shells/section-coverage.json) | 31 | 3 | - | `adapter-server`, `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed-engine`, `typed-model` |
 | [`segment-unit-filter`](shells/segment-unit-filter.json) | 23 | 1 | - | `catalog`, `erasure`, `fold-core`, `fold-persisted`, `format`, `maintenance`, `writer` |
 | [`series-slots`](shells/series-slots.json) | 10 | 0 | - | `fold-persisted`, `format` |
-| [`session-state`](shells/session-state.json) | 47 | 0 | - | `session` |
+| [`session-state`](shells/session-state.json) | 47 | 0 | - | `adapter-feeds`, `session` |
 | [`shard-capacity`](shells/shard-capacity.json) | 1 | 0 | - | `log` |
 | [`shard-clock`](shells/shard-clock.json) | 0 | 1 | - | `writer` |
 | [`shard-completeness`](shells/shard-completeness.json) | 2 | 0 | - | `writer` |
@@ -458,7 +458,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`value-wide`](shells/value-wide.json) | 7 | 0 | - | `value` |
 | [`version-ceiling`](shells/version-ceiling.json) | 9 | 0 | - | `log` |
 | [`version-ordinal-index`](shells/version-ordinal-index.json) | 2 | 0 | - | `typed-memory`, `typed-model` |
-| [`version-time`](shells/version-time.json) | 87 | 4 | - | `**`, `adapter-feeds`, `catalog`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `session`, `tx-contract`, `tx`, `value`, `writer` |
+| [`version-time`](shells/version-time.json) | 87 | 4 | - | `**`, `adapter-feeds`, `catalog`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `tx-contract`, `tx`, `value`, `writer` |
 | [`view-cache`](shells/view-cache.json) | 101 | 3 | - | `adapter-feeds`, `adapter-server`, `database`, `erase-ledger`, `fold-persisted`, `host`, `log`, `native-api`, `query`, `resolve`, `session`, `writer` |
 | [`whole-stream`](shells/whole-stream.json) | 7 | 2 | - | `adapter-api`, `adapter-server`, `grpc`, `native-api`, `wire`, every crate |
 | [`window-pending`](shells/window-pending.json) | 50 | 0 | - | `domain`, `log`, `native-api`, `session`, `tx`, `writer` |
