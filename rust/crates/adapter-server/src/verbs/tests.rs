@@ -2237,7 +2237,8 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
 
 #[test]
 fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
-    use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, READ_ENVELOPE_BYTES, TokenPayload, TokenSealer};
+    use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, READ_ENVELOPE_BYTES, TokenPayload};
+    use rtdb_read_token::TokenSealer;
 
     crate::protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
     assert!(crate::protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES + 1).is_err());

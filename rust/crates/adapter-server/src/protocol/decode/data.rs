@@ -1636,7 +1636,7 @@ mod tests {
 
     #[test]
     fn a_read_admits_an_issued_section_cursor_above_the_query_budget() {
-        use rtdb_index::read_token::TokenSealer;
+        use rtdb_read_token::TokenSealer;
         use rtdb_typed::query::{SectionCursor, SectionPosition};
         use rtdb_value::coord::Cut;
 

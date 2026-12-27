@@ -12,24 +12,16 @@ verify = true
 [features]
 # `projection::OtherBuild`, for deterministic simulation and tests. No production build enables it.
 sim = []
-token-sealing = ["dep:rtdb-seal", "dep:zeroize"]
-verus = ["rtdb-effects/verus", "rtdb-geometry/verus", "rtdb-seal?/verus", "rtdb-text/verus", "rtdb-value/verus"]
+verus = ["rtdb-geometry/verus", "rtdb-text/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-buffer.workspace = true
 imbl.workspace = true
-rtdb-effects.workspace = true
 rtdb-geometry.workspace = true
-rtdb-seal = { workspace = true, optional = true }
 rtdb-text.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true
-zeroize = { workspace = true, optional = true }
-
-[dev-dependencies]
-rtdb-seal.workspace = true
-zeroize.workspace = true
 
 [lints]
 workspace = true

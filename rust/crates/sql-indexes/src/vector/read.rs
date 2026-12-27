@@ -165,8 +165,10 @@ impl CalibratedProbe<'_> {
         let view = sections.read();
         // SQL has no per-answer approximation marker. Calibration controls how
         // many cells to open at minimum, never how many rows may be missing.
-        let budget = self.router.calibration.as_ref().ok_or_else(invalid_record)?
-            .cells(self.limit, self.recall, self.router.model.leaves());
+        let calibration = self.router.calibration.as_ref().ok_or_else(invalid_record)?;
+        let leaves = self.router.model.leaves();
+        let budget = if rtdb_effects::buggify!("sql_indexes.vector.probe_all_leaves", 120_000) { leaves }
+            else { calibration.cells(self.limit, self.recall, leaves) };
         candidates.admission.charge((self.limit * size_of::<TotalF64>()) as u64)?;
         let mut first_page = FirstPageRecall::new(self.limit);
         let prior_candidates = candidates.len();

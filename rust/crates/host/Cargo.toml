@@ -184,7 +184,7 @@ mimalloc.workspace = true
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 bcrypt = "=0.19.3"
-rtdb-index = { workspace = true, features = ["token-sealing"] }
+rtdb-read-token.workspace = true
 rtdb-host = { path = ".", features = ["test-support", "sim"] }
 rtdb-text-epochs.workspace = true
 rtdb-lineage.workspace = true

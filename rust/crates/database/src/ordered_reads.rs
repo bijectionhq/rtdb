@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_fold_core::erasure::{LeftInLedger, LineageErasures, RowBoundaries, Slot};
 use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance, ZoneMapPruningStats}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
-use rtdb_index::section::{SectionKey, front::{RangeFront, Reading}};
+use rtdb_index::{router::{CommittedRouter, RouterCalibration}, section::{SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
 use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, zone_map::ZoneMapQuery};
@@ -191,8 +191,16 @@ impl<'a> OrderedRanges<'a> {
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
-    pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
-        rtdb_tx::typed::routers::committed_vector_routers(self.head.fold(), self.storage.engine_files(), self.cut, &mut budget.0).await
+    pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<CommittedRouter>> {
+        let mut routers = rtdb_tx::typed::routers::committed_vector_routers(
+            self.head.fold(), self.storage.engine_files(), self.cut, &mut budget.0,
+        ).await?;
+        for router in &mut routers {
+            if rtdb_effects::buggify!("database.vector.probe_all_leaves", 120_000) {
+                router.calibration = router.calibration.take().map(RouterCalibration::without_trials);
+            }
+        }
+        Ok(routers)
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {

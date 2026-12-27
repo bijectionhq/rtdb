@@ -4,7 +4,8 @@
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, ops::Bound::{Excluded, Included}, time::Duration};
 
 use bincode::Options;
-use rtdb_index::read_token::{TokenPayload, TokenSealer};
+use rtdb_index::read_token::TokenPayload;
+use rtdb_read_token::TokenSealer;
 use sha2::{Digest as _, Sha256};
 use rtdb_typed::{
     erase::{binding::{MemberSubjectPosition, SubjectGrant, SubjectHit, SubjectPage}, member_reply::{Next, Reply, completes, routed, rows_left}},

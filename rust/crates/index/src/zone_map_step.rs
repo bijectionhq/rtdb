@@ -33,10 +33,3 @@ pub(crate) fn placed(bytes: usize) -> bool {
 pub(crate) fn interval(from: i64, to: i64) -> (i64, i64) {
     (from, to)
 }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !empty,
-))]
-pub(crate) fn bypass_allowed(empty: bool) -> bool {
-    !empty
-}

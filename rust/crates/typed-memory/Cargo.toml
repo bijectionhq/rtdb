@@ -21,6 +21,7 @@ verus = [
     "rtdb-history/verus",
     "rtdb-index/verus",
     "rtdb-index-witness/verus",
+    "rtdb-read-token/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
 ]
@@ -37,8 +38,9 @@ rtdb-effects.workspace = true
 # By path: a dependency that inherits from the workspace cannot turn its default features off.
 rtdb-format = { path = "../format", default-features = false }
 rtdb-history.workspace = true
-rtdb-index = { workspace = true, features = ["token-sealing"] }
+rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
+rtdb-read-token.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

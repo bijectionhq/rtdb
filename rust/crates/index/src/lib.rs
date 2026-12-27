@@ -46,9 +46,6 @@ pub mod section;
 pub mod spatial;
 pub mod ranked_sections;
 pub mod read_token;
-#[cfg(any(test, feature = "token-sealing"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod token_place;
 pub mod total;
 pub mod zone_map;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

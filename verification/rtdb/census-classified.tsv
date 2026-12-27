@@ -10032,6 +10032,11 @@ rust/crates/dr-recovery/src/family_head/erase_seal.rs	seal_operation	shell	frame
 rust/crates/dr-recovery/src/family_head/erase_seal.rs	validate_group	shell	projects group coordinates and source membership into admission checks
 rust/crates/dr-recovery/src/family_head/recovery.rs	activation_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	admit_restore	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/read-token/src/lib.rs	generation	shell	projects the generation from validated token parts
+rust/crates/read-token/src/lib.rs	open	shell	checks the named generation and opens the bound record
+rust/crates/read-token/src/lib.rs	parts	shell	validates the locator, record framing and payload size
+rust/crates/read-token/src/lib.rs	purpose	shell	hashes the payload purpose for the locator
+rust/crates/read-token/src/lib.rs	seal	shell	checks payload_fits then seals the bound record and writes its locator
 rust/crates/recovery-proof/src/issuer_chain.rs	after	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	apply_closures	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/dr-recovery/src/family_head/recovery.rs	apply_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
@@ -20601,12 +20606,7 @@ rust/crates/index/src/projection.rs	vector_generation_prefix	shell	thin index pr
 rust/crates/index/src/projection.rs	vector_generation_range	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/read_token.rs	from_body	shell	hashes the held answer under its domain and attaches the position
 rust/crates/index/src/read_token.rs	from_bytes	shell	checks handle_width and decodes the stored handle
-rust/crates/index/src/read_token.rs	generation	shell	projects the generation from validated token parts
 rust/crates/index/src/read_token.rs	invalid	shell	constructs or forwards the refusal for the token purpose
-rust/crates/index/src/read_token.rs	open	shell	checks the named generation and opens the bound record
-rust/crates/index/src/read_token.rs	parts	shell	validates the locator, record framing and payload size
-rust/crates/index/src/read_token.rs	purpose	shell	hashes the payload purpose for the locator
-rust/crates/index/src/read_token.rs	seal	shell	checks payload_fits then seals the bound record and writes its locator
 rust/crates/index/src/router.rs	calibrated_by	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	cells	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	certifies	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step

@@ -116,6 +116,9 @@ pub struct RouterCalibration {
 impl RouterCalibration {
     pub fn activated_at(&self) -> Version { self.activated_at }
 
+    /// This calibration without its trials, so [`Self::cells`] asks for every leaf.
+    pub fn without_trials(self) -> Self { Self { trials: Vec::new(), ..self } }
+
     pub fn measure(model: &RouterModel, activated_at: Version, vectors: &[&[f32]]) -> Result<Self> {
         match router_step::calibration_sample_status(vectors.len(), MAX_CALIBRATION_SAMPLE) {
             SampleStatus::TooLarge => return Err(invalid_model()),
@@ -146,9 +149,6 @@ impl RouterCalibration {
     /// The smallest list count meeting the target on every measured trial.
     pub fn cells(&self, limit: usize, recall: f64, leaves: usize) -> usize {
         if limit == 0 || !recall.is_finite() || !(0.0 < recall && recall <= 1.0) { return leaves; }
-        if rtdb_effects::buggify!("index.router.probe_all_leaves", 120_000) {
-            return leaves;
-        }
         self.trials.iter().map(|trial| {
             let (nearest, _) = trial.split_at(limit.min(trial.len()));
             usize::from(router_rules::cells_with(nearest, recall_hits(nearest.len(), recall)))

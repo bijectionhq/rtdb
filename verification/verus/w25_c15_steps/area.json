@@ -24,7 +24,6 @@
     "proof::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
-    "proof::zone_map_step::bypass_allowed": "rust/crates/index/src/zone_map_step.rs",
     "proof::errors_step::numeric_class": "rust/crates/pg-codec/src/errors_step.rs",
     "proof::errors_step::temporal_class": "rust/crates/pg-codec/src/errors_step.rs",
     "proof::errors_step::allocation_class": "rust/crates/pg-codec/src/errors_step.rs",
@@ -323,23 +322,6 @@
         {
           "file": "rust/crates/index/src/zone_map_step.rs",
           "function": "interval",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_zone_map_bypass_allowed": {
-      "defect": "Allows a bypass only on empty sections.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    !empty",
-          "replace": "    empty"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "function": "bypass_allowed",
           "category": "postcondition not satisfied"
         }
       ]

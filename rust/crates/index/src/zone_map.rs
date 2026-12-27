@@ -35,9 +35,6 @@ impl SectionZoneMap {
     ///
     /// Guarantees zero false negatives.
     pub fn may_match(&self, scope_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
-        if step::bypass_allowed(self.is_empty) && rtdb_effects::buggify!("index.zone_map.bypass_prune", 120_000) {
-            return true;
-        }
         self.may_count(scope_mask, valid_window.map(|window| step::interval(window.from, window.to)))
     }
 }

@@ -7,7 +7,8 @@ use rtdb_history::row_deadline::{
     DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredPending, FiredRow, MAX_FIRED_PAGE_SIZE, MAX_ROW_DEADLINE_KEY_BYTES,
     RowAddress, RowRange, Slots,
 };
-use rtdb_index::read_token::{TokenPayload, TokenSealer};
+use rtdb_index::read_token::TokenPayload;
+use rtdb_read_token::TokenSealer;
 use rtdb_typed::{model::{MAX_NAME_BYTES, TableName}, pending::{PendingCut, PendingScope}, request_limit::admitted_limit};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut}, error::{Anomaly, IncorrectKind, Kind}, scope::ScopeFilter,

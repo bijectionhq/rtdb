@@ -8,16 +8,16 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/index/src/read_token.rs",
+    "rust/crates/read-token/src/lib.rs",
     "rust/crates/unit-store/src/crypt/tokens.rs"
   ],
   "required_functions": {
-    "proof::token_place::parts_stand": "rust/crates/index/src/token_place.rs",
-    "proof::token_place::after": "rust/crates/index/src/token_place.rs",
-    "proof::token_place::written": "rust/crates/index/src/token_place.rs",
-    "proof::token_place::read": "rust/crates/index/src/token_place.rs",
-    "proof::token_place::lasts": "rust/crates/index/src/token_place.rs",
-    "proof::token_place::of_reader": "rust/crates/index/src/token_place.rs",
+    "proof::token_place::parts_stand": "rust/crates/read-token/src/token_place.rs",
+    "proof::token_place::after": "rust/crates/read-token/src/token_place.rs",
+    "proof::token_place::written": "rust/crates/read-token/src/token_place.rs",
+    "proof::token_place::read": "rust/crates/read-token/src/token_place.rs",
+    "proof::token_place::lasts": "rust/crates/read-token/src/token_place.rs",
+    "proof::token_place::of_reader": "rust/crates/read-token/src/token_place.rs",
     "proof::laws::a_token_has_one_place": "verification/verus/token_place/laws.rs"
   },
   "controls": {
@@ -25,14 +25,14 @@
       "defect": "A claim opens as a page, as far as its clear part goes.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "find": "let Some(record) = after(purpose, rest) else { return None; };",
           "replace": "let record = if rest.len() < 32 { return None; } else { &rest[32..] };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -42,14 +42,14 @@
       "defect": "The token of another database is taken for this one's.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "find": "let Some(fields) = after(database, bytes) else { return None; };",
           "replace": "let fields = if bytes.len() < 16 { return None; } else { &bytes[16..] };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -59,14 +59,14 @@
       "defect": "A token names the first generation of its key, so it is opened under another one.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "find": "&big_endian::encode(generation)",
           "replace": "&big_endian::encode(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "function": "written",
           "category": "assertion failed"
         }
@@ -76,14 +76,14 @@
       "defect": "A page is resumed at the time at which it had ended.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "find": "now < expires_at }",
           "replace": "now <= expires_at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "function": "lasts",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "A page of one label scope is resumed under another.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "find": "            false\n",
           "replace": "            true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "function": "of_reader",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "after returns None even when bytes begin with head.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "find": "    Some(&bytes[head.len()..])\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/token_place.rs",
+          "file": "rust/crates/read-token/src/token_place.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }

@@ -2805,7 +2805,7 @@ rust/crates/index/src/spatial.rs	rust/crates/index	kernel+test	45	0	0	3	0	0	0	22
 rust/crates/index/src/spatial/leaf_range.rs	rust/crates/index	kernel	8	7	1	0	0	0	0	0	0	0	8	0	leaf_cover;page_note
 rust/crates/index/src/spatial/reaching.rs	rust/crates/index	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cells_reaching
 rust/crates/index/src/spatial/spatial_step.rs	rust/crates/index	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w18_c02_steps
-rust/crates/index/src/token_place.rs	rust/crates/index	kernel	5	5	0	0	0	0	0	0	0	0	5	0	token_place
+rust/crates/read-token/src/token_place.rs	rust/crates/read-token	kernel	5	5	0	0	0	0	0	0	0	0	5	0	token_place
 rust/crates/index/src/total.rs	rust/crates/index	kernel+test	19	0	0	0	0	10	0	0	8	1	0	0	-
 rust/crates/index/src/zone_map.rs	rust/crates/index	kernel+test	6	0	0	0	0	4	0	0	2	0	0	0	-
 rust/crates/index/src/zone_rules.rs	rust/crates/index	kernel	3	3	0	0	0	0	0	0	0	0	3	0	index_zone

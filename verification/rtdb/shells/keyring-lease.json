@@ -181,7 +181,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/read_token.rs"
+        "rust/crates/read-token/src/lib.rs"
       ],
       "require": {
         "a token is read only as one of the reader's database and purpose": "let \\(generation, record\\) = token_place::read\\(\\&self\\.database, \\&purpose::<P>\\(\\), bytes\\)\\.ok_or_else\\(P::invalid\\)\\?;",

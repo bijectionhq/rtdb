@@ -66,7 +66,7 @@ uuid.workspace = true
 [dev-dependencies]
 logkeeper-contract.workspace = true
 rtdb-head-look.workspace = true
-rtdb-index = { workspace = true, features = ["token-sealing"] }
+rtdb-read-token.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 logkeeper.workspace = true

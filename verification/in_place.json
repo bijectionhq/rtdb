@@ -66544,9 +66544,6 @@
       }
     },
     "rust/crates/index": {
-      "features": [
-        "token-sealing"
-      ],
       "required": {
         "rtdb_index::activation_step::activates": "rust/crates/index/src/activation_step.rs",
         "rtdb_index::activation_step::covered": "rust/crates/index/src/activation_step.rs",
@@ -66814,12 +66811,6 @@
         "rtdb_index::spatial::spatial_step::posting_of": "rust/crates/index/src/spatial/spatial_step.rs",
         "rtdb_index::spatial::spatial_step::touch_across": "rust/crates/index/src/spatial/spatial_step.rs",
         "rtdb_index::spatial::spatial_step::touch_of": "rust/crates/index/src/spatial/spatial_step.rs",
-        "rtdb_index::token_place::after": "rust/crates/index/src/token_place.rs",
-        "rtdb_index::token_place::lasts": "rust/crates/index/src/token_place.rs",
-        "rtdb_index::token_place::of_reader": "rust/crates/index/src/token_place.rs",
-        "rtdb_index::token_place::parts_stand": "rust/crates/index/src/token_place.rs",
-        "rtdb_index::token_place::read": "rust/crates/index/src/token_place.rs",
-        "rtdb_index::token_place::written": "rust/crates/index/src/token_place.rs",
         "rtdb_index::total::total_step::add_count": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::boundary": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::carry_allowed": "rust/crates/index/src/total_step.rs",
@@ -66828,7 +66819,6 @@
         "rtdb_index::total::total_step::needs_label": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::observe": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::row_count": "rust/crates/index/src/total_step.rs",
-        "rtdb_index::zone_map::zone_map_step::bypass_allowed": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
@@ -66884,12 +66874,6 @@
           "file": "rust/crates/index/src/derive/moves.rs",
           "find": "    out.push(Moved { slice, edit: index });",
           "replace": "    let _ = index;\n    out.push(Moved { slice, edit: 0 });"
-        },
-        "a_page_lasts_until_its_end_and_at_it": {
-          "function": "rtdb_index::token_place::lasts",
-          "file": "rust/crates/index/src/token_place.rs",
-          "find": "now < expires_at }",
-          "replace": "now <= expires_at }"
         },
         "a_page_of_nothing_has_no_row": {
           "function": "rtdb_index::section::page_rows::PageRows::new",
@@ -67830,12 +67814,6 @@
           "file": "rust/crates/index/src/kept_total_step.rs",
           "find": "        Some(at) => at > time,\n",
           "replace": "        Some(at) => at >= time,\n"
-        },
-        "w25_c15_zone_map_bypass_allowed": {
-          "function": "rtdb_index::zone_map::zone_map_step::bypass_allowed",
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    !empty",
-          "replace": "    empty"
         },
         "w25_c15_zone_map_interval": {
           "function": "rtdb_index::zone_map::zone_map_step::interval",
@@ -92524,6 +92502,24 @@
           "find": "Some(length - unread)",
           "replace": "Some(length)",
           "defect": "Keeps the torn end of a tombstone log."
+        }
+      }
+    },
+    "rust/crates/read-token": {
+      "required": {
+        "rtdb_read_token::token_place::after": "rust/crates/read-token/src/token_place.rs",
+        "rtdb_read_token::token_place::lasts": "rust/crates/read-token/src/token_place.rs",
+        "rtdb_read_token::token_place::of_reader": "rust/crates/read-token/src/token_place.rs",
+        "rtdb_read_token::token_place::parts_stand": "rust/crates/read-token/src/token_place.rs",
+        "rtdb_read_token::token_place::read": "rust/crates/read-token/src/token_place.rs",
+        "rtdb_read_token::token_place::written": "rust/crates/read-token/src/token_place.rs"
+      },
+      "controls": {
+        "a_page_lasts_until_its_end_and_at_it": {
+          "function": "rtdb_read_token::token_place::lasts",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "find": "now < expires_at }",
+          "replace": "now <= expires_at }"
         }
       }
     },

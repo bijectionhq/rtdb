@@ -9,7 +9,7 @@
   "subtle": ["auth", "crypto", "seal"]
  },
  "X-6": {
-  "zeroize": ["auth", "crypto", "index", "seal", "writer"]
+  "zeroize": ["auth", "crypto", "read-token", "seal", "writer"]
  },
  "L-shape": {
   "anyhow": "*",

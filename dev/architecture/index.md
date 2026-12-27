@@ -92,10 +92,10 @@ The typed write and replay adapter is `rtdb-tx::typed::derive`.
 `rtdb-tx::index_derive` adapts SQL writes.
 Each index is a place-partitioned derived ordered structure whose entries are a deterministic function of one row version.
 The four kinds differ only in key, payload, group bound and residual check.
-The index crate binds the database, generation and purpose of derived witnesses, recorded answers and section cursors to a deterministic `rtdb-seal::Record`.
+The index crate declares what a read token may carry: the purpose, the payload limit and the refusal of derived witnesses, recorded answers and section cursors.
+`rtdb-read-token` binds the database, generation and purpose of each to a deterministic `rtdb-seal::Record`.
 An outer locator carries the database, generation and purpose digest for validation before key acquisition.
-The backends that seal or open tokens enable `token-sealing`.
-The typed query model can carry token purposes and size bounds without the sealing dependency.
+Only the backends that seal or open tokens depend on `rtdb-read-token`, so the index contracts and the typed query model reach no cipher.
 Hosted callers supply key material from storage key custody.
 The embedded memory backend supplies its own key and uses the same authenticated envelope on native and WASI targets.
 

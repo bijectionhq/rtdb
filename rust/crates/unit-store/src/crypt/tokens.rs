@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use {
-    rtdb_index::{guard_token::GuardToken, read_token::{DerivedReadToken, TokenPayload, TokenSealer}, token_place::{lasts, of_reader}},
+    rtdb_index::{guard_token::GuardToken, read_token::{DerivedReadToken, TokenPayload}},
+    rtdb_read_token::{TokenSealer, token_place::{lasts, of_reader}},
     rtdb_index_witness::witness::WitnessEvidence,
     rtdb_keys::tokens::{SealingTokenKey, TokenKeyMaterial, TokenKeyRing},
 };

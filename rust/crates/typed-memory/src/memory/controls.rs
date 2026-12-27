@@ -13,7 +13,8 @@ use rtdb_history::{
     history_pin::{FloorClamp, RaisedFloor},
     row_deadline::{RowAddress, Slots},
 };
-use rtdb_index::read_token::{TokenPayload, TokenSealer};
+use rtdb_index::read_token::TokenPayload;
+use rtdb_read_token::TokenSealer;
 use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;

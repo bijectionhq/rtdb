@@ -3690,6 +3690,16 @@ fn fast_path_plan_receipt(
         .sanitize_for_scope(&access_predicate, allow_cost)
 }
 
+/// `read` without the sections that `maps` prove to hold nothing of `scope_mask` and `valid_window`.
+/// A read that keeps them all answers the same, which the fault site shows.
+fn zone_pruned<'a>(
+    read: rtdb_index::section::IndexRead<'a>, maps: &'a [rtdb_index::zone_map::SectionZoneMap],
+    scope_mask: Option<u64>, valid_window: Option<rtdb_index::section::ValidSlice>,
+) -> rtdb_index::section::IndexRead<'a> {
+    if rtdb_effects::buggify!("database.index.bypass_zone_maps", 120_000) { return read; }
+    read.with_zone_maps(maps, scope_mask, valid_window)
+}
+
 /// The key ranges of a count, in ascending order.
 fn counted_ranges(query: &Query, window: &rtdb_typed::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
@@ -3730,7 +3740,7 @@ async fn count_entries(
         .collect();
     let scope_mask = Some(label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
-    let read = base_read.with_zone_maps(&zone_maps, scope_mask, valid_win);
+    let read = zone_pruned(base_read, &zone_maps, scope_mask, valid_win);
     let executor = IndexCoverageExecutor::new(&planned.descriptor);
     let use_fast_summary = plan_page_step::sums_sections(planned.predicate_in_ranges, planned.indexed_visibility_column.is_some());
     let (count, contributors, stats) = executor.execute_count(
@@ -4079,7 +4089,7 @@ async fn eval_index_only_rows(
             .map(|front| front.held.read().sections().iter().map(|section| section.zone_map(&INDEX_ZONE_MAP_SALT)).collect())
             .collect();
         let views: Vec<_> = fronts.iter().zip(&zone_maps)
-            .map(|(front, maps)| front.held.read().with_zone_maps(maps, scope_mask, valid_win))
+            .map(|(front, maps)| zone_pruned(front.held.read(), maps, scope_mask, valid_win))
             .collect();
         for view in &views {
             let (considered, pruned) = view.zone_map_counts();
@@ -4410,7 +4420,7 @@ async fn eval_late_materialize_rows(
             .map(|front| front.held.read().sections().iter().map(|section| section.zone_map(&INDEX_ZONE_MAP_SALT)).collect())
             .collect();
         let views: Vec<_> = fronts.iter().zip(&zone_maps)
-            .map(|(front, maps)| front.held.read().with_zone_maps(maps, scope_mask, valid_win))
+            .map(|(front, maps)| zone_pruned(front.held.read(), maps, scope_mask, valid_win))
             .collect();
         for view in &views {
             let (considered, pruned) = view.zone_map_counts();
