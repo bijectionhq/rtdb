@@ -36,8 +36,8 @@ pub(super) struct Completion {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Receipt {
-    Create,
-    Raise(Completion),
+    /// Create the missing receipt or raise its deadline under the observed tag.
+    Write(Completion),
     /// The receipt that stands says it already.
     Stands,
     /// It names another end of the same log.
@@ -163,15 +163,15 @@ impl Completion {
     /// What becomes of the receipt `current` when this one is to be written. Its end never changes and its deadline never falls.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Create <==> current is None,
             out is Conflict <==> (current matches Some(held) && held.end != self.end),
-            out is Stands ==> (current matches Some(held) && self.until <= held.until),
-            out matches Receipt::Raise(next) ==> next == self && (current matches Some(held) && held.until < next.until),
+            out is Stands <==> (current matches Some(held) && held.end == self.end && self.until <= held.until),
+            out matches Receipt::Write(next) ==> next == self &&
+                (current matches Some(held) ==> held.end == self.end && held.until < next.until),
     ))]
-    pub(super) fn over(self, current: Option<Self>) -> Receipt {
-        let Some(held) = current else { return Receipt::Create };
+    pub(super) fn ready_write_step(self, current: Option<Self>) -> Receipt {
+        let Some(held) = current else { return Receipt::Write(self) };
         if held.end != self.end { return Receipt::Conflict; }
-        if self.until <= held.until { Receipt::Stands } else { Receipt::Raise(self) }
+        if self.until <= held.until { Receipt::Stands } else { Receipt::Write(self) }
     }
 }
 

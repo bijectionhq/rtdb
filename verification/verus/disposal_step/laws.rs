@@ -27,9 +27,8 @@ fn a_receipt_is_never_shortened(asked: Completion, current: Option<Completion>) 
             && (current matches Some(held) ==> held.end == now.end && held.until <= now.until),
         current matches Some(held) && held.end == asked.end ==> stands is Some,
 {
-    match asked.over(current) {
-        Receipt::Create => Some(asked),
-        Receipt::Raise(next) => Some(next),
+    match asked.ready_write_step(current) {
+        Receipt::Write(next) => Some(next),
         Receipt::Stands => current,
         Receipt::Conflict => None,
     }

@@ -29368,7 +29368,7 @@ rust/crates/reclaim-ledger/src/collection.rs	withdraw_root_register	shell	one de
 rust/crates/reclaim-ledger/src/collection.rs	witness_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_completion	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready_once	shell	thin collection shell; drop_step::ready_write_action decides
+rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready_once	shell	Completion::ready_write_step selects the receipt to store, accepts the standing deadline or refuses a different end
 rust/crates/reclaim-ledger/src/collection.rs	write_final_retirement	shell	one put of the record
 rust/crates/reclaim-ledger/src/collection.rs	write_retirement	shell	prepare decides whether there is a record; it is written once; open callees: prepare (this file), record (this file)
 rust/crates/reclaim-ledger/src/collection.rs	write_root_register	shell	thin collection shell; key_step::should_delete_before_install decides

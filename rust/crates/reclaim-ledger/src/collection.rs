@@ -1662,16 +1662,10 @@ impl<'a> CollectionRecords<'a> {
         let observed = self.store.get_tagged(key).await?;
         let current = observed.as_ref().map(|(bytes, _)| serde_json::from_slice::<DisposalSettled>(bytes)).transpose()
             .map_err(|_| malformed_disposal())?;
-        let (next, action) = match Completion::from(record).over(current.map(Completion::from)) {
-            Receipt::Create => (Some(record), drop_step::ready_write_action(true, false, false)),
-            Receipt::Raise(next) => (Some(next.into()), drop_step::ready_write_action(false, true, false)),
-            Receipt::Stands => (None, drop_step::ready_write_action(false, false, true)),
-            Receipt::Conflict => (None, drop_step::ready_write_action(false, false, false)),
-        };
-        let next = match (action, next) {
-            (drop_step::ReadyWriteAction::Write, Some(next)) => next,
-            (drop_step::ReadyWriteAction::Stands, _) => return Ok(true),
-            _ => return Err(malformed_disposal()),
+        let next = match Completion::from(record).ready_write_step(current.map(Completion::from)) {
+            Receipt::Write(next) => DisposalSettled::from(next),
+            Receipt::Stands => return Ok(true),
+            Receipt::Conflict => return Err(malformed_disposal()),
         };
         let bytes = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_disposal())?;
         self.write_tagged_bytes(key, observed.as_ref().map(|(_, tag)| tag), bytes).await

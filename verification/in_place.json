@@ -86334,7 +86334,7 @@
         "rtdb_reclaim_ledger::collection::create_doubt::CreateDoubt::unknown_on_read_error": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::at": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::joined": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-        "rtdb_reclaim_ledger::collection::disposal_step::Completion::over": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::Completion::ready_write_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::is": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::log_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::loss_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -86342,7 +86342,6 @@
         "rtdb_reclaim_ledger::collection::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publication_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-        "rtdb_reclaim_ledger::collection::drop_step::ready_write_action": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -86723,6 +86722,20 @@
           "find": "Err(error) if open => RootOutcome::Uncertain(error),",
           "replace": "Err(error) if open => RootOutcome::Failed(error),",
           "defect": "Reports a definite failure while an earlier create can still land."
+        },
+        "ready_write_treats_conflict_as_stands": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::ready_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if held.end != self.end { return Receipt::Conflict; }",
+          "replace": "if held.end != self.end { return Receipt::Stands; }",
+          "defect": "Accepts a receipt for a different log end."
+        },
+        "ready_write_skips_creation": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::Completion::ready_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "let Some(held) = current else { return Receipt::Write(self) };",
+          "replace": "let Some(held) = current else { return Receipt::Stands };",
+          "defect": "Reports success before the first receipt has been stored."
         },
         "disposal_publication_missing_ready": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::publication_step",

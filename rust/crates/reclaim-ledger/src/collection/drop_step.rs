@@ -1,4 +1,4 @@
-//! Pure decisions for the CAS writes of retirement records and of the disposal receipt.
+//! Pure decisions for the CAS writes of retirement records.
 //!
 //! Verus area `collection_steps`.
 #![allow(unexpected_cfgs)]
@@ -13,16 +13,6 @@ use vstd::prelude::*;
 pub(crate) enum RecordCasOutcome {
     Done(bool),
     Retry,
-    Conflict,
-}
-
-/// What a single step of `write_disposal_ready` decided from `Receipt`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum ReadyWriteAction {
-    Write,
-    Stands,
     Conflict,
 }
 
@@ -51,22 +41,6 @@ pub(crate) fn retirement_cas_step(
         RecordCasOutcome::Done(retired_non_empty)
     } else {
         RecordCasOutcome::Retry
-    }
-}
-
-/// Maps a `Receipt` variant of `Completion::over` to the write action for `DisposalReady`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    ReadyWriteAction::Write => is_create || is_raise,
-    ReadyWriteAction::Stands => !is_create && !is_raise && is_stands,
-    ReadyWriteAction::Conflict => !is_create && !is_raise && !is_stands,
-}))]
-pub(crate) fn ready_write_action(is_create: bool, is_raise: bool, is_stands: bool) -> ReadyWriteAction {
-    if is_create || is_raise {
-        ReadyWriteAction::Write
-    } else if is_stands {
-        ReadyWriteAction::Stands
-    } else {
-        ReadyWriteAction::Conflict
     }
 }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decision steps for reclaim-ledger and erasure collection passes: wire format guards, retirement and receipt CAS steps, keyring seal matching and overflow-safe entry/byte budgets, and disposal progress, error routing, condemned-deadline, and stray-audit steps.",
+  "summary": "Pure decision steps for reclaim-ledger and erasure collection passes: wire format guards, retirement CAS steps, keyring seal matching and overflow-safe entry/byte budgets, and disposal progress, error routing, condemned-deadline, and stray-audit steps.",
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/erasure/src/passes/collection.rs"
@@ -21,7 +21,6 @@
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::ready_write_action": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::admit_entry_budget": "rust/crates/gc/src/ring_step.rs",
@@ -53,7 +52,7 @@
     "proof::disposal_plan::next_disposal_micros": "rust/crates/gc/src/disposal_plan.rs",
     "proof::disposal_plan::graph_member_entries": "rust/crates/gc/src/disposal_plan.rs",
     "proof::laws::ledger_key_and_format_guards": "verification/verus/collection_steps/laws.rs",
-    "proof::laws::receipt_and_retirement_write_laws": "verification/verus/collection_steps/laws.rs",
+    "proof::laws::retirement_write_laws": "verification/verus/collection_steps/laws.rs",
     "proof::laws::ring_budget_and_seal_laws": "verification/verus/collection_steps/laws.rs",
     "proof::laws::disposal_and_audit_laws": "verification/verus/collection_steps/laws.rs",
     "proof::ring_step::lost_inventory": "rust/crates/gc/src/ring_step.rs",
@@ -244,23 +243,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
           "function": "retirement_cas_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ready_write_treats_conflict_as_stands": {
-      "defect": "A conflicting DisposalReady receipt is silently accepted as standing.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    } else {\n        ReadyWriteAction::Conflict\n    }",
-          "replace": "    } else {\n        ReadyWriteAction::Stands\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "ready_write_action",
           "category": "postcondition not satisfied"
         }
       ]
