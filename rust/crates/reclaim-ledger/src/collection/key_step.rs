@@ -129,3 +129,33 @@ pub(crate) fn classify_root_send(ok_applied: Option<bool>, is_unknown_write: boo
         }
     }
 }
+
+/// Only an unsettled name consumes a first poll.
+/// Rotate a proper prefix exactly when this poll exhausts the pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some((count, rotate)) => unsettled && count == used + 1 && count <= limit
+            && (rotate <==> (count == limit && cursor < len)),
+        None => !unsettled || used >= limit,
+    },
+))]
+pub(crate) fn follow_step(unsettled: bool, used: usize, limit: usize, cursor: usize, len: usize) -> Option<(usize, bool)> {
+    if !unsettled || used >= limit { return None; }
+    let count = used + 1;
+    Some((count, count == limit && cursor < len))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::follow_step;
+
+    #[test]
+    fn only_the_last_available_follow_rotates_a_proper_prefix() {
+        assert_eq!(follow_step(false, 0, 2, 1, 4), None);
+        assert_eq!(follow_step(true, 0, 2, 2, 4), Some((1, false)));
+        assert_eq!(follow_step(true, 1, 2, 3, 4), Some((2, true)));
+        assert_eq!(follow_step(true, 1, 2, 4, 4), Some((2, false)));
+        assert_eq!(follow_step(true, 2, 2, 4, 4), None);
+        assert_eq!(follow_step(true, usize::MAX, usize::MAX, 1, 2), None);
+    }
+}

@@ -1142,6 +1142,50 @@ async fn recover_key_step<T>(log: &DatabaseLog, work: impl std::future::Future<O
         .unwrap_or_else(|| Err(rtdb_log::log_error(Refusal::Unreachable)))
 }
 
+enum RecoveryEvent {
+    Probed(usize, rtdb_log::SegmentKeyState),
+    HandedOver(Result<Option<Uuid>>),
+}
+
+type RecoveryWork<'a> = futures::stream::FuturesUnordered<futures::future::BoxFuture<'a, RecoveryEvent>>;
+
+/// One pass owns the scanned prefix and separates new confirmations from durable publications.
+#[derive(Default)]
+struct LeaseRecovery {
+    pending: Vec<Uuid>,
+    scanned: BTreeMap<usize, bool>,
+    cursor: usize,
+    follows: usize,
+    batch: Vec<Uuid>,
+    published: Vec<Uuid>,
+    failure: Option<Anomaly>,
+}
+
+impl LeaseRecovery {
+    /// The row decoder bounds the pass. Each name can reach handover independently.
+    fn start_probes<'a>(&self, log: &'a DatabaseLog, work: &RecoveryWork<'a>) {
+        use rtdb_log::SegmentKeyState;
+
+        for (index, &id) in self.pending.iter().enumerate() {
+            work.push(Box::pin(async move {
+                // A timed-out probe fills its slot without authorizing a follow.
+                let probe = log.segment_key_state(&log.db, SegmentId(id.as_u128()));
+                let state = logkeeper_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, probe).await
+                    .unwrap_or(SegmentKeyState::Inaccessible(Refusal::Unreachable));
+                RecoveryEvent::Probed(index, state)
+            }));
+        }
+    }
+
+    fn note_handover(&mut self, result: Result<Option<Uuid>>) {
+        match result {
+            Ok(Some(id)) => self.batch.push(id),
+            Ok(None) => {}
+            Err(error) => record_recovery_error(&mut self.failure, error),
+        }
+    }
+}
+
 /// A scheduling hint only. The age and checkpoint implement Brent's cycle detection across
 /// process restarts without accumulating every provider token. A partial traversal never clears dues.
 #[derive(Serialize, Deserialize)]
@@ -2434,107 +2478,108 @@ impl<'a> CollectionRecords<'a> {
 
     /// Probe by name even if a completed delete removed the key from both listings.
     pub async fn recover_segment_leases(&self, log: &DatabaseLog) -> Result<()> {
-        use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-        use rtdb_log::SegmentKeyState;
+        use futures::StreamExt;
 
-        enum Event {
-            Probed(usize, SegmentKeyState),
-            HandedOver(Result<Option<Uuid>>),
-        }
-
-        let database = log.database();
-        let pending = recover_key_step(log, self.retired_key_leases(database)).await?.pending_segments;
-        // The row decoder bounds the whole pass. One child per name, including
-        // handover, so that no probe or keeper read gates a sibling's evidence.
-        let mut work: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
-        for (index, &id) in pending.iter().enumerate() {
-            work.push(Box::pin(async move {
-                // A timed-out probe fills its slot without authorizing a follow.
-                // Its identity stays pending and later slots can now dispatch.
-                let probe = log.segment_key_state(&log.db, SegmentId(id.as_u128()));
-                let state = logkeeper_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, probe).await
-                    .unwrap_or(SegmentKeyState::Inaccessible(Refusal::Unreachable));
-                Event::Probed(index, state)
-            }));
-        }
-        let mut scanned = BTreeMap::new();
-        let mut cursor = 0;
-        let mut follows = 0;
-        let mut published = Vec::new();
-        let mut failure = None;
-        while !work.is_empty() {
+        let pending = recover_key_step(log, self.retired_key_leases(log.database())).await?.pending_segments;
+        let mut work = RecoveryWork::new();
+        let mut pass = LeaseRecovery { pending, ..LeaseRecovery::default() };
+        pass.start_probes(log, &work);
+        loop {
             let Some(events) = work.by_ref().ready_chunks(rtdb_log::MAX_KEY_DISCOVERY_PAGE).next().await else { break };
-            let mut batch = Vec::new();
             for event in events {
                 match event {
-                    Event::Probed(index, state) => {
-                        let id = *pending.get(index).ok_or_else(malformed_retirement)?;
-                        scanned.insert(index, matches!(state, SegmentKeyState::Unsettled));
-                        match state {
-                            SegmentKeyState::Tombstoned => work.push(Box::pin(async move {
-                                let handover = self.take_over_listed(log, SegmentId(id.as_u128()));
-                                Event::HandedOver(recover_key_step(log, handover).await.map(|()| Some(id)))
-                            })),
-                            SegmentKeyState::Inaccessible(refusal) => {
-                                record_recovery_error(&mut failure, rtdb_log::log_error(refusal));
-                            }
-                            SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Unsettled => {}
-                        }
-                    }
-                    Event::HandedOver(Ok(Some(id))) => batch.push(id),
-                    Event::HandedOver(Ok(None)) => {}
-                    Event::HandedOver(Err(error)) => record_recovery_error(&mut failure, error),
+                    RecoveryEvent::Probed(index, state) => self.accept_probe(log, &work, &mut pass, index, state)?,
+                    RecoveryEvent::HandedOver(result) => pass.note_handover(result),
                 }
             }
-
-            // Only dispatch depends on the scanned prefix. First poll each
-            // follow in durable row order even when probes finished out of order.
-            while let Some(unsettled) = scanned.remove(&cursor) {
-                let id = *pending.get(cursor).ok_or_else(malformed_retirement)?;
-                cursor += 1;
-                if !unsettled || follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS { continue; }
-                let mut follow = Box::pin(async move {
-                    let segment = SegmentId(id.as_u128());
-                    if recover_key_step(log, log.reconcile_segment_drop(segment)).await?.is_none() { return Ok(None); }
-                    recover_key_step(log, self.take_over_listed(log, segment)).await?;
-                    Ok(Some(id))
-                });
-                match futures::poll!(&mut follow) {
-                    std::task::Poll::Pending => work.push(Box::pin(follow.map(Event::HandedOver))),
-                    std::task::Poll::Ready(Ok(Some(id))) => batch.push(id),
-                    std::task::Poll::Ready(Ok(None)) => {}
-                    std::task::Poll::Ready(Err(error)) => record_recovery_error(&mut failure, error),
-                }
-                follows += 1;
-                if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS && cursor < pending.len() {
-                    let prefix = pending.get(..cursor).ok_or_else(malformed_retirement)?;
-                    let served = key_sweep::unconfirmed(prefix, &published, |id| id.as_u128());
-                    let rotation = self.update_key_leases(database, |next| {
-                        next.rotate_served_prefix(&served);
-                        Ok(())
-                    });
-                    if let Err(error) = recover_key_step(log, rotation).await {
-                        record_recovery_error(&mut failure, error);
-                    }
-                }
-            }
-            if batch.is_empty() { continue; }
-            // Never reuse a witness from before this batch's last confirmation.
-            let publication = async {
-                let lease_deadline = log.segment_key_lease_deadline().await?;
-                self.update_key_leases(database, |next| {
-                    next.pending_segments = key_sweep::unconfirmed(&next.pending_segments, &batch, |id| id.as_u128());
-                    next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
-                    Ok(())
-                }).await
-            };
-            if let Err(error) = recover_key_step(log, publication).await {
-                record_recovery_error(&mut failure, error);
-                continue;
-            }
-            published.extend(batch);
+            self.dispatch_follows(log, &mut work, &mut pass).await?;
+            self.publish_batch(log, &mut pass).await;
         }
-        failure.map_or(Ok(()), Err)
+        pass.failure.map_or(Ok(()), Err)
+    }
+
+    fn accept_probe<'b>(
+        &'b self, log: &'b DatabaseLog, work: &RecoveryWork<'b>, pass: &mut LeaseRecovery,
+        index: usize, state: rtdb_log::SegmentKeyState,
+    ) -> Result<()> {
+        use rtdb_log::SegmentKeyState;
+
+        let id = *pass.pending.get(index).ok_or_else(malformed_retirement)?;
+        pass.scanned.insert(index, matches!(state, SegmentKeyState::Unsettled));
+        match state {
+            SegmentKeyState::Tombstoned => work.push(Box::pin(async move {
+                let handover = self.take_over_listed(log, SegmentId(id.as_u128()));
+                RecoveryEvent::HandedOver(recover_key_step(log, handover).await.map(|()| Some(id)))
+            })),
+            SegmentKeyState::Inaccessible(refusal) => {
+                record_recovery_error(&mut pass.failure, rtdb_log::log_error(refusal));
+            }
+            SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Unsettled => {}
+        }
+        Ok(())
+    }
+
+    /// First poll each follow in durable row order even when probes finished out of order.
+    async fn dispatch_follows<'b>(
+        &'b self, log: &'b DatabaseLog, work: &mut RecoveryWork<'b>, pass: &mut LeaseRecovery,
+    ) -> Result<()> {
+        while let Some(unsettled) = pass.scanned.remove(&pass.cursor) {
+            let id = *pass.pending.get(pass.cursor).ok_or_else(malformed_retirement)?;
+            pass.cursor += 1;
+            let Some((count, rotate)) = key_step::follow_step(
+                unsettled, pass.follows, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS, pass.cursor, pass.pending.len(),
+            ) else { continue };
+            self.poll_follow(log, work, pass, id).await;
+            pass.follows = count;
+            if rotate {
+                let prefix = pass.pending.get(..pass.cursor).ok_or_else(malformed_retirement)?;
+                let served = key_sweep::unconfirmed(prefix, &pass.published, |id| id.as_u128());
+                let rotation = self.update_key_leases(log.database(), |next| {
+                    next.rotate_served_prefix(&served);
+                    Ok(())
+                });
+                if let Err(error) = recover_key_step(log, rotation).await {
+                    record_recovery_error(&mut pass.failure, error);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn poll_follow<'b>(
+        &'b self, log: &'b DatabaseLog, work: &mut RecoveryWork<'b>, pass: &mut LeaseRecovery, id: Uuid,
+    ) {
+        use futures::FutureExt;
+        use std::task::Poll;
+
+        let mut follow = Box::pin(async move {
+            let segment = SegmentId(id.as_u128());
+            if recover_key_step(log, log.reconcile_segment_drop(segment)).await?.is_none() { return Ok(None); }
+            recover_key_step(log, self.take_over_listed(log, segment)).await?;
+            Ok(Some(id))
+        });
+        match futures::poll!(&mut follow) {
+            Poll::Pending => work.push(Box::pin(follow.map(RecoveryEvent::HandedOver))),
+            Poll::Ready(result) => pass.note_handover(result),
+        }
+    }
+
+    async fn publish_batch(&self, log: &DatabaseLog, pass: &mut LeaseRecovery) {
+        let batch = std::mem::take(&mut pass.batch);
+        if batch.is_empty() { return; }
+        // Never reuse a witness from before this batch's last confirmation.
+        let publication = async {
+            let lease_deadline = log.segment_key_lease_deadline().await?;
+            self.update_key_leases(log.database(), |next| {
+                next.pending_segments = key_sweep::unconfirmed(&next.pending_segments, &batch, |id| id.as_u128());
+                next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
+                Ok(())
+            }).await
+        };
+        match recover_key_step(log, publication).await {
+            Ok(()) => pass.published.extend(batch),
+            Err(error) => record_recovery_error(&mut pass.failure, error),
+        }
     }
 
     async fn tagged_lease_row(&self, key: &ObjectKey) -> Result<(LeaseRow, Option<Tag>)> {

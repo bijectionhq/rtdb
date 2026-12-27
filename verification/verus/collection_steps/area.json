@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_step::follow_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::format_matches": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::is_record_empty": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",

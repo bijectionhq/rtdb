@@ -29880,6 +29880,7 @@ rust/crates/read-token/src/lib.rs	open	shell	checks the named generation and ope
 rust/crates/read-token/src/lib.rs	parts	shell	validates the locator, record framing and payload size
 rust/crates/read-token/src/lib.rs	purpose	shell	hashes the payload purpose for the locator
 rust/crates/read-token/src/lib.rs	seal	shell	checks payload_fits then seals the bound record and writes its locator
+rust/crates/reclaim-ledger/src/collection.rs	accept_probe	shell	Projects unsettled evidence for follow_step and starts handover only on regional tombstones.
 rust/crates/reclaim-ledger/src/collection.rs	acknowledge_segment_drop	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	added_keys	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	adds_nothing_reserved	shell	thin collection shell; object_names::none_reserved decides
@@ -29904,6 +29905,7 @@ rust/crates/reclaim-ledger/src/collection.rs	decode	shell	thin collection shell;
 rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	demand_act	shell	Reads the tagged row and hint, passes the actual pending count to open_row and the conditional write to fence_result, and deletes only the hint tag returned by the plan.
+rust/crates/reclaim-ledger/src/collection.rs	dispatch_follows	shell	First-polls in scanned order and rotates the unconfirmed prefix only on follow_step exhaustion.
 rust/crates/reclaim-ledger/src/collection.rs	disposal_admitted	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection projection or adapter over verified steps
@@ -29958,6 +29960,7 @@ rust/crates/reclaim-ledger/src/collection.rs	merge	shell	thin collection shell; 
 rust/crates/reclaim-ledger/src/collection.rs	merge_existing_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	named_kind	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	named_successors	shell	head_end reads the end; projects the ids that it names
+rust/crates/reclaim-ledger/src/collection.rs	note_handover	shell	Collects confirmed names and passes failures to record_recovery_error.
 rust/crates/reclaim-ledger/src/collection.rs	observe_boundary	shell	passes the boundary to edit_roots, which decides; open callees: edit_roots (this file)
 rust/crates/reclaim-ledger/src/collection.rs	observe_root	shell	one tagged read; RootRegister::decode decides what the bytes hold
 rust/crates/reclaim-ledger/src/collection.rs	outstanding_segment_drops	shell	thin async I/O shell over verified collection steps
@@ -29969,12 +29972,14 @@ rust/crates/reclaim-ledger/src/collection.rs	parse_named_key	shell	thin collecti
 rust/crates/reclaim-ledger/src/collection.rs	parse_register_unit_key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	parse_retirement_key	shell	parse and parse_hex_bytes decide over the two parts of the name; words the refusals
 rust/crates/reclaim-ledger/src/collection.rs	parse_unit_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	poll_follow	shell	Polls reconciliation once and hands over only a confirmed regional retirement.
 rust/crates/reclaim-ledger/src/collection.rs	predecessor_drop_admitted	shell	thin collection shell; drop_step::admit_predecessor_extent decides
 rust/crates/reclaim-ledger/src/collection.rs	prepare	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	prepare_declared_loss_completion	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	prepare_disposal_completion	shell	thin collection shell; disposal_step::completion decides
 rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	thin collection shell; drop_step::seals_require_replace decides
 rust/crates/reclaim-ledger/src/collection.rs	protected	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	publish_batch	shell	Publishes confirmed names with a fresh deadline and records only successful batches.
 rust/crates/reclaim-ledger/src/collection.rs	publish_lease_row	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	raise_held_answer_floor	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
 rust/crates/reclaim-ledger/src/collection.rs	read_disposal_completion	shell	thin async I/O shell over verified collection steps
@@ -29991,6 +29996,7 @@ rust/crates/reclaim-ledger/src/collection.rs	record_recovery_error	shell	stores 
 rust/crates/reclaim-ledger/src/collection.rs	record_retired_key_leases	shell	thin collection shell; key_step::has_retired_leases_to_write decides
 rust/crates/reclaim-ledger/src/collection.rs	recorded_seals	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	recover_key_step	shell	runs one step under its time and tells the end of that time as unreachable
+rust/crates/reclaim-ledger/src/collection.rs	recover_segment_leases	shell	Drives probes, ordered follows and witnessed publication for one durable row.
 rust/crates/reclaim-ledger/src/collection.rs	recovery_error	shell	keeps_held decides and chosen takes the failure that is told
 rust/crates/reclaim-ledger/src/collection.rs	refused_edit	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	register_kind	shell	thin collection projection or adapter over verified steps
@@ -30041,6 +30047,7 @@ rust/crates/reclaim-ledger/src/collection.rs	settle_segment_drops	shell	passes t
 rust/crates/reclaim-ledger/src/collection.rs	settled_children	shell	reads each successor that is to be judged; judge_children and SettledChildren::of decide
 rust/crates/reclaim-ledger/src/collection.rs	show_successor	shell	reads the root first and the disposal last
 rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	start_probes	shell	Schedules each row name independently and translates timeouts to inaccessible probes.
 rust/crates/reclaim-ledger/src/collection.rs	sweep_keeper_journal	shell	seals the registration, then deletes each listed keeper record and refuses any other key
 rust/crates/reclaim-ledger/src/collection.rs	sweep_segment_journals	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	tagged_lease_row	shell	thin async I/O shell over verified collection steps
