@@ -15,7 +15,7 @@ use rtdb_value::error::Result;
 
 use super::{AdapterRow, AnswerCharge, TypedAnswer};
 use crate::{
-    count_contributors, filter::Keyset, model::{ID, PLACE, Row, TableDef, UNITS},
+    count_contributors, filter::Keyset, model::{ID, Row, TableDef, UNITS},
     query::{self, AggregateFragment, Answer, JoinCursor, MeasureFragment, RankedCursor, RankedPage, RankedPageMeta, ReadFootprint},
     submit::columnar::{arrow_value_at, row_units}, workspace,
 };
@@ -62,13 +62,13 @@ impl AnswerCharge {
             let address = |name: &str| batch.column_by_name(name)
                 .and_then(|col| col.as_any().downcast_ref::<BinaryArray>()).ok_or("missing Arrow row address");
             let ids = address(ID)?;
-            let places = address(PLACE)?;
             let units = batch.column_by_name(UNITS).and_then(|col| col.as_any().downcast_ref::<ListArray>())
                 .ok_or("missing Arrow row units")?;
             for index in 0..batch.num_rows() {
                 if !self.fits() { return Ok(()); }
                 let fields = Self::arrow_fields(def, batch, index)?;
-                let held = Row::image_bytes(ids.value(index).len(), places.value(index).len(), &row_units(units, index)?, fields);
+                let (prefix, suffix) = rtdb_value::place::split_key(ids.value(index)).ok_or("invalid Arrow row key")?;
+                let held = Row::image_bytes(suffix.len(), prefix.len(), &row_units(units, index)?, fields);
                 self.hold(query::checked_row_image_bytes(held));
             }
         }

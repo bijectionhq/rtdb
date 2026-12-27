@@ -183,8 +183,8 @@ pub trait DueReporter {
         Box::pin(async move { self.report(due.0, ReportPosition::cover(0), &set).await })
     }
 
-    fn arm_index_stage_expiry(
-        &self, database: Uuid, expiry: rtdb_domain::typed_tables::IndexStageExpiry,
+    fn arm_index_activation(
+        &self, database: Uuid, expiry: rtdb_domain::typed_tables::IndexActivation,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = (database, expiry);
         Box::pin(async {

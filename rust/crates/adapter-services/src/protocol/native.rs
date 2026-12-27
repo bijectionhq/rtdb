@@ -438,7 +438,6 @@ fn lower_schema_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, S
                 Definition::Plain => tx::Mutation::Define(def),
             }
         }
-        Some(Op::PrepareIndex(wire)) => typed_wire::prepare_index(wire)?,
         Some(Op::RequireUnique(wire)) => tx::Mutation::RequireUnique(lower_unique(wire)?),
         Some(Op::DropTable(drop)) => tx::Mutation::DropTable {
             table: typed_wire::table(drop.table.as_ref())?,
@@ -472,7 +471,7 @@ fn lower_row_op(
         Some(Op::Retract(retract)) => lower_retract(retract)?,
         Some(Op::AtomicAdd(delta)) => lower_atomic_add(delta)?,
         None | Some(
-            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_)
+            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_)
             | Op::Erase(_) | Op::Floor(_)
         ) => return Ok(None),
     }))
@@ -500,7 +499,7 @@ fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, D
         }
         Some(Op::Floor(_)) => return Err(DataSubmitError::RequiresOrderedControl),
         None | Some(
-            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
             | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
         ) => return Ok(None),
     }))
@@ -616,7 +615,6 @@ mod tests {
     #[test]
     fn typed_submit_round_trips_atomic_add_and_puts_across_tables() {
         use prost::Message;
-        use rtdb_index::lifecycle::StageLease;
         use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::{TableDef, Value}};
         use rtdb_value::coord::{LogId, WriterEpoch};
 
@@ -625,7 +623,7 @@ mod tests {
         let table = TableName::new("app", "records").unwrap();
         let another = TableName::new("app", "other").unwrap();
         let def = TableDef {
-            table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, place_by: None,
+            table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
         };
         let first = vec![0, 128];
         let second = vec![255; 32];
@@ -677,10 +675,7 @@ mod tests {
                 ops: vec![
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
                     make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
-                    tx::Mutation::PrepareIndex {
-                        def: def.clone(),
-                        lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
-                    },
+                    tx::Mutation::Define(def.clone()),
                     tx::Mutation::Delete {
                         table: table.clone(), place: b"home".to_vec(), id: b"old".to_vec(), units: [first.clone()].into(),
                     },

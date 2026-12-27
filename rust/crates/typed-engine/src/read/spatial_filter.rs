@@ -177,7 +177,7 @@ mod tests {
             table: TableName::new("app", "shops").unwrap(),
             columns: vec![ColumnDef { name: "loc".into(), ty: ColumnType::Point, nullable: true, backfill: None }],
             indexes: vec![IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "loc".into(), filter_fields: vec![] } }],
-            valid_mode: true.into(), expires: false, place_by: None,
+            valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) };
         let query = Query {

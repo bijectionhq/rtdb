@@ -201,7 +201,7 @@ fn unit_keys(view: &View<'_>, defined: &Defined, predicate: &Predicate, unit: &[
     for (entry, _) in seeks(view, &Index::Units.of(&defined.def.table), [index::digest_entries(unit)])?.into_iter().flatten() {
         let key = index::unit_row(entry).ok_or_else(invalid_record)?;
         let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
-        if predicate.admits_place(place) { keys.insert(key); }
+        if predicate.admits_place(&place) { keys.insert(key); }
     }
     Ok(keys)
 }

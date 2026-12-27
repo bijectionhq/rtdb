@@ -20,7 +20,6 @@ pub(crate) const HERE: &[u8] = builders::HERE;
 use builders::*;
 const THERE: &[u8] = b"other_\0here";
 const DESCRIBE: &str = "typed.describe";
-const STAGE_LEASE: &str = "typed.stage-lease";
 const REPAIR: &str = "typed.live-section-repair";
 const FRAME: &str = "typed.total-frame";
 
@@ -29,7 +28,6 @@ const FRAME: &str = "typed.total-frame";
 pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     let f = Fixture { epoch };
     let mut vectors = f.evolution();
-    vectors.extend(f.lifecycle());
     vectors.push(f.activation());
     vectors.push(f.place_closure());
     vectors.push(f.literal_destinations());
@@ -249,7 +247,7 @@ impl Fixture {
             indexes: vec![],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
@@ -447,174 +445,17 @@ impl Fixture {
         truth_table
     }
 
-    fn lifecycle(&self) -> Vec<Vector> {
-        let base = self.def("leases");
-        let target = with_text(&base);
-        let lease = self.time(90);
-        let renewed = self.time(120);
-        let first = self.batch(4, vec![stage(&target, b"builder", lease)]);
-        let stages = |at, owner: &[u8], expires_at, remember, coverage| {
-            read(
-                at,
-                describe(&base),
-                described(
-                    &base,
-                    Some(Stage {
-                        remember,
-                        name: "by_body",
-                        owner: owner.to_vec(),
-                        expires_at,
-                        coverage,
-                    }),
-                ),
-            )
-        };
-        let lifecycle = Vector {
-            name: "C2 applied stage, replay, renewal, competing owner and declarative unstage",
-            features: &[STAGE_LEASE, DESCRIBE],
-            setup: vec![self.batch(1, vec![define(&base), put(&base, row(HERE, 1, "fox"))])],
-            operation: vec![
-                submit(
-                    self.batch(2, vec![define(&target)]),
-                    Expected::IndexBuilding { mutation: 0 },
-                ),
-                read(None, describe(&base), described(&base, None)),
-                applied(first.clone(), "stage"),
-                submit(first, Expected::Replay("stage")),
-                applied(
-                    self.batch(5, vec![stage(&target, b"builder", lease)]),
-                    "idempotent",
-                ),
-                applied(
-                    self.batch(6, vec![stage(&target, b"builder", renewed)]),
-                    "renewed",
-                ),
-                submit(
-                    self.batch(7, vec![stage(&target, b"other", renewed)]),
-                    Expected::Refused(Refusal::StageHeld {
-                        mutation: 0,
-                        owner: b"builder".to_vec(),
-                    }),
-                ),
-                Check {
-                    operation: Operation::AwaitCoverage {
-                        query: describe(&base),
-                        until: lease,
-                    },
-                    expected: Expected::Done,
-                },
-                stages(
-                    None,
-                    b"builder",
-                    renewed,
-                    "renewed",
-                    Coverage::GrowsFrom("uncovered"),
-                ),
-                stages(
-                    Some("stage"),
-                    b"builder",
-                    lease,
-                    "stage",
-                    Coverage::Observed,
-                ),
-                stages(
-                    Some("idempotent"),
-                    b"builder",
-                    lease,
-                    "idempotent",
-                    Coverage::GrowsFrom("stage"),
-                ),
-                applied(self.batch(8, vec![define(&base)]), "unstaged"),
-                read(Some("unstaged"), describe(&base), described(&base, None)),
-                applied(
-                    self.batch(9, vec![stage(&target, b"other", renewed)]),
-                    "new_owner",
-                ),
-            ],
-        };
-
-        let base = self.def("expiry");
-        let target = with_text(&base);
-        let end = self.time(12);
-        let expiry = Vector {
-            name: "C2 lease expiry hides the stage and permits takeover",
-            features: &[STAGE_LEASE, DESCRIBE],
-            setup: vec![self.batch(1, vec![define(&base)])],
-            operation: vec![
-                applied(
-                    self.batch(2, vec![stage(&target, b"builder", end)]),
-                    "leased",
-                ),
-                Check {
-                    operation: Operation::WaitUntil(self.time(13)),
-                    expected: Expected::Done,
-                },
-                applied(
-                    self.batch(13, vec![put(&base, row(HERE, 1, "after expiry"))]),
-                    "expired",
-                ),
-                read(Some("expired"), describe(&base), described(&base, None)),
-                read(
-                    Some("leased"),
-                    describe(&base),
-                    described(
-                        &base,
-                        Some(Stage {
-                            remember: "leased",
-                            name: "by_body",
-                            owner: b"builder".to_vec(),
-                            expires_at: end,
-                            coverage: Coverage::Observed,
-                        }),
-                    ),
-                ),
-                applied(
-                    self.batch(14, vec![stage(&target, b"next", self.time(90))]),
-                    "taken_over",
-                ),
-            ],
-        };
-
-        let base = self.def("duplicate_schema");
-        let target = with_text(&base);
-        let stage = stage(&target, b"builder", lease);
-        let conflicts = [
-            vec![define(&base), define(&target)],
-            vec![define(&base), stage.clone()],
-            vec![stage.clone(), define(&target)],
-            vec![stage.clone(), stage],
-        ];
-        let mut operation = conflicts
-            .into_iter()
-            .zip(2..)
-            .map(|(ops, retry)| {
-                submit(
-                    self.batch(retry, ops),
-                    Expected::Refused(Refusal::InvalidMutation { mutation: 1 }),
-                )
-            })
-            .collect::<Vec<_>>();
-        operation.push(read(None, describe(&base), described(&base, None)));
-        let duplicates = Vector {
-            name: "C2 two Defines or Stages of the same table refuse the whole batch",
-            features: &[STAGE_LEASE, DESCRIBE],
-            setup: vec![self.batch(1, vec![define(&base)])],
-            operation,
-        };
-        vec![lifecycle, expiry, duplicates]
-    }
-
     fn activation(&self) -> Vector {
         let base = self.def("activation");
         let target = with_text(&base);
         let until = self.time(90);
         Vector {
             name: "C3 ranked reads use only active coverage at the activation cut",
-            features: &[REPAIR, STAGE_LEASE, DESCRIBE],
+            features: &[REPAIR, DESCRIBE],
             setup: vec![self.batch(1, vec![define(&base), put(&base, row(HERE, 1, "fox"))])],
             operation: vec![
                 applied(
-                    self.batch(2, vec![stage(&target, b"builder", until)]),
+                    self.batch(2, vec![define(&target)]),
                     "staged",
                 ),
                 read(
@@ -644,7 +485,7 @@ impl Fixture {
                     ),
                     "changed_while_staged",
                 ),
-                applied(self.batch(4, vec![define(&target)]), "activated"),
+                applied(self.batch(4, vec![put(&base, row(HERE, 2, "fox"))]), "activated"),
                 applied(
                     self.batch(5, vec![put(&base, row(HERE, 3, "fox"))]),
                     "after_activation",
@@ -653,11 +494,6 @@ impl Fixture {
                     Some("activated"),
                     ranked(&base),
                     cells(HERE, 2, [("body", Value::Utf8("fox".into()))]),
-                ),
-                read(
-                    Some("changed_while_staged"),
-                    ranked(&base),
-                    Expected::Read(ReadAnswer::InvalidQuery),
                 ),
                 read(Some("activated"), describe(&base), described(&target, None)),
             ],
@@ -1834,7 +1670,7 @@ impl Fixture {
         let team = || Value::Binary(b"team".to_vec());
         let labelled = |id| written(id, Some(team()));
         let drop = |def: &TableDef| Mutation::DropTable { table: def.table.clone(), permit: [1; 32] };
-        let place = rtdb_typed_model::model::PLACE;
+        let place = rtdb_typed_model::model::KEY_PREFIX;
         let incompatible = |mutation, def: &TableDef| {
             Expected::Refused(Refusal::IncompatibleDefinition { mutation, table: def.table.clone() })
         };

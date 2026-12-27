@@ -51,9 +51,9 @@ pub(super) fn needed_column(found: Option<usize>, has_batches: bool) -> Option<u
 }
 
 /// Whether every row has its id and its place, by the nulls of the two columns.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ids + places == 0))]
-pub(super) fn keys_whole(ids: usize, places: usize) -> bool {
-    ids == 0 && places == 0
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ids == 0))]
+pub(super) fn keys_whole(ids: usize) -> bool {
+    ids == 0
 }
 
 /// Whether a batch states a valid time, by either bound.

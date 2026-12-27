@@ -151,8 +151,8 @@ pub struct AdapterChangesRequest {
 
 impl AdapterChangesRequest {
     fn keeps(&self, name: &str) -> bool {
-        use rtdb_typed_model::model::{EXPIRES, PLACE, UNITS};
-        matches!(name, PLACE | UNITS | EXPIRES)
+        use rtdb_typed_model::model::{EXPIRES, KEY_PREFIX, UNITS};
+        matches!(name, KEY_PREFIX | UNITS | EXPIRES)
             || name == rtdb_schema_vocab::SystemColumn::WrittenBasis.name()
             || self.columns.as_ref().is_none_or(|columns| columns.contains(name))
     }
@@ -171,7 +171,7 @@ impl AdapterChangesRequest {
     /// Whether the caller needs the row at `key`, by its id alone.
     fn selects(&self, key: &[u8]) -> bool {
         let Some((place, id)) = split_key(key) else { return true };
-        match self.pinned_rows.get(place) {
+        match self.pinned_rows.get(&place) {
             Some(PlaceRows::Selected(filters)) => filters.iter().any(|filter| filter.may_match_id(id)),
             Some(PlaceRows::Named(_)) | None => true,
         }
@@ -2439,8 +2439,8 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Tim
     let visibility = scope_column_at_change(head, table, time, position);
     match (scope, scope.for_table(visibility.is_some())) {
         (ScopeFilter::Scoped { .. }, access) => {
-            visibility.is_some_and(|visibility| visibility.column == "_place")
-                && rtdb_value::place::split_key(key).is_some_and(|(place, _)| access.admits(Some(place)))
+            visibility.is_some_and(|visibility| visibility.column == "_key_prefix")
+                && rtdb_value::place::split_key(key).is_some_and(|(place, _)| access.admits(Some(&place)))
         }
         (_, access) => access == RowAccess::All,
     }
@@ -2448,7 +2448,7 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Tim
 
 /// Whether the keys of `[lo, hi)` all lie in one place, which `lo` names.
 fn within_one_place(lo: &[u8], hi: Option<&[u8]>) -> bool {
-    split_key(lo).and_then(|(place, _)| place_key_range(place)).is_some_and(|(start, end)| {
+    split_key(lo).and_then(|(place, _)| place_key_range(&place)).is_some_and(|(start, end)| {
         requested(&start, end.as_deref()).covers(requested(lo, hi))
     })
 }
@@ -2479,8 +2479,8 @@ async fn erase_ends_feed(
 }
 
 /// The place and the id that `key` names, where the table's label is its rows' place.
-fn labelled_place<'a>(key: Option<&'a [u8]>, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>) -> Option<(&'a [u8], &'a [u8])> {
-    key.filter(|_| visibility.is_some_and(|visibility| visibility.column == "_place")).and_then(split_key)
+fn labelled_place<'a>(key: Option<&'a [u8]>, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>) -> Option<(Vec<u8>, &'a [u8])> {
+    key.filter(|_| visibility.is_some_and(|visibility| visibility.column == "_key_prefix")).and_then(split_key)
 }
 
 /// Whether a reader who cannot be shown the erase recorded at `at` may have read its row. A place label is judged by the
@@ -2496,7 +2496,7 @@ async fn may_have_read(
     let place = labelled_place(key, visibility);
     let reader = erase_reader(scope, visibility.is_some());
     let remains = match (reader, place, scope) {
-        (Reader::Labels, Some((place, _)), _) => Remains::Place(access.admits(Some(place))),
+        (Reader::Labels, Some((place, _)), _) => Remains::Place(access.admits(Some(&place))),
         (Reader::Labels, None, ScopeFilter::Scoped { labels }) if line == EraseLine::Own => {
             Remains::Recorded(match batches.get(&at).and_then(|batch| batch.names) {
                 Some(names) => names,
@@ -2704,7 +2704,7 @@ async fn position_at(
 mod tests {
     use super::*;
     use rtdb_keys::lineage::LineageKeys;
-    use rtdb_value::{id::{EntityId, KEY_PLACE_COLUMN, PlacementClass, RowIids}, place::row_key};
+    use rtdb_value::{id::{EntityId, KEY_PREFIX_COLUMN, PlacementClass, RowIids}, place::row_key};
 
     #[test]
     fn retained_images_charge_only_selected_payloads_before_copying() {
@@ -2714,13 +2714,13 @@ mod tests {
             through: None, scope: ScopeFilter::Unrestricted,
         };
         let cells = StructFields::from([
-            ("_place".into(), Value::Binary(b"home".to_vec())),
+            ("_key_prefix".into(), Value::Binary(b"home".to_vec())),
             ("title".into(), Value::Utf8("lamp".into())),
             ("notes".into(), Value::Utf8("x".repeat(65536))),
         ]);
         let selected = request.retained_image(&cells, &mut ReadBudget::new(8192).unwrap()).unwrap();
         assert_eq!(selected.len(), 2);
-        assert_eq!(selected.get("_place"), cells.get("_place"));
+        assert_eq!(selected.get("_key_prefix"), cells.get("_key_prefix"));
         assert_eq!(selected.get("title"), cells.get("title"));
         request.columns = None;
         assert!(request.retained_image(&cells, &mut ReadBudget::new(8192).unwrap()).is_err());
@@ -3090,7 +3090,7 @@ mod tests {
         for version in [1, 2] {
             let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(20) };
             let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(8 << 20))?;
-            batch.declare_placement(table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })?;
+            batch.declare_placement(table.clone(), PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() })?;
             let basis = Basis::new(database, version as u64);
             let cut = rtdb_value::coord::TimedCut { basis, system_time: Timestamp(20) };
             let column = if version == 1 { "old_label" } else { "new_label" };
@@ -3100,7 +3100,7 @@ mod tests {
             for place in [b"a", b"b"] {
                 batch.put_byte_key(table.clone(), StructFields::from([
                     ("_id".into(), Value::Binary(row_key(place, b"lamp"))),
-                    (KEY_PLACE_COLUMN.into(), Value::Binary(place.to_vec())),
+                    (KEY_PREFIX_COLUMN.into(), Value::Binary(place.to_vec())),
                     (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
                     ("old_label".into(), Value::Binary(vec![1])),
                     ("new_label".into(), Value::Binary(vec![2])),
@@ -4209,7 +4209,7 @@ mod tests {
     }
 
     fn placed_rows() -> RowIids {
-        row_iids(PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })
+        row_iids(PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() })
     }
 
     fn iid_at(rows: &RowIids, place: &[u8], id: &[u8]) -> Iid {

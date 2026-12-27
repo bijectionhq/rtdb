@@ -7,7 +7,7 @@ mod arrow_answer_step;
 
 use rtdb_typed_model::{
     model::{
-        ColumnDef, ColumnType, EXPIRES, ID, MAX_KEY_BYTES, PLACE, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime,
+        ColumnDef, ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime,
         Value,
     },
     read::{arrow_answer::SCORE, arrow_read_schema, ARROW_ORIGIN, ARROW_ORIGIN_DATABASE},
@@ -21,7 +21,7 @@ pub enum Layout { Rows, Ranked }
 
 pub fn system_column(name: &str) -> bool {
     arrow_answer_step::reserved(
-        matches!(name, ID | PLACE | UNITS),
+        matches!(name, ID | UNITS),
         matches!(name, VALID_FROM | VALID_TO | EXPIRES),
         matches!(name, ARROW_ORIGIN | ARROW_ORIGIN_DATABASE),
     )
@@ -62,8 +62,11 @@ pub fn validate_column(ty: &ColumnType, array: &dyn Array) -> Result<(), &'stati
 }
 
 fn validate_address(column: &BinaryArray, row: usize) -> Result<(), &'static str> {
-    let length = column.is_valid(row).then(|| column.value(row).len());
-    if !arrow_answer_step::address(length, MAX_KEY_BYTES) { return Err("invalid Arrow row address"); }
+    let (prefix, suffix) = column.is_valid(row).then(|| column.value(row))
+        .and_then(rtdb_value::place::split_key).ok_or("invalid Arrow row key")?;
+    for length in [prefix.len(), suffix.len()] {
+        if !arrow_answer_step::address(Some(length), MAX_KEY_BYTES) { return Err("invalid Arrow row address"); }
+    }
     Ok(())
 }
 
@@ -76,13 +79,11 @@ pub fn validate_rows(def: &TableDef, batch: &RecordBatch) -> Result<(), String> 
         .and_then(|column| column.as_any().downcast_ref::<TimestampMicrosecondArray>())
         .ok_or("missing Arrow time column");
     let ids = address(ID)?;
-    let places = address(PLACE)?;
     let starts = time(VALID_FROM)?;
     let stops = time(VALID_TO)?;
     let expires = time(EXPIRES)?;
     for row in 0..batch.num_rows() {
         validate_address(ids, row)?;
-        validate_address(places, row)?;
         let from = arrow_answer_step::valid_from(starts.is_valid(row).then(|| starts.value(row)));
         let to = stops.is_valid(row).then(|| stops.value(row));
         let valid = ValidTime::new(from, to).ok_or("empty Arrow valid-time interval")?;

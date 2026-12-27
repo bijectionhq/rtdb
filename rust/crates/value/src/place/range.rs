@@ -21,7 +21,6 @@ pub open spec fn holds(range: (Vec<u8>, Option<Vec<u8>>), key: Seq<u8>) -> bool 
 
 /// Both endpoints have a canonical representation, even where no key follows the prefix.
 pub open spec fn whole_range(range: (Vec<u8>, Option<Vec<u8>>), place: Seq<u8>) -> bool {
-    &&& place.len() <= 65535
     &&& range.0@ == row_key_spec(place, Seq::empty())
     &&& match range.1 {
         Some(end) => end@.len() > 0 && end@ == successor_spec(range.0@),
@@ -29,7 +28,7 @@ pub open spec fn whole_range(range: (Vec<u8>, Option<Vec<u8>>), place: Seq<u8>) 
     }
 }
 
-/// The keys that the length and the bytes of a place begin are the keys of its rows.
+/// The first ordered component defines the exact prefix range.
 proof fn begins(key: Seq<u8>, place: Seq<u8>)
     ensures extends(key, row_key_spec(place, Seq::empty())) <==> is_at(key, place),
 {
@@ -50,15 +49,14 @@ proof fn begins(key: Seq<u8>, place: Seq<u8>)
 }
 
 /// The storage-key range of every row of `place`, and of no row of another: `[start, end)` with the end the successor of the
-/// place's length and bytes, unbounded where these are all `0xff`. `None` where no storage key can hold a place that long.
+/// ordered first component.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> place@.len() <= 65535,
+        out is Some,
         out matches Some(range) ==> whole_range(range, place@),
         out matches Some(range) ==> forall|key: Seq<u8>| #[trigger] holds(range, key) <==> is_at(key, place@),
 ))]
 pub fn place_key_range(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    if place.len() > 65535 { return None; }
     let mut start = Vec::new();
     row_key_into(place, &[], &mut start);
     let above = successor(start.as_slice());
@@ -83,7 +81,7 @@ pub fn place_key_range(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
         out matches Some(place) ==> whole_range(*range, place@),
         forall|named: Seq<u8>| #[trigger] whole_range(*range, named) ==> (out matches Some(place) && place@ == named),
 ))]
-pub(super) fn place_of_range(range: &(Vec<u8>, Option<Vec<u8>>)) -> Option<&[u8]> {
+pub(super) fn place_of_range(range: &(Vec<u8>, Option<Vec<u8>>)) -> Option<Vec<u8>> {
     let Some((place, id)) = split_key(range.0.as_slice()) else {
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -199,7 +197,7 @@ pub fn places_of_ranges(ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> Option<BTreeSe
             return None;
         };
         let mut key = Vec::with_capacity(place.len());
-        key.extend_from_slice(place);
+        key.extend_from_slice(&place);
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = places; }
         let _fresh = places.insert(key);
@@ -225,15 +223,15 @@ mod tests {
     use crate::place::row_key;
 
     #[test]
-    fn only_a_complete_place_accepts_its_successor_and_only_the_last_has_no_end() {
+    fn only_a_complete_prefix_accepts_its_successor() {
         let last = vec![0xff; 65535];
         let mut range = place_key_range(&last).unwrap();
-        assert_eq!(place_of_range(&range), Some(last.as_slice()));
+        assert_eq!(place_of_range(&range).as_deref(), Some(last.as_slice()));
         range.1 = Some(Vec::new());
         assert_eq!(place_of_range(&range), None);
         for place in [&b""[..], b"a", b"a\0\xff"] {
             let mut range = place_key_range(place).unwrap();
-            assert_eq!(place_of_range(&range), Some(place));
+            assert_eq!(place_of_range(&range).as_deref(), Some(place));
             range.1 = None;
             assert_eq!(place_of_range(&range), None);
             range.1 = Some(successor(&range.0));
@@ -253,7 +251,7 @@ mod tests {
             for id in [&b""[..], b"\0", b"\xff\xff\xff"] { assert!(held(place, &row_key(place, id)), "{place:?} {id:?}"); }
             for other in [&b"b"[..], b"a\0", b"\xff"] { assert!(!held(place, &row_key(other, b"id")), "{place:?} {other:?}"); }
         }
-        assert_eq!(place_key_range(&vec![0xff; 65535]).unwrap().1, None);
-        assert!(place_key_range(&vec![0; 65536]).is_none());
+        assert!(place_key_range(&vec![0xff; 65535]).unwrap().1.is_some());
+        assert!(place_key_range(&vec![0; 65536]).is_some());
     }
 }

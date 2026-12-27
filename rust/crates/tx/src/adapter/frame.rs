@@ -569,7 +569,7 @@ mod tests {
     #[test]
     fn a_frame_s_writes_and_results_round_trip_and_its_bytes_are_the_batch_digest_s() {
         let notes = TableName::new("app", "notes").unwrap();
-        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None };
+        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], place_by: None };
         let writes = vec![
             Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new(), bounds: [("by_label".to_owned(), 3)].into() }, visibility: None, uncovered_fields: Default::default() },
             Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed_model::submit::DeleteValidTime::FromCommit, units: Default::default() },
@@ -598,13 +598,13 @@ mod tests {
     fn a_stage_frame_round_trips_with_an_applied_receipt() {
         use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();
-        let def = TableDef { table: notes, columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None };
+        let def = TableDef { table: notes, columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None };
         let staged = vec![StagedIndex {
             index: IndexDef { name: "by_n".to_owned(), kind: IndexKind::Ordered { columns: vec!["n".to_owned()] } },
             added_columns: vec![ColumnDef { name: "n".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(8)) }],
             target_expires: false,
-            owner: b"builder".to_vec(),
-            expires_at_micros: 300,
+            definition_digest: [1; 32],
+            ordinal: 0, declared_position: 3, declared_at_micros: 300,
             seed: Some(7),
         }];
         let writes = vec![Write::Define { def, lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged, bounds: Default::default() }, visibility: None, uncovered_fields: Default::default() }];

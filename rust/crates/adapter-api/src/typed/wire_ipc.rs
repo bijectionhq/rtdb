@@ -17,7 +17,7 @@ use rtdb_budget::memory::MemoryBudget;
 use prost::Message as _;
 use rtdb_typed_model::{
     model::{
-        self, ColumnType, EXPIRES, F64, FieldType, ID, PLACE, Row, TableName, UNITS, VALID_FROM, VALID_TO, ValidTime,
+        self, ColumnType, EXPIRES, F64, FieldType, ID, Row, TableName, UNITS, VALID_FROM, VALID_TO, ValidTime,
         Value,
     },
     query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged},
@@ -43,11 +43,10 @@ const TABLE_NAME_COL: &str = "_table_name";
 const RANKS_COL: &str = "_ranks";
 const RETRACT_COL: &str = "_retract";
 
-const FUSED_SYSTEM_COLS: [&str; 12] = [
+const FUSED_SYSTEM_COLS: [&str; 11] = [
     TABLE_SCHEMA_COL,
     TABLE_NAME_COL,
     ID,
-    PLACE,
     UNITS,
     VALID_FROM,
     VALID_TO,
@@ -58,7 +57,7 @@ const FUSED_SYSTEM_COLS: [&str; 12] = [
     rows::ORIGIN_DATABASE,
 ];
 
-const STAGED_SYSTEM_COLS: [&str; 7] = [ID, PLACE, RETRACT_COL, UNITS, VALID_FROM, VALID_TO, EXPIRES];
+const STAGED_SYSTEM_COLS: [&str; 6] = [ID, RETRACT_COL, UNITS, VALID_FROM, VALID_TO, EXPIRES];
 
 fn utc_timestamp_type() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, Some(Arc::from("UTC")))
@@ -338,7 +337,6 @@ fn micros_at(column: Option<&TimestampMicrosecondArray>, row: usize) -> Option<i
 /// The columns that hold a row image, beside those of its table.
 struct ImageColumns<'a> {
     ids: &'a BinaryArray,
-    places: &'a BinaryArray,
     units: &'a ListArray,
     from: Option<&'a TimestampMicrosecondArray>,
     to: Option<&'a TimestampMicrosecondArray>,
@@ -350,9 +348,10 @@ impl ImageColumns<'_> {
         let valid = ValidTime::new(valid_start(micros_at(self.from, row)), micros_at(self.to, row))
             .ok_or_else(|| invalid("an empty typed valid-time range"))?;
         let columns = sparse_row(batch, row, data)?;
+        let (place, id) = rtdb_value::place::split_key(self.ids.value(row)).ok_or_else(|| invalid("invalid typed primary key"))?;
         Ok(Row {
-            id: self.ids.value(row).to_vec(),
-            place: self.places.value(row).to_vec(),
+            id: id.to_vec(),
+            place,
             units: rtdb_typed_model::submit::columnar::row_units(self.units, row).map_err(invalid)?,
             valid,
             expires: micros_at(self.expires, row),
@@ -475,10 +474,8 @@ fn push_hit_images(columns: &mut Columns, hits: &[ScoredHit]) {
     columns.required(TABLE_SCHEMA_COL, DataType::Utf8, Arc::new(schemas));
     let names: StringArray = hits.iter().map(|(h, _)| Some(h.table.name.as_str())).collect();
     columns.required(TABLE_NAME_COL, DataType::Utf8, Arc::new(names));
-    let ids: BinaryArray = images(hits).map(|row| Some(row.id.as_slice())).collect();
+    let ids: BinaryArray = images(hits).map(|row| Some(row.key())).collect();
     columns.required(ID, DataType::Binary, Arc::new(ids));
-    let places: BinaryArray = images(hits).map(|row| Some(row.place.as_slice())).collect();
-    columns.required(PLACE, DataType::Binary, Arc::new(places));
     columns.push((units_field(), build_units_array(images(hits).map(|row| &row.units))));
     columns.required(VALID_FROM, utc_timestamp_type(), rows::timestamps(images(hits).map(|row| Some(row.valid.from))));
     columns.optional(VALID_TO, utc_timestamp_type(), rows::timestamps(images(hits).map(|row| row.valid.to)));
@@ -564,7 +561,6 @@ impl<'a> FusedColumns<'a> {
             names: col_as(batch, TABLE_NAME_COL, "fused hit lacks table name")?,
             image: ImageColumns {
                 ids: col_as(batch, ID, "fused hit lacks id")?,
-                places: col_as(batch, PLACE, "fused hit lacks place")?,
                 units: col_as(batch, UNITS, "fused hit lacks units")?,
                 from: Some(col_as(batch, VALID_FROM, "fused hit lacks valid_from")?),
                 to: micros_of(batch, VALID_TO, "fused hit valid_to is not a microsecond timestamp")?,
@@ -582,7 +578,6 @@ impl<'a> FusedColumns<'a> {
             self.schemas.is_null(row),
             self.names.is_null(row),
             self.image.ids.is_null(row),
-            self.image.places.is_null(row),
             self.scores.is_null(row),
             self.ranks.is_null(row),
             self.origins.is_null(row),
@@ -642,7 +637,7 @@ impl<'a> FusedColumns<'a> {
 // =================================================================================================
 
 /// The place and the id of an edited row, and its image unless the edit retracts it.
-type StagedEdit<'a> = ((&'a [u8], &'a [u8]), Option<&'a Row>);
+type StagedEdit<'a> = ((Vec<u8>, &'a [u8]), Option<&'a Row>);
 
 /// Encodes a non-empty [`Staged`] overlay into a single columnar Arrow IPC stream.
 pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
@@ -660,10 +655,8 @@ pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
 }
 
 fn push_edits(columns: &mut Columns, entries: &[StagedEdit<'_>]) {
-    let ids: BinaryArray = entries.iter().map(|((_, id), _)| Some(*id)).collect();
+    let ids: BinaryArray = entries.iter().map(|((place, id), _)| Some(rtdb_value::place::row_key(place, id))).collect();
     columns.required(ID, DataType::Binary, Arc::new(ids));
-    let places: BinaryArray = entries.iter().map(|((place, _), _)| Some(*place)).collect();
-    columns.required(PLACE, DataType::Binary, Arc::new(places));
     let retracts: BooleanArray = entries.iter().map(|(_, row)| Some(row.is_none())).collect();
     columns.required(RETRACT_COL, DataType::Boolean, Arc::new(retracts));
 }
@@ -749,23 +742,22 @@ struct StagedEdits {
 impl StagedEdits {
     fn read(&mut self, batch: &RecordBatch, data: &[SparseColumn]) -> Result<(), Status> {
         let ids = col_as::<BinaryArray>(batch, ID, "staged edit lacks id")?;
-        let places = col_as::<BinaryArray>(batch, PLACE, "staged edit lacks place")?;
         let retracts = col_as::<BooleanArray>(batch, RETRACT_COL, "staged edit lacks _retract")?;
         let image = ImageColumns {
             ids,
-            places,
             units: col_as(batch, UNITS, "staged edit lacks units")?,
             from: micros_of(batch, VALID_FROM, "staged valid_from is not a microsecond timestamp")?,
             to: micros_of(batch, VALID_TO, "staged valid_to is not a microsecond timestamp")?,
             expires: micros_of(batch, EXPIRES, "staged expires is not a microsecond timestamp")?,
         };
         for row in 0..batch.num_rows() {
-            if lacks_any(&[ids.is_null(row), places.is_null(row), retracts.is_null(row)]) {
+            if lacks_any(&[ids.is_null(row), retracts.is_null(row)]) {
                 return Err(invalid("a staged edit lacks its id, place, or retract flag"));
             }
             self.count = bounded_sum(self.count, 1);
             if retracts.value(row) {
-                self.retractions.push((places.value(row).to_vec(), ids.value(row).to_vec()));
+                let (place, id) = rtdb_value::place::split_key(ids.value(row)).ok_or_else(|| invalid("invalid staged primary key"))?;
+                self.retractions.push((place, id.to_vec()));
             } else {
                 self.additions.push(image.row(batch, row, data)?);
             }

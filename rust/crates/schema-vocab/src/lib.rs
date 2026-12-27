@@ -16,6 +16,7 @@ pub mod built_in_schema;
 pub mod errors;
 pub mod index_declaration;
 pub mod relation_types;
+pub mod primary_key;
 pub mod system_column;
 
 pub use system_column::{Addressability, Bound, DmlAdmissibility, EventKind, IdentityKind, Period, ProtectedKind, SystemColumn, SystemColumnClass};

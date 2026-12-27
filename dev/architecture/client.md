@@ -32,22 +32,10 @@ A handle is bound to one database and one authority when it is made, so no call 
 
 ### Applying a schema
 
-`apply_schema` replaces a loop that each application had to write around `Define`, `PrepareIndex` and `Describe`.
-It is written once, in `rtdb_client_api::schema`, over the other calls. A host adds only its randomness and its way to wait.
-
-It looks at each table in turn, and asks for the definition.
-Where the database answers that an index is still missing, it prepares the index under a lease of ten minutes, takes the lease again when less than five are left, and asks again once the index is whole.
-All tables are taken forward in the same round, so their builds go on side by side.
-The database alone judges each step, by its own time.
-
-The owner of a lease is the digest of the definition that it prepares.
-A process that starts again, and a second one with the same schema, therefore go on with the same build.
-A preparation of another definition under the same index name is waited for until its lease ends.
-
-A schema is declared and not merged: an index that a definition leaves out goes away, so applying an older schema takes back a newer one.
-A table that the schema does not name is left alone.
-A table that stands is not defined again, because each definition ends the preparations of others on that table.
-The one exception is a definition with a label column, which `Describe` does not show. It is sent at each call, after the preparations of others have ended.
+`apply_schema` submits each wanted table definition with `Define` and follows its progress with `Describe`.
+The definition digest identifies the pending projections across reconnects.
+The database maintains them on new writes, backfills existing rows and activates the declaration once coverage and bound counts are complete.
+A later definition replaces the pending set and leaves unmentioned tables alone.
 
 | Error | What it says |
 | --- | --- |

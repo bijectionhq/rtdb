@@ -430,19 +430,8 @@ impl Runner for Adapter {
             let ReadAnswer::Described(description) = read.answer else {
                 return Err("expected Describe".into());
             };
-            let [stage] = description.staged.as_slice() else {
-                return Err("expected one live stage".into());
-            };
-            if stage.coverage.complete() {
-                return Ok(());
-            }
-            if now() >= until {
-                return Err(format!(
-                    "stage never reached complete coverage: {:?}",
-                    stage.coverage
-                )
-                .into());
-            }
+            if description.staged.is_empty() { return Ok(()); }
+            if now() >= until { return Err("index did not activate before the deadline".into()); }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
     }

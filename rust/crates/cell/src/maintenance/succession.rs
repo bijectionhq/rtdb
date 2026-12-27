@@ -14,7 +14,7 @@ mod succession_w46_step;
 pub struct OwedAtBirth {
     /// It is still parked and can hold a row that expires, and no writer has named the first one.
     pub expiring_rows: bool,
-    pub index_stages: Vec<rtdb_domain::typed_tables::IndexStageExpiry>,
+    pub index_stages: Vec<rtdb_domain::typed_tables::IndexActivation>,
 }
 
 /// Arms every timer that a database born by `succession` takes over ([`rtdb_history::succession`]).
@@ -41,7 +41,7 @@ async fn arm_newborn_dues(
     if let Some(stages) = stages {
         for expiry in stages {
             let payload = index_payload(expiry)?;
-            dues.push(DatabaseDue::named(DueMarker::index_expiry(pool.clone(), db, expiry), armed_by, payload));
+            dues.push(DatabaseDue::named(DueMarker::index_activation(pool.clone(), db, expiry), armed_by, payload));
         }
     }
     if let Some(batch) = succession_w46_step::pending(&dues) {
@@ -79,7 +79,7 @@ pub async fn retire_move(registers: &DueStore, cell: &Cell, guard: &SelectedMove
 pub struct OwedAtMove {
     /// The set of the newest root, as a report of the parked database has it.
     pub set: rtdb_history::attachment::due::DueSet,
-    pub index_stages: Vec<rtdb_domain::typed_tables::IndexStageExpiry>,
+    pub index_stages: Vec<rtdb_domain::typed_tables::IndexActivation>,
 }
 
 pub async fn stage_move(
@@ -94,12 +94,12 @@ pub async fn stage_move(
     }
     for expiry in &owed.index_stages {
         let payload = index_payload(expiry)?;
-        timers.arm_at_move(&DueMarker::index_expiry(to.clone(), db, expiry), armed_by, Some(&payload), guard).await?;
+        timers.arm_at_move(&DueMarker::index_activation(to.clone(), db, expiry), armed_by, Some(&payload), guard).await?;
     }
     guard.check().await
 }
 
-fn index_payload(expiry: &rtdb_domain::typed_tables::IndexStageExpiry) -> Result<String> {
+fn index_payload(expiry: &rtdb_domain::typed_tables::IndexActivation) -> Result<String> {
     serde_json::to_string(expiry)
         .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, error.to_string()))
 }

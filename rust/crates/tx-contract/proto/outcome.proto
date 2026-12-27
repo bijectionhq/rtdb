@@ -480,10 +480,6 @@ message AdapterRefusal {
     optional uint64 missing = 3;
     optional uint32 owners = 4;
   }
-  message StageHeld {
-    optional uint64 mutation = 1;
-    optional bytes owner = 2;
-  }
   message Duplicate {
     optional TypedTable table = 1;
     optional string index = 2;
@@ -529,7 +525,6 @@ message AdapterRefusal {
     Erased erased = 19;
     uint64 expired = 20;
     IndexBuilding index_building = 22;
-    StageHeld stage_held = 24;
     // SHARD-v2 R59, R45: a write would take a bounded total above its maximum, after a reclaim at one cut. Wire-compatible with the
     // Empty it was: an empty message decodes as the bound named by nothing, which no record holds.
     CapacityExceeded capacity_exceeded = 25;
@@ -864,6 +859,8 @@ enum ValidMode {
 
 // A typed table's whole definition.
 message TypedTableDef {
+  // Nonempty, ordered, distinct key columns. The intrinsic _id names an opaque address.
+  repeated string primary_key = 13;
   optional TypedTable table = 1;
   repeated TypedColumnDef columns = 2;
   repeated TypedIndexDef indexes = 3;
@@ -874,8 +871,8 @@ message TypedTableDef {
     string visibility_column = 6;
     Empty none_named = 12;
   }
-  // True when the table is placed across owners by its key's `_place` component (SHARD-v2), absent for a table at Home.
-  // `place_by_column = 7` named a column that could only be `_place` and was never adopted (hard cutover).
+  // True when the table is placed across owners by its key's `_key_prefix` component (SHARD-v2), absent for a table at Home.
+  // `place_by_column = 7` named a column that could only be `_key_prefix` and was never adopted (hard cutover).
   reserved 7;
   reserved "place_by_column";
   // Required, false as well: rows are looked for in the place that it says.
@@ -1161,10 +1158,6 @@ message EraseUnits {
   optional sint64 requested_at = 4;
 }
 
-message TypedStageLease {
-  optional bytes owner = 1;
-  optional sint64 expires_at_micros = 2;
-}
 
 message UniqueCondition {
   optional TypedTable table = 1;
@@ -1176,19 +1169,13 @@ message UniqueCondition {
 // Retired P9 scopes: EscrowTenure and EscrowReceipt, including their nested messages.
 
 message Mutation {
-  reserved 19;
+  reserved 10, 19;
   reserved 11;
   reserved "move_bounds";
   reserved 16;
   reserved "escrow_tenure";
   reserved 14;
   reserved "raise_generation_floor";
-  message PrepareIndex {
-    reserved 1;
-    reserved "table";
-    optional TypedTableDef def = 2;
-    optional TypedStageLease lease = 3;
-  }
   message ReclaimBounds {
     message Row {
       optional TypedTable table = 1;
@@ -1205,10 +1192,10 @@ message Mutation {
     optional bytes through = 6;
     repeated bytes keys = 7;
   }
-  message ExpireIndexStage {
+  message ActivateIndexStage {
     optional TypedTable table = 1;
     optional string name = 2;
-    optional sint64 expires_at_micros = 3;
+    optional sint64 declared_at_micros = 3;
     optional bytes stamp = 4;
   }
   message DropTable {
@@ -1253,11 +1240,10 @@ message Mutation {
     EraseUnits erase = 6;
     SweepExpired sweep_expired = 8;
     Retract retract = 9;
-    PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 12;
     rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
-    ExpireIndexStage expire_index_stage = 20;
+    ActivateIndexStage activate_index_stage = 20;
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
     rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
     rtdb.fold.InstantSeriesEdit instant_series = 24;
@@ -1472,7 +1458,6 @@ message SideIndexDeclaration {
   repeated string columns = 3;
   repeated string partition_columns = 4;
   optional bytes spec = 5;
-  optional TypedStageLease prepare = 6;
 }
 
 message GroupEquals {
@@ -1498,6 +1483,10 @@ enum HistoryAccess {
 }
 
 message Declaration {
+  message Schema {
+    optional rtdb.fold.LogicalFields columns = 1;
+    repeated string primary_key = 2;
+  }
   message Ttl {
     optional uint64 micros = 1;
   }
@@ -1510,7 +1499,7 @@ message Declaration {
     optional GroupedCount rule = 2;
   }
   oneof kind {
-    rtdb.fold.LogicalFields schema = 1;
+    Schema schema = 1;
     IndexDefinition index = 2;
     SideIndexDeclaration side_index = 3;
     Ttl ttl = 4;
@@ -1703,13 +1692,16 @@ message Lineage {
       optional TypedIndexDef index = 1;
       repeated TypedColumnDef added_columns = 2;
       optional bool target_expires = 3;
-      optional TypedStageLease lease = 4;
+      optional bytes definition_digest = 4;
+      optional uint32 ordinal = 6;
+      optional sint64 declared_at_micros = 7;
+      optional uint64 declared_position = 8;
       // The generation the stage began for a bound the definition does not declare yet.
       optional uint64 seed = 5;
     }
     repeated Added added = 1;
     repeated string adds = 2;
-    // Live staged indexes are maintained until activation, declarative unstage or expiry.
+    // Builds are maintained until activation or a superseding declaration.
     repeated StagedIndex staged = 3;
     // The log position of the define that began each bound this definition keeps.
     message Bound {

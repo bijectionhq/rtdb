@@ -81,11 +81,11 @@ message VectorServed {
 }
 
 message Described {
-  message PreparedIndex {
+  message IndexBuild {
     string name = 1;
     bytes identity = 2;
-    bytes owner = 3;
-    sint64 expires_at_micros = 4;
+    bytes definition_digest = 3;
+    sint64 declared_at_micros = 4;
     SectionCoverage coverage = 5;
     // A recorded failure to build a section that is missing at this cut. The build is tried again, and the code says why it waits,
     // unless `stall_row` names the row that no build takes.
@@ -95,7 +95,7 @@ message Described {
   }
   TableDef def = 1;
   map<string, uint64> added = 2;
-  repeated PreparedIndex staged = 3;
+  repeated IndexBuild staged = 3;
 }
 
 message Answer {

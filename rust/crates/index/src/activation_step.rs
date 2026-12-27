@@ -11,32 +11,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The preparation admitted by the dialect's ordered declaration.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: section_activation
-pub enum Preparation {
-    MatchingLiveStage,
-    TypedEvolutionWithoutStage,
-    SqlDeclarationWithoutStage,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
 // lean-link: section_activation = RTDB.Read.SectionHistory.covered
 pub open spec fn covered_spec(owners: u32, missing: u64) -> bool {
     owners > 0 && missing == 0
-}
-
-// lean-link: section_activation = RTDB.Read.SectionHistory.activates
-pub open spec fn activates_spec(preparation: Preparation, held: u64, missing: u64, owners: u32) -> bool {
-    covered_spec(owners, missing) && match preparation {
-        Preparation::MatchingLiveStage => true,
-        Preparation::TypedEvolutionWithoutStage => false,
-        Preparation::SqlDeclarationWithoutStage => held == 0,
-    }
 }
 
 // lean-link: section_activation = RTDB.Read.SectionHistory.serves
@@ -81,16 +61,6 @@ pub open spec fn trains_again_spec(now: i64, taken_at: Option<i64>, pause: u32) 
 /// Whether every owner answered and none misses a section. An answer of no owner covers nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == covered_spec(owners, missing)))]
 pub fn covered(owners: u32, missing: u64) -> bool { owners > 0 && missing == 0 }
-
-/// Whether an index with this preparation and coverage becomes active.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == activates_spec(preparation, held, missing, owners)))]
-pub fn activates(preparation: Preparation, held: u64, missing: u64, owners: u32) -> bool {
-    covered(owners, missing) && match preparation {
-        Preparation::MatchingLiveStage => true,
-        Preparation::TypedEvolutionWithoutStage => false,
-        Preparation::SqlDeclarationWithoutStage => held == 0,
-    }
-}
 
 /// Whether a router that is active since `activated_at` serves a read at `cut`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == serves_spec(activated_at, cut)))]

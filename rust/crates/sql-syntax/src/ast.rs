@@ -669,6 +669,7 @@ pub struct CreateTable {
     pub if_not_exists: bool,
     pub name: ObjectName,
     pub columns: Vec<ColumnDef>,
+    pub primary_key: Vec<Ident>,
     pub placement: Option<PlacementSpec>,
     pub span: Span,
 }
@@ -690,14 +691,7 @@ pub struct CreateIndex {
     pub columns: Vec<Expr>,
     pub partition_by: Vec<Ident>,
     pub options: Vec<(Ident, Literal)>,
-    pub prepare: Option<PrepareIndexLease>,
     pub span: Span,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct PrepareIndexLease {
-    pub owner: String,
-    pub expires_at_micros: i64,
 }
 
 /// Generic `DROP [<kind>] INDEX [IF EXISTS] name [ON table]` (Pass I D3).

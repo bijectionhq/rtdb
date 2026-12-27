@@ -29,7 +29,6 @@ pub(crate) enum CatalogScopeAction {
 pub(crate) enum CreateColumnVerdict {
     Valid,
     NotNullUnsupported,
-    PrimaryKeyNotId,
     DuplicateColumn,
     InternalColumn,
 }
@@ -98,24 +97,20 @@ pub(crate) fn setting_next_parameter_count(current: usize, param_index: usize) -
 #[cfg_attr(verus_keep_ghost, verus_spec(verdict =>
     ensures
         not_null ==> (verdict is NotNullUnsupported),
-        (!not_null && primary_key && !is_id) ==> (verdict is PrimaryKeyNotId),
-        (!not_null && !(primary_key && !is_id) && duplicate) ==> (verdict is DuplicateColumn),
-        (!not_null && !(primary_key && !is_id) && !duplicate && starts_with_underscore && !is_id)
+        (!not_null && duplicate) ==> (verdict is DuplicateColumn),
+        (!not_null && !duplicate && starts_with_underscore && !is_id)
             ==> (verdict is InternalColumn),
-        (!not_null && !(primary_key && !is_id) && !duplicate && !(starts_with_underscore && !is_id))
+        (!not_null && !duplicate && !(starts_with_underscore && !is_id))
             ==> (verdict is Valid),
 ))]
 pub(crate) fn create_table_column_verdict(
     not_null: bool,
-    primary_key: bool,
     is_id: bool,
     duplicate: bool,
     starts_with_underscore: bool,
 ) -> CreateColumnVerdict {
     if not_null {
         CreateColumnVerdict::NotNullUnsupported
-    } else if primary_key && !is_id {
-        CreateColumnVerdict::PrimaryKeyNotId
     } else if duplicate {
         CreateColumnVerdict::DuplicateColumn
     } else if starts_with_underscore && !is_id {
@@ -123,19 +118,6 @@ pub(crate) fn create_table_column_verdict(
     } else {
         CreateColumnVerdict::Valid
     }
-}
-
-/// Whether a `CREATE INDEX` prepare lease is permitted (side indexes only, without `IF NOT EXISTS`).
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid <==> (!has_prepare || (!if_not_exists && has_kind)),
-))]
-pub(crate) fn create_index_prepare_lease_valid(
-    has_prepare: bool,
-    if_not_exists: bool,
-    has_kind: bool,
-) -> bool {
-    !has_prepare || (!if_not_exists && has_kind)
 }
 
 /// Validates `CREATE VECTOR INDEX` column count, internal-name rules, and partition-column distinctness.

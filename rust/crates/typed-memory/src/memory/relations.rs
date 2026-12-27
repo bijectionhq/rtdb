@@ -8,7 +8,7 @@ use std::{
 
 use rtdb_typed_model::{
     errors::INVALID_PREDICATE, filter::{Column, Filter, Keyset, Predicate, ValidSelect},
-    model::{PLACE, Row, TableDef, TableName},
+    model::{KEY_PREFIX, Row, TableDef, TableName},
     query::{equijoin::{JoinedRow, KeyEquality, Mode}, join_chain::{self, TupleColumn}, tuple_expr::ScalarExpr, tuple_predicate::TuplePredicate, AggregateFold, Answer, GroupFragment, LiveRows, Measure, Projection, Query, Shape},
     read::AdapterRow, workspace::checked_add_bytes,
 };
@@ -154,7 +154,7 @@ impl MemoryDatabase {
     pub(crate) fn place_relation_at(&self, name: &TableName, position: u64) -> Result<&TableDef> {
         let state = self.history.get(&position).ok_or_else(|| invalid("Missing retained relation cut"))?;
         let table = state.state.tables.get(name).ok_or_else(|| invalid("Missing mounted relation"))?;
-        if table.visibility.as_ref().map(|v| v.column.as_str()) != Some(PLACE) {
+        if table.visibility.as_ref().map(|v| v.column.as_str()) != Some(KEY_PREFIX) {
             return Err(invalid("Mounted relation must be governed by place"));
         }
         Ok(&table.def.def)

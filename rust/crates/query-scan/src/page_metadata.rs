@@ -10,7 +10,7 @@ use rtdb_columnar::may_have_date64;
 
 use rtdb_format::{
     bloom::{BLOOM_K, BloomFilter}, held::Held, metadata::{ColumnStatistics, LeafStatistics, byte_bounds_admit, byte_bounds_contain},
-    trie::TemporalSummary, zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap},
+    trie::TemporalSummary, zone_map::PageZoneMap,
 };
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_plan::{BinaryOp, Expr, Field, Scan, UnaryOp};
@@ -25,13 +25,13 @@ use rtdb_value::{
     key_id::KeyId,
     value::Value,
     zone::{FixedOffset, ZoneId},
-    zone_label::label_bit,
 };
 
 use self::page_metadata_step::{Clock, Side, Times};
 use crate::{RowVisibility, page_skip::{Seen, SkipTest, all, any, holds_every_row, may_match, one_of}};
 
-pub(crate) const COL_PLACE: &str = "_place";
+#[cfg(test)]
+pub(crate) const TENANT: &str = "tenant";
 pub(crate) const COL_UNITS: &str = "_units";
 
 /// How far, in seconds, a session zone can move a date or local timestamp from a zoned one: it becomes an instant at one
@@ -323,8 +323,6 @@ impl ColumnTest {
 
     fn meets_zone_map(&self, zm: &PageZoneMap, salt: &[u8; 32]) -> bool {
         match self {
-            Self::ByteEq { column, bytes, .. } if labels_cover(column, zm) =>
-                page_metadata_step::may_hold_label(bytes.len(), zm.label_bloom_or_bitset & label_bit(salt, bytes)),
             Self::ListElementByteEq { column, unit_digest: Some(digest), .. } if column == COL_UNITS => {
                 zm.may_contain_any_erasure_unit(salt, &[*digest])
             }
@@ -332,13 +330,6 @@ impl ColumnTest {
                 | Self::Presence { .. } | Self::Missing { .. } => true,
         }
     }
-}
-
-/// Whether the labels of `zm` are those of `column`, for every row of the page.
-fn labels_cover(column: &str, zm: &PageZoneMap) -> bool {
-    page_metadata_step::labels_cover(
-        column == COL_PLACE, (zm.flags & FLAG_PLACE_LABELS) != 0, (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) != 0,
-    )
 }
 
 fn is_constant(expr: &Expr) -> bool { matches!(expr, Expr::Literal(_) | Expr::Parameter { .. }) }
@@ -858,7 +849,7 @@ mod tests {
             std::sync::Arc::default(),
             std::sync::Arc::new(LiveIndex::new(None, Default::default())),
             rtdb_keys::memory::lineage_keys(),
-        ).with_label_columns(BTreeMap::from([(table.clone(), COL_PLACE.to_owned())]));
+        ).with_label_columns(BTreeMap::from([(table.clone(), TENANT.to_owned())]));
         let ungoverned_snapshot = Snapshot::new(
             std::sync::Arc::default(),
             std::sync::Arc::default(),
@@ -869,7 +860,7 @@ mod tests {
         let build_leaf = |places: &[&[u8]], calculate_blooms: bool| -> LeafColumns {
             let values: Vec<Value> = places.iter().map(|p| Value::Binary(p.to_vec())).collect();
             let ty = Value::Binary(Vec::new()).logical_type();
-            let field = rtdb_columnar::to_field(COL_PLACE, &ty).unwrap();
+            let field = rtdb_columnar::to_field(TENANT, &ty).unwrap();
             let array = rtdb_columnar::build_array(&ty, &values).unwrap();
             let mut columns = Vec::new();
             rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, calculate_blooms, seed, &mut columns).unwrap();
@@ -895,7 +886,7 @@ mod tests {
         let long_l0 = build_leaf(&[long_label.as_slice()], false);
         let long_l1 = build_leaf(&[long_label.as_slice()], true);
         let empty_summary = LeafColumns::new(vec![]);
-        let legacy_no_bounds_no_bloom = LeafColumns::new(vec![byte_statistics(COL_PLACE, None)]);
+        let legacy_no_bounds_no_bloom = LeafColumns::new(vec![byte_statistics(TENANT, None)]);
 
         // Scoped to tenant-a: skips only_b on BOTH L0 (byte_bounds) and L1 (bounds+bloom).
         let test_a = PageTest::for_visibility(&scoped(&[b"tenant-a"]), seed);
@@ -954,11 +945,11 @@ mod tests {
         let snapshot = Snapshot::new(
             std::sync::Arc::default(), std::sync::Arc::default(), std::sync::Arc::new(LiveIndex::new(None, Default::default())),
             rtdb_keys::memory::lineage_keys(),
-        ).with_label_columns(BTreeMap::from([(table.clone(), COL_PLACE.to_owned())]));
+        ).with_label_columns(BTreeMap::from([(table.clone(), TENANT.to_owned())]));
         let long = |last: u8| [vec![b'x'; BYTE_BOUND_PREFIX], vec![last; 3]].concat();
         let labels = [None, Some(Vec::new()), Some(b"a".to_vec()), Some(b"b".to_vec()), Some(vec![255; BYTE_BOUND_PREFIX + 1]), Some(long(1)), Some(long(2))];
         let ty = Value::Binary(Vec::new()).logical_type().maybe();
-        let field = rtdb_columnar::to_field(COL_PLACE, &ty).unwrap();
+        let field = rtdb_columnar::to_field(TENANT, &ty).unwrap();
         let allowed: Vec<BTreeSet<Vec<u8>>> = labels.iter().flatten().flat_map(|first| {
             labels.iter().flatten().map(move |second| BTreeSet::from([first.clone(), second.clone()]))
         }).chain([BTreeSet::new()]).collect();
@@ -1007,12 +998,12 @@ mod tests {
             position: None, origin: None, commit_position: 0, entity_key: None,
             iid: Iid([id; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
-                (COL_PLACE.into(), Value::Binary(place.to_vec())),
+                (TENANT.into(), Value::Binary(place.to_vec())),
                 (COL_UNITS.into(), Value::list(units.iter().map(|u| Value::Binary(u.to_vec())).collect())),
             ])),
         };
         let put_fields = StructFields::from([
-            (COL_PLACE.into(), Value::Binary(Vec::new()).logical_type()),
+            (TENANT.into(), Value::Binary(Vec::new()).logical_type()),
             (COL_UNITS.into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
         ]);
         let ev_a = [make_event(1, b"place-a", &[b"unit-1"])];
@@ -1033,7 +1024,7 @@ mod tests {
         let zm_b = PageZoneMap::from_stored_events(&ev_b, &salt, None);
 
         let place_col = Field {
-            id: ColumnId(0), name: COL_PLACE.into(), qualifier: None, qualified_only: false, unnamed: false,
+            id: ColumnId(0), name: TENANT.into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::Scalar(ScalarType::Binary),
         };
         let units_col = Field {
@@ -1069,7 +1060,7 @@ mod tests {
             assert!(matches!(test, PageTest::Always));
         }
 
-        // 1. `_place IN (b"place-b", b"place-c")` prunes page A, keeps page B (both LeafStatistics and PageZoneMap).
+        // 1. `_key_prefix IN (b"place-b", b"place-c")` prunes page A, keeps page B (both LeafStatistics and PageZoneMap).
         let in_scan = make_scan(vec![Expr::In {
             expr: Box::new(place_col.expression()),
             values: vec![Expr::Literal(Value::Binary(b"place-b".to_vec())), Expr::Literal(Value::Binary(b"place-c".to_vec()))],
@@ -1081,7 +1072,7 @@ mod tests {
         assert!(!in_test.matches_zone_map(&zm_a, &salt));
         assert!(in_test.matches_zone_map(&zm_b, &salt));
 
-        // 2. `_place > b"place-a"` prunes page A, keeps page B.
+        // 2. `_key_prefix > b"place-a"` prunes page A, keeps page B.
         let gt_scan = make_scan(vec![Expr::Binary {
             op: BinaryOp::Gt,
             left: Box::new(place_col.expression()),

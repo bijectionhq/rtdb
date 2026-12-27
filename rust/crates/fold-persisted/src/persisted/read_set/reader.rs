@@ -2658,7 +2658,7 @@ mod batch_tests {
 
         let fields = StructFields::from([
             ("_id".into(), Value::Binary(Vec::new()).logical_type()),
-            ("_place".into(), Value::Binary(Vec::new()).logical_type()),
+            ("_key_prefix".into(), Value::Binary(Vec::new()).logical_type()),
             ("_units".into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
             ("val".into(), Value::I64(0).logical_type()),
         ]);
@@ -2676,7 +2676,7 @@ mod batch_tests {
                 valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
                 operation: StoredOperation::Put(StructFields::from([
                     ("_id".into(), Value::Binary(key)),
-                    ("_place".into(), Value::Binary(place.to_vec())),
+                    ("_key_prefix".into(), Value::Binary(place.to_vec())),
                     ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
                     ("val".into(), Value::I64(val)),
                 ])),
@@ -2829,7 +2829,7 @@ mod batch_tests {
                 for (id, events) in entries {
                     let EntityId::Binary(key) = id else { continue };
                     let (place, _) = rtdb_value::place::split_key(&key).unwrap();
-                    if !chosen_places.is_empty() && !chosen_places.contains(place) {
+                    if !chosen_places.is_empty() && !chosen_places.contains(&place) {
                         continue;
                     }
                     // The slices a read answers: what no newer version covers, with its whole extent.

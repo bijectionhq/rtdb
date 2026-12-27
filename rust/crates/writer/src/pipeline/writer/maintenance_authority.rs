@@ -1,4 +1,4 @@
-use rtdb_domain::typed_tables::IndexStageExpiry;
+use rtdb_domain::typed_tables::IndexActivation;
 use rtdb_typed_model::submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit};
 use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, ForbiddenKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
@@ -37,18 +37,30 @@ impl MaintenancePermit {
 }
 
 impl WriterHandle {
-    /// Nominates expiry of one exact staged index through the host's maintenance port.
-    pub async fn expire_index_stage(&self, nomination: IndexStageExpiry) -> Result<Receipt> {
+    /// Nominates activation of one exact declaration through the host's maintenance port.
+    pub async fn activate_index_stage(&self, nomination: IndexActivation) -> Result<Receipt> {
         let Role::Writer(epoch) = self.status().role else { return Err(no_writer()); };
         let mut attempt = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut attempt).map_err(|_| rtdb_value::errors::entropy_failed())?;
         let permit = MaintenancePermit::mint(self.database_id(), epoch.0,
-            |log| Submit::expire_index_stage(log, nomination, attempt));
-        self.call_after_cut(|reply| AfterCutControl::ExpireIndexStage { permit, reply }).await
+            |log| Submit::activate_index_stage(log, nomination, attempt));
+        self.call_after_cut(|reply| AfterCutControl::ActivateIndexStage { permit, reply }).await
     }
 }
 
 impl WriterCore {
+    #[cfg(test)]
+    pub(in crate::pipeline) async fn activate_pending_index(&mut self) -> Result<Receipt> {
+        let head = self.head();
+        let pending = rtdb_writer_index::index_stages::standing_index_stages(&head, &self.buffers(), &self.options.memory, head.cut()).await?;
+        let [work] = pending.as_slice() else { panic!("expected one pending declaration") };
+        let mut attempt = [0; 32];
+        self.buffers.object_store().keys().entropy().fill_bytes(&mut attempt).map_err(|_| rtdb_value::errors::entropy_failed())?;
+        let permit = MaintenancePermit::mint(self.database_id(), self.authority()?.epoch.0,
+            |log| Submit::activate_index_stage(log, work.clone(), attempt));
+        permit.execute(self).await
+    }
+
     /// The retry key of one page. A page names rows, and its receipt keeps the key past an erase of them, so the key is drawn and
     /// not derived from the page, and it ends with its receipt after the shared maintenance window. The next page has another key and is
     /// decided from what is stored then.
@@ -86,7 +98,7 @@ impl WriterCore {
 
 pub(super) fn require_public_submit(submit: &Submit) -> Result<()> {
     if !plan_step::public_submit_allowed(
-        submit.names_sweep().is_some(), submit.names_index_expiry().is_some(),
+        submit.names_sweep().is_some(), submit.names_index_activation().is_some(),
         submit.names_bound_reclaim().is_some(), submit.names_bound_seed().is_some(),
     ) {
         return Err(maintenance_required());

@@ -45,7 +45,7 @@ pub const FLAG_EMPTY_PAGE: u8 = 0x10;
 /// Every row on the page shares a common erasure unit committed via `single_unit_salted_tag`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_SINGLE_UNIT_TAG: u8 = 0x20;
-/// `label_bloom_or_bitset` hashes row `_place` bytes (`label_column == None`) rather than a declared visibility column.
+/// `label_bloom_or_bitset` hashes row `_key_prefix` bytes (`label_column == None`) rather than a declared visibility column.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_PLACE_LABELS: u8 = 0x40;
 

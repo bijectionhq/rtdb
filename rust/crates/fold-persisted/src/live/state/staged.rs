@@ -95,13 +95,13 @@ enum TableRebind<'a> {
 #[derive(Clone, Debug)]
 pub enum SqlIndexEdit {
     Install(rtdb_schema_vocab::index_declaration::IndexDeclaration),
-    Prepare(crate::side_index_stage::SideIndexStage),
     Drop,
 }
 
 /// What one `CREATE TABLE` of a SQL transaction declares. The writer runs it after the `after` index edits before it.
 #[derive(Clone, Debug)]
 pub struct SqlTable {
+    pub primary_key: Vec<String>,
     pub table: TableRef,
     pub columns: StructFields<LogicalType>,
     pub placement: rtdb_value::id::PlacementClass,
@@ -383,7 +383,6 @@ impl StagedWrite {
         for ((table, name), change) in &self.index_changes {
             next = match change {
                 SqlIndexEdit::Install(declaration) => next.with_index_declaration(declaration.clone())?,
-                SqlIndexEdit::Prepare(_) => continue,
                 SqlIndexEdit::Drop => next.without_index_declaration(table, name),
             };
         }

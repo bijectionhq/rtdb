@@ -17,7 +17,7 @@ use rtdb_value::{
 use rtdb_typed_model::{
     changes::{ChangeAction, EditSeen},
     index_projection::{counts_ended, folds_expired, keeps_on_erase, kept_group, maintained_keys},
-    model::{PLACE, Row, TableName}, purge::{ErasureState, PurgeFacts},
+    model::{KEY_PREFIX, Row, TableName}, purge::{ErasureState, PurgeFacts},
     submit::{erasure_of, Refusal, Write},
 };
 use rtdb_typed_engine::judge::StoredRows;

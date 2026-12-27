@@ -352,7 +352,6 @@ fn side_index(side: &SideIndexDeclaration) -> proto::SideIndexDeclaration {
         columns: side.columns.clone(),
         partition_columns: side.partition_columns.clone(),
         spec: Some(side.spec.clone()),
-        prepare: side.prepare.as_ref().map(|lease| super::typed::stage_lease(&lease.owner, lease.expires_at_micros)),
     }
 }
 
@@ -372,7 +371,9 @@ fn grouped_count(rule: &GroupedCount) -> proto::GroupedCount {
 fn structure_kind(change: &Declaration) -> Option<proto::declaration::Kind> {
     use proto::declaration::{Constraint, GroupedConstraint, Kind, Ttl};
     Some(match change {
-        Declaration::Schema(columns) => Kind::Schema(rtdb_fold_persisted::history::logical_fields(columns)),
+        Declaration::Schema(columns, primary_key) => Kind::Schema(proto::declaration::Schema {
+            columns: Some(rtdb_fold_persisted::history::logical_fields(columns)), primary_key: primary_key.clone(),
+        }),
         Declaration::Index(index) => Kind::Index(index_definition(index)),
         Declaration::SideIndex(side) => Kind::SideIndex(side_index(side)),
         Declaration::Ttl(micros) => Kind::Ttl(Ttl { micros: *micros }),
@@ -398,7 +399,7 @@ fn policy_kind(change: &Declaration) -> Option<proto::declaration::Kind> {
         Declaration::History(access) => Kind::History(history_access(*access)),
         Declaration::DropIndex(name) => Kind::DropIndex(name.clone()),
         Declaration::Place(class) => Kind::Place(placement(class)),
-        Declaration::Schema(_) | Declaration::Index(_) | Declaration::SideIndex(_) | Declaration::Ttl(_)
+        Declaration::Schema(..) | Declaration::Index(_) | Declaration::SideIndex(_) | Declaration::Ttl(_)
             | Declaration::Constraint { .. } | Declaration::GroupedConstraint { .. } => return None,
     })
 }
@@ -426,7 +427,6 @@ fn side_index_of(side: proto::SideIndexDeclaration) -> Result<SideIndexDeclarati
         columns: side.columns,
         partition_columns: side.partition_columns,
         spec: required(side.spec, "a side index's spec")?,
-        prepare: side.prepare.map(|lease| super::typed::stage_lease_of(Some(lease))).transpose()?,
     })
 }
 
@@ -451,7 +451,9 @@ fn grouped_constraint_of(constraint: proto::declaration::GroupedConstraint) -> R
 fn structure_of(kind: proto::declaration::Kind) -> Result<ControlFlow<Declaration, proto::declaration::Kind>> {
     use proto::declaration::Kind;
     Ok(ControlFlow::Break(match kind {
-        Kind::Schema(columns) => Declaration::Schema(rtdb_fold_persisted::history::logical_fields_of(columns)?),
+        Kind::Schema(schema) => Declaration::Schema(
+            rtdb_fold_persisted::history::logical_fields_of(required(schema.columns, "table columns")?)?, schema.primary_key,
+        ),
         Kind::Index(index) => Declaration::Index(index_definition_of(index)?),
         Kind::SideIndex(side) => Declaration::SideIndex(side_index_of(side)?),
         Kind::Ttl(ttl) => Declaration::Ttl(ttl.micros),

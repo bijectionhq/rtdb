@@ -2027,7 +2027,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
 
     let fields = StructFields::from([
         ("_id".into(), Value::Binary(Vec::new()).logical_type()),
-        ("_place".into(), Value::Binary(Vec::new()).logical_type()),
+        ("_key_prefix".into(), Value::Binary(Vec::new()).logical_type()),
         ("label".into(), Value::Binary(Vec::new()).logical_type()),
         ("_units".into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
     ]);
@@ -2041,7 +2041,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
         operation: StoredOperation::Put(StructFields::from([
             ("_id".into(), Value::Binary(rtdb_value::place::row_key(place, &[iid_prefix]))),
-            ("_place".into(), Value::Binary(place.to_vec())),
+            ("_key_prefix".into(), Value::Binary(place.to_vec())),
             ("label".into(), Value::Binary(label.to_vec())),
             ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
         ])),
@@ -2098,7 +2098,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         dir
     };
 
-    // 1. Ungoverned table (`label_column = None`): zone maps index `_place` + `_units` + valid-time.
+    // 1. Ungoverned table (`label_column = None`): zone maps index `_key_prefix` + `_units` + valid-time.
     let dir_place_1 = run_normalize(None, Some([0x11; 32]));
     let dir_place_2 = run_normalize(None, Some([0x22; 32]));
     let zms_1 = dir_place_1.zone_maps().expect("RTDBDIR3 carries PageZoneMaps");

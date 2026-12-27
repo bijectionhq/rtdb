@@ -162,7 +162,7 @@ impl RankedProjection {
     }
 }
 
-/// Column selector for a ranked-join key (supporting `_id`, `_place`, or any declared field).
+/// Column selector for a ranked-join key (supporting `_id`, `_key_prefix`, or any declared field).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JoinKeyColumn {
     /// Opaque native identity.
@@ -5085,7 +5085,7 @@ mod tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         describe(
                 &mut session,
@@ -5837,7 +5837,7 @@ mod tests {
                 columns: vec![ColumnDef {
                     name: "reference".into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+                indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
             },
             uncovered_fields: BTreeSet::new(), added: BTreeMap::new(), staged: Vec::new(),
         }
@@ -6288,7 +6288,7 @@ mod tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let described = Described {
             def: partner_def,
@@ -6682,7 +6682,7 @@ mod tests {
                         indexes: vec![],
                         valid_mode: false.into(),
                         expires: false,
-                        place_by: None,
+                        primary_key: vec!["_id".into()], place_by: None,
                     },
                     uncovered_fields: BTreeSet::new(),
                     added: BTreeMap::new(),
@@ -6712,7 +6712,7 @@ mod tests {
             indexes: vec![],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let described = Described {
             def: partner_def,

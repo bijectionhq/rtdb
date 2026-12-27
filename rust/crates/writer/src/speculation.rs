@@ -1971,7 +1971,7 @@ mod tests {
             indexes,
             valid_mode: valid_time.into(),
             expires,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
@@ -1983,7 +1983,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 

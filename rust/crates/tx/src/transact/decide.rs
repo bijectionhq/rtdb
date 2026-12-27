@@ -12,7 +12,6 @@ use super::*;
 pub(in crate::transact) mod author;
 pub(crate) mod resolve;
 pub(crate) mod router;
-pub(super) mod sql_indexes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decide_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -157,7 +156,6 @@ fn judge_plain(view: &View<'_>, input: Input<'_>, validation: bool, cut: Cut) ->
     let visibility = visibility.unwrap_or(&unrestricted);
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });
     let (outcome, decided) = record_judgment(result)?;
-    sql_indexes::check(view, &decided, cut.system_time)?;
     let mut decided = decided;
     let effects = &mut decided.effects;
     if !validation {

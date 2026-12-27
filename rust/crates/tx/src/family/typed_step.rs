@@ -138,15 +138,6 @@ pub fn union_selector_verdict(
     }
 }
 
-/// Whether a stage lease owner byte slice fits within `max_owner_bytes`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (owner_len <= max_owner_bytes),
-))]
-pub fn stage_owner_len_valid(owner_len: usize, max_owner_bytes: usize) -> bool {
-    owner_len <= max_owner_bytes
-}
-
 /// Whether a named global key is nonempty and fits within `max_key_bytes`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -172,16 +163,6 @@ pub fn define_mutation_kind(uncovered_empty: bool, has_visibility: bool) -> Defi
         DefineMutationKind::Plain
     }
 }
-
-/// A `PrepareIndex` target definition must retain no custom visibility or uncovered fields.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!has_visibility && uncovered_empty),
-))]
-pub fn prepare_index_coverage_valid(has_visibility: bool, uncovered_empty: bool) -> bool {
-    !has_visibility && uncovered_empty
-}
-
 
 /// Whether staged index names in an evolving lineage are pairwise distinct.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

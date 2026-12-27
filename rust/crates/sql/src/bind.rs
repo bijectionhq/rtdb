@@ -394,15 +394,22 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn bind_create_table(&mut self, ct: &ast::CreateTable) -> Result<Statement> {
+        let mut primary_key: Vec<_> = ct.primary_key.iter().map(|name| identifier(name).normalized()).collect();
+        for column in ct.columns.iter().filter(|column| column.primary_key) {
+            if !primary_key.is_empty() { return Err(error("A table has only one PRIMARY KEY")); }
+            primary_key.push(identifier(&column.name).normalized());
+        }
         let mut seen = BTreeSet::new();
-        let columns = ct
+        let mut columns: Vec<_> = ct
             .columns
             .iter()
             .map(|col| {
                 let name = identifier(&col.name).normalized();
                 rtdb_value::key_id::require_application_column(&name)?;
                 let duplicate = !seen.insert(name.clone());
-                validate_create_column(col, &name, duplicate)?;
+                let keyed = primary_key.contains(&name);
+                if keyed && col.nullable == Some(true) { return Err(error("A PRIMARY KEY column cannot be nullable")); }
+                validate_create_column(col, &name, duplicate, keyed)?;
                 let ty = col
                     .data_type
                     .as_ref()
@@ -413,7 +420,21 @@ impl<'input> StatementBinder<'_, 'input> {
             })
             .collect::<Result<_>>()?;
         let placement = bind_table_placement(ct.placement.as_ref())?;
-        Ok(Statement::Ddl(Ddl::CreateTable { table: self.target(&ct.name)?, columns, placement }))
+        if !primary_key.is_empty() {
+            if !rtdb_schema_vocab::primary_key::valid(&primary_key, |column| seen.contains(column)) {
+                return Err(error("PRIMARY KEY requires distinct declared columns"));
+            }
+            if primary_key == ["_id"] {
+                primary_key.clear();
+            } else {
+                if seen.contains("_id") { return Err(error("The declared PRIMARY KEY supplies _id")); }
+                if let Some(column) = placement.column() && !primary_key.iter().any(|key| key == column) {
+                    return Err(error("Placement must be determined by the PRIMARY KEY"));
+                }
+                columns.push(("_id".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)));
+            }
+        }
+        Ok(Statement::Ddl(Ddl::CreateTable { table: self.target(&ct.name)?, columns, primary_key, placement }))
     }
 
     fn bind_insert(&mut self, insert: &ast::Insert) -> Result<Statement> {
@@ -582,16 +603,10 @@ impl<'input> StatementBinder<'_, 'input> {
         let name = identifier(&idx.name).normalized();
         let table = self.target(&idx.table)?;
         let col_names = collect_index_column_names(&idx.columns)?;
-        let prepare = idx.prepare.as_ref().map(|lease| rtdb_plan::PrepareIndexLease {
-            owner: lease.owner.as_bytes().to_vec(), expires_at_micros: lease.expires_at_micros,
-        });
-        if !bind_step::create_index_prepare_lease_valid(prepare.is_some(), idx.if_not_exists, kind.is_some()) {
-            return Err(error("Only side-index preparation takes a lease, without IF NOT EXISTS"));
-        }
         match kind.as_deref() {
             None => bind_ordered_index(name, table, col_names, idx),
-            Some("search") => bind_search_index(name, table, col_names, idx, prepare),
-            Some("vector") => bind_vector_index(name, table, col_names, idx, prepare),
+            Some("search") => bind_search_index(name, table, col_names, idx),
+            Some("vector") => bind_vector_index(name, table, col_names, idx),
             Some(other) => Err(grammar_rejected(format!("CREATE {other} INDEX"))),
         }
     }
@@ -779,9 +794,6 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
-        if !input.schema().fields().iter().any(|field| field.name == "_id") {
-            self.expressions.report.push(insert_missing_id());
-        }
         for name in input.schema().fields().iter().map(|field| field.name.as_str()) {
             if name.starts_with('_') && !["_id", "_valid_from", "_valid_to"].contains(&name) {
                 self.expressions.report.push(
@@ -881,10 +893,9 @@ pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
     Ok(None)
 }
 
-fn validate_create_column(col: &ast::ColumnDef, name: &str, duplicate: bool) -> Result<()> {
+fn validate_create_column(col: &ast::ColumnDef, name: &str, duplicate: bool, keyed: bool) -> Result<()> {
     match bind_step::create_table_column_verdict(
-        col.nullable == Some(false),
-        col.primary_key,
+        col.nullable == Some(false) && !keyed,
         name == "_id",
         duplicate,
         name.starts_with('_'),
@@ -892,9 +903,6 @@ fn validate_create_column(col: &ast::ColumnDef, name: &str, duplicate: bool) -> 
         bind_step::CreateColumnVerdict::Valid => Ok(()),
         bind_step::CreateColumnVerdict::NotNullUnsupported => {
             Err(error("CREATE TABLE does not support NOT NULL column constraints"))
-        }
-        bind_step::CreateColumnVerdict::PrimaryKeyNotId => {
-            Err(error("CREATE TABLE supports PRIMARY KEY only on _id, which keys every row"))
         }
         bind_step::CreateColumnVerdict::DuplicateColumn => Err(error("CREATE TABLE repeats a column")),
         bind_step::CreateColumnVerdict::InternalColumn => Err(error("CREATE TABLE cannot declare internal columns")),
@@ -913,9 +921,6 @@ fn bind_table_placement(spec: Option<&ast::PlacementSpec>) -> Result<rtdb_value:
         },
     };
     placement.validate()?;
-    if placement.placed_by_key_place() {
-        return Err(error("PLACE BY _place places a typed table by its key, and no SQL table has that column"));
-    }
     Ok(placement)
 }
 
@@ -957,7 +962,6 @@ fn bind_search_index(
     table: QualifiedTable,
     col_names: Vec<String>,
     idx: &ast::CreateIndex,
-    prepare: Option<rtdb_plan::PrepareIndexLease>,
 ) -> Result<Statement> {
     validate_search_index_columns(&col_names, !idx.partition_by.is_empty())?;
     let (analyzer, history) = parse_search_index_options(&idx.options)?;
@@ -968,7 +972,6 @@ fn bind_search_index(
         analyzer,
         history,
         if_not_exists: idx.if_not_exists,
-        prepare,
     }))
 }
 
@@ -1017,7 +1020,6 @@ fn bind_vector_index(
     table: QualifiedTable,
     col_names: Vec<String>,
     idx: &ast::CreateIndex,
-    prepare: Option<rtdb_plan::PrepareIndexLease>,
 ) -> Result<Statement> {
     let partition: Vec<_> = idx.partition_by.iter().map(|p| identifier(p).normalized()).collect();
     let col_internal = col_names.first().is_some_and(|c| c.starts_with('_'));
@@ -1038,7 +1040,6 @@ fn bind_vector_index(
         method,
         recall,
         if_not_exists: idx.if_not_exists,
-        prepare,
     }))
 }
 

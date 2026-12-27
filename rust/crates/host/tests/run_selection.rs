@@ -140,7 +140,7 @@ async fn a_constraint_counts_no_row_of_a_dropped_table() {
     let declare = |name: &str, change| CatalogEffect::Declare { table: table(name), change };
     let columns = || Declaration::Schema(StructFields::from([
         ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("v".to_owned(), LogicalType::Scalar(ScalarType::Utf8)),
-    ]));
+    ]), Vec::new());
     let capacity = |name: &str| [
         declare(name, Declaration::Index(IndexDefinition { name: "one_v".into(), column: "v".into(), additional_columns: Vec::new() })),
         declare(name, Declaration::Constraint { name: "at_most_one".into(), range: Some(Range {
@@ -184,7 +184,7 @@ async fn an_index_answers_no_read_of_the_rows_of_an_earlier_table() {
     let declare = |change| Effects::from(CatalogEffect::Declare { table: table("seats"), change });
     let columns = || Declaration::Schema(StructFields::from([
         ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("v".to_owned(), LogicalType::Scalar(ScalarType::Utf8)),
-    ]));
+    ]), Vec::new());
     let index = || Declaration::Index(IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() });
     let put = |id| Effects::from(RowEffect::Put { table: table("seats"), rows: vec![placed::row(document(id, "a"), None)], if_absent: false });
     let steps = [

@@ -1031,11 +1031,11 @@ mod tests {
     }
 
     #[test]
-    fn a_place_of_maximal_bytes_is_read_to_the_end_of_the_table() {
-        assert_eq!(place_keys(&[u8::MAX; 2]).unwrap().1, Some(vec![0, 3]));
+    fn ordered_prefixes_always_have_an_exclusive_upper_bound() {
+        assert_eq!(place_keys(&[u8::MAX; 2]).unwrap().1, Some(vec![255, 255, 0, 2]));
         let place = vec![u8::MAX; usize::from(u16::MAX)];
-        assert_eq!(place_keys(&place).unwrap().1, None);
-        assert_eq!(place_keys(&vec![0; usize::from(u16::MAX) + 1]), None);
+        assert!(place_keys(&place).unwrap().1.is_some());
+        assert!(place_keys(&vec![0; usize::from(u16::MAX) + 1]).is_some());
     }
 
     fn scoped(read: &[u8]) -> ScopeFilter {
@@ -1196,7 +1196,7 @@ mod tests {
         index.register_scoped(5, numbered(Value::Utf8("one".into())), ScopeFilter::Unrestricted, None).unwrap();
         let n = ColumnDef { name: "n".into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
         let def = TableDef {
-            table: table("items"), columns: vec![n], indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+            table: table("items"), columns: vec![n], indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let refused = index.unanswerable(&table("items"), &def);
         assert!(matches!(refused.as_slice(), [(1, proto::refusal::Reason::InvalidPredicate(_)), (4, proto::refusal::Reason::InvalidPredicate(_))]), "{refused:?}");

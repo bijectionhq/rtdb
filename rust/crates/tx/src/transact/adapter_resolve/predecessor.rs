@@ -65,12 +65,6 @@ pub(in crate::transact) fn read_keys(
 ) {
     let submit = &request.submit;
     let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
-    if let Some(expiry) = submit.index_stage_expiry() {
-        let registry = cells::definitions();
-        let iid = lineage_keys.table(&registry).of(&entity_id(&cells::definition_id(&expiry.table)));
-        keys.insert(row_read(&registry, iid, meta.head().system_time));
-        return;
-    }
     keys.insert(whole_table(&cells::definitions()));
     for (table, key) in submit.rows() {
         keys.insert(typed_row(&table.table_ref(), &key));
@@ -261,20 +255,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }
     }
 
-    fn read_stage_expiry_definition(&mut self, expiry: &rtdb_domain::typed_tables::IndexStageExpiry) -> Result<()> {
-        let view = self.view;
-        let registry = cells::definitions();
-        let id = entity_id(&cells::definition_id(&expiry.table));
-        let iid = view.reads.entity_iid(&registry, &id)?;
-        let events = unmasked(view, &registry, view.reads.believed(&registry, iid, view.meta().head().system_time)?);
-        if let Some(StoredOperation::Put(stored)) = events.first().map(|event| &event.operation) {
-            let defined = cells::decode_definition(stored)?;
-            if defined.def.table != expiry.table { return Err(invalid_record()); }
-            std::sync::Arc::make_mut(&mut self.definitions).insert(expiry.table.clone(), defined);
-        }
-        Ok(())
-    }
-
     fn read_erasure(&mut self, submit: &adapter::Submit, assigned: Option<Timestamp>) -> Result<()> {
         let view = self.view;
         if submit.erases() {
@@ -313,11 +293,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<Self> {
         let submit = &request.submit;
         let mut predecessor = Self::empty(view, key, request, predecessor_through);
-        if let Some(expiry) = submit.index_stage_expiry() {
-            predecessor.read_stage_expiry_definition(expiry)?;
+        predecessor.definitions = definitions_arc(view)?;
+        if submit.index_activation().is_some() {
+            predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
             return Ok(predecessor);
         }
-        predecessor.definitions = definitions_arc(view)?;
         let Some(assigned) = assigned else { return Ok(predecessor) };
         let assigned = Some(assigned).filter(|time| submit.within.is_none_or(|within| within.judge(*time).is_ok()));
         Self::read_assigned_state(&mut predecessor, request, assigned, answer_replays)?;
@@ -735,22 +715,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
 }
 
-fn collect_evolution_coverage_keys<'a>(
-    view: &View<'_>,
-    definitions: &BTreeMap<TableName, Defined>,
-    submit: &'a adapter::Submit,
-    keys: &mut BTreeSet<(&'a TableName, [u8; 32], u64)>,
-) {
-    for target in submit.definitions() {
-        let table = &target.table;
-        let Some(defined) = definitions.get(table) else { continue };
-        let Ok(next) = target.evolution(&defined.def) else { continue };
-        let generation = view.meta().definition_at_version(&table.table_ref(), view.cut.basis.version()).map_or(0, |definition| definition.generation);
-        keys.extend(rtdb_typed_model::index_projection::unmaintained(&next, &defined.def)
-            .map(|(_, identity)| (table, identity, generation)));
-    }
-}
-
 fn collect_one_unique_condition_keys<'a>(
     view: &View<'_>,
     definitions: &BTreeMap<TableName, Defined>,
@@ -792,8 +756,18 @@ fn definition_coverage(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit,
 ) -> Result<BTreeMap<(TableName, [u8; 32]), SectionCoverage>> {
     let mut keys = BTreeSet::new();
-    collect_evolution_coverage_keys(view, definitions, submit, &mut keys);
     collect_unique_condition_coverage_keys(view, definitions, submit, &mut keys);
+    if let Some(work) = submit.index_activation() && let Some(current) = definitions.get(&work.table)
+        && let Some(first) = current.staged.first() && first.activation(&work.table)? == *work
+    {
+        let table = &current.def.table;
+        let generation = view.meta().definition_at_version(&table.table_ref(), view.cut.basis.version()).map_or(0, |def| def.generation);
+        for stage in &current.staged {
+            for projection in rtdb_typed_model::index_projection::staged_projections(&current.def, stage) {
+                keys.insert((table, projection.identity(), generation));
+            }
+        }
+    }
     let answers = all_read(keys.into_iter().map(|(table, identity, generation)| {
         let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;
         Ok(((table.clone(), identity), coverage.counts()))

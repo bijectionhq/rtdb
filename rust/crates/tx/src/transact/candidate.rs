@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use {rtdb_value::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
 use rtdb_value::walks;
-use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SideIndexAction, SingleScopeAction, VisibilityDeclareAction};
+use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SingleScopeAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
 use rtdb_value::id::{Addressed, Keyed, PlacedBy};
@@ -701,6 +701,7 @@ impl<'a> Candidate<'a> {
         if cells.contains_key("_id") {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately"));
         }
+        validate_primary_key(definition, cells, id)?;
         definition.schema.admit_key(id)?;
         validate_cells(definition, cells)?;
         cells.insert("_id".into(), id.as_value());
@@ -864,6 +865,7 @@ impl<'a> Candidate<'a> {
         for (id, history) in self.entities(table)? {
             for version in history {
                 let Some(cells) = version.clear_cells() else { continue; };
+                validate_primary_key(declared, &cells, &id)?;
                 declared.schema.admit_key(&id)
                     .and_then(|()| validate_cells(declared, &cells))
                     .map_err(|error| Anomaly::from_code(crate::errors::SCHEMA_HISTORY, format!("Existing rows do not conform to the declared schema: {}", error.message.unwrap_or_default())))?;
@@ -939,7 +941,6 @@ impl<'a> Candidate<'a> {
         self.meta.tables(self.cut.basis).any(|(other, def)| {
             (other != table && def.indexes.contains_key(name))
                 || def.side_indexes.contains_key(name)
-                || def.staged_side_indexes.contains_key(name)
         })
     }
 
@@ -985,7 +986,7 @@ impl<'a> Candidate<'a> {
     fn index_name_conflicts_side(&self, table: &TableRef, name: &str) -> bool {
         self.meta.tables(self.cut.basis).any(|(other, def)| {
             def.indexes.contains_key(name)
-                || (other != table && (def.side_indexes.contains_key(name) || def.staged_side_indexes.contains_key(name)))
+                || (other != table && def.side_indexes.contains_key(name))
         })
     }
 
@@ -999,15 +1000,15 @@ impl<'a> Candidate<'a> {
             partition_columns: side.partition_columns.clone(), generation: cut.basis.position(), spec: side.spec.clone(),
         };
         let prior = definition.side_indexes.get(&side.name);
-        let held = definition.staged_side_indexes.get(&side.name).filter(|stage| stage.lease.valid_at(cut.system_time.0));
-        let action = candidate_step::side_index_action(
-            prior.is_some(), prior.is_some_and(|p| p.same_definition(&next)), side.prepare.is_some(),
-            side.prepare.as_ref().is_some_and(|l| l.valid_at(cut.system_time.0)),
-            rtdb_fold_persisted::index::sql::maintained_kind(&next.kind), held.is_some(),
-            held.zip(side.prepare.as_ref()).is_some_and(|(h, l)| h.lease.owner == l.owner),
-            held.is_some_and(|h| h.declaration.same_definition(&next)),
-        );
-        apply_side_index_action(definition, side, next, cut, action)
+        if let Some(prior) = prior {
+            if prior.same_definition(&next) { return Ok(true); }
+            return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An active index already uses this name"));
+        }
+        if rtdb_fold_persisted::index::sql::maintained_kind(&next.kind) {
+            rtdb_fold_persisted::index::sql::targets(&next, definition.generation)?;
+        }
+        definition.side_indexes.insert(side.name.clone(), next);
+        Ok(false)
     }
 
     fn declare_ttl(definition: &mut BranchTable, ttl: Option<u64>, cut: Cut) -> Result<()> {
@@ -1074,7 +1075,6 @@ impl<'a> Candidate<'a> {
         if !candidate_step::drop_index_removed(
             definition.indexes.remove(name).is_some(),
             definition.side_indexes.remove(name).is_some(),
-            definition.staged_side_indexes.remove(name).is_some(),
         ) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "The table has no index of that name"));
         }
@@ -1107,7 +1107,18 @@ impl<'a> Candidate<'a> {
 
     fn apply_declaration(&mut self, table: &TableRef, definition: &mut BranchTable, change: &Declaration, cut: Cut) -> Result<bool> {
         match change {
-            Declaration::Schema(columns) => self.declare_schema(table, definition, columns).map(|()| false),
+            Declaration::Schema(columns, primary_key) => {
+                if definition.schema.is_declared() && definition.primary_key != *primary_key {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE, "A primary key is immutable"));
+                }
+                if !primary_key.is_empty() && !rtdb_schema_vocab::primary_key::valid(primary_key, |name| {
+                    name != "_id" && columns.get(name).is_some_and(|ty| rtdb_format::ordered_index_key::family(ty).is_some())
+                }) {
+                    return Err(Anomaly::invalid_entity_id("A primary key requires distinct ordered columns"));
+                }
+                definition.primary_key.clone_from(primary_key);
+                self.declare_schema(table, definition, columns).map(|()| false)
+            }
             Declaration::Index(index) => self.declare_index(table, definition, index).map(|()| false),
             Declaration::SideIndex(side) => self.declare_side_index(table, definition, side, cut),
             Declaration::Ttl(ttl) => Self::declare_ttl(definition, *ttl, cut).map(|()| false),
@@ -1122,7 +1133,7 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         let previous = self.meta.table(table).cloned();
         let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        if !candidate_step::dropped_redeclare_allowed(definition.dropped, matches!(change, Declaration::Schema(_))) {
+        if !candidate_step::dropped_redeclare_allowed(definition.dropped, matches!(change, Declaration::Schema(..))) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema").with_table(table));
         }
         if self.apply_declaration(table, &mut definition, change, cut)? { return Ok(()); }
@@ -1152,53 +1163,6 @@ impl<'a> Candidate<'a> {
             }
         }
         self.check_grouped_counts()
-    }
-}
-
-fn check_staged_side_definition(
-    held: Option<&rtdb_fold_persisted::side_index_stage::SideIndexStage>,
-    next: &rtdb_schema_vocab::index_declaration::IndexDeclaration,
-) -> Result<()> {
-    if held.is_some_and(|prior| !prior.declaration.same_definition(next)) {
-        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"));
-    }
-    Ok(())
-}
-
-fn stage_side_index(
-    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_schema_vocab::index_declaration::IndexDeclaration, cut: Cut,
-) -> Result<bool> {
-    let held = definition.staged_side_indexes.get(&side.name).filter(|stage| stage.lease.valid_at(cut.system_time.0));
-    if let Some(lease) = &side.prepare {
-        if !lease.valid_at(cut.system_time.0) || !rtdb_fold_persisted::index::sql::maintained_kind(&next.kind) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "Index preparation requires a maintained projection and a live lease"));
-        }
-        if held.is_some_and(|prior| prior.lease.owner != lease.owner) {
-            return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "Another owner holds this index stage"));
-        }
-        check_staged_side_definition(held, &next)?;
-        rtdb_fold_persisted::index::sql::targets(&next, definition.generation)?;
-        definition.staged_side_indexes.insert(side.name.clone(), rtdb_fold_persisted::side_index_stage::SideIndexStage { declaration: next, lease: lease.clone() });
-        return Ok(false);
-    }
-    Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"))
-}
-
-fn apply_side_index_action(
-    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_schema_vocab::index_declaration::IndexDeclaration, cut: Cut, action: SideIndexAction,
-) -> Result<bool> {
-    match action {
-        SideIndexAction::IdempotentNoOp => Ok(true),
-        SideIndexAction::RefuseActiveConflict => Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An active index already uses this name")),
-        SideIndexAction::RefuseInvalidPrepare
-        | SideIndexAction::RefuseOtherOwnerStage
-        | SideIndexAction::RefuseStagedMismatch
-        | SideIndexAction::Stage => stage_side_index(definition, side, next, cut),
-        SideIndexAction::Activate => {
-            definition.staged_side_indexes.remove(&side.name);
-            definition.side_indexes.insert(side.name.clone(), next);
-            Ok(false)
-        }
     }
 }
 
@@ -1291,7 +1255,7 @@ fn read_valid_from_catalog(meta: &DbHead, catalog: &[CatalogEffect], floor: &mut
     for effect in catalog {
         let CatalogEffect::Declare { table, change } = effect;
         match change {
-            Declaration::Schema(_) | Declaration::Index(_) | Declaration::Visibility(_) | Declaration::Place(_) => return false,
+            Declaration::Schema(..) | Declaration::Index(_) | Declaration::Visibility(_) | Declaration::Place(_) => return false,
             Declaration::Constraint { range: Some(range), .. } => {
                 fold_table_constraint_floor(meta, table, floor);
                 if let Some(at) = range.valid_at { tighten_floor(floor, at); }
@@ -1360,6 +1324,13 @@ fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, vis
     let is_binary = matches!(column, Some(LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_))));
     if !candidate_step::label_column_type_valid(column.is_some(), is_binary, schema.is_declared()) {
         return Err(invalid_label());
+    }
+    Ok(())
+}
+
+fn validate_primary_key(definition: &BranchTable, cells: &StructFields<Value>, id: &EntityId) -> Result<()> {
+    if !definition.primary_key.is_empty() && *id != rtdb_format::ordered_index_key::primary_key(&definition.primary_key, cells)? {
+        return Err(Anomaly::invalid_entity_id("The row identity differs from its declared primary key"));
     }
     Ok(())
 }

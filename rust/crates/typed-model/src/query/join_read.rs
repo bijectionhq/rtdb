@@ -17,7 +17,7 @@ pub const MAX_JOIN_ROWS: u32 = 4096;
 /// What a join reads and how it answers.
 ///
 /// Relation 0 is `base`, and relation `n` is that of `joins[n - 1]`. A column of any of them is a [`TupleColumn`]: a declared
-/// column or one of `_id`, `_place`, `_valid_from`, `_valid_to` and `_expires`.
+/// column or one of `_id`, `_valid_from`, `_valid_to` and `_expires`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JoinQuery {
     pub base: Predicate,

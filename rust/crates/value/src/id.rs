@@ -61,7 +61,7 @@ pub use placement_class::PlacementClass;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_rule;
-pub use placement_rule::KEY_PLACE_COLUMN;
+pub use placement_rule::KEY_PREFIX_COLUMN;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placing;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,7 +99,7 @@ impl PlacementClass {
     pub fn validate_catalog(&self) -> Result<()> { self.declarable_in_catalog().map_err(|fault| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, fault.text())) }
 
     /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id`, or an empty group
-    /// name. A SQL `PLACE BY` goes through it; a typed definition's placement names no column, so [`KEY_PLACE_COLUMN`]
+    /// name. A SQL `PLACE BY` goes through it; a typed definition's placement names no column, so [`KEY_PREFIX_COLUMN`]
     /// is refused here like any internal column.
     pub fn validate(&self) -> Result<()> { self.declarable().map_err(|fault| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, fault.text())) }
 }
@@ -551,7 +551,7 @@ mod placement_tests {
         for class in [
             PlacementClass::PlaceBy { column: String::new() },
             PlacementClass::PlaceBy { column: "_valid_from".into() },
-            PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() },
+            PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() },
             PlacementClass::Group { name: String::new(), column: "customer".into() },
         ] {
             assert_eq!(class.validate().unwrap_err().code.name, PLACEMENT_INVALID, "{class:?}");
@@ -561,10 +561,10 @@ mod placement_tests {
 
     #[test]
     fn a_typed_table_is_placed_by_the_place_its_keys_carry() {
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
         assert_eq!(class.validate().unwrap_err().code.name, PLACEMENT_INVALID, "no client names the key's place");
         assert_eq!(class.validate_catalog(), Ok(()));
-        assert!(PlacementClass::Group { name: "family".into(), column: KEY_PLACE_COLUMN.into() }.validate_catalog().is_err());
+        assert!(PlacementClass::Group { name: "family".into(), column: KEY_PREFIX_COLUMN.into() }.validate_catalog().is_err());
         assert!(class.placed_by_key_place() && !class.placed_by_id());
         assert!(!PlacementClass::PlaceBy { column: "customer".into() }.placed_by_key_place());
         assert!(!PlacementClass::Home.placed_by_key_place());

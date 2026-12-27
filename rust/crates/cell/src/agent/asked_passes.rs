@@ -25,7 +25,7 @@ const _: () = assert!(asked_passes_step::answers_in_time(PASS_ANSWERED_WITHIN.as
 fn asked(work: &MaintenanceWork) -> Asked {
     match work {
         MaintenanceWork::Pass => Asked::Pass,
-        MaintenanceWork::ExpireIndex(_) => Asked::ExpireIndex,
+        MaintenanceWork::ActivateIndex(_) => Asked::ActivateIndex,
         MaintenanceWork::FinishErase => Asked::FinishErase,
         MaintenanceWork::ReplaceDamagedRoot { .. } => Asked::DamagedRoot,
         MaintenanceWork::PruneHistory => Asked::PruneHistory,
@@ -40,7 +40,7 @@ fn key_of(db: Db, work: &MaintenanceWork) -> Key { (db, asked_passes_step::slot_
 pub(super) fn due_kind(work: &MaintenanceWork) -> DueKind {
     match asked_passes_step::asker_of(asked(work)) {
         AskedBy::Maintenance => DueKind::Maintenance,
-        AskedBy::IndexExpiry => DueKind::IndexExpiry,
+        AskedBy::IndexActivation => DueKind::IndexActivation,
         AskedBy::FinishErase => DueKind::FinishErase,
         AskedBy::Collect => DueKind::Collect,
         AskedBy::Awake => DueKind::Awake,

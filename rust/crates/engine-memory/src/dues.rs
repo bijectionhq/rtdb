@@ -7,7 +7,7 @@ use std::{pin::Pin, sync::Arc, time::Duration};
 
 use bijection_effects::WallClock;
 use parking_lot::Mutex;
-use rtdb_domain::typed_tables::IndexStageExpiry;
+use rtdb_domain::typed_tables::IndexActivation;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_fold_persisted::obligations::DueReporter;
 use rtdb_history::attachment::due::{AfterErase, DuePurpose, DueSet, ReportPosition, ScopeJobDue};
@@ -41,7 +41,7 @@ pub(super) enum Duty {
     /// Settles what an erase left in the family's hold.
     HoldClose,
     AfterErase(AfterErase),
-    IndexStage(IndexStageExpiry),
+    IndexStage(IndexActivation),
 }
 
 /// A duty that is due at `at`, in microseconds of the wall clock, after `failures` runs in a row that failed.
@@ -171,9 +171,9 @@ impl DueReporter for Dues {
         })
     }
 
-    fn arm_index_stage_expiry(&self, _database: Uuid, expiry: IndexStageExpiry) -> Reported<'_, ()> {
+    fn arm_index_activation(&self, _database: Uuid, expiry: IndexActivation) -> Reported<'_, ()> {
         Box::pin(async move {
-            let at = expiry.expires_at_micros;
+            let at = expiry.declared_at_micros;
             self.arm(Duty::IndexStage(expiry), at);
             Ok(())
         })

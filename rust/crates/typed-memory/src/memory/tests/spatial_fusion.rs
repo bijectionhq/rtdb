@@ -218,7 +218,7 @@ fn only_visible_spatial_candidates_take_the_128_ranks_and_lookahead() {
     def.indexes.push(IndexDef {
         name: "geo".into(), kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec![] },
     });
-    let visibility = ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() };
+    let visibility = ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() };
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility }]);
     let point = |id, place: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "oak", b"unit/subject") else { unreachable!() };

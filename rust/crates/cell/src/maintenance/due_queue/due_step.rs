@@ -19,7 +19,7 @@ use vstd::prelude::*;
 pub enum DueKindTag {
     AfterErase,
     ScopeJob,
-    IndexExpiry,
+    IndexActivation,
     Other,
 }
 
@@ -57,7 +57,7 @@ pub fn bucket_digit_valid(byte: u8) -> bool {
     ensures
         tag is AfterErase ==> out == is_after_erase,
         tag is ScopeJob ==> out == is_scope_job,
-        tag is IndexExpiry ==> out == has_index_expiry_token,
+        tag is IndexActivation ==> out == has_index_activation_token,
         tag is Other ==> out,
 ))]
 pub fn marker_kind_valid(
@@ -65,12 +65,12 @@ pub fn marker_kind_valid(
 
     is_after_erase: bool,
     is_scope_job: bool,
-    has_index_expiry_token: bool,
+    has_index_activation_token: bool,
 ) -> bool {
     match tag {
         DueKindTag::AfterErase => is_after_erase,
         DueKindTag::ScopeJob => is_scope_job,
-        DueKindTag::IndexExpiry => has_index_expiry_token,
+        DueKindTag::IndexActivation => has_index_activation_token,
         DueKindTag::Other => true,
     }
 }

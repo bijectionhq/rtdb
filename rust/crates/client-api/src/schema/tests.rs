@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Mutex};
 
 use crate::RaisedFloor;
 use rtdb_typed_model::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, query::Query};
-use rtdb_value::{coord::{Cut, DatabaseId, Version}, error::UnavailableKind, id::Iid};
+use rtdb_value::{coord::{Cut, DatabaseId, Version}, error::{Kind, UnavailableKind}, id::Iid};
 
 use super::*;
 use crate::{Answered, Feed, Follow, JoinRequest, JoinedPage, ReadPage, tests::{ID, applied, lost, wait}};
@@ -14,7 +14,7 @@ fn def(indexes: &[&str]) -> TableDef {
     TableDef {
         table: table(), columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
         indexes: indexes.iter().map(|name| IndexDef { name: (*name).into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } }).collect(),
-        valid_mode: false.into(), expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     }
 }
 
@@ -34,6 +34,7 @@ struct Stored {
     def: Option<TableDef>,
     label: Option<String>,
     staged: Vec<DescribedStage>,
+    pending: Option<TableDef>,
     /// How many pauses a new build takes.
     builds: u64,
     fails: Option<StageFailure>,
@@ -58,35 +59,21 @@ fn refused(refusal: Refusal) -> Decision { Decision::Refused { refusal, recorded
 
 impl Stored {
     fn decide(&mut self, op: &Mutation) -> Decision {
-        let now = self.now;
-        self.staged.retain(|stage| stage.expires_at_micros > now);
         let (def, label) = match op {
             Mutation::Define(def) => (def, None),
             Mutation::DefineGoverned { def, visibility } => (def, Some(visibility.column.clone())),
-            Mutation::PrepareIndex { def, lease } => {
-                self.asked.push("prepare");
-                if let Some(other) = self.staged.iter().find(|stage| stage.owner != lease.owner) {
-                    return refused(Refusal::StageHeld { mutation: 0, owner: other.owner.clone() });
-                }
-                let current = self.def.clone().unwrap();
-                let held = std::mem::take(&mut self.staged);
-                self.staged = def.indexes.iter().filter(|index| current.index(&index.name).is_none()).map(|index| DescribedStage {
-                    name: index.name.clone(), identity: [0; 32], owner: lease.owner.clone(), expires_at_micros: lease.expires_at_micros,
-                    coverage: held.iter().find(|stage| stage.name == index.name).map_or(
-                        SectionCoverage { held: 0, missing: self.builds, owners: 1 }, |stage| stage.coverage,
-                    ),
-                    failure: self.fails.clone(),
-                }).collect();
-                return Decision::of(Ok(applied())).unwrap();
-            }
             other => panic!("{other:?}"),
         };
         self.asked.push("define");
         if let Some(current) = &self.def {
-            for index in def.indexes.iter().filter(|index| current.index(&index.name).is_none()) {
-                let coverage = self.staged.iter().find(|stage| stage.name == index.name)
-                    .map_or(SectionCoverage { held: 0, missing: 1, owners: 1 }, |stage| stage.coverage);
-                if !coverage.complete() { return refused(Refusal::IndexBuilding { mutation: 0, coverage }); }
+            if self.builds > 0 && def.indexes != current.indexes {
+                self.pending = Some(def.clone());
+                self.staged = vec![DescribedStage {
+                    name: def.indexes[0].name.clone(), identity: [0; 32], definition_digest: def.digest().unwrap(),
+                    declared_at_micros: self.now, coverage: SectionCoverage { held: 0, missing: self.builds, owners: 1 },
+                    failure: self.fails.clone(),
+                }];
+                return Decision::of(Ok(applied())).unwrap();
             }
             if def.evolution(current).is_err() { return refused(Refusal::IncompatibleDefinition { mutation: 0, table: table() }); }
         }
@@ -128,7 +115,7 @@ impl Database for Model {
         };
         let described = Described {
             def: def.clone(), uncovered_fields: Default::default(), added: Default::default(),
-            staged: stored.staged.iter().filter(|stage| stage.expires_at_micros > stored.now).cloned().collect(),
+            staged: stored.staged.clone(),
         };
         Ok(ReadPage {
             cut: crate::Cut { basis: Cut::new(ID, 1), timestamp: Timestamp(stored.now) }, versions: None, verified: None,
@@ -156,14 +143,11 @@ impl SchemaHost for Model {
         let mut stored = self.0.lock().unwrap();
         stored.now += 60_000_000;
         for stage in &mut stored.staged { stage.coverage.missing = stage.coverage.missing.saturating_sub(1); }
+        if stored.staged.iter().all(|stage| stage.coverage.complete()) && let Some(next) = stored.pending.take() {
+            stored.staged.clear();
+            stored.def = Some(next);
+        }
         true
-    }
-}
-
-fn stage(owner: &[u8], missing: u64, expires_at_micros: i64) -> DescribedStage {
-    DescribedStage {
-        name: "by_text".into(), identity: [0; 32], owner: owner.to_vec(), expires_at_micros,
-        coverage: SectionCoverage { held: 0, missing, owners: 1 }, failure: None,
     }
 }
 
@@ -179,39 +163,18 @@ fn a_missing_table_is_defined_once() {
 }
 
 #[test]
-fn an_index_is_prepared_held_and_then_defined() {
+fn an_index_build_needs_only_one_declaration() {
     let model = Model::new(Stored { def: Some(def(&[])), builds: 8, ..Stored::default() });
     assert!(wait(model.apply_schema(&schema(def(&["by_text"])))).unwrap().stands());
-    // Eight minutes of building under a lease of ten, which is taken again when less than five are left.
-    assert_eq!(model.asked(), ["define", "prepare", "prepare", "define"]);
-}
-
-#[test]
-fn a_second_run_goes_on_with_the_preparation_of_the_first() {
-    let wanted = def(&["by_text"]);
-    let owner = wanted.digest().unwrap();
-    let model = Model::new(Stored { def: Some(def(&[])), staged: vec![stage(&owner, 2, LEASE_MICROS)], ..Stored::default() });
-    let status = wait(model.schema_status(&schema(wanted.clone()))).unwrap();
-    assert!(matches!(&status.tables[0].1, TableState::Building(builds) if builds[0].coverage.missing == 2));
-    assert!(wait(model.apply_schema(&schema(wanted))).unwrap().stands());
     assert_eq!(model.asked(), ["define"]);
+    assert_eq!(model.0.lock().unwrap().now, 8 * 60_000_000);
 }
 
 #[test]
-fn the_preparation_of_another_definition_is_waited_for() {
-    let model = Model::new(Stored { def: Some(def(&[])), staged: vec![stage(b"other", 100, 150_000_000)], ..Stored::default() });
-    let wanted = schema(def(&["by_text"]));
-    assert_eq!(wait(model.schema_status(&wanted)).unwrap().tables[0].1, TableState::Differs);
-    assert!(wait(model.apply_schema(&wanted)).unwrap().stands());
-}
-
-#[test]
-fn a_label_is_not_called_applied_while_another_preparation_holds_it_back() {
-    let model = Model::new(Stored { def: Some(def(&[])), staged: vec![stage(b"other", 100, 150_000_000)], ..Stored::default() });
+fn a_label_is_declared_even_on_a_standing_table() {
+    let model = Model::new(Stored { def: Some(def(&[])), ..Stored::default() });
     assert!(wait(model.apply_schema(&labelled(def(&[])))).unwrap().stands());
-    let stored = model.0.lock().unwrap();
-    assert_eq!(stored.label.as_deref(), Some("label"));
-    assert!(stored.now >= 150_000_000);
+    assert_eq!(model.0.lock().unwrap().label.as_deref(), Some("label"));
 }
 
 #[test]

@@ -50,7 +50,7 @@ fn bounded(max: u64, sum: &str) -> TableDef {
         }],
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     }
 }
 
@@ -642,7 +642,7 @@ fn seeded(max: u64, rows: &[Row], reached: Option<&[u8]>, whole: bool) -> View {
     held.definitions.insert(seats(), Defined {
         staged: vec![rtdb_typed_model::model::StagedIndex {
             index: bounded(max, "amount").indexes.remove(0), added_columns: Vec::new(), target_expires: false,
-            owner: b"builder".to_vec(), expires_at_micros: 200, seed: Some(3),
+            definition_digest: [1; 32], ordinal: 0, declared_position: 3, declared_at_micros: 200, seed: Some(3),
         }],
         ..Defined::fresh(unbounded(max, "amount"))
     });
@@ -678,12 +678,11 @@ fn seeding(view: &View, page: &Submit) -> Result<Resolution, Refusal> {
 fn a_stage_begins_a_bound_on_a_table_with_rows_and_counts_none_of_them() {
     let mut held = view(5, "amount", &[seat(b"x", 9)]);
     held.definitions.insert(seats(), Defined::fresh(unbounded(5, "amount")));
-    let lease = |owner: &[u8]| rtdb_index::lifecycle::StageLease { owner: owner.to_vec(), expires_at_micros: 300 };
-    let staged = writes(&held, vec![Mutation::PrepareIndex { def: bounded(5, "amount"), lease: lease(b"builder") }, put_group_seat(b"y", 9, "l")]);
+    let staged = writes(&held, vec![Mutation::Define(bounded(5, "amount")), put_group_seat(b"y", 9, "l")]);
     assert_eq!(seeds(&staged), [bound::SeedRow { generation: 6, ..seed_at(None, false) }]);
     assert_eq!(moved(&staged), (None, BTreeMap::new()), "the batch's own row waits for the walk too");
 
-    let renewed = writes(&seeded(5, &[], Some(b"b"), false), vec![Mutation::PrepareIndex { def: bounded(8, "amount"), lease: lease(b"builder") }]);
+    let renewed = writes(&seeded(5, &[], Some(b"b"), false), vec![Mutation::Define(bounded(8, "amount"))]);
     assert!(seeds(&renewed).is_empty() && ended(&renewed).is_empty());
     assert!(renewed.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { staged, .. }, .. }
         if staged[0].seed == Some(3))), "a renewal keeps what is counted");
@@ -732,33 +731,29 @@ fn a_write_moves_a_seeding_ledger_only_for_a_counted_row_and_is_never_refused() 
 #[test]
 fn a_definition_begins_a_bound_on_existing_rows_only_once_they_are_all_counted() {
     let rows = [seat(b"a", 5)];
-    let define = || Mutation::Define(bounded(5, "amount"));
-    for view in [
-        seeded(5, &rows, Some(b"a"), false),
-        View { definitions: [(seats(), Defined::fresh(unbounded(5, "amount")))].into(), ..view(5, "amount", &rows) },
-    ] {
-        let refusal = decide(&view, &submit(vec![define()])).unwrap_err();
-        assert!(matches!(refusal, Refusal::IndexBuilding { mutation: 0, .. }));
-    }
+    let activate = |view: &View| {
+        let work = view.definitions[&seats()].staged[0].activation(&seats()).unwrap();
+        let request = Submit::activate_index_stage(super::DATABASE_ID.bytes(), work, [1; 32]);
+        super::decide_with_principal(view, super::SWEEP_PRINCIPAL, &request)
+    };
+    let partial = seeded(5, &rows, Some(b"a"), false);
+    assert!(matches!(activate(&partial), Err(Refusal::OutsideWindow(_))));
     let mut whole = seeded(5, &rows, Some(b"a"), true);
     let ledger = key(5, "amount").bound.begun(3);
     with_parent(&mut whole, &ledger, &BoundRow { free: 0, blocks: [(0, 5)].into(), ..BoundRow::new(5) });
     with_block(&mut whole, &ledger, 0, &BlockRow { spent: 5, headroom: 0, lease_until: ALIVE, lent_under: 5 });
-    let activated = writes(&whole, vec![define()]);
+    let BatchOutcome::Writes { writes: activated, .. } = outcome_at(activate(&whole)) else { panic!("activation") };
     assert!(ended(&activated).is_empty() && activated.iter().any(|write| matches!(write,
         Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { staged, bounds, .. }, .. }
             if staged.is_empty() && *bounds == std::collections::BTreeMap::from([("charges".to_owned(), 3)]))), "the declared bound keeps the seeded generation");
-    let refusal = denied(decide(&whole, &submit(vec![define(), put_seat(b"b", 1)])));
-    assert!(matches!(refusal, Refusal::CapacityExceeded(_)), "the define's own batch is held to what was counted");
+
 }
 
 #[test]
 fn a_seed_that_is_not_declared_ends_its_generation() {
     let held = seeded(5, &[seat(b"a", 5)], Some(b"a"), true);
     let end = vec![bound::end_row(&seats(), "charges", 3).unwrap().into_row()];
-    let withdraw = Mutation::PrepareIndex {
-        def: unbounded(5, "amount"), lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 300 },
-    };
+    let withdraw = Mutation::Define(unbounded(5, "amount"));
     for ops in [vec![withdraw], vec![drop_seats()], vec![Mutation::Define(unbounded(5, "amount"))]] {
         assert_eq!(ended(&writes(&held, ops)), end);
     }
@@ -769,8 +764,7 @@ fn a_seed_that_is_not_declared_ends_its_generation() {
 fn a_definition_cannot_begin_a_bound_on_a_table_that_exists_without_a_stage() {
     let mut view = view(5, "amount", &[seat(b"x", 9)]);
     view.definitions.insert(seats(), Defined::fresh(TableDef { indexes: Vec::new(), ..bounded(5, "amount") }));
-    let refusal = decide(&view, &submit(vec![Mutation::Define(bounded(5, "amount"))])).unwrap_err();
-    assert!(matches!(refusal, Refusal::IndexBuilding { mutation: 0, .. }));
+    assert_eq!(seeds(&writes(&view, vec![Mutation::Define(bounded(5, "amount"))])).len(), 1);
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![drop_seats(), Mutation::Define(bounded(5, "amount")), put_seat(b"y", 1)]))
         else { panic!("a table defined anew holds no row") };
     assert_eq!(moved(&writes).1[&0].spent, 1);

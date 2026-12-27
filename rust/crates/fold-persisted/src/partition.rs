@@ -320,7 +320,6 @@ mod tests {
 
     #[test]
     fn a_transaction_keeps_the_edits_of_an_index_in_their_order() {
-        use crate::side_index_stage::SideIndexStage;
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -333,13 +332,11 @@ mod tests {
             let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
             crate::live::TransactionBuffer::new(base.clone(), key, MemoryBudget::new(1 << 24)).unwrap()
         };
-        let stage = || SideIndexStage::new(declaration.clone(), b"build".to_vec(), 100);
 
         let changed = IndexDeclaration { columns: vec!["title".into()], ..declaration.clone() };
         let key = || (declaration.table.clone(), declaration.name.clone());
         let edits = |tx: &crate::live::TransactionBuffer<_>| tx.stage().unwrap().index_changes().iter().map(|(_, change)| match change {
             crate::live::SqlIndexEdit::Install(declaration) => declaration.columns.join(","),
-            crate::live::SqlIndexEdit::Prepare(_) => "prepare".to_owned(),
             crate::live::SqlIndexEdit::Drop => "drop".to_owned(),
         }).collect::<Vec<_>>();
 
@@ -353,20 +350,6 @@ mod tests {
         assert_eq!(replaced.index_declaration_by_name(&declaration.name), None);
         assert_eq!(replaced.snapshot().unwrap().index_declarations().count(), 0);
 
-        let mut dropped = begun();
-        dropped.drop_index(key().0, key().1).unwrap();
-        dropped.prepare_index(stage()).unwrap();
-        assert_eq!(edits(&dropped), ["drop", "prepare"]);
-        assert_eq!(dropped.index_declaration_by_name(&declaration.name), None);
-        assert_eq!(dropped.snapshot().unwrap().index_declarations().count(), 0);
-
-        let mut prepared = begun();
-        prepared.prepare_index(stage()).unwrap();
-        assert_eq!(prepared.index_declaration_by_name(&declaration.name).as_ref(), Some(&declaration));
-        assert!(prepared.prepare_index(stage()).unwrap_err().message.unwrap().starts_with("The PREPARE of index body_search"));
-        assert!(prepared.drop_index(key().0, key().1).unwrap_err().message.unwrap().starts_with("The DROP of index body_search"));
-        prepared.declare_index(declaration.clone()).unwrap();
-        assert_eq!(edits(&prepared), ["prepare", "body"]);
     }
 
     #[test]

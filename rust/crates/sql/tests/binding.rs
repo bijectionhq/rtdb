@@ -270,6 +270,18 @@ fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
 }
 
 #[test]
+fn primary_keys_keep_declaration_order_and_reject_ambiguous_names() {
+    let sql = "CREATE TABLE orders (item BIGINT, tenant TEXT, PRIMARY KEY (tenant, item))";
+    let Statement::Ddl(rtdb_plan::Ddl::CreateTable { primary_key, .. }) =
+        prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement else { panic!("table") };
+    assert_eq!(primary_key, ["tenant", "item"]);
+    for key in ["tenant, tenant", "unknown", "item, unknown"] {
+        let sql = format!("CREATE TABLE orders (item BIGINT, tenant TEXT, PRIMARY KEY ({key}))");
+        assert!(prepare(&sql, &Fixture, &PrepareOptions::default()).is_err());
+    }
+}
+
+#[test]
 fn create_table_places_a_table_by_a_column_or_in_a_locality_group() {
     use rtdb_value::id::PlacementClass;
     let placement = |sql: &str| {

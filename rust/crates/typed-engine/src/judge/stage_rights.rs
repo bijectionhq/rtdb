@@ -8,7 +8,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stage_rights_step;
 use rtdb_typed_model::{
-    model::{PLACE, Row, TableDef, TableName},
+    model::{KEY_PREFIX, Row, TableDef, TableName},
     submit::{edit_time::{or_always, written}, DeleteValidTime, Instant, Mutation, PutRow},
 };
 use stage_rights_step as step;
@@ -56,7 +56,7 @@ impl<'a> UnitWrite<'a> {
         let may = |label: Option<&[u8]>| {
             may_change(Written::Row(label), visibility.writes_every_label(), |label| visibility.admits_write_label(label))
         };
-        if !step::place_allowed(column == PLACE, || may(Some(self.place))) { return false; }
+        if !step::place_allowed(column == KEY_PREFIX, || may(Some(self.place))) { return false; }
         let allows = |edit: Edit, writable: &dyn Fn(Option<&[u8]>) -> bool| {
             let held: Vec<Standing> = stored.iter().map(|row| Standing {
                 valid: row.valid, live: row.live_at(time.0), writable: writable(row.scope_label(column)),
@@ -66,7 +66,7 @@ impl<'a> UnitWrite<'a> {
         let standing = || standing_row(stored, time);
         match self.change {
             Change::Put(put) => {
-                let label = label(column == PLACE, self.place, super::stated_label(put, column));
+                let label = label(column == KEY_PREFIX, self.place, super::stated_label(put, column));
                 let valid = or_always(written(def.valid_time(), put.valid_from, put.valid_to, time));
                 step::put_allowed(may(label), || allows(Edit::OverLive(valid), &may))
             }
@@ -105,7 +105,7 @@ mod tests {
     fn def() -> TableDef {
         TableDef {
             table: TableName::new("app", "rows").unwrap(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(),
-            expires: false, place_by: None,
+            expires: false, primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
@@ -143,7 +143,7 @@ mod tests {
         assert!(!admitted(&delete(b"home"), label, &[other.clone()], &team()));
         assert!(admitted(&delete(b"home"), label, &[other.clone()], &DecisionScope::unrestricted()));
         assert!(admitted(&delete(b"home"), None, &[other], &team()), "a table without labels is open");
-        assert!(admitted(&delete(b"team"), Some(PLACE), &[], &team()) && !admitted(&delete(b"home"), Some(PLACE), &[], &team()));
+        assert!(admitted(&delete(b"team"), Some(KEY_PREFIX), &[], &team()) && !admitted(&delete(b"home"), Some(KEY_PREFIX), &[], &team()));
     }
 
     /// Unrun.

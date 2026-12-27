@@ -117,7 +117,7 @@ impl TransactionSql<'_, '_> {
         check_table(table)?;
         // An update that may move a row of a table placed by a column deletes it at the iid it was read at, which only
         // the row-by-row path stages.
-        if self.writes.row_iids(table).locality_column().is_some() && update {
+        if !self.writes.buffer.primary_key(table).is_empty() || (self.writes.row_iids(table).locality_column().is_some() && update) {
             return Ok(ArgumentTable::Unsupported);
         }
 

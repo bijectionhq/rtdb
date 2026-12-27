@@ -193,7 +193,7 @@ fn define_tables() -> Vec<Mutation> {
             }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }),
         Mutation::Define(TableDef {
             table: ledger_table().clone(),
@@ -211,7 +211,7 @@ fn define_tables() -> Vec<Mutation> {
             }],
             valid_mode: true.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }),
     ]
 }

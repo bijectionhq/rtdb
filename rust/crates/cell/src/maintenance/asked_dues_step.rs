@@ -60,7 +60,7 @@ pub(crate) open spec fn ledger_owner<T>(database: T, purpose: Follow<T>) -> T {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out is Err <==> crate::maintenance::due_kind::asks_about_a_step_here(kind),
         out == Ok(None) <==> (kind is RowExpiry
-            || kind is FinishErase || kind is IndexExpiry),
+            || kind is FinishErase || kind is IndexActivation),
         out == Ok(Some(Work::Erase)) <==> kind is Erasure,
         out == Ok(Some(Work::Collect)) <==> (kind is Collect || kind is PinExpiry),
         out == Ok(Some(Work::Maintain)) <==> kind is Maintenance,
@@ -77,7 +77,7 @@ pub(crate) fn request_for(kind: DueKind) -> Result<Option<Work>, ()> {
         DueKind::Awake => Ok(Some(Work::SettleHoldLease)),
         DueKind::AfterErase => Ok(Some(Work::AfterErase)),
         DueKind::RowExpiry
-        | DueKind::FinishErase | DueKind::IndexExpiry => Ok(None),
+        | DueKind::FinishErase | DueKind::IndexActivation => Ok(None),
         DueKind::Unbound | DueKind::ForkEdge | DueKind::LateBirth
         | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),
     }

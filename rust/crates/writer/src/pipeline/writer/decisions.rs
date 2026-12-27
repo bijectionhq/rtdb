@@ -2578,7 +2578,7 @@ pub(super) mod tests {
             indexes: vec![IndexDef { name: "by_val".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 

@@ -11,7 +11,7 @@ use super::placement_class::placed_by_column;
 use vstd::{prelude::*, utf8::encode_utf8};
 
 /// The column of a typed row that holds the place its key carries (SHARD-v2): the column a typed table is placed by.
-pub const KEY_PLACE_COLUMN: &str = "_place";
+pub const KEY_PREFIX_COLUMN: &str = "_key_prefix";
 
 pub const ID_COLUMN: &str = "_id";
 
@@ -72,10 +72,10 @@ impl PlacementClass {
     /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the catalog's own declaration for
     /// a typed table that is placed, which no client names. A typed definition's `place_by` is a presence marker that
     /// lowers to this class; only that lowering constructs it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (placed_by_column(*self) == Some(KEY_PLACE_COLUMN@))))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (placed_by_column(*self) == Some(KEY_PREFIX_COLUMN@))))]
     pub fn placed_by_key_place(&self) -> bool {
         match self.column() {
-            Some(column) => column == KEY_PLACE_COLUMN,
+            Some(column) => column == KEY_PREFIX_COLUMN,
             None => false,
         }
     }
@@ -114,11 +114,11 @@ impl PlacementClass {
     /// Checks a class of the catalog, which may also be the one that a typed definition lowers to.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> may_be_declared(*self)
-            || (*self matches PlacementClass::PlaceBy { column } && column@ == KEY_PLACE_COLUMN@),
+            || (*self matches PlacementClass::PlaceBy { column } && column@ == KEY_PREFIX_COLUMN@),
     ))]
     pub(super) fn declarable_in_catalog(&self) -> Result<(), ClassFault> {
         if let Self::PlaceBy { column } = self {
-            if column.as_str() == KEY_PLACE_COLUMN { return Ok(()); }
+            if column.as_str() == KEY_PREFIX_COLUMN { return Ok(()); }
         }
         self.declarable()
     }

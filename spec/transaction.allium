@@ -1391,7 +1391,7 @@ rule FailSessionTransaction {
 
 ---- Typed tables (rtdb.data.v1)
 
--- A typed table is an ordinary table whose rows carry the system columns _id, _place and _units beside its declared
+-- A typed table is an ordinary table whose rows carry the system columns _id, _key_prefix and _units beside its declared
 -- columns, with native valid time when declared; its definition is a row of the registry rtdb._tables.
 -- A row is its place and its id: it is stored at the key of both, so the same id at two places names two rows.
 -- A submission that cannot be lowered is told why: InvalidRequest, unless its reader named a closer reason, and never as a loss of history.
@@ -1447,7 +1447,7 @@ rule FailSessionTransaction {
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
 -- A table defined with place_by stores rows and indexes at the logical place carried by their keys.
--- Its definition uses the same catalog placement SQL PLACE BY declares, PlaceBy over the key's _place component.
+-- Its definition uses the same catalog placement SQL PLACE BY declares, PlaceBy over the key's first component.
 -- The presence-only place_by names no column; the key selects the place for the table and each index.
 -- A table defined without place_by stores its keys at Home.
 -- Typed tables are served by the gRPC service rtdb.data.v1.Data on the pool's one listener, routed by path.
@@ -1963,16 +1963,14 @@ entity BoundSeed {
 }
 
 rule SeedBound {
-    -- PrepareIndex of a bound the table does not declare begins its generation and one rtdb.bound_seeds row that has counted no row.
-    -- The bound's columns must already be in the committed definition, or the stage is refused IncompatibleDefinition.
+    -- Declaring a new bound on an existing table starts a generation and one empty rtdb.bound_seeds row.
     -- The writer reads the table's keys in storage key order in pages of at most 256, retired keys included, and each page's commit charges its rows and moves the seed past them.
     -- A write to a row at or below the seed's key moves the ledger in its own commit, and a write past it moves nothing until the page that reaches it.
     -- Nothing is refused for a seeded bound, whatever its maximum and whatever disposition a debit names.
     -- A page whose predecessor is not the decision it was read at, or whose start is not where the seed stands, writes nothing.
-    -- Define declares the bound under the seeded generation only when the seed is whole, and otherwise refuses IndexBuilding and writes nothing.
-    -- The first define is therefore enforced from S, and an S already past the maximum refuses only what raises it.
-    -- A lapsed lease does not stop the count while the stage stays in the definition, and a renewal keeps the generation.
-    -- A stage that is withdrawn, expired or cleared without its bound being declared ends its generation, which ReclaimEndedBound deletes.
+    -- Background activation enforces the bound only once its generation has counted every row.
+    -- A replacement that retains the same bound preserves its progress.
+    -- A declaration that removes the pending bound ends its generation for ReclaimEndedBound.
     -- The walk's place is the seed row, so an opened writer, a recovered one and a finished restore continue it.
     -- A page goes ahead of fresh writes at most once every 20 ms, and otherwise runs while nothing else but reclamation is ready.
     -- A follower and a replay apply the recorded rows and trust the page's list of keys to be complete.
@@ -2069,13 +2067,12 @@ rule DefineTypedTable {
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
     -- TransactionEntryLeadsWithItsMetadata), so a define and a put of another table keep their meaning in either order.
     -- Defining an undefined table starts a new generation.
-    -- PrepareIndex takes its table identity from the supplied definition.
-    -- PrepareIndex is an applied mutation with an ordinary receipt.
-    -- When its evolved target equals the active definition it removes only stages matching the supplied lease owner.
-    -- Define refuses IndexBuilding without writing when a needed stage is missing, expired or uncovered, or a bound it begins has uncounted rows.
-    -- A replay of an applied PrepareIndex answers its original receipt and does not renew the lease.
-    -- Restaging uses a new submission, and Define is a separate submission.
-    -- The batch can contain at most one Define or PrepareIndex of each table across its mutation arms, including a governed definition.
+    -- A batch has at most one definition per table, including a governed definition.
+    -- Define registers missing index projections for maintenance and a later definition supersedes the pending set.
+    -- A declared primary key is immutable and contains distinct non-null ordered columns in declaration order.
+    -- Its first component supplies the routing prefix and the rest supply the sort key.
+    -- The intrinsic _id names a complete opaque row address.
+    -- A mismatched address or an increment of a key field is refused.
     when: TypedTableDefined(table, fresh, position)
     ensures:
         table.defined = true

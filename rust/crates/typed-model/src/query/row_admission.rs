@@ -15,7 +15,7 @@ fn selected(predicate: &Predicate, place: &[u8], id: &[u8]) -> bool {
 }
 
 fn selected_key(predicate: &Predicate, key: &[u8]) -> bool {
-    binding::row_named(key, MAX_KEY_BYTES).is_some_and(|(place, _)| predicate.admits_place(place))
+    binding::row_named(key, MAX_KEY_BYTES).is_some_and(|(place, _)| predicate.admits_place(&place))
 }
 
 fn selected_position(predicate: &Predicate, order: &[OrderKey], cursor: &Keyset) -> bool {

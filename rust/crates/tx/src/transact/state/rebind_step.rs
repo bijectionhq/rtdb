@@ -59,12 +59,12 @@ pub(super) fn same_delete(same_table: bool, same_interval: bool, same_ids: bool)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (live && no_ttl && no_indexes && no_side && no_staged && no_constraints && no_groups),
+    ensures out == (live && no_ttl && no_indexes && no_side && no_primary_key && no_constraints && no_groups),
 ))]
 pub(super) fn plain_definition(
-    live: bool, no_ttl: bool, no_indexes: bool, no_side: bool, no_staged: bool, no_constraints: bool, no_groups: bool,
+    live: bool, no_ttl: bool, no_indexes: bool, no_side: bool, no_primary_key: bool, no_constraints: bool, no_groups: bool,
 ) -> bool {
-    live && no_ttl && no_indexes && no_side && no_staged && no_constraints && no_groups
+    live && no_ttl && no_indexes && no_side && no_primary_key && no_constraints && no_groups
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -91,10 +91,10 @@ pub(super) fn plain_write(no_registration: bool, no_renewal: bool, no_index_chan
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (no_sweep && no_reclaim && no_seed && no_index_expiry),
+    ensures out == (no_sweep && no_reclaim && no_seed && no_index_activation),
 ))]
-pub(super) fn no_maintenance(no_sweep: bool, no_reclaim: bool, no_seed: bool, no_index_expiry: bool) -> bool {
-    no_sweep && no_reclaim && no_seed && no_index_expiry
+pub(super) fn no_maintenance(no_sweep: bool, no_reclaim: bool, no_seed: bool, no_index_activation: bool) -> bool {
+    no_sweep && no_reclaim && no_seed && no_index_activation
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

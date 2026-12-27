@@ -268,7 +268,7 @@ impl World {
         let (column, retry_key, visible_label, hidden_place, hidden_label) = match visibility {
             TypedVisibility::Public => (None, 1, None, b"two", None),
             TypedVisibility::Label => (Some("label"), 2, Some(&b"private-a"[..]), b"one", Some(&b"private-b"[..])),
-            TypedVisibility::Place => (Some("_place"), 6, None, b"two", None),
+            TypedVisibility::Place => (Some("_key_prefix"), 6, None, b"two", None),
         };
         let mut rows = vec![typed_text_row(1, b"one", visible_label, "one report")];
         if extra {
@@ -495,7 +495,7 @@ fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
         }).into_iter().collect(),
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     }
 }
 

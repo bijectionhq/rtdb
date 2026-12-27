@@ -500,7 +500,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 
 -- Row reads require Read.
 -- A protected row is a version of a table with a declared visibility column at the read cut.
--- A typed TableDef can declare a Binary visibility column, including intrinsic _place, in the same ordered decision as the table definition.
+-- A typed TableDef can declare a Binary visibility column, including intrinsic _key_prefix, in the same ordered decision as the table definition.
 -- Typed and native visibility declarations use the same catalog admission; a table establishes a stable visibility column before it has rows.
 -- Omitting visibility from a later typed definition keeps its existing declaration.
 -- A dropped table keeps its declaration for the next definition of its name, which cannot declare another column.
@@ -541,8 +541,8 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Their sealed witness is minted only by a scope-admitted read and binds that read scope's fingerprint, which the judge checks against the submitting scope before comparing.
 
 rule DecisionScopeSupport {
-    -- Readable support: the table is labelled by _place and the observation names a closed set of places, each admitted by the read scope.
-    -- That support is closed by construction: a typed row's storage key is (place, id), its _place label is its place, and a table cannot change how it is placed, so no version can enter or leave a named place's label.
+    -- Readable support: the table is labelled by _key_prefix and the observation names a closed set of places, each admitted by the read scope.
+    -- That support is closed by construction: a typed row's storage key is (place, id), its _key_prefix label is its place, and a table cannot change how it is placed, so no version can enter or leave a named place's label.
     -- Written support: the observation names a closed set of keys, and the same request writes each of them with a label its own terms fix and the caller may write.
     -- A place label is fixed by the key; a column label is fixed only by a put's literal nonempty binary cell.
     -- Written support is authorised disclosure, not a consequence of the write: the policy itself grants a caller that may write a key, including under a write-only scope, the existence of an unreadable version at that key through the decision's refusal, and never its content.

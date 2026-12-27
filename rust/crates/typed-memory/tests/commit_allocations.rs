@@ -82,7 +82,7 @@ fn guarded_insert_budget() {
             },
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }));
         seed.extend((0..if name == "records" { 100 } else { 16 }).map(|i| put(name, i)));
     }

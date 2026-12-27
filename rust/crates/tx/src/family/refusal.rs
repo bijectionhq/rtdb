@@ -1,6 +1,6 @@
 //! Protobuf codec for adapter refusals carried by submit frames and stored receipts.
 
-use rtdb_index::lifecycle::{SectionCoverage, StageLease};
+use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide};
 use rtdb_value::{
     coord::Version as LogVersion,
@@ -8,7 +8,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
+use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind};
 use rtdb_tx_contract::proto;
 use super::{array, fences, index, invalid, required, typed};
 
@@ -16,7 +16,7 @@ use super::{array, fences, index, invalid, required, typed};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod refusal_step;
 
-use refusal_step::{Disclosure, disclosure, indices_rise, optional_ordinal, ordinal, owner_fits};
+use refusal_step::{Disclosure, disclosure, indices_rise, optional_ordinal, ordinal};
 
 pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     Ok(proto::AdapterRefusal { kind: Some(cause_kind(refusal)?) })
@@ -32,7 +32,7 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::Expired { .. }
         | Refusal::InvalidMutation { .. } => mutation_kind(cause),
         Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::EvidenceUnavailable | Refusal::ReservationDeferred { .. } => key_kind(cause),
-        Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. } | Refusal::UnknownTable { .. }
+        Refusal::IndexBuilding { .. } | Refusal::UnknownTable { .. }
         | Refusal::IncompatibleDefinition { .. } => table_kind(cause),
         Refusal::Duplicate { .. } | Refusal::CapacityExceeded(_) => index_kind(cause),
         Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
@@ -106,9 +106,6 @@ fn table_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::IndexBuilding { mutation, coverage } => Kind::IndexBuilding(IndexBuilding {
             mutation: Some(ordinal(mutation)), held: Some(coverage.held), missing: Some(coverage.missing), owners: Some(coverage.owners),
         }),
-        Refusal::StageHeld { mutation, ref owner } => Kind::StageHeld(StageHeld {
-            mutation: Some(ordinal(mutation)), owner: Some(owner.clone()),
-        }),
         Refusal::UnknownTable { table: ref name } => Kind::UnknownTable(table(name)),
         Refusal::IncompatibleDefinition { mutation, table: ref name } => Kind::IncompatibleDefinition(IncompatibleDefinition {
             mutation: Some(ordinal(mutation)), table: Some(table(name)),
@@ -155,7 +152,7 @@ fn cause_of(kind: Kind) -> Result<Refusal> {
         Kind::CounterBound(_) | Kind::CounterType(_) | Kind::ZeroVector(_) | Kind::Expired(_)
         | Kind::InvalidMutation(_) => mutation_cause(kind),
         Kind::KeyConflict(_) | Kind::KeyExpired(_) | Kind::InvalidKey(_) | Kind::EvidenceUnavailable(_) => key_cause(kind),
-        Kind::IndexBuilding(_) | Kind::StageHeld(_) | Kind::UnknownTable(_) | Kind::IncompatibleDefinition(_) => table_cause(kind),
+        Kind::IndexBuilding(_) | Kind::UnknownTable(_) | Kind::IncompatibleDefinition(_) => table_cause(kind),
         Kind::Duplicate(_) | Kind::CapacityExceeded(_) => index_cause(kind),
     }
 }
@@ -232,7 +229,6 @@ fn table_cause(kind: Kind) -> Result<Refusal> {
                 owners: required(building.owners, "section owners")?,
             },
         },
-        Kind::StageHeld(held) => stage_held_of(held)?,
         Kind::UnknownTable(table) => Refusal::UnknownTable { table: typed::table_name_of(Some(table))? },
         Kind::IncompatibleDefinition(incompatible) => Refusal::IncompatibleDefinition {
             mutation: index(required(incompatible.mutation, "an incompatible definition's mutation")?, "refused mutation")?,
@@ -252,14 +248,6 @@ fn index_cause(kind: Kind) -> Result<Refusal> {
         Kind::CapacityExceeded(capacity) => Refusal::CapacityExceeded(Box::new(Capacity { disclosure: capacity_disclosure_of(capacity)? })),
         _ => return Err(misread()),
     })
-}
-
-fn stage_held_of(held: proto::adapter_refusal::StageHeld) -> Result<Refusal> {
-    let owner = required(held.owner, "a held stage's owner")?;
-    if !owner_fits(owner.len(), StageLease::MAX_OWNER_BYTES) {
-        return Err(invalid("A held stage's owner exceeds the lease owner limit"));
-    }
-    Ok(Refusal::StageHeld { mutation: index(required(held.mutation, "a held stage's mutation")?, "refused mutation")?, owner })
 }
 
 fn capacity_disclosure_of(capacity: proto::adapter_refusal::CapacityExceeded) -> Result<Option<CapacityDisclosure>> {

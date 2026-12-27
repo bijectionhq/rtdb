@@ -686,7 +686,7 @@ fn maintenance_fire_outcome(
         Left::Until(at_micros) => Left::Until(crate::maintenance::pacing::pacing_millis(at_micros)),
         left => left,
     };
-    match fires(left, matches!(work, MaintenanceWork::ExpireIndex(_)), now_millis, retry_delay_millis) {
+    match fires(left, matches!(work, MaintenanceWork::ActivateIndex(_)), now_millis, retry_delay_millis) {
         Fires::Done => FireOutcome::Done,
         Fires::NotYet => FireOutcome::NotYet,
         Fires::Later(at) => FireOutcome::Later { at },
@@ -796,13 +796,13 @@ async fn a_node_that_hangs_holds_up_only_its_own_moves() {
 #[test]
 fn quiet_maintenance_progress_rearms_for_early_fast_clock_and_multi_horizon_receipts() {
     use crate::maintenance::due_runner::{FireOutcome, MaintenanceWork};
-    use rtdb_domain::typed_tables::{IndexStageExpiry, TableName};
+    use rtdb_domain::typed_tables::{IndexActivation, TableName};
 
     let pass = MaintenanceWork::Pass;
-    let expiry = MaintenanceWork::ExpireIndex(IndexStageExpiry {
+    let expiry = MaintenanceWork::ActivateIndex(IndexActivation {
         table: TableName { schema: "public".into(), name: "items".into() },
         name: "idx".into(),
-        expires_at_micros: 10_000_000,
+        declared_at_micros: 10_000_000,
         stamp: [7; 32],
     });
 

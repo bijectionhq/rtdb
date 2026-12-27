@@ -1576,7 +1576,6 @@ mod tests {
             generation: 11,
             spec: b"simple".to_vec(),
         };
-        let staged = IndexDeclaration { name: "docs_pending".into(), ..declaration.clone() };
         let memory = MemoryBudget::new(1 << 20);
         let units: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
         let cut = TimedCut { basis: Cut::new([1; 16], 11), system_time: Timestamp(11) };
@@ -1586,9 +1585,6 @@ mod tests {
         );
         let definition = BranchTable {
             side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
-            staged_side_indexes: BTreeMap::from([(
-                staged.name.clone(), rtdb_fold_persisted::side_index_stage::SideIndexStage::new(staged, b"builder".to_vec(), 30),
-            )]),
             ..BranchTable::default()
         };
         let meta = head.meta.advance(cut).unwrap().define(declaration.table, definition, Timestamp::MIN).unwrap();

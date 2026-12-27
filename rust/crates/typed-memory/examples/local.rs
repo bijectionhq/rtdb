@@ -20,7 +20,7 @@ fn main() -> io::Result<()> {
     let schema = Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     });
     let put = Mutation::Put { table: table.clone(), row: PutRow {
         id: vec![1], place: b"one".to_vec(),

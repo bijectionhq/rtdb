@@ -87,7 +87,7 @@ fn maintenance_stage_time(head: &rtdb_fold_persisted::history::DbHead) -> Result
 }
 
 fn detached_stage_identities(
-    current: Option<&Defined>, history: &[Defined], now: Timestamp,
+    current: Option<&Defined>, history: &[Defined], _now: Timestamp,
 ) -> BTreeSet<[u8; 32]> {
     use rtdb_typed_model::index_projection::staged_projections;
 
@@ -102,7 +102,7 @@ fn detached_stage_identities(
     let mut candidates = BTreeSet::new();
     for defined in history {
         protected.extend(section_keys(&defined.def, 0).map(|(.., key)| key.identity));
-        for stage in defined.staged.iter().filter(|stage| !rtdb_index::lifecycle::stage_live_at(now.0, stage.expires_at_micros)) {
+        for stage in &defined.staged {
             candidates.extend(staged_projections(&defined.def, stage).map(|p| p.identity()));
         }
     }
@@ -264,14 +264,13 @@ mod tests {
             indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         })
     }
 
     #[test]
     fn maintenance_stage_time_uses_the_folded_witness_and_the_ordered_successor() -> Result<()> {
         use rtdb_fold_persisted::history::DbHead;
-        use rtdb_index::lifecycle::stage_live_at;
         use rtdb_value::coord::{Cut, TimedCut};
 
         let db = [1; 16];
@@ -279,9 +278,7 @@ mod tests {
         let before = head.witnessed(Timestamp(98));
         let elapsed = before.witnessed(Timestamp(100)).witnessed(Timestamp(97));
         assert_eq!(maintenance_stage_time(&before)?, Timestamp(99));
-        assert!(stage_live_at(maintenance_stage_time(&before)?.0, 100));
         assert_eq!(maintenance_stage_time(&elapsed)?, Timestamp(100));
-        assert!(!stage_live_at(maintenance_stage_time(&elapsed)?.0, 100));
 
         let at_deadline = before.advance(TimedCut { basis: Cut::new(db, 2), system_time: Timestamp(99) })?;
         assert_eq!(maintenance_stage_time(&at_deadline)?, Timestamp(100));
@@ -297,16 +294,15 @@ mod tests {
         let index = unattached.def.indexes.pop().unwrap();
         let mut held = unattached.clone();
         held.staged.push(rtdb_typed_model::model::StagedIndex {
-            index, added_columns: Vec::new(), target_expires: false, owner: b"first".to_vec(),
-            expires_at_micros: 10, seed: None,
+            index, added_columns: Vec::new(), target_expires: false, definition_digest: [1; 32],
+            ordinal: 0, declared_position: 3, declared_at_micros: 10, seed: None,
         });
         let history = std::slice::from_ref(&held);
         let (_, _, key) = section_keys(&active.def, 0).next().unwrap();
-        assert!(detached_stage_identities(Some(&unattached), history, Timestamp(9)).is_empty());
         assert!(detached_stage_identities(Some(&held), history, Timestamp(10)).is_empty());
         assert_eq!(detached_stage_identities(Some(&unattached), history, Timestamp(10)), [key.identity].into());
         let mut renewed = held.clone();
-        renewed.staged[0].expires_at_micros = 20;
+        renewed.staged[0].declared_at_micros = 20;
         assert!(detached_stage_identities(Some(&renewed), history, Timestamp(10)).is_empty());
         assert!(detached_stage_identities(Some(&unattached), &[held, active], Timestamp(10)).is_empty());
     }

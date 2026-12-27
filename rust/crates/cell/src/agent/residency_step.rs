@@ -27,7 +27,7 @@ pub enum WakeActivation {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ExpireStageOutcome {
+pub enum ActivateStageOutcome {
     Retire,
     RetrySoon,
     Refused,
@@ -189,13 +189,13 @@ pub fn should_spawn_cover_rolled(rolled: bool, transient_erase: bool) -> bool {
         (!applied_or_validated && early_window) ==> (outcome is RetrySoon),
         (!applied_or_validated && !early_window) ==> (outcome is Refused),
 ))]
-pub fn expire_stage_outcome(applied_or_validated: bool, early_window: bool) -> ExpireStageOutcome {
+pub fn activate_stage_outcome(applied_or_validated: bool, early_window: bool) -> ActivateStageOutcome {
     if applied_or_validated {
-        ExpireStageOutcome::Retire
+        ActivateStageOutcome::Retire
     } else if early_window {
-        ExpireStageOutcome::RetrySoon
+        ActivateStageOutcome::RetrySoon
     } else {
-        ExpireStageOutcome::Refused
+        ActivateStageOutcome::Refused
     }
 }
 

@@ -80,7 +80,7 @@ async fn indexed_areas() -> (Placed, Session) {
     let declared = placed.transact("rtdb", [CatalogEffect::Declare {
         table: TableRef::new("public", "areas"),
         change: Declaration::SideIndex(SideIndexDeclaration {
-            prepare: None, name: "areas_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
+            name: "areas_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
             partition_columns: Vec::new(), spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
         }),
     }]).await;
@@ -149,7 +149,7 @@ async fn spatial_reads_seek_compacted_and_live_postings_with_any_subset_of_decla
     let declared = placed.transact("rtdb", [CatalogEffect::Declare {
         table: table.clone(),
         change: Declaration::SideIndex(SideIndexDeclaration {
-            prepare: None, name: "areas_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
+            name: "areas_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
             partition_columns: vec!["district".into(), "band".into()],
             spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
         }),
@@ -259,7 +259,7 @@ async fn sql_spatial_orders_resolved_distances_then_nulls_and_rechecks_inline_fi
     let declared = placed.transact("rtdb", [CatalogEffect::Declare {
         table: TableRef::new("public", "places"),
         change: Declaration::SideIndex(SideIndexDeclaration {
-            prepare: None, name: "places_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
+            name: "places_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
             partition_columns: vec!["district".into()],
             spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
         }),

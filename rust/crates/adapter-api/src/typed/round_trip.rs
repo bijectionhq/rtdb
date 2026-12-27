@@ -33,7 +33,7 @@ fn schema() -> TableDef {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: true,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     }
 }
 
@@ -967,7 +967,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: true,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     };
 
     let r1 = Row {
@@ -1033,7 +1033,7 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: true,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     };
     let row = Row {
         id: b"row-1".to_vec(),

@@ -882,10 +882,10 @@ fn stage_over(
                     // Legacy count-only records have no event evidence.
                     if kept_counts.iter().all(|count| count.event.is_none() && count.group.is_none()) {
                         for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
-                            meta = meta.keep_total_count(table, place, projection, 1, floor)?;
+                            meta = meta.keep_total_count(table, &place, projection, 1, floor)?;
                         }
                     } else {
-                        let erased = ErasedRow { table, place, iid: *iid, versions };
+                        let erased = ErasedRow { table, place: &place, iid: *iid, versions };
                         for count in kept_counts {
                             let event = count.event.as_ref().ok_or_else(|| kept_event_forged("A kept count carries no event beside one that does"))?;
                             authenticate_kept_event(base, &meta, cut, &erased, count, event)?;
@@ -913,7 +913,7 @@ fn stage_over(
                         version: event.version, deadline: Some(event.deadline),
                     };
                     if iid.0 != event.version.iid || identity.ending(cut.system_time.0) != rtdb_index::kept_total::Ending::Expiry
-                        || !rtdb_value::place::split_key(&event.key).is_some_and(|(name, _)| name == place)
+                        || !rtdb_value::place::split_key(&event.key).is_some_and(|(name, _)| &name == place)
                     {
                         return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
                     }
@@ -1207,7 +1207,7 @@ fn keyed_address_for_key(
     let row_hash = keys.row_coordinate(table, key);
     let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(None); };
     Ok(Some(KeyedRowAddress {
-        writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash,
+        writer_receipt, iid, place_digest: keys.change_place(table, &place), row_hash,
     }))
 }
 

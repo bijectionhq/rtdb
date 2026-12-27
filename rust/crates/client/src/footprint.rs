@@ -113,9 +113,9 @@ impl Footprint {
             }
             Mutation::AtomicAdd(delta) => self.row(delta.table.table_ref(), row_key(&delta.place, &delta.id)),
             Mutation::InstantSeries(edit) => self.row(edit.table.table_ref(), row_key(&edit.place, &edit.series_id)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
             | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Erase(_)
-            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_)
+            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ActivateIndexStage(_)
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => self.wide_op(op),
         }
     }
@@ -123,8 +123,7 @@ impl Footprint {
     /// An operation that names no single row. One that also names no table takes a database-wide turn.
     fn wide_op(&mut self, op: &Mutation) {
         match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
-            | Mutation::PrepareIndex { def, .. } => self.table(def.table.table_ref()),
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => self.table(def.table.table_ref()),
             Mutation::DropTable { table, .. } => self.table(table.table_ref()),
             Mutation::RequireUnique(condition) => self.table(condition.table.table_ref()),
             _ => self.barrier(),

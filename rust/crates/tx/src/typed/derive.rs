@@ -1317,11 +1317,12 @@ fn registry_from_events<E>(
 /// Reads only the place and erasure identity of a stored put. The physical version coordinates are preserved by
 /// compaction and fork births, while apply supplies the just-assigned version explicitly.
 fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Option<SignedEntry>> {
-    use rtdb_typed_model::model::{PLACE, UNITS};
+    use rtdb_typed_model::model::UNITS;
 
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
-    let Some(Stored::Binary(place)) = stored.get(PLACE) else { return Err(invalid()); };
+    let Some(Stored::Binary(key)) = stored.get(ID) else { return Err(invalid()); };
+    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(invalid)?;
     let units = match stored.get(UNITS) {
         None => Vec::new(),
         Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
@@ -1333,7 +1334,7 @@ fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Opt
     let at = applied_at.or_else(|| cells::written_position(stored))
         .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
         .ok_or_else(invalid)?;
-    Ok(Some(occupancy::posting(place, version_of(event), at, event.valid_time.lower().0, units)))
+    Ok(Some(occupancy::posting(&place, version_of(event), at, event.valid_time.lower().0, units)))
 }
 
 /// The entries of one segment's rows alone (`events`, each committed at its own position and system time, applied in
@@ -1355,12 +1356,13 @@ pub fn derive_fork_rows(
 fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) -> Result<SignedEntry> {
     let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
     let header = event.header();
-    let place = cells::event_binary(event, rtdb_typed_model::model::PLACE).ok_or_else(invalid)?;
+    let key = cells::event_binary(event, ID).ok_or_else(invalid)?;
+    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(invalid)?;
     let units = cells::event_units(event, &defined.def.table)?.map(|unit| unit.map(KeyId::of)).collect::<Result<Vec<_>>>()?;
     let at = at.or_else(|| cells::event_written_position(event))
         .or_else(|| header.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
         .ok_or_else(invalid)?;
-    Ok(occupancy::posting(place, header.version().into(), at, header.valid_time.lower().0, units))
+    Ok(occupancy::posting(&place, header.version().into(), at, header.valid_time.lower().0, units))
 }
 
 fn derive_fork_events<'a>(
@@ -1577,7 +1579,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         })
     }
 
@@ -1635,7 +1637,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_vector".to_owned(), kind: IndexKind::Vector {
                 column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default(),
             } }],
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         });
         let derivation = TypedDerivation { cut_time: Timestamp(100), definitions: [(table, defined.clone())].into() };
         let (_, _, key) = section_keys(&defined.def, 0).next().unwrap();
@@ -2446,7 +2448,7 @@ mod tests {
             name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false,
             backfill: Some(Value::Vector(vec![F32(1.0), F32(0.0)])),
         };
-        staged.staged.push(StagedIndex { index: index.clone(), added_columns: vec![column.clone()], target_expires: false, owner: vec![1], expires_at_micros: 11, seed: None });
+        staged.staged.push(StagedIndex { index: index.clone(), added_columns: vec![column.clone()], target_expires: false, definition_digest: [1; 32], ordinal: 0, declared_position: 3, declared_at_micros: 11, seed: None });
         let mut active = staged.clone();
         active.staged.clear();
         active.added.insert(column.name.clone(), 2);

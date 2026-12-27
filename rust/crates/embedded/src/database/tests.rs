@@ -299,7 +299,7 @@ fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
     let refused = database.submit(&more, PRINCIPAL, &DecisionScope::unrestricted());
     assert!(matches!(refused, Err(SubmitError::TooLarge)));
     assert_eq!(database.cut().unwrap(), cut);
-    let delete = Mutation::Delete { table: table(), place: PLACE.to_vec(), id: vec![1], units: Default::default() };
+    let delete = Mutation::Delete { table: table(), place: KEY_PREFIX.to_vec(), id: vec![1], units: Default::default() };
     decide(&mut database, &request(3, vec![delete]));
     assert_eq!(texts(&database), [] as [String; 0]);
 }

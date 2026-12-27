@@ -57,7 +57,7 @@ pub use bound_key::BoundKey;
 use crate::{
     client_write::gate::Owner,
     judge::own_write::OwnTable,
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, PLACE, PlaceBy, Row, TableDef, TableName, TotalBound, ValidTime, Value},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, KEY_PREFIX, PlaceBy, Row, TableDef, TableName, TotalBound, ValidTime, Value},
 };
 
 /// The logical place both tables key their rows at.
@@ -74,7 +74,7 @@ fn table(name: &str) -> TableName { TableName { schema: crate::model::OWN.to_own
 fn column(name: &str, ty: ColumnType) -> ColumnDef { ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None } }
 
 fn def(name: &str, columns: Vec<ColumnDef>) -> TableDef {
-    TableDef { table: table(name), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None }
+    TableDef { table: table(name), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None }
 }
 
 /// The parents of every bound.
@@ -216,7 +216,7 @@ pub fn ended_generation(key: &[u8]) -> Option<[u8; GENERATION_PREFIX]> {
 /// a capacity refusal ([`crate::submit::Capacity`]).
 pub fn scope_values(bound: &TotalBound, row: &Row) -> Vec<Value> {
     bound.scope.iter().map(|name| match name.as_str() {
-        PLACE => Value::Binary(row.place.clone()),
+        KEY_PREFIX => Value::Binary(row.place.clone()),
         name => row.columns.get(name).cloned().unwrap_or(Value::Null),
     }).collect()
 }
@@ -587,7 +587,7 @@ mod tests {
             },
         };
         let with = |bound: Option<TotalBound>| TableDef {
-            table: seats.clone(), columns: Vec::new(), indexes: vec![total(bound)], valid_mode: false.into(), expires: false, place_by: None,
+            table: seats.clone(), columns: Vec::new(), indexes: vec![total(bound)], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let bound = |max, scope: &[&str]| Some(TotalBound::new(String::new(), max, scope.iter().map(|name| (*name).to_owned()).collect()));
         let committed = with(bound(10, &["label"]));

@@ -808,22 +808,22 @@ impl NodeServing {
         self.maintain_held_pass(db, hold, &seat).await
     }
 
-    async fn maintain_expire_index(
+    async fn maintain_activate_index(
         &self,
         db: Db,
         hold: &InUse,
         seat: &Arc<Seat>,
-        expiry: &rtdb_domain::typed_tables::IndexStageExpiry,
+        expiry: &rtdb_domain::typed_tables::IndexActivation,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         use rtdb_typed_model::submit::{Evidence, Refusal, WindowSide};
-        let receipt = seat.writer().expire_index_stage(expiry.clone()).await?;
+        let receipt = seat.writer().activate_index_stage(expiry.clone()).await?;
         let applied_or_validated = matches!(receipt.adapter, Some(Evidence::Applied { .. } | Evidence::Validated { .. }));
         let early_window = matches!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))));
-        match residency_step::expire_stage_outcome(applied_or_validated, early_window) {
-            residency_step::ExpireStageOutcome::Retire => self.retire_expired_index_stage(db, hold, seat, expiry).await,
-            residency_step::ExpireStageOutcome::RetrySoon => Ok(MaintenanceProgress::RetrySoon),
-            residency_step::ExpireStageOutcome::Refused => Err(Anomaly::from_code(
+        match residency_step::activate_stage_outcome(applied_or_validated, early_window) {
+            residency_step::ActivateStageOutcome::Retire => self.retire_expired_index_stage(db, hold, seat, expiry).await,
+            residency_step::ActivateStageOutcome::RetrySoon => Ok(MaintenanceProgress::RetrySoon),
+            residency_step::ActivateStageOutcome::Refused => Err(Anomaly::from_code(
                 rtdb_cell_registers::errors::DUE_EXECUTOR,
                 format!("Index stage expiry answered {:?}", receipt.adapter),
             )),
@@ -835,7 +835,7 @@ impl NodeServing {
         db: Db,
         hold: &InUse,
         seat: &Arc<Seat>,
-        expiry: &rtdb_domain::typed_tables::IndexStageExpiry,
+        expiry: &rtdb_domain::typed_tables::IndexActivation,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         let cancellation = seat.bind_maintenance()?;
@@ -861,7 +861,7 @@ impl NodeServing {
         use crate::peer::MaintenanceProgress;
         use crate::maintenance::due_runner::MaintenanceWork;
         match work {
-            MaintenanceWork::ExpireIndex(expiry) => Ok(Some(self.maintain_expire_index(db, hold, seat, expiry).await?)),
+            MaintenanceWork::ActivateIndex(expiry) => Ok(Some(self.maintain_activate_index(db, hold, seat, expiry).await?)),
             MaintenanceWork::ReplaceDamagedRoot { root } => {
                 seat.writer().flush().await?;
                 seat.writer().replace_damaged_root(*root).await?;

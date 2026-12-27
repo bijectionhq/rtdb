@@ -290,7 +290,7 @@ fn plain_table_def_rebindable(definition: Option<&BranchTable>) -> bool {
                 def.ttl_micros.is_none(),
                 def.indexes.is_empty(),
                 def.side_indexes.is_empty(),
-                def.staged_side_indexes.is_empty(),
+                def.primary_key.is_empty(),
                 def.constraints.is_empty(),
                 def.grouped_constraints.is_empty(),
             )
@@ -395,7 +395,7 @@ fn adapter_submit_no_sweeps(submit: &rtdb_typed_model::submit::Submit) -> bool {
         submit.names_sweep().is_none(),
         submit.names_bound_reclaim().is_none(),
         submit.names_bound_seed().is_none(),
-        submit.names_index_expiry().is_none(),
+        submit.names_index_activation().is_none(),
     )
 }
 
@@ -495,7 +495,7 @@ fn adapter_meta_def_plain(head: &HeadState, table_ref: &TableRef) -> bool {
             meta_def.ttl_micros.is_none(),
             meta_def.indexes.is_empty(),
             meta_def.side_indexes.is_empty(),
-            meta_def.staged_side_indexes.is_empty(),
+            meta_def.primary_key.is_empty(),
             meta_def.constraints.is_empty(),
             meta_def.grouped_constraints.is_empty(),
         )
@@ -569,7 +569,7 @@ fn build_adapter_staged_changes(
             _ => return None,
         };
         let (place, id) = rtdb_value::place::split_key(&key)?;
-        let posting = rtdb_typed_model::seek::changes_key(place, old_pos, id);
+        let posting = rtdb_typed_model::seek::changes_key(&place, old_pos, id);
         let offset = posting.len().checked_sub(id.len() + 8)?;
         if staged_changes.insert((TypedIndex::Changes.of(table), posting), (key, offset)).is_some() { return None; }
     }
@@ -2239,7 +2239,7 @@ fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> 
         | Effect::EraseIid { table, id: EntityId::Binary(key), .. }
         | Effect::EraseVersions { table, id: EntityId::Binary(key), .. } => Some((table, rtdb_value::place::split_key(key)?.0)),
         _ => None,
-    }).map(|(table, place)| (table.clone(), keys.change_place(table, place))).collect()
+    }).map(|(table, place)| (table.clone(), keys.change_place(table, &place))).collect()
 }
 
 #[test]
@@ -2632,7 +2632,7 @@ fn catalog_read_keys(catalog: &[CatalogEffect], keys: &mut BTreeSet<ReadKey>) {
     for effect in catalog {
         if let CatalogEffect::Declare {
             table,
-            change: Declaration::Schema(_)
+            change: Declaration::Schema(..)
                 | Declaration::Index(_)
                 | Declaration::SideIndex(_)
                 | Declaration::DropIndex(_)

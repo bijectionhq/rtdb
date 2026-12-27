@@ -872,7 +872,7 @@ fn history_erases<'a>(
             (None, None) => Vec::new(),
         };
         for (at, own) in found {
-            if told.tells(place, own)? { erases.push(at); }
+            if told.tells(place.as_deref(), own)? { erases.push(at); }
         }
     }
     Ok(erases)

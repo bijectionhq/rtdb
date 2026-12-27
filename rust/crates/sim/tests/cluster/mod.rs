@@ -355,7 +355,7 @@ fn create_typed_shadow(seed: u64) -> Model {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         })],
     };
     let ev = db

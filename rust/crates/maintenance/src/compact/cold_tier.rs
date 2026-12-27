@@ -240,9 +240,8 @@ pub fn table_cold_profile(
     table: &TableRef,
 ) -> ColdTableProfile {
     let definition = meta.table(table);
-    let staged = definition.is_some_and(|def| !def.staged_side_indexes.is_empty());
     let archive = definition.is_some_and(|def| def.history == rtdb_fold_persisted::meta::HistoryAccess::Archive);
-    if cold_tier_step::archive_profile(meta.declares_accelerators(table), staged, archive) {
+    if cold_tier_step::archive_profile(meta.declares_accelerators(table), archive) {
         ColdTableProfile::Archive
     } else {
         ColdTableProfile::Indexed

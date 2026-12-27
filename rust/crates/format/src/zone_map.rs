@@ -314,7 +314,7 @@ impl PageZoneMap {
     /// Builds a salted [`PageZoneMap`] directly from one decoded [`EventBatch`].
     ///
     /// When `label_column` is `Some(name)`, row labels are read from `Put` cell `name`;
-    /// otherwise the row's `_place` (or the place prefix of `_id`) is used and `FLAG_PLACE_LABELS` is set.
+    /// otherwise the row's `_key_prefix` (or the place prefix of `_id`) is used and `FLAG_PLACE_LABELS` is set.
     pub fn from_event_batch(
         events: &EventBatch,
         zone_map_salt: &[u8; 32],
@@ -482,21 +482,21 @@ impl PageZoneMapBuilder {
 
     pub fn observe_event(&mut self, event: &StoredEvent, label_column: Option<&str>) {
         let label = event.operation.document().and_then(|cells| match label_column {
-            Some(column) => cells.get(column).and_then(value_as_label_bytes),
-            None => cells.get("_place").and_then(value_as_label_bytes).or_else(|| {
-                let raw_key = match cells.get("_id") {
+            Some(column) => cells.get(column).and_then(value_as_label_bytes).map(std::borrow::Cow::Borrowed),
+            None => {
+                let key = match cells.get("_id") {
                     Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => bytes.as_slice(),
                     _ => event.entity_key.as_deref()?,
                 };
-                place_of(raw_key)
-            }),
+                place_of(key).map(std::borrow::Cow::Owned)
+            }
         });
         let units = match &event.operation {
             StoredOperation::Put(cells) => attached(cells.get(UNITS), |unit| KeyId::of(unit).0),
             StoredOperation::Delete(held) => Some(held.iter().map(|unit| KeyId::of(unit).0).collect()),
             StoredOperation::Erase | StoredOperation::Redacted => Some(Vec::new()),
         };
-        self.observe(event.header(), label_column, label, units.as_deref());
+        self.observe(event.header(), label_column, label.as_deref(), units.as_deref());
     }
 
     /// Zero-copy observation of one borrowed [`EventRef`] directly from an [`EventBatch`].
@@ -530,20 +530,14 @@ impl PageZoneMapBuilder {
         let label = match label_column {
             Some(column) => event
                 .put_column(column)
-                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row })),
-            None => event
-                .put_column("_place")
-                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row }))
-                .or_else(|| {
-                    let raw_key = event
-                        .put_column("_id")
-                        .and_then(|(field, array, row)| (rtdb_columnar::ArrowCell { field, array, row }).binary())
-                        .or_else(|| event.physical_entity_key())?;
-                    place_of(raw_key)
-                }),
+                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row })).map(std::borrow::Cow::Borrowed),
+            None => event.put_column("_id")
+                .and_then(|(field, array, row)| (rtdb_columnar::ArrowCell { field, array, row }).binary())
+                .or_else(|| event.physical_entity_key())
+                .and_then(place_of).map(std::borrow::Cow::Owned),
         };
         let units: Option<Vec<Stem>> = units.map(|units| units.iter().map(|unit| unit.0).collect());
-        self.observe(header, label_column, label, units.as_deref());
+        self.observe(header, label_column, label.as_deref(), units.as_deref());
     }
 
     /// One row, whatever it was read from. A delete names its units for an erasure scan only. A label from another column
@@ -578,7 +572,7 @@ impl PageZoneMapBuilder {
     }
 }
 
-fn place_of(raw_key: &[u8]) -> Option<&[u8]> {
+fn place_of(raw_key: &[u8]) -> Option<Vec<u8>> {
     let (place, _) = rtdb_value::place::split_key(raw_key)?;
     zone_map_step::place_bytes_valid(place.is_empty()).then_some(place)
 }
@@ -1055,7 +1049,7 @@ mod tests {
         let salt = derive_zone_map_salt(&[0x55; 32]);
         let mut place_cells = StructFields::new();
         place_cells.insert("_id".into(), Value::Binary(rtdb_value::place::row_key(b"place-a", b"k1")));
-        place_cells.insert("_place".into(), Value::Binary(b"place-a".to_vec()));
+        place_cells.insert("_key_prefix".into(), Value::Binary(b"place-a".to_vec()));
         let place_event = StoredEvent {
             position: None,
             origin: None,

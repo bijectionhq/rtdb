@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     filter::{Keyset, ValidSelect},
     instant::{Reduction, Sample},
-    model::{Value, PLACE},
+    model::{Value, KEY_PREFIX},
     query::{Answer, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
 };
@@ -152,7 +152,7 @@ fn candidate<'a, S: Seek>(
 
 fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
     place: &[u8], closed: impl Fn(&KeyId) -> bool) -> bool {
-    let label = visibility.map(|column| series_step::label(column == PLACE, place, sample.label.as_slice()));
+    let label = visibility.map(|column| series_step::label(column == KEY_PREFIX, place, sample.label.as_slice()));
     let admitted = access.admits(label);
     verdict::sees(verdict::Held {
         admitted,
@@ -899,7 +899,7 @@ mod tests {
 
         let def = TableDef {
             table: TableName::new("app", "ticks").unwrap(), valid_mode: ValidMode::Instant, indexes: vec![],
-            place_by: None, expires: false,
+            primary_key: vec!["_id".into()], place_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).into(),

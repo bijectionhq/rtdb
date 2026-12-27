@@ -583,7 +583,7 @@ impl Query {
         projection.check(def)?;
         let Some(after) = after else { return Ok(()); };
         let Some(key) = unit_page_key(after) else { return Err("A unit cursor holds one binary row key".into()); };
-        if binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !self.predicate.admits_place(place)) {
+        if binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !self.predicate.admits_place(&place)) {
             return Err("The unit cursor must name a row key in the selected places".into());
         }
         Ok(())
@@ -1121,7 +1121,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 

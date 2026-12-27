@@ -21,7 +21,7 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use {rtdb_domain::scope::{DecisionSupport, DecisionScope, support::{Basis, basis}}, rtdb_value::timestamp::Timestamp};
 use crate::submit::Predecessor;
 use crate::client_write::{self, Admitted};
-use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}};
+use rtdb_index::lifecycle::SectionCoverage;
 use crate::submit::SubmitWork;
 use crate::erase::{open_units::{open_in_ledger, Barred}};
 use rtdb_value::{
@@ -77,9 +77,6 @@ mod judge_w32_step;
 mod mutation_policy;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod staging;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod unchanged;
@@ -219,7 +216,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 
     /// A governed field or procedure observes occupancy even when no live row supplies a label.
     fn clear_point(&self, column: &str, place: &[u8]) -> Result<(), Refusal> {
-        if column == rtdb_typed_model::model::PLACE {
+        if column == rtdb_typed_model::model::KEY_PREFIX {
             self.visibility.require(true, Some(place))
         } else {
             self.visibility.clear(true, DecisionSupport::Open)
@@ -247,7 +244,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// The caller may write every live version that `put` replaces: of the `stored` versions at its key, those that overlap
     /// its valid time. Where the place is the label, they all have the label of `put`, and are not read.
     fn require_replaced_writes(&self, column: Option<&str>, put: &Row, stored: impl FnOnce() -> Result<Vec<Row>, Refusal>) -> Result<(), Refusal> {
-        if column.is_none_or(|column| column == rtdb_typed_model::model::PLACE) || self.visibility.writes_every_label() { return Ok(()); }
+        if column.is_none_or(|column| column == rtdb_typed_model::model::KEY_PREFIX) || self.visibility.writes_every_label() { return Ok(()); }
         self.require_edit(column, Edit::OverLive(put.valid), &stored()?)
     }
 
@@ -268,7 +265,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 
     /// Where the place is the label, the caller may write at `place`. This is asked before any row is read.
     fn require_place_write(&self, column: Option<&str>, place: &[u8]) -> Result<(), Refusal> {
-        if column == Some(rtdb_typed_model::model::PLACE) { self.require_change(Written::Row(Some(place))) } else { Ok(()) }
+        if column == Some(rtdb_typed_model::model::KEY_PREFIX) { self.require_change(Written::Row(Some(place))) } else { Ok(()) }
     }
 
     /// Place, pinned id and valid time delimit the observation even when a predecessor supplies
@@ -308,7 +305,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         let closed = predicate.closed_places();
         let writes = self.visibility.restricts_table(column.is_some())
             && closed.zip(predicate.pinned_ids()).is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
-        let support = match (basis(writes, column == Some(rtdb_typed_model::model::PLACE), closed.is_some()), closed) {
+        let support = match (basis(writes, column == Some(rtdb_typed_model::model::KEY_PREFIX), closed.is_some()), closed) {
             (Basis::Written, _) => DecisionSupport::Written,
             (Basis::Labels, Some(places)) => DecisionSupport::Labels(places),
             (Basis::Labels | Basis::Open, _) => DecisionSupport::Open,
@@ -318,7 +315,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
             let registry = membership.registry;
             let column = self.view.label_column(&registry.table);
             let place = BTreeSet::from([registry.place.clone()]);
-            let support = if column == Some(rtdb_typed_model::model::PLACE) { DecisionSupport::Labels(&place) } else { DecisionSupport::Open };
+            let support = if column == Some(rtdb_typed_model::model::KEY_PREFIX) { DecisionSupport::Labels(&place) } else { DecisionSupport::Open };
             self.visibility.clear(column.is_some(), support).map_err(refused)?;
         }
         Ok(())
@@ -327,7 +324,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// Whether the caller reads each row that `predicate` can select by the row's place alone. An erase takes the label of a row
     /// but not its place, so such a caller also hears of an erased row.
     fn reads_by_place(&self, predicate: &Predicate) -> bool {
-        self.view.label_column(&predicate.table) == Some(rtdb_typed_model::model::PLACE)
+        self.view.label_column(&predicate.table) == Some(rtdb_typed_model::model::KEY_PREFIX)
             && predicate.closed_places().is_some_and(|places| self.visibility.clear(true, DecisionSupport::Labels(places)).is_ok())
     }
 
@@ -335,7 +332,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// the place of a table labelled by its place, is one the caller may write.
     fn authorizes_write(&self, table: &TableName, place: &[u8], put: Option<&PutRow>) -> bool {
         let Some(column) = self.view.label_column(table) else { return true };
-        self.writes_label(replaced::label(column == rtdb_typed_model::model::PLACE, place, put.and_then(|row| stated_label(row, column))))
+        self.writes_label(replaced::label(column == rtdb_typed_model::model::KEY_PREFIX, place, put.and_then(|row| stated_label(row, column))))
     }
 }
 
@@ -523,6 +520,9 @@ fn judge_changes<V: Predecessor>(
 }
 
 fn int64_column(def: &TableDef, column: &str, mutation: usize) -> Result<(), Refusal> {
+    if def.primary_key.iter().any(|name| name == column) {
+        return Err(Refusal::InvalidMutation { mutation });
+    }
     let declared = def.column(column);
     let is_int64 = declared.is_some_and(|c| c.ty == ColumnType::Int64);
     match decision_step::int64_column_verdict(declared.is_some(), is_int64) {
@@ -674,7 +674,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     fn searchable(&self, table: &TableName, def: &TableDef, row: &Row, mutation: usize) -> Result<(), Refusal> {
         let zero = |index: &IndexDef| index.undirected(|column| row.columns.get(column));
         let live = |staged: &[StagedIndex]| staged.iter()
-            .any(|stage| stage_live_at(self.view.time, stage.expires_at_micros) && zero(&stage.index));
+            .any(|stage| zero(&stage.index));
         let staged = match self.staged.get(table) {
             Some(staged) => live(staged),
             None => self.view.definition(table)?.is_some_and(|defined| live(&defined.staged)),
@@ -771,90 +771,39 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     }
 }
 
-fn stage_begun_records(
-    committed: &Defined,
-    target: &TableDef,
-    indexes: &[&IndexDef],
-    time: i64,
-) -> Vec<staging::Begun> {
-    let begun = || rtdb_typed_model::bound::beginning(target, &committed.def).map(|(index, _)| index);
-    indexes.iter().map(|index| {
-        let named = |live: bool| committed.staged.iter()
-            .position(|held| held.index.name == index.name && (!live || stage_live_at(time, held.expires_at_micros)));
-        staging::Begun {
-            stage: named(true).or_else(|| named(false)),
-            count: index.bound().filter(|_| begun().any(|begun| begun.name == index.name)).map(|bound| staging::Count {
-                // The rows are counted by their stored columns, so the define that adds the bound's columns comes first.
-                lacks_column: bound.scope.iter().chain((!bound.sum.is_empty()).then_some(&bound.sum))
-                    .any(|column| committed.def.column(column).is_none()),
-                seeded: committed.seeded(&index.name, bound),
-            }),
+/// Publish column changes and retain the ordered index declarations until the
+/// writer can prove coverage of every new projection and bound generation.
+fn declare_indexes(
+    committed: &Defined, next: &mut TableDef, position: Version, time: i64, digest: [u8; 32],
+) -> Result<Vec<StagedIndex>, Refusal> {
+    let pending: BTreeSet<String> = rtdb_typed_model::index_projection::unmaintained(next, &committed.def)
+        .map(|(index, _)| index.name.clone())
+        .chain(rtdb_typed_model::bound::beginning(next, &committed.def).map(|(index, _)| index.name.clone()))
+        .collect();
+    let mut staged = Vec::new();
+    let mut active = Vec::new();
+    for (ordinal, index) in next.indexes.drain(..).enumerate() {
+        if !pending.contains(&index.name) {
+            active.push(index);
+            continue;
         }
-    }).collect()
-}
-
-fn renew_staged_index(
-    committed: &Defined,
-    target: &TableDef,
-    lease: &StageLease,
-    indexes: &[&IndexDef],
-    seeds: &[Option<u64>],
-    at: usize,
-) -> Result<StagedIndex, Refusal> {
-    let (Some(index), Some(seed)) = (indexes.get(at), seeds.get(at)) else { return Err(Refusal::EvidenceUnavailable) };
-    // A staged time order must retain the target's payload columns too,
-    // including their pre-definition backfills.
-    let projection = rtdb_typed_model::index_projection::projection(target, index, &[]);
-    let retained = projection.iter().flat_map(|p| p.filters.iter().map(String::as_str));
-    let fields: BTreeSet<_> = index.fields().chain(retained).collect();
-    let added_columns = target.columns.iter().filter(|column| {
-        fields.contains(column.name.as_str()) && committed.def.column(&column.name).is_none()
-    }).cloned().collect();
-    Ok(StagedIndex {
-        index: (*index).clone(), added_columns, target_expires: target.expires,
-        owner: lease.owner.clone(), expires_at_micros: lease.expires_at_micros, seed: *seed,
-    })
-}
-
-fn stage_stop_refusal(committed: &Defined, target: &TableDef, mutation: usize, stop: staging::StageStop) -> Refusal {
-    match stop {
-        staging::StageStop::Held { stage } => match committed.staged.get(stage) {
-            Some(held) => Refusal::StageHeld { mutation, owner: held.owner.clone() },
-            None => Refusal::EvidenceUnavailable,
-        },
-        staging::StageStop::LacksColumn => Refusal::IncompatibleDefinition { mutation, table: target.table.clone() },
-    }
-}
-
-/// Updates the stage registry without changing the table's committed definition. [`staging::renewal`] decides what becomes of
-/// each stage.
-fn stage(
-    committed: &Defined, target: &TableDef, lease: &StageLease, time: i64, position: Version, mutation: usize,
-) -> Result<Write, Refusal> {
-    let mut names = BTreeSet::new();
-    // A bound begun on a maintained total stages no projection, only the count of its rows.
-    let indexes: Vec<&IndexDef> = rtdb_typed_model::index_projection::unmaintained(target, &committed.def).map(|(index, _)| index)
-        .chain(rtdb_typed_model::bound::beginning(target, &committed.def).map(|(index, _)| index))
-        .filter(|index| names.insert(&index.name)).collect();
-    let held: Vec<_> = committed.staged.iter().map(|held| staging::HeldStage {
-        own: held.owner == lease.owner, live: stage_live_at(time, held.expires_at_micros),
-    }).collect();
-    let records = stage_begun_records(committed, target, &indexes, time);
-    // Preparing exactly the active definition withdraws this owner's work.
-    // Define would also terminate unrelated preparations on this table.
-    let plan = staging::renewal(target == &committed.def, &held, &records, position.0)
-        .map_err(|(_, stop)| stage_stop_refusal(committed, target, mutation, stop))?;
-    let mut staged = Vec::with_capacity(plan.fates.len() + plan.added.len());
-    for (held, fate) in committed.staged.iter().zip(&plan.fates) {
-        match fate {
-            staging::Fate::Stays => staged.push(held.clone()),
-            staging::Fate::Withdrawn => {}
-            staging::Fate::Renewed(at) => staged.push(renew_staged_index(committed, target, lease, &indexes, &plan.seeds, *at)?),
+        let previous = committed.def.index(&index.name);
+        if let Some(held) = committed.staged.iter().find(|held| held.definition_digest == digest && held.index == index && held.ordinal as usize == ordinal) {
+            if let Some(previous) = previous { active.push(previous.clone()); }
+            staged.push(held.clone());
+            continue;
         }
+        let seed = index.bound().filter(|_| previous.and_then(IndexDef::bound).is_none())
+            .map(|bound| committed.seeded(&index.name, bound).unwrap_or(position.0));
+        if let Some(previous) = previous { active.push(previous.clone()); }
+        staged.push(StagedIndex {
+            index, ordinal: u32::try_from(ordinal).map_err(|_| Refusal::EvidenceUnavailable)?,
+            added_columns: Vec::new(), target_expires: next.expires, definition_digest: digest,
+            declared_at_micros: time, declared_position: position.0, seed,
+        });
     }
-    for at in &plan.added { staged.push(renew_staged_index(committed, target, lease, &indexes, &plan.seeds, *at)?); }
-    let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged, bounds: committed.bounds.clone() };
-    Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None, uncovered_fields: committed.uncovered_fields.clone() })
+    next.indexes = active;
+    Ok(staged)
 }
 
 /// Schema operations are unique across the submission.
@@ -862,7 +811,7 @@ fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
     let mut tables = BTreeSet::new();
     for (mutation, op) in submit.ops.iter().enumerate() {
         let table = match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => &def.table,
             _ => continue,
         };
         if !tables.insert(table) { return Err(Refusal::InvalidMutation { mutation }); }
@@ -1019,7 +968,7 @@ fn materialize<'v, V: Predecessor>(
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         let mut emitted = Vec::new();
         match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
                 judged.require_change(Written::EveryRow)?;
                 let visibility = match op {
                     Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
@@ -1031,11 +980,11 @@ fn materialize<'v, V: Predecessor>(
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
                 if !judge_w32_step::series_label_admitted(
-                    def.instant_series(), label.map(|name| matches!(name, rtdb_typed_model::model::PLACE | "label")),
+                    def.instant_series(), label.map(|name| matches!(name, rtdb_typed_model::model::KEY_PREFIX | "label")),
                 ) {
                     return Err(invalid());
                 }
-                if let Some(column) = label && column != rtdb_typed_model::model::PLACE
+                if let Some(column) = label && column != rtdb_typed_model::model::KEY_PREFIX
                     && !judge_w32_step::column_label_admitted(
                         def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary),
                         def.indexes.iter().any(|index| matches!(index.kind,
@@ -1061,49 +1010,22 @@ fn materialize<'v, V: Predecessor>(
                 def.validate().map_err(|_| invalid())?;
                 overlay.builds(def, mutation)?;
                 match (op, committed) {
-                    (Mutation::PrepareIndex { lease, .. }, committed) => {
-                        if !lease.valid_at(identity.time.0) { return Err(invalid()); }
-                        let committed = committed.ok_or_else(|| Refusal::UnknownTable { table: def.table.clone() })?;
-                        let target = def.evolution(&committed.def).map_err(|_| incompatible())?;
-                        emitted.push(stage(committed, &target, lease, identity.time.0, identity.position, mutation)?);
-                    }
                     (_, Some(committed)) => {
                         let current = &committed.def;
                         // Retained series changes are scoped by the visibility fixed at registration.
                         if current.instant_series() && label != overlay.label_column(&def.table) { return Err(incompatible()); }
-                        let next = def.evolution(current).map_err(|_| incompatible())?;
-                        for (index, projection) in rtdb_typed_model::index_projection::unmaintained(&next, current) {
-                            let coverage = view.coverage(&def.table, &projection)?;
-                            let live = committed.live_staged(identity.time.0).any(|stage| {
-                                stage.index.name == index.name && rtdb_typed_model::index_projection::staged_projections(current, stage)
-                                    .any(|held| held.identity() == projection)
-                            });
-                            let preparation = if live {
-                                Preparation::MatchingLiveStage
-                            } else {
-                                Preparation::TypedEvolutionWithoutStage
-                            };
-                            if !preparation.allows_activation(coverage) {
-                                return Err(Refusal::IndexBuilding { mutation, coverage });
-                            }
-                        }
+                        let mut next = def.evolution(current).map_err(|_| incompatible())?;
+                        let digest = def.digest().map_err(|_| invalid())?;
+                        let staged = declare_indexes(committed, &mut next, identity.position, identity.time.0, digest)?;
                         let relabels = visibility.as_ref()
                             .is_some_and(|visibility| overlay.label_column(&def.table) != Some(visibility.column.as_str()));
-                        if judge_w32_step::redefines(next != *current, !committed.staged.is_empty(), relabels) {
+                        if judge_w32_step::redefines(next != *current, staged != committed.staged, relabels) {
                             let adds: BTreeSet<String> = next.columns.iter()
                                 .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
                             // The put and the column addition would have the same written position.
                             if judge_w32_step::adds_behind_put(adds.len(), overlay.put.contains(&def.table)) { return Err(incompatible()); }
-                            let mut bounds = committed.kept_bounds(&next);
-                            // A bound is enforced only over a ledger that counts every stored row.
-                            for (index, bound) in rtdb_typed_model::bound::beginning(&next, current) {
-                                let seeded = match committed.seeded(&index.name, bound) {
-                                    Some(generation) if bounds::seed_row(judged, &def.table, &index.name, generation)?.whole => generation,
-                                    _ => return Err(Refusal::IndexBuilding { mutation, coverage: SectionCoverage { held: 0, missing: 1, owners: 1 } }),
-                                };
-                                bounds.insert(index.name.clone(), seeded);
-                            }
-                            let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged: Vec::new(), bounds };
+                            let bounds = committed.kept_bounds(&next);
+                            let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged, bounds };
                             emitted.push(Write::Define { def: next, lineage, visibility, uncovered_fields });
                         }
                     }
@@ -1116,10 +1038,10 @@ fn materialize<'v, V: Predecessor>(
                 if mutation_policy::invalid_series_edit(def.instant_series(), edit.names_no_series()) { return Err(invalid()); }
                 let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
                 let column = overlay.label_column(&edit.table);
-                if judge_w32_step::series_label_strays(column == Some(rtdb_typed_model::model::PLACE), edit.label == edit.place) { return Err(invalid()); }
+                if judge_w32_step::series_label_strays(column == Some(rtdb_typed_model::model::KEY_PREFIX), edit.label == edit.place) { return Err(invalid()); }
                 judged.require_write_label(Some(&edit.label))?;
                 match column {
-                    Some(rtdb_typed_model::model::PLACE) => {}
+                    Some(rtdb_typed_model::model::KEY_PREFIX) => {}
                     None => view.require_series_labels(&edit, &|row| judged.writes_label(Some(&row.label)))?,
                     Some(_) => {
                         // Only subscribers to this edit's label see its removal. A change of label
@@ -1253,17 +1175,28 @@ fn materialize<'v, V: Predecessor>(
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
             }
-            Mutation::ExpireIndexStage(expiry) => {
-                if stage_live_at(identity.time.0, expiry.expires_at_micros) {
-                    return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
-                }
+            Mutation::ActivateIndexStage(expiry) => {
                 let Some(current) = view.definition(&expiry.table)? else { continue; };
-                let Some(held) = current.staged.iter().find(|stage| stage.index.name == expiry.name) else { continue; };
-                if &held.expiry(&expiry.table).map_err(|_| Refusal::EvidenceUnavailable)? != expiry { continue; }
-                let staged = current.staged.iter().filter(|stage| stage.index.name != expiry.name).cloned().collect();
+                let Some(held) = current.staged.first() else { continue; };
+                if &held.activation(&expiry.table).map_err(|_| Refusal::EvidenceUnavailable)? != expiry { continue; }
+                let mut bounds = current.bounds.clone();
+                for stage in &current.staged {
+                    for projection in rtdb_typed_model::index_projection::staged_projections(&current.def, stage) {
+                        if !view.coverage(&expiry.table, &projection.identity())?.complete() {
+                            return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+                        }
+                    }
+                    if let Some(seed) = stage.seed {
+                        if !bounds::seed_row(judged, &expiry.table, &stage.index.name, seed)?.whole {
+                            return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+                        }
+                        bounds.insert(stage.index.name.clone(), seed);
+                    }
+                }
+                let def = current.activated_definition().ok_or(Refusal::EvidenceUnavailable)?;
                 emitted.push(Write::Define {
-                    def: current.def.clone(),
-                    lineage: Lineage::Evolves { added: current.added.clone(), adds: BTreeSet::new(), staged, bounds: current.bounds.clone() },
+                    def,
+                    lineage: Lineage::Evolves { added: current.added.clone(), adds: BTreeSet::new(), staged: Vec::new(), bounds },
                     visibility: None,
                     uncovered_fields: current.uncovered_fields.clone(),
                 });
@@ -1462,7 +1395,7 @@ fn resolve_unique_index<V: Predecessor>(
         Counts::Staged(staged) => {
             let projection = index_projection::staged_projections(def, staged).next().ok_or_else(invalid)?.identity();
             let coverage = overlay.view.view.coverage(table, &projection)?;
-            if !Preparation::MatchingLiveStage.allows_activation(coverage) {
+            if !coverage.complete() {
                 return Err(Refusal::IndexBuilding { mutation, coverage });
             }
             Ok((staged.index.clone(), projection, index_projection::staged_slices(def, staged)))
@@ -1480,7 +1413,7 @@ fn stated_unique_label<'a>(
         Value::Binary(bytes) if Some(column.as_str()) == label_column && !bytes.is_empty() => Some(bytes.as_slice()),
         _ => None,
     });
-    replaced::label(label_column == Some(rtdb_typed_model::model::PLACE), place, stated)
+    replaced::label(label_column == Some(rtdb_typed_model::model::KEY_PREFIX), place, stated)
 }
 
 fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {

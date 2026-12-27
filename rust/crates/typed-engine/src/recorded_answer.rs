@@ -930,7 +930,7 @@ fn through_cursor<R>(query: &Query, answer: &Answer<R>) -> Option<Query> {
     let (key, start) = primary_position(cursor)?;
     let (place, id) = rtdb_value::place::split_key(key)?;
     let places = query.predicate.closed_places()?;
-    if !ids_tell_how_far(places.len(), places.contains(place), start) { return None; }
+    if !ids_tell_how_far(places.len(), places.contains(&place), start) { return None; }
     let descending = matches!(&query.shape, Shape::Rows { order, .. } if order.first().is_some_and(|key| key.descending));
     let mut query = query.clone();
     query.predicate.filter = Some(through(query.predicate.filter.take(), id.to_vec(), descending));
@@ -1175,7 +1175,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: ValidMode::None,
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let query = Query {
             predicate: Predicate {

@@ -31,7 +31,7 @@ impl RefusalClass {
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
             | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
             | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::Expired { .. }
-            | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. }
+            | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. }
             | Refusal::InvalidMutation { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::RetryUnverifiable { .. }
             | Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::Erased { .. }
             | Refusal::HistoryRegressed { .. }

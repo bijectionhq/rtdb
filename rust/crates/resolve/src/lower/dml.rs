@@ -64,9 +64,6 @@ fn lower_dml(dml: Dml) -> Result<Lowered> {
     let rows = |table, input, kind, returning| Lowered::Rows(RowWrite { table, input, kind, returning });
     Ok(match dml {
         Dml::Insert { table, input, returning } => {
-            if !input.schema().fields().iter().any(|field| field.name == "_id" && is_write_column(field, returning.as_ref())) {
-                return Err(invalid("INSERT requires an _id column"));
-            }
             let (input, _) = put_columns(input, false, returning.as_ref())?;
             rows(table, input, RowKind::Put { read_at: None }, returning.map(|output| output.schema))
         }

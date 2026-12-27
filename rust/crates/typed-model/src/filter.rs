@@ -52,7 +52,7 @@ pub use shape::Asked;
 use places::Stands;
 pub use valid::ValidSelect;
 
-/// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
+/// A column a predicate or an order names. `_key_prefix` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Column {
     Id,
@@ -893,7 +893,7 @@ impl ErasedAddresses<'_> {
     /// it is admitted wherever the predicate does not pin keys (N13): an `Unchanged` guard then sees the erase, as
     /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged.
     pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
-        let address = rtdb_value::place::split_key(key).map_or(Address::Unreadable, |(place, id)| self.address(place, id));
+        let address = rtdb_value::place::split_key(key).map_or(Address::Unreadable, |(place, id)| self.address(&place, id));
         let keyed = filter_step::erased_address_keyed(matches!(self.pinned, Pinned::Any), self.predicate.closed_places().is_some());
         may_hold(self.predicate.valid.admits(valid), address, keyed)
     }
@@ -1057,7 +1057,7 @@ mod tests {
     fn a_selection_an_index_cannot_hold_is_refused() {
         use crate::model::ValidMode;
         let def = |valid_mode| TableDef {
-            table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, place_by: None,
+            table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let predicate = |valid| Predicate {
             table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid, filter: None,
@@ -1418,7 +1418,7 @@ mod spatial_tests {
         let mut def = TableDef {
             table: TableName::new("app", "places").unwrap(),
             columns: vec![ColumnDef { name: "location".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let test = |area| Filter::Spatial { column: "location".into(), area };
         let near = test(SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(10.0) });

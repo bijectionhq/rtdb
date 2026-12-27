@@ -4,7 +4,7 @@ use rtdb_typed_model::judge::BatchOutcome;
 use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
 
 use rtdb_typed_model::submit::{EraseUnits, TableChanges, UnitVersion, VersionAt};
-use rtdb_index::lifecycle::{SectionCoverage, StageLease};
+use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, StagedIndex}};
 
 use std::borrow::Cow;
@@ -157,7 +157,7 @@ fn def() -> TableDef {
         indexes: Vec::new(),
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     }
 }
 
@@ -484,9 +484,9 @@ fn a_typed_visibility_declaration_requires_a_binary_column_or_the_intrinsic_plac
         assert_eq!(decide(&View::default(), &submit(vec![define(column)])).unwrap_err(),
             Refusal::InvalidMutation { mutation: 0 });
     }
-    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![define("_place")]))
+    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![define("_key_prefix")]))
         else { panic!("writes") };
-    assert!(matches!(&writes[..], [Write::Define { visibility: Some(visibility), .. }] if visibility.column == "_place"));
+    assert!(matches!(&writes[..], [Write::Define { visibility: Some(visibility), .. }] if visibility.column == "_key_prefix"));
 }
 
 #[test]
@@ -526,7 +526,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         }],
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
@@ -585,7 +585,7 @@ fn by_owner(columns: &[&str]) -> rtdb_typed_model::model::IndexDef {
 fn staged_owner(columns: &[&str]) -> StagedIndex {
     StagedIndex {
         index: by_owner(columns), added_columns: Vec::new(), target_expires: false,
-        owner: b"first".to_vec(), expires_at_micros: 200, seed: None,
+        definition_digest: [1; 32], ordinal: 0, declared_position: 3, declared_at_micros: 200, seed: None,
     }
 }
 
@@ -668,115 +668,31 @@ fn a_decimal_total_define_admits_only_supported_measures_and_refuses_covered_car
     }
 }
 
-fn stage_op(def: TableDef, owner: &[u8], expires_at_micros: i64) -> Mutation {
-    Mutation::PrepareIndex { def, lease: StageLease { owner: owner.to_vec(), expires_at_micros } }
-}
-
 #[test]
-fn an_unstaged_define_refuses_even_with_complete_sections() {
-    let mut next = def();
-    next.indexes = vec![by_owner(&["owner"])];
-    assert_eq!(
-        decide(&defined(), &submit(vec![Mutation::Define(next), put(b"a", "ada")])).unwrap_err(),
-        Refusal::IndexBuilding { mutation: 0, coverage: SectionCoverage { held: 2, missing: 0, owners: 1 } },
-    );
-}
-
-#[test]
-fn stage_applies_with_its_batch_and_projects_added_columns_from_the_committed_schema() {
-    let mut target = with_count(Some(Value::Int64(8)));
-    target.indexes = vec![by_owner(&["count"])];
-    let stage = stage_op(target.clone(), b"first", 200);
-    let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(vec![stage, put(b"a", "ada")])) else { panic!("writes") };
-    let mut expected = staged_owner(&["count"]);
-    expected.added_columns = vec![target.column("count").unwrap().clone()];
-    assert_eq!(writes, vec![
-        Write::Define { def: def(), lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![expected], bounds: Default::default() }, visibility: None, uncovered_fields: Default::default() },
-        Write::Put { table: table(), row: row(b"a", "ada", &[]) },
-    ]);
-}
-
-#[test]
-fn a_live_stage_is_renewed_by_its_owner_and_refuses_another_owner_until_expiry() {
+fn only_maintenance_activates_a_covered_declaration_and_stale_work_is_harmless() {
     let mut target = def();
     target.indexes = vec![by_owner(&["owner"])];
-    let mut held = staged_owner(&["owner"]);
     let mut view = defined();
-    view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
-    let other = stage_op(target.clone(), b"second", 220);
-    assert_eq!(decide(&view, &submit(vec![other.clone()])).unwrap_err(), Refusal::StageHeld { mutation: 0, owner: b"first".to_vec() });
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![stage_op(target.clone(), b"first", 220)])) else { panic!("writes") };
-    held.expires_at_micros = 220;
-    assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] if staged.as_slice() == std::slice::from_ref(&held)));
-
-    view.definitions.get_mut(&table()).unwrap().staged[0].expires_at_micros = 120;
-    assert!(matches!(decide(&view, &submit(vec![Mutation::Define(target)])).unwrap_err(), Refusal::IndexBuilding { .. }));
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![other])) else { panic!("writes") };
-    held.owner = b"second".to_vec();
-    assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] if staged.as_slice() == std::slice::from_ref(&held)));
-}
-
-#[test]
-fn an_expiry_nomination_ends_only_the_lease_it_names() {
-    use rtdb_typed_model::submit::WindowSide;
-
-    let mut held = staged_owner(&["owner"]);
-    held.expires_at_micros = 120;
-    let nomination = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap(), [0; 32]);
-    let mut view = defined();
-    view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
-
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(target.clone())])) else { panic!("definition") };
+    let [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] = writes.as_slice() else { panic!("pending") };
+    let nomination = Submit::activate_index_stage(DATABASE_ID.bytes(), staged[0].activation(&table()).unwrap(), [0; 32]);
+    view.definitions.get_mut(&table()).unwrap().staged = staged.clone();
     assert_eq!(decide(&view, &nomination).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-    let Resolution::Append(batch) = decide_with_principal(&view, SWEEP_PRINCIPAL, &nomination).unwrap() else {
-        panic!("expired stage must be removed");
-    };
+    view.building.insert(identity(&target.indexes[0]));
+    assert!(matches!(decide_with_principal(&view, SWEEP_PRINCIPAL, &nomination), Err(Refusal::OutsideWindow(_))));
+    view.building.clear();
+    let Resolution::Append(batch) = decide_with_principal(&view, SWEEP_PRINCIPAL, &nomination).unwrap() else { panic!("activation") };
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. }
-        if matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] if staged.is_empty())));
-
-    held.expires_at_micros = 200;
-    view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
+        if matches!(writes.as_slice(), [Write::Define { def, lineage: Lineage::Evolves { staged, .. }, .. }] if staged.is_empty() && def == &target)));
+    view.definitions.get_mut(&table()).unwrap().staged.clear();
     assert!(matches!(decide_with_principal(&view, SWEEP_PRINCIPAL, &nomination).unwrap(), Resolution::Validated { .. }));
-    let early = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap(), [0; 32]);
-    assert_eq!(decide_with_principal(&view, SWEEP_PRINCIPAL, &early).unwrap_err(), Refusal::OutsideWindow(WindowSide::Early));
 }
 
 #[test]
 fn a_second_schema_mutation_of_one_table_is_refused_at_its_ordinal() {
     let define = Mutation::Define(def());
-    let stage = stage_op(def(), b"first", 200);
-    for (first, second) in [(define.clone(), define.clone()), (define.clone(), stage.clone()), (stage.clone(), define), (stage.clone(), stage)] {
-        assert_eq!(decide(&defined(), &submit(vec![first, put(b"a", "ada"), second])).unwrap_err(),
-            Refusal::InvalidMutation { mutation: 2 });
-    }
-}
-
-#[test]
-fn stage_requires_a_future_lease_with_an_owner_at_most_sixty_four_bytes() {
-    for lease in [StageLease { owner: vec![1; 65], expires_at_micros: 200 }, StageLease { owner: Vec::new(), expires_at_micros: 120 }] {
-        let stage = Mutation::PrepareIndex { def: def(), lease };
-        assert_eq!(decide(&defined(), &submit(vec![stage])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-    }
-}
-
-#[test]
-fn preparing_the_active_definition_withdraws_only_the_named_owners_stages() {
-    let mut view = defined();
-    let ours = staged_owner(&["owner"]);
-    let mut other = ours.clone();
-    other.index.name = "another".into();
-    other.owner = b"second".to_vec();
-    view.definitions.get_mut(&table()).unwrap().staged = vec![ours, other.clone()];
-    let cancel = submit(vec![stage_op(def(), b"first", 220), put(b"a", "ada")]);
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &cancel) else { panic!("writes") };
-    assert!(matches!(writes.as_slice(), [
-        Write::Define { def: active, lineage: Lineage::Evolves { staged, .. }, .. }, Write::Put { .. }
-    ] if active == &def() && staged.as_slice() == std::slice::from_ref(&other)));
-
-    other.index.name = "by_owner".into();
-    view.definitions.get_mut(&table()).unwrap().staged = vec![other.clone()];
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &cancel) else { panic!("writes") };
-    assert!(matches!(writes.first(), Some(Write::Define { lineage: Lineage::Evolves { staged, .. }, .. })
-        if staged.as_slice() == std::slice::from_ref(&other)));
+    assert_eq!(decide(&defined(), &submit(vec![define.clone(), put(b"a", "ada"), define])).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 2 });
 }
 
 #[test]
@@ -788,23 +704,6 @@ fn an_identical_define_clears_omitted_stages() {
 }
 
 #[test]
-fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears_the_stage() {
-    let staged = Defined { def: def(), added: BTreeMap::new(), staged: vec![staged_owner(&["owner"])], bounds: Default::default(), uncovered_fields: Default::default() };
-    let mut added = def();
-    added.indexes = vec![by_owner(&["owner"])];
-    let building = View {
-        definitions: [(table(), staged.clone())].into(), building: [identity(&by_owner(&["owner"]))].into(), ..View::default()
-    };
-    assert_eq!(decide(&building, &submit(vec![Mutation::Define(added.clone())])).unwrap_err(), Refusal::IndexBuilding { mutation: 0, coverage: SectionCoverage { held: 2, missing: 1, owners: 1 } });
-    let covered = View { definitions: [(table(), staged)].into(), ..View::default() };
-    let BatchOutcome::Writes { writes, .. } = outcome(&covered, &submit(vec![Mutation::Define(added.clone()), put(b"a", "ada")])) else { panic!("writes") };
-    assert_eq!(writes, vec![
-        Write::Define { def: added, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: Vec::new(), bounds: Default::default() }, visibility: None, uncovered_fields: Default::default() },
-        Write::Put { table: table(), row: row(b"a", "ada", &[]) },
-    ]);
-}
-
-#[test]
 fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let mut indexed = def();
     indexed.indexes = vec![by_owner(&["owner"])];
@@ -812,7 +711,7 @@ fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let maintained: Vec<[u8; 32]> = rtdb_typed_model::index_projection::maintained_keys(&defined, 3, 120).map(|(.., key)| key.identity).collect();
     assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
     let expired: Vec<_> = rtdb_typed_model::index_projection::maintained_keys(&defined, 3, 200).map(|(.., key)| key.identity).collect();
-    assert_eq!(expired, vec![identity(&by_owner(&["owner"]))]);
+    assert_eq!(expired, maintained);
 }
 
 fn with_count(backfill: Option<Value>) -> TableDef {
@@ -1025,9 +924,9 @@ fn a_restricted_guard_hears_an_erase_only_at_places_that_its_caller_reads() {
         let visibility = ScopeFilter::scoped(ScopeGrant { read: [read.to_vec()].into(), write }).for_decision();
         judge_scoped(&view, &visibility, &batch).unwrap_err()
     };
-    assert_eq!(guard("_place", &[b"home"], b"home"), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
-    assert_eq!(guard("_place", &[b"home"], b"team"), Refusal::ProtectedRowUnreadable, "it writes the place and does not read it");
-    assert_eq!(guard("_place", &[b"home", b"away"], b"home"), Refusal::ProtectedRowUnreadable, "it reads only one of the places");
+    assert_eq!(guard("_key_prefix", &[b"home"], b"home"), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
+    assert_eq!(guard("_key_prefix", &[b"home"], b"team"), Refusal::ProtectedRowUnreadable, "it writes the place and does not read it");
+    assert_eq!(guard("_key_prefix", &[b"home", b"away"], b"home"), Refusal::ProtectedRowUnreadable, "it reads only one of the places");
     assert_eq!(guard("label", &[b"home"], b"home"), Refusal::ProtectedRowUnreadable, "the label went with the row");
 }
 
@@ -1108,7 +1007,7 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
     assert_eq!(judged(&versioned, b"team", retract.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
     assert!(matches!(judged(&versioned, b"other", retract), Ok(Resolution::Append(_))));
 
-    let by_place = view("_place");
+    let by_place = view("_key_prefix");
     for op in [put(b"new", "ada"), removed(b"absent"), Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table: table(), place: b"home".to_vec(), id: b"absent".to_vec(), column: "balance".into(), delta: 1, min: None, max: None })] {
         assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
     }
@@ -1157,10 +1056,10 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
 fn a_change_to_a_definition_needs_a_caller_that_may_write_every_label() {
     let unlabelled = defined();
     let mut labelled = defined();
-    labelled.label_columns.insert(table(), "_place".to_owned());
+    labelled.label_columns.insert(table(), "_key_prefix".to_owned());
     let mut wider = def();
     wider.columns.push(ColumnDef { name: "note".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
-    let governed = Mutation::DefineGoverned { def: def(), visibility: rtdb_domain::scope::ScopeTagColumn { column: "_place".into() } };
+    let governed = Mutation::DefineGoverned { def: def(), visibility: rtdb_domain::scope::ScopeTagColumn { column: "_key_prefix".into() } };
     let drop = Mutation::DropTable { table: table(), permit: [4; 32] };
     for (view, op) in [
         (&unlabelled, Mutation::Define(def())), (&unlabelled, Mutation::Define(wider.clone())), (&unlabelled, governed),
@@ -1174,7 +1073,7 @@ fn a_change_to_a_definition_needs_a_caller_that_may_write_every_label() {
 #[test]
 fn a_guard_at_readable_places_is_judged_on_content() {
     let mut view = defined();
-    view.label_columns.insert(table(), "_place".to_owned());
+    view.label_columns.insert(table(), "_key_prefix".to_owned());
     view.rows.insert((table(), row(b"a", "ada", &[]).key()), vec![row(b"a", "ada", &[])]);
     let mut absent = submit(vec![put(b"b", "bob")]);
     absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
@@ -1188,7 +1087,7 @@ fn a_guard_at_readable_places_is_judged_on_content() {
 fn a_guard_pinned_to_keys_the_request_writes_with_admitted_labels_may_disclose_them() {
     let view = |present: bool| {
         let mut view = defined();
-        view.label_columns.insert(table(), "_place".to_owned());
+        view.label_columns.insert(table(), "_key_prefix".to_owned());
         if present { view.rows.insert((table(), row(b"a", "ada", &[]).key()), vec![row(b"a", "ada", &[])]); }
         view
     };
@@ -1211,7 +1110,7 @@ fn a_written_key_guard_refuses_hidden_payloads_before_filtering() {
     for owner in ["ada", "bob"] {
         let hidden = row(b"a", owner, &[]);
         let mut view = defined();
-        view.label_columns.insert(table(), "_place".to_owned());
+        view.label_columns.insert(table(), "_key_prefix".to_owned());
         view.rows.insert((table(), hidden.key()), vec![hidden.clone()]);
         let mut written = submit(vec![put(b"a", "next")]);
         written.guards = vec![Guard::Absent { predicate: predicate.clone() }];
@@ -1240,7 +1139,7 @@ fn a_written_key_guard_ignores_hidden_images_at_other_keys() {
     // X-B4: another row's hidden image at the guarded place neither conflicts with nor refuses the guard.
     let view = |other: bool| {
         let mut view = defined();
-        view.label_columns.insert(table(), "_place".to_owned());
+        view.label_columns.insert(table(), "_key_prefix".to_owned());
         view.changes.insert(table(), TableChanges {
             images: if other { vec![(Version(4), row(b"b", "bob", &[]))] } else { Vec::new() },
             ..TableChanges::default()
@@ -1563,7 +1462,7 @@ fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_car
     let mut row = counter_row(8, Some(200));
     row.units.insert(b"unit/account".to_vec());
     let mut view = holding(row.clone());
-    view.label_columns.insert(table(), "_place".into());
+    view.label_columns.insert(table(), "_key_prefix".into());
     let request = |delta| submit(vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
         table: table(), place: row.place.clone(), id: row.id.clone(), column: "balance".into(),
         delta, min: Some(0), max: None,
@@ -1578,7 +1477,7 @@ fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_car
         assert_eq!(decide(&view, &request(delta)).unwrap_err(), Refusal::CounterBound { mutation: 0 });
     }
     let mut absent = defined();
-    absent.label_columns.insert(table(), "_place".into());
+    absent.label_columns.insert(table(), "_key_prefix".into());
     assert_eq!(judge_scoped(&absent, &scoped(b"other", b"home"), &request(-1)).unwrap_err(),
         Refusal::ProtectedRowUnreadable);
     let mut erased = holding(row.clone());

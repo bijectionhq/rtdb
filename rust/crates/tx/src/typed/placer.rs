@@ -1,7 +1,7 @@
 //! Where a typed row lies (SHARD-v2): the one placer, table-aware.
 //!
 //! A typed row's key carries its logical place (`rtdb_value::place::row_key`), and a table declared with `place_by` is
-//! placed by that place: the catalog holds `Declaration::Place(PlaceBy { column: KEY_PLACE_COLUMN })` for it and for each of its
+//! placed by that place: the catalog holds `Declaration::Place(PlaceBy { column: KEY_PREFIX_COLUMN })` for it and for each of its
 //! index tables, the same declaration SQL `PLACE BY` makes, and a row's physical [`Place`] is the one
 //! `LineageKeys::place_of` gives that class for the logical place's bytes. A table with no declaration stays at `Home`,
 //! whatever its rows' logical places are, so every shard locates its rows exactly as it did before placement.
@@ -21,7 +21,7 @@ use rtdb_keys::lineage::LineageKeys;
 use rtdb_fold_persisted::live::sql_place;
 use rtdb_value::{
     error::{Anomaly, Result},
-    id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, RowIids, TableRef},
+    id::{EntityId, Iid, KEY_PREFIX_COLUMN, Place, PlacementClass, RowIids, TableRef},
 };
 use rtdb_domain::cell::Cell;
 
@@ -56,7 +56,7 @@ pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place 
 /// The cell of a typed storage key under an explicitly chosen placement declaration.
 pub(crate) fn cell_for_key(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Cell {
     let Some((name, _)) = rtdb_value::place::split_key(key) else { return Cell::Home; };
-    cell_in(keys, table, place_in(keys, class, name), key)
+    cell_in(keys, table, place_in(keys, class, &name), key)
 }
 
 /// The cell of the typed row stored at `key` of `table` lying at `place`: `Home` at `Home`, otherwise `place` and the row's
@@ -73,7 +73,7 @@ pub fn cell_in(keys: &LineageKeys, table: &TableRef, place: Place, key: &[u8]) -
 pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
     let snapshot = head.snapshot();
     match rtdb_value::place::split_key(key) {
-        Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),
+        Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, &name), key),
         None => Cell::Home,
     }
 }
@@ -124,7 +124,7 @@ impl Locator {
     /// derived entries lie at too (SHARD-v2 R57 §1). A key that names no place lies at `Home`.
     pub fn cell(&self, table: &TableRef, key: &[u8]) -> Cell {
         match rtdb_value::place::split_key(key) {
-            Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),
+            Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, &name), key),
             None => Cell::Home,
         }
     }
@@ -161,7 +161,7 @@ mod tests {
     fn a_table_not_placed_locates_every_name_at_home_and_a_placed_one_at_the_hash_of_the_name() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         assert_eq!(place_in(&keys, &PlacementClass::Home, b"alpha"), Place::Home);
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
         let alpha = place_in(&keys, &class, b"alpha");
         assert!(matches!(alpha, Place::At(_)));
         assert_eq!(alpha, place_in(&keys, &class, b"alpha"));
@@ -173,7 +173,7 @@ mod tests {
     fn a_typed_row_is_keyed_at_the_iid_prefix_of_the_place_its_key_carries() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("app", "items");
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
         let key = rtdb_value::place::row_key(b"alpha", b"r1");
         let iid = row_iid(&keys, &class, &table, &key).unwrap();
         let Place::At(prefix) = place_in(&keys, &class, b"alpha") else { panic!("a placed table lies at a prefix") };
@@ -238,7 +238,7 @@ mod tests {
     fn a_typed_row_s_cell_is_its_iid_s_first_eight_bytes_and_a_derived_row_takes_its_base_row_s() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("app", "items");
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
         let key = rtdb_value::place::row_key(b"alpha", b"r1");
         let iid = row_iid(&keys, &class, &table, &key).unwrap();
         let place = place_in(&keys, &class, b"alpha");
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn a_placed_table_refuses_a_key_that_names_no_place() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let class = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
         let refused = row_iid(&keys, &class, &TableRef::new("app", "items"), &[0]).unwrap_err();
         assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
     }

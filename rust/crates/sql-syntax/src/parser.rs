@@ -1119,24 +1119,33 @@ impl<'b> Parser<'b> {
     fn parse_create_table(&mut self, start: Span, or_alter: bool) -> Result<Statement, ParseError> {
         let if_not_exists = self.eat_if_not_exists()?;
         let name = self.parse_object_name()?;
-        let columns = if self.eat_punct(Punct::LParen) { self.parse_create_table_columns()? } else { Vec::new() };
+        let (columns, primary_key) = if self.eat_punct(Punct::LParen) { self.parse_create_table_columns()? } else { (Vec::new(), Vec::new()) };
         let placement = self.parse_optional_table_placement()?;
         Ok(Statement::CreateTable(Box::new(CreateTable {
-            or_alter, if_not_exists, name, columns, placement, span: start.merge(self.prev_span()),
+            or_alter, if_not_exists, name, columns, primary_key, placement, span: start.merge(self.prev_span()),
         })))
     }
 
-    fn parse_create_table_columns(&mut self) -> Result<Vec<ColumnDef>, ParseError> {
+    fn parse_create_table_columns(&mut self) -> Result<(Vec<ColumnDef>, Vec<Ident>), ParseError> {
         if self.is_punct(Punct::RParen) {
             return Err(self.detail_error(self.current().span, "CREATE TABLE column list cannot be empty"));
         }
         let mut columns = Vec::new();
+        let mut primary_key = Vec::new();
         loop {
-            columns.push(self.parse_column_def()?);
+            if self.eat_kw("PRIMARY") {
+                if !primary_key.is_empty() { return Err(self.detail_error(self.current().span, "Duplicate PRIMARY KEY")); }
+                self.expect_kw("KEY")?;
+                self.expect_punct(Punct::LParen)?;
+                primary_key = self.parse_ident_list()?;
+                self.expect_punct(Punct::RParen)?;
+            } else {
+                columns.push(self.parse_column_def()?);
+            }
             if !self.eat_punct(Punct::Comma) { break; }
         }
         self.expect_punct(Punct::RParen)?;
-        Ok(columns)
+        Ok((columns, primary_key))
     }
 
     fn parse_column_def(&mut self) -> Result<ColumnDef, ParseError> {
@@ -1157,6 +1166,7 @@ impl<'b> Parser<'b> {
         loop {
             if self.eat_kw("PRIMARY") {
                 self.expect_kw("KEY")?;
+                if primary_key { return Err(self.detail_error(self.current().span, "Duplicate PRIMARY KEY")); }
                 primary_key = true;
             } else if self.eat_kw("NOT") {
                 self.expect_kw("NULL")?;
@@ -1195,9 +1205,8 @@ impl<'b> Parser<'b> {
         let columns = self.parse_index_columns()?;
         let partition_by = self.parse_optional_index_partition()?;
         let options = if self.eat_kw("WITH") { self.parse_literal_options()? } else { Vec::new() };
-        let prepare = self.parse_optional_index_prepare()?;
         Ok(Statement::CreateIndex(Box::new(CreateIndex {
-            kind, if_not_exists, name, table, columns, partition_by, options, prepare, span: start.merge(self.prev_span()),
+            kind, if_not_exists, name, table, columns, partition_by, options, span: start.merge(self.prev_span()),
         })))
     }
 
@@ -1219,17 +1228,6 @@ impl<'b> Parser<'b> {
         let partition_by = self.parse_ident_list()?;
         self.expect_punct(Punct::RParen)?;
         Ok(partition_by)
-    }
-
-    fn parse_optional_index_prepare(&mut self) -> Result<Option<PrepareIndexLease>, ParseError> {
-        if !self.eat_kw("PREPARE") { return Ok(None); }
-        if !self.is_word_ci("OWNER") { return Err(self.unexpected(Expected::Keyword("OWNER"))); }
-        self.advance();
-        let owner = self.parse_string_value()?;
-        if !self.is_word_ci("UNTIL") { return Err(self.unexpected(Expected::Keyword("UNTIL"))); }
-        self.advance();
-        let expires_at_micros = self.parse_i64_literal()?;
-        Ok(Some(PrepareIndexLease { owner, expires_at_micros }))
     }
 
     fn parse_drop(&mut self) -> Result<Statement, ParseError> {

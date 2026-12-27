@@ -771,9 +771,6 @@ mod tests {
             spec: vec![1],
         };
         let definition = BranchTable {
-            staged_side_indexes: BTreeMap::from([(
-                declaration.name.clone(), crate::side_index_stage::SideIndexStage::new(declaration.clone(), b"builder".to_vec(), 20),
-            )]),
             ..BranchTable::default()
         };
         let at = |version| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(10) };
@@ -782,14 +779,13 @@ mod tests {
         let live = Arc::new(LiveIndex::new(None, TrieConfig::default()));
         let snapshot = Snapshot::new(Arc::default(), Arc::default(), live, rtdb_keys::memory::lineage_keys());
         let key = targets(&declaration, 0).unwrap().pop().unwrap().key;
-        assert!(SqlDerivation::at(&head, &snapshot, at(1).basis.version(), at(1).system_time, None).unwrap().maintains(&key));
+        assert!(!SqlDerivation::at(&head, &snapshot, at(1).basis.version(), at(1).system_time, None).unwrap().maintains(&key));
         assert!(!SqlDerivation::at(&head, &snapshot, at(1).basis.version(), Timestamp(20), None).unwrap().maintains(&key));
         assert!(declarations_at(&head, at(1).basis.version()).is_empty());
 
         let activated = IndexDeclaration { generation: 2, ..declaration };
         let definition = BranchTable {
             side_indexes: BTreeMap::from([(activated.name.clone(), activated.clone())]),
-            staged_side_indexes: BTreeMap::new(),
             ..definition
         };
         let head = head.advance(at(2)).unwrap().define(table, definition, Timestamp::MIN).unwrap();

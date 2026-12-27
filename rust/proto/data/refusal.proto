@@ -38,12 +38,10 @@ message Refusal {
     optional uint32 mutation_index = 1;
     // What stands instead. Absent if RTDB does not tell.
     oneof standing {
-      // The owner of the stage that holds the table.
-      bytes owner = 5;
       // The version that stands: of a grant root, or of the decision that ended a staged publication.
       uint64 version = 6;
     }
-    reserved 2, 3, 4, 7;
+    reserved 2, 3, 4, 5, 7;
     reserved "lineage";
   }
 

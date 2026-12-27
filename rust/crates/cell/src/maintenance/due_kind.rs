@@ -40,7 +40,7 @@ pub enum DueKind {
     Collect,
     /// Compaction, missing sections, artefacts and router work for a writer.
     Maintenance,
-    IndexExpiry,
+    IndexActivation,
     /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
     /// fold past the expiry drops the pin and the next root and collection let its history go.
     PinExpiry,
@@ -81,7 +81,7 @@ pub open spec fn several_per_database(kind: DueKind) -> bool {
 
 /// `DueMarker::from_index` reads the token of such a due and refuses one that is not of its form.
 pub open spec fn named_by_token(kind: DueKind) -> bool {
-    kind is AfterErase || kind is ScopeJob || kind is IndexExpiry
+    kind is AfterErase || kind is ScopeJob || kind is IndexActivation
 }
 
 /// The due was armed on this pool before a step of the life of a database, and asks what became of that step here.
@@ -123,7 +123,7 @@ impl DueKind {
     pub(crate) fn follows_database(self) -> bool {
         match self {
             Self::Awake | Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
-            | Self::RowExpiry | Self::FinishErase | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
+            | Self::RowExpiry | Self::FinishErase | Self::AfterErase | Self::ScopeJob | Self::IndexActivation => true,
             Self::Unbound
             | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
@@ -135,7 +135,7 @@ impl DueKind {
     pub fn outlives_disposal(self) -> bool {
         match self {
             Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
-            Self::Awake | Self::Unbound | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexExpiry
+            Self::Awake | Self::Unbound | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexActivation
             | Self::PinExpiry | Self::RowExpiry | Self::FinishErase | Self::AfterErase
             | Self::ScopeJob | Self::Restore => false,
         }
@@ -160,7 +160,7 @@ impl DueKind {
             // bound, and can need a person.
             Self::Unbound => Some(Told { after: DAY, every: Some(WEEK) }),
             Self::Awake | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
-            | Self::Maintenance | Self::IndexExpiry | Self::PinExpiry | Self::RegisterDisposal
+            | Self::Maintenance | Self::IndexActivation | Self::PinExpiry | Self::RegisterDisposal
             | Self::RowExpiry | Self::FinishErase | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
     }
@@ -180,7 +180,7 @@ impl DueKind {
     pub(crate) fn keeps_id_when_retimed(self) -> bool {
         match self {
             Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal
-            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::FinishErase => true,
+            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexActivation | Self::FinishErase => true,
             _ => false,
         }
     }

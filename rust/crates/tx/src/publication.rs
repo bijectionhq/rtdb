@@ -10,7 +10,7 @@ use rtdb_typed_model::{
     fence::FenceIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
 };
 use rtdb_typed_engine::judge::stage_rights::UnitWrite;
-use {rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, key_id::KeyId}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass, TableRef}, key_id::KeyId}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_domain::cell::Cell;
 use rtdb_value::timestamp::Timestamp;
@@ -105,7 +105,7 @@ impl StageUnits {
 fn is_writer_control(op: &Mutation) -> bool {
     publication_step::writer_control(
         matches!(op, Mutation::SweepExpired(_)), matches!(op, Mutation::ReclaimBounds(_)),
-        matches!(op, Mutation::SeedBound(_)), matches!(op, Mutation::ExpireIndexStage(_)), matches!(op, Mutation::Fence(_)),
+        matches!(op, Mutation::SeedBound(_)), matches!(op, Mutation::ActivateIndexStage(_)), matches!(op, Mutation::Fence(_)),
     )
 }
 
@@ -198,7 +198,7 @@ impl Part {
 
     /// Validate all operations before admitting durable bytes.
     pub fn validate_cell(&self, snapshot: &Snapshot, scope: PartCell) -> Result<(), PartError> {
-        let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let placed = PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() };
         Self::check_cell(snapshot, scope, self.ops(), |table| stage_class(snapshot, scope, table, &placed))
     }
 
@@ -233,7 +233,7 @@ impl Part {
     ) -> Result<(), PartError> {
         let ops: Vec<_> = ops.into_iter().collect();
         if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
             | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. })) {
             return Err(PartError::CellMismatch);
         }
@@ -271,7 +271,7 @@ impl PublicationPlacements {
         let primary = submit.ops.iter().filter_map(|op| {
             match op {
                 Mutation::Define(definition) | Mutation::DefineGoverned { def: definition, .. } | Mutation::DefineWithCoverage { def: definition, .. } if definition.place_by.is_some() => {
-                    Some((definition.table.table_ref(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() }))
+                    Some((definition.table.table_ref(), PlacementClass::PlaceBy { column: KEY_PREFIX_COLUMN.into() }))
                 }
                 _ => None,
             }

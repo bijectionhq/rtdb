@@ -7,7 +7,7 @@ use rtdb_typed_model::filter::{
 };
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
-use rtdb_index::lifecycle::{SectionCoverage, StageLease};
+use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::read::{CursorCut, CursorCuts, Described, DescribedStage, Read, StageFailure};
 use rtdb_typed_model::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
@@ -173,30 +173,6 @@ fn place_selector(selector: &rtdb_value::place::Selector) -> crate::cell::v1::Se
     Selector { kind: Some(kind) }
 }
 
-pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
-    let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
-    match step::prepare_index_admitted(visibility.is_some(), uncovered_fields.is_empty(), wire.owner.len(), StageLease::MAX_OWNER_BYTES) {
-        step::PrepareIndexGate::RejectVisibilityOrCoverage => return Err(invalid("a stage projects its named table with its existing visibility and coverage")),
-        step::PrepareIndexGate::OwnerTooLong => return Err(invalid("a stage owner holds at most 64 bytes")),
-        step::PrepareIndexGate::Admit => {}
-    }
-    let expires_at_micros = wire.expires_at_micros.ok_or_else(|| invalid("missing stage lease expiry"))?;
-    Ok(Mutation::PrepareIndex {
-        def, lease: StageLease { owner: wire.owner.to_vec(), expires_at_micros },
-    })
-}
-
-pub fn prepare_index_to_wire(def: &TableDef, lease: &StageLease) -> proto::Mutation {
-    proto::Mutation {
-
-        op: Some(proto::mutation::Op::PrepareIndex(proto::PrepareIndex {
-            def: Some(definition_to_wire(def, None)),
-            owner: Bytes::copy_from_slice(&lease.owner),
-            expires_at_micros: Some(lease.expires_at_micros),
-        })),
-    }
-}
-
 pub fn coverage_to_wire(coverage: SectionCoverage) -> proto::SectionCoverage {
     proto::SectionCoverage { held: Some(coverage.held), missing: Some(coverage.missing), owners: Some(coverage.owners) }
 }
@@ -218,11 +194,9 @@ pub fn describe_to_wire(table: &TableName) -> proto::Query {
     }
 }
 
-fn decode_described_stage(stage: &proto::described::PreparedIndex) -> Result<DescribedStage, Status> {
+fn decode_described_stage(stage: &proto::described::IndexBuild) -> Result<DescribedStage, Status> {
     let identity = stage.identity.as_ref().try_into().map_err(|_| invalid("a staged index identity must hold 32 bytes"))?;
-    if !step::stage_owner_len_valid(stage.owner.len(), StageLease::MAX_OWNER_BYTES) {
-        return Err(invalid("a stage owner holds at most 64 bytes"));
-    }
+    let definition_digest = stage.definition_digest.as_ref().try_into().map_err(|_| invalid("a definition digest must hold 32 bytes"))?;
     let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?)?;
     let failure = match step::stage_failure_shape(stage.stall_code.is_some(), stage.stall_row.is_some()) {
         step::StageFailureShape::None => None,
@@ -234,7 +208,7 @@ fn decode_described_stage(stage: &proto::described::PreparedIndex) -> Result<Des
         step::StageFailureShape::InvalidRowWithoutCode => return Err(invalid("a failed stage names a row without a code")),
     };
     Ok(DescribedStage {
-        name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros,
+        name: stage.name.clone(), identity, definition_digest, declared_at_micros: stage.declared_at_micros,
         coverage, failure,
     })
 }
@@ -253,12 +227,12 @@ pub fn described_to_wire(answer: &Described) -> proto::Described {
     }
 }
 
-fn described_stage_to_wire(stage: &DescribedStage) -> proto::described::PreparedIndex {
-    proto::described::PreparedIndex {
+fn described_stage_to_wire(stage: &DescribedStage) -> proto::described::IndexBuild {
+    proto::described::IndexBuild {
         name: stage.name.clone(),
         identity: Bytes::copy_from_slice(&stage.identity),
-        owner: Bytes::copy_from_slice(&stage.owner),
-        expires_at_micros: stage.expires_at_micros,
+        definition_digest: Bytes::copy_from_slice(&stage.definition_digest),
+        declared_at_micros: stage.declared_at_micros,
         coverage: Some(coverage_to_wire(stage.coverage)),
         stall_code: stage.failure.as_ref().map(|failure| failure.code().to_owned()),
         stall_row: match &stage.failure {
@@ -499,6 +473,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         indexes: def.indexes.iter().map(decode_index_def).collect::<Result<_, Status>>()?,
         valid_mode: present("definition.valid_mode", def.valid_mode).map_err(field_refused)?.try_into().map_err(invalid)?,
         expires: present("definition.expires", def.expires).map_err(field_refused)?,
+        primary_key: def.primary_key.clone(),
         place_by: match present("definition.placement", def.placement.as_ref()).map_err(field_refused)? {
             Placement::PlaceBy(_) => Some(PlaceBy::place()),
             Placement::Home(_) => None,
@@ -585,6 +560,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
             Some(column) => VisibleBy::Visibility(proto::table_def::Visibility { column: column.to_owned() }),
             None => VisibleBy::NoneNamed(proto::Empty {}),
         }),
+        primary_key: def.primary_key.clone(),
         placement: Some(match &def.place_by {
             Some(_) => Placement::PlaceBy(proto::table_def::PlaceBy::default()),
             None => Placement::Home(proto::Empty {}),
@@ -1536,7 +1512,7 @@ mod tests {
         use arrow_array::{ArrayRef, BinaryArray, BooleanArray, ListArray, RecordBatch, StringArray};
         use rtdb_arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_typed_model::model::{ID, PLACE, UNITS};
+        use rtdb_typed_model::model::{ID, UNITS};
         use std::sync::Arc;
 
         let batch = |more: Vec<(Field, ArrayRef)>| {
@@ -1545,8 +1521,7 @@ mod tests {
                 Arc::new(BinaryArray::from(Vec::<&[u8]>::new())), None,
             ));
             let own = [
-                (Field::new(ID, DataType::Binary, false), Arc::new(BinaryArray::from(vec![b"id".as_slice()])) as ArrayRef),
-                (Field::new(PLACE, DataType::Binary, false), Arc::new(BinaryArray::from(vec![b"place".as_slice()])) as ArrayRef),
+                (Field::new(ID, DataType::Binary, false), Arc::new(BinaryArray::from(vec![b"place\0\x01id".as_slice()])) as ArrayRef),
                 (Field::new("_retract", DataType::Boolean, false), Arc::new(BooleanArray::from(vec![false])) as ArrayRef),
                 (Field::new(UNITS, units.data_type().clone(), false), units),
             ];
@@ -1598,19 +1573,14 @@ mod tests {
         proto::TableDef {
             table: Some(table_to_wire(table)), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
             visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-            placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+            primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
         }
     }
 
     #[test]
-    fn stage_and_describe_round_trip_without_row_selection() {
+    fn describe_round_trip_without_row_selection() {
         let table = TableName::new("app", "notes").unwrap();
         let def = definition(&bare(&table)).unwrap().def;
-        let lease = StageLease { owner: b"owner".to_vec(), expires_at_micros: 300 };
-        let request = prepare_index_to_wire(&def, &lease);
-        let Some(proto::mutation::Op::PrepareIndex(wire)) = request.op else { panic!("stage") };
-        assert_eq!(prepare_index(&wire).unwrap(), Mutation::PrepareIndex { def: def.clone(), lease });
-
         let query = describe_to_wire(&table);
         let decoded = self::query(&query).unwrap();
         assert_eq!(decoded.query, Query::from(Read::Describe { table }));
@@ -1622,7 +1592,7 @@ mod tests {
                 def: def.clone(), added: BTreeMap::from([("added".into(), 5)]),
                 uncovered_fields: ["added".into()].into(),
                 staged: vec![DescribedStage {
-                    name: "by_added".into(), identity: [2; 32], owner: b"owner".to_vec(), expires_at_micros: 300,
+                    name: "by_added".into(), identity: [2; 32], definition_digest: [3; 32], declared_at_micros: 300,
                     coverage: SectionCoverage { held: 7, missing: 2, owners: 3 },
                     failure,
                 }],

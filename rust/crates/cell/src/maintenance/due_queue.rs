@@ -112,7 +112,7 @@ const _: () = {
 impl DueKind {
     pub const ALL: [Self; 16] = [
         Self::Awake, Self::Unbound, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
-        Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::PinExpiry, Self::RegisterDisposal,
+        Self::Collect, Self::Maintenance, Self::IndexActivation, Self::PinExpiry, Self::RegisterDisposal,
         Self::RowExpiry, Self::FinishErase, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
 
@@ -126,7 +126,7 @@ impl DueKind {
             Self::Erasure => "erasure",
             Self::Collect => "collect",
             Self::Maintenance => "maintenance",
-            Self::IndexExpiry => "index_expiry",
+            Self::IndexActivation => "index_activation",
             Self::PinExpiry => "pin_expiry",
             Self::RegisterDisposal => "register_disposal",
             Self::RowExpiry => "row_expiry",
@@ -160,9 +160,9 @@ impl DueMarker {
     /// A marker about database `db`.
     pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
 
-    pub fn index_expiry(pool: Pool, db: Db, expiry: &rtdb_domain::typed_tables::IndexStageExpiry) -> Self {
+    pub fn index_activation(pool: Pool, db: Db, expiry: &rtdb_domain::typed_tables::IndexActivation) -> Self {
         let token = expiry.stamp.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-        Self { pool, at: pacing_millis(expiry.expires_at_micros), kind: DueKind::IndexExpiry, id: format!("{db}.{token}") }
+        Self { pool, at: pacing_millis(expiry.declared_at_micros), kind: DueKind::IndexActivation, id: format!("{db}.{token}") }
     }
 
     /// One marker per erase and target database, and per member for the frames an issuer waits on.
@@ -319,7 +319,7 @@ fn kind_tag(kind: DueKind) -> due_step::DueKindTag {
     match kind {
         DueKind::AfterErase => due_step::DueKindTag::AfterErase,
         DueKind::ScopeJob => due_step::DueKindTag::ScopeJob,
-        DueKind::IndexExpiry => due_step::DueKindTag::IndexExpiry,
+        DueKind::IndexActivation => due_step::DueKindTag::IndexActivation,
         _ => due_step::DueKindTag::Other,
     }
 }
@@ -667,7 +667,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| {
-            let named = matches!(marker.kind, DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::RowExpiry);
+            let named = matches!(marker.kind, DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexActivation | DueKind::RowExpiry);
             armed.kind == marker.kind && answers(
                 named && armed.id == marker.id, untokened, entry.body.deadline == body.deadline,
                 signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed()), armed.id != armed.subject(),
@@ -958,7 +958,7 @@ impl DueRegisters<'_> {
         use crate::maintenance::due_runner::MaintenanceWork;
         let marker = match work {
             MaintenanceWork::Pass => DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db),
-            MaintenanceWork::ExpireIndex(expiry) => DueMarker::index_expiry(pool.clone(), db, expiry),
+            MaintenanceWork::ActivateIndex(expiry) => DueMarker::index_activation(pool.clone(), db, expiry),
             MaintenanceWork::FinishErase => DueMarker::of_db(pool.clone(), 0, DueKind::FinishErase, db),
             // It comes from the collection of any member and has no due of its own. The root it names is its guard: the
             // writer cuts one root in the place of its newest, and does nothing for another.

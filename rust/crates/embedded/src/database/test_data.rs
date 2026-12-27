@@ -1,4 +1,4 @@
-use super::{Standalone, common::{PLACE, table, wait}};
+use super::{Standalone, common::{KEY_PREFIX, table, wait}};
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, model::Value, query::{Answer, Projection, Query, Shape},
@@ -10,7 +10,7 @@ pub fn texts(database: &Standalone) -> Vec<String> {
     let cut = snapshot.cut();
     let query = Query {
         predicate: Predicate {
-            table: table(), places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Rows { project: Projection::All, order: vec![], limit: 100, after: None },
         staged: Default::default(), section_after: None,

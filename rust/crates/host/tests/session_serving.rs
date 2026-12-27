@@ -1008,7 +1008,7 @@ async fn a_table_defined_again_shows_no_row_of_the_dropped_one_to_sql_or_the_nat
     let columns = StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
-    let defined = transact(50, declare(4, Declaration::Schema(columns))).await;
+    let defined = transact(50, declare(4, Declaration::Schema(columns, Vec::new()))).await;
     assert!(read(latest()).await.is_empty(), "a table defined again starts empty");
     let written = transact(60, note(5, 1, "new")).await;
     assert_eq!(read(latest()).await, vec![text("new")]);
@@ -1039,7 +1039,7 @@ async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follo
     let declare = |change| CatalogEffect::Declare { table: notes.clone(), change };
     let columns = || Declaration::Schema(StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
-    ]));
+    ]), Vec::new());
     let transact = async |now, write: GuardedWrite| {
         clock.advance_to(now);
         let receipt = writer.write().transact(write.into(), &cancellation).await.unwrap();
@@ -1112,7 +1112,7 @@ async fn a_drop_of_a_table_with_labels_ends_the_feed_of_every_label_scope_once()
     let columns = || Declaration::Schema(StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
         ("label".into(), LogicalType::Scalar(ScalarType::Binary)),
-    ]));
+    ]), Vec::new());
     let labelled = |key, label, id| {
         let mut submission = write(key, "row", None);
         let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
@@ -2005,7 +2005,7 @@ fn notes_definition() -> rtdb_typed_model::submit::Mutation {
         indexes: Vec::new(),
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     })
 }
 
@@ -3903,7 +3903,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     use rtdb_value::key_id::KeyId;
 
     const NAME: &[u8] = b"ann.example@mail.example";
-    const PLACE: &[u8] = b"the place of one person";
+    const KEY_PREFIX: &[u8] = b"the place of one person";
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(1);
@@ -3912,7 +3912,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let mut note = note_write(b"note", Some("text"));
     let Mutation::Put { row, .. } = &mut note else { unreachable!() };
-    row.place = PLACE.to_vec();
+    row.place = KEY_PREFIX.to_vec();
     row.units = BTreeSet::from([NAME.to_vec()]);
     submit_typed!(&writer, epoch, 1, vec![notes_definition(), note]);
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
@@ -3923,10 +3923,10 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     let in_the_clear = async |needle: &[u8]| {
         cell.objects_holding(needle).await.into_iter().filter(|object| !object.starts_with("~objects/")).collect::<Vec<_>>()
     };
-    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "no answer is held");
+    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(KEY_PREFIX).await.is_empty(), "no answer is held");
 
     let mut query = notes_query(Shape::Count);
-    query.predicate.places = BTreeSet::from([PLACE.to_vec()]);
+    query.predicate.places = BTreeSet::from([KEY_PREFIX.to_vec()]);
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     let observation = page.recorded_answers[0].clone().unwrap();
@@ -3936,7 +3936,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
         cell.store().list(Some(&prefix)).await.unwrap().len()
     };
     assert_eq!(held().await, 1, "the answer is held");
-    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "and nobody reads it without the key");
+    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(KEY_PREFIX).await.is_empty(), "and nobody reads it without the key");
     drop(page);
 
     let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], requested_at: None });
@@ -6028,7 +6028,7 @@ async fn a_labelled_change_page_shows_the_backfill_of_a_definition_that_it_passe
         clock.advance_by(10);
         submit_typed!(seat.handle(), epoch, retry, ops);
     };
-    let governed = |def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } };
+    let governed = |def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } };
     let Mutation::Define(first) = notes_definition() else { unreachable!() };
     commit(1, vec![governed(first)]).await;
     commit(2, vec![note_write(b"a", Some("first"))]).await;
@@ -6137,7 +6137,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     commit(2, vec![Mutation::Define(indexed)]).await;
     let widened = commit(3, vec![Mutation::Define(wider.clone())]).await;
     // A visibility is declared before the first row.
-    let governed = commit(4, vec![Mutation::DefineGoverned { def: wider, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]).await;
+    let governed = commit(4, vec![Mutation::DefineGoverned { def: wider, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]).await;
     let first_row = commit(5, vec![Mutation::Put { table, row }]).await;
     let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
     let redefined = commit(7, vec![Mutation::Define(again), other_put]).await;

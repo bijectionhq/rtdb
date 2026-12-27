@@ -24,8 +24,6 @@ use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, SqlTable, StagedWrite, Ta
 use crate::live::{LiveIndex, identical_types};
 use rtdb_schema_vocab::relation_types::{declare_column_types, merge_column_types};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod index_step;
 mod pending;
 mod placement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -39,7 +37,6 @@ mod transaction_step;
 mod write_order;
 
 pub use self::placement::*;
-use self::index_step::{Edit, Standing};
 use self::pending::*;
 use self::placing_step::{Placing, placing};
 use self::write_order::WritePosition;
@@ -161,13 +158,6 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         self.change_index((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Install(declaration))
     }
 
-    /// Prepares a projection without exposing it through the transaction's query catalog.
-    pub fn prepare_index(&mut self, stage: crate::side_index_stage::SideIndexStage) -> Result<()> {
-        let declaration = &stage.declaration;
-        rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&declaration.name)?;
-        self.change_index((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Prepare(stage))
-    }
-
     /// Drops the side-index declaration `(table, name)`, which staging removes from the table catalog.
     pub fn drop_index(&mut self, table: TableRef, name: String) -> Result<()> {
         self.change_index((table, name), SqlIndexEdit::Drop)
@@ -175,11 +165,6 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     /// Holds `change` after the edits before it: the writer runs them one after another, as the statements were.
     fn change_index(&mut self, key: (TableRef, String), change: SqlIndexEdit) -> Result<()> {
-        let held = self.index_changes.iter().rev().find(|((_, name), _)| *name == key.1).map(|(_, held)| index_edit(held));
-        if !index_step::follows(held, index_edit(&change)) {
-            let statement = if matches!(change, SqlIndexEdit::Drop) { "DROP" } else { "PREPARE" };
-            return Err(invalid(format!("The {statement} of index {} follows its PREPARE in the same transaction", key.1)));
-        }
         self.index_changes.push((key, change));
         Ok(())
     }
@@ -187,15 +172,10 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// Looks up the effective side-index declaration named `name`, layering this transaction's own
     /// index declarations and drops over the base snapshot's table catalog.
     pub fn index_declaration_by_name(&self, name: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
-        let held: Vec<_> = self.index_changes.iter().filter(|((_, held), _)| held == name).map(|(_, change)| change).collect();
-        let edits: Vec<_> = held.iter().map(|change| index_edit(change)).collect();
-        match index_step::standing(&edits) {
-            Standing::Base => self.base.find_index_declaration(name),
-            Standing::Dropped => None,
-            Standing::Installed(at) => held.get(at).and_then(|change| match change {
-                SqlIndexEdit::Install(declaration) => Some(declaration.clone()),
-                SqlIndexEdit::Prepare(_) | SqlIndexEdit::Drop => None,
-            }),
+        match self.index_changes.iter().rev().find(|((_, held), _)| held == name) {
+            None => self.base.find_index_declaration(name),
+            Some((_, SqlIndexEdit::Drop)) => None,
+            Some((_, SqlIndexEdit::Install(declaration))) => Some(declaration.clone()),
         }
     }
 
@@ -227,7 +207,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         Ok(())
     }
     /// Holds a `CREATE TABLE` after the statements before it. The table is one that the transaction opened.
-    pub fn create_sql_table(&mut self, table: &TableRef, columns: &[(String, LogicalType)], placement: PlacementClass) -> Result<()> {
+    pub fn create_sql_table(&mut self, table: &TableRef, columns: &[(String, LogicalType)], primary_key: Vec<String>, placement: PlacementClass) -> Result<()> {
         // The columns join the types that they are given, and the rows would be read under a type that no statement declares.
         if let Some(held) = self.tables.get(table) && let Some((name, _)) = columns.iter()
             .find(|(name, ty)| {
@@ -243,6 +223,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }
         self.record_sql_declaration(table, columns)?;
         self.sql_tables.push(SqlTable {
+            primary_key,
             table: table.clone(), columns: columns.iter().cloned().collect(), placement, after: self.index_changes.len(),
         });
         Ok(())
@@ -517,7 +498,6 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             let declaration = match change {
                 SqlIndexEdit::Install(declaration) => Some(declaration.clone()),
                 SqlIndexEdit::Drop => None,
-                SqlIndexEdit::Prepare(_) => return None,
             };
             Some((key.clone(), declaration))
         }).collect()
@@ -580,13 +560,12 @@ fn event_charge_bytes(table: &TableRef, event: &StoredEvent) -> Result<usize> {
         .ok_or_else(|| invalid("Transaction event size overflow"))
 }
 
-fn index_edit(change: &SqlIndexEdit) -> Edit {
-    match change {
-        SqlIndexEdit::Install(_) => Edit::Install,
-        SqlIndexEdit::Prepare(_) => Edit::Prepare,
-        SqlIndexEdit::Drop => Edit::Drop,
-    }
-}
-
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_LIVE_INDEX, message.to_string()) }
 
+
+impl TransactionBuffer<crate::snapshot::Snapshot> {
+    pub fn primary_key(&self, table: &TableRef) -> &[String] {
+        self.sql_tables.iter().rev().find(|created| created.table == *table)
+            .map_or_else(|| self.base.primary_key(table), |created| created.primary_key.as_slice())
+    }
+}

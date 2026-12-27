@@ -2636,7 +2636,7 @@ mod tests {
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
-        const PLACE: &[u8] = b"p";
+        const KEY_PREFIX: &[u8] = b"p";
         let grants_table = TableName::new("app", "grants").unwrap();
         let expect = |catalog: Option<u64>, tables: &[(&str, Option<u64>)]| proto::VersionExpectation {
             catalog,
@@ -2695,7 +2695,7 @@ mod tests {
         let put = |id: &[u8], holder: &str| Mutation::Put {
             table: grants_table.clone(),
             row: PutRow {
-                id: id.to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                id: id.to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                 columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8(holder.into())))]),
 
             },
@@ -2725,7 +2725,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
             columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         });
         match submitted(&mut client, body(&submit(1, vec![definition]))).await {
             proto::submit_reply::Outcome::Applied(_) => {}
@@ -2945,7 +2945,7 @@ mod tests {
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
-        const PLACE: &[u8] = b"p";
+        const KEY_PREFIX: &[u8] = b"p";
         let grants_table = TableName::new("app", "grants").unwrap();
         let missing_table = TableName::new("app", "never_opened").unwrap();
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
@@ -2978,12 +2978,12 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
             columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         });
         let put = Mutation::Put {
             table: grants_table.clone(),
             row: PutRow {
-                id: b"g1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                id: b"g1".to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                 columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("alice".into())))]),
 
             },
@@ -2996,7 +2996,7 @@ mod tests {
         let missing_query = Query {
             predicate: Predicate {
                 table: missing_table,
-                places: std::collections::BTreeSet::from([PLACE.to_vec()]),
+                places: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
                 families: Default::default(),
                 valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter: None,
@@ -3038,7 +3038,7 @@ mod tests {
         let real_query = Query {
             predicate: Predicate {
                 table: grants_table,
-                places: std::collections::BTreeSet::from([PLACE.to_vec()]),
+                places: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
                 families: Default::default(),
                 valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter: None,
@@ -3222,7 +3222,7 @@ mod tests {
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
-        const PLACE: &[u8] = b"p";
+        const KEY_PREFIX: &[u8] = b"p";
         let items_table = TableName::new("app", "items").unwrap();
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
             fence_lineage: None, blinding: None,
@@ -3239,14 +3239,14 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: items_table.clone(),
             columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         });
         let ops = vec![
             definition,
             Mutation::Put {
                 table: items_table.clone(),
                 row: PutRow {
-                    id: b"k1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    id: b"k1".to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("alice".into())))]),
 
                 },
@@ -3254,7 +3254,7 @@ mod tests {
             Mutation::Put {
                 table: items_table.clone(),
                 row: PutRow {
-                    id: b"k2".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    id: b"k2".to_vec(), place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("bob".into())))]),
 
                 },
@@ -3272,7 +3272,7 @@ mod tests {
         let point_query = Query {
             predicate: Predicate {
                 table: items_table,
-                places: std::collections::BTreeSet::from([PLACE.to_vec()]),
+                places: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
                 families: Default::default(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::Compare {

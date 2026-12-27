@@ -139,7 +139,7 @@ mod tests {
             def: rtdb_typed_model::model::TableDef {
                 table: page.query().predicate.table.clone(),
                 columns: vec![], indexes: vec![], valid_mode: false.into(),
-                expires: false, place_by: None,
+                expires: false, primary_key: vec!["_id".into()], place_by: None,
             }.into(),
             visibility_column: None, uncovered_fields: Default::default(),
             answer: rtdb_typed_model::query::Answer::Rows { rows: vec![], resume: None },

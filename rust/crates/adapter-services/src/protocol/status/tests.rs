@@ -160,7 +160,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
         Reason::RowPageUnbounded(Empty {}),
         Reason::Conflict(refusal::Conflict {
-            mutation_index: Some(1), standing: Some(refusal::conflict::Standing::Owner(Bytes::from_static(b"owner"))),
+            mutation_index: Some(1), standing: Some(refusal::conflict::Standing::Version(1)),
         }),
         Reason::IncarnationChanged(Empty {}),
         Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into(), ..Default::default() }),

@@ -34,6 +34,23 @@ pub use family::Family;
 #[path = "ordered_index_key_step.rs"]
 mod step;
 
+/// A primary key uses the same prefix-free scalar order as an ordered index.
+pub fn primary_key(columns: &[String], cells: &rtdb_value::ordered::StructFields<Value>) -> Result<rtdb_value::id::EntityId> {
+    let mut key = Vec::new();
+    for column in columns {
+        let atom = cells.get(column).and_then(AtomRef::of)
+            .filter(|atom| !matches!(atom, AtomRef::Null | AtomRef::Unordered))
+            .ok_or_else(|| format_error(format!("Primary key column {column} requires a non-null ordered value")))?;
+        KeyCodec::encode_atom(atom, &mut key);
+    }
+    if key.is_empty() { return Err(format_error("A primary key cannot be empty")); }
+    // SQL entity IDs are text. Fixed-width hexadecimal preserves byte order.
+    use std::fmt::Write;
+    let mut id = String::new();
+    for byte in key { write!(&mut id, "{byte:02x}").map_err(format_error)?; }
+    Ok(rtdb_value::id::EntityId::String(id))
+}
+
 impl Atom {
     pub fn of(value: &Value) -> Option<Self> {
         AtomRef::of(value).map(AtomRef::owned)

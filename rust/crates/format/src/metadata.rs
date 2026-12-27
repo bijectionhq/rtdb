@@ -2243,7 +2243,7 @@ mod metadata_wave_tests {
         let seed = StatsSeed::from_subkey(&[0x3c; 32]);
         let make_page = |iid_byte: u8, place: &[u8], units: &[&[u8]]| {
             let row = StructFields::from([
-                ("_place".to_owned(), Value::Binary(place.to_vec())),
+                ("_key_prefix".to_owned(), Value::Binary(place.to_vec())),
                 ("_units".to_owned(), Value::list(units.iter().map(|u| Value::Binary(u.to_vec())).collect())),
             ]);
             let fields = row.iter().map(|(name, val)| (name.clone(), val.logical_type())).collect::<StructFields<_>>();

@@ -383,7 +383,7 @@ async fn private_restore_retry() {
         columns: vec![rtdb_typed_model::model::ColumnDef {
             name: "v".to_owned(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None,
         }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     });
     let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),
         None, DecisionScope::unrestricted()).await.unwrap();

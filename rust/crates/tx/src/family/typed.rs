@@ -30,7 +30,6 @@ use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
     PlaceSetSelector, PlaceSetUnion,
 };
-use rtdb_index::lifecycle::StageLease;
 use rtdb_value::place::Selector;
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
@@ -207,6 +206,7 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&ScopeTagColumn>) -> 
             Some(visibility) => VisibleBy::VisibilityColumn(visibility.column.clone()),
             None => VisibleBy::NoneNamed(proto::Empty {}),
         }),
+        primary_key: def.primary_key.clone(),
         placed_by_key_place: Some(def.place_by.is_some()),
         uncovered_fields: Vec::new(),
     }
@@ -228,6 +228,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         indexes: def.indexes.into_iter().map(index_def_of).collect::<Result<_>>()?,
         valid_mode: required(def.valid_mode, "a definition's valid-time mode")?.try_into().map_err(invalid)?,
         expires: required(def.expires, "a definition's expiry flag")?,
+        primary_key: def.primary_key.clone(),
         place_by: required(def.placed_by_key_place, "whether a definition places by the key")?.then(rtdb_typed_model::model::PlaceBy::place),
     })
 }
@@ -663,19 +664,6 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
     })
 }
 
-pub(super) fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedStageLease {
-    proto::TypedStageLease { owner: Some(owner.to_vec()), expires_at_micros: Some(expires_at_micros) }
-}
-
-pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<StageLease> {
-    let lease = required(lease, "a stage lease")?;
-    let owner = required(lease.owner, "a stage owner")?;
-    if !typed_step::stage_owner_len_valid(owner.len(), StageLease::MAX_OWNER_BYTES) {
-        return Err(invalid("A stage owner exceeds the lease owner limit"));
-    }
-    Ok(StageLease { owner, expires_at_micros: required(lease.expires_at_micros, "a stage lease's expiry")? })
-}
-
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
     if !typed_step::global_key_len_valid(key.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
         return Err(invalid("A named global needs a nonempty bounded key"));
@@ -699,12 +687,9 @@ fn encode_schema_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> 
         Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Kind::Define(proto::TypedTableDef {
             uncovered_fields: uncovered_fields.iter().cloned().collect(), ..table_def(def, visibility.as_ref())
         }),
-        Mutation::PrepareIndex { def, lease } => Kind::PrepareIndex(proto::mutation::PrepareIndex {
-            def: Some(table_def(def, None)), lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
-        }),
-        Mutation::ExpireIndexStage(expiry) => Kind::ExpireIndexStage(proto::mutation::ExpireIndexStage {
+        Mutation::ActivateIndexStage(expiry) => Kind::ActivateIndexStage(proto::mutation::ActivateIndexStage {
             table: Some(table(&expiry.table)), name: Some(expiry.name.clone()),
-            expires_at_micros: Some(expiry.expires_at_micros), stamp: Some(expiry.stamp.to_vec()),
+            declared_at_micros: Some(expiry.declared_at_micros), stamp: Some(expiry.stamp.to_vec()),
         }),
         Mutation::DropTable { table: dropped, permit } => Kind::DropTable(DropTable {
             table: Some(table(dropped)), permit: Some(permit.to_vec()),
@@ -787,14 +772,6 @@ fn decode_define_mutation(mut def: proto::TypedTableDef) -> Result<Mutation> {
     })
 }
 
-fn decode_prepare_index_mutation(stage: proto::mutation::PrepareIndex) -> Result<Mutation> {
-    let definition = required(stage.def, "a stage's target definition")?;
-    if !typed_step::prepare_index_coverage_valid(visibility_of(&definition)?.is_some(), definition.uncovered_fields.is_empty()) {
-        return Err(invalid("A stage retains the table's visibility and coverage"));
-    }
-    Ok(Mutation::PrepareIndex { def: table_def_of(Some(definition))?, lease: stage_lease_of(stage.lease)? })
-}
-
 fn decode_erase_mutation(erase: proto::EraseUnits) -> Result<Mutation> {
     Ok(Mutation::Erase(EraseUnits {
         units: set_of(erase.units, "an erase's units")?,
@@ -874,10 +851,9 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     let kind = required(mutation.kind, "a mutation's kind")?;
     Ok(match kind {
         Kind::Define(def) => decode_define_mutation(def)?,
-        Kind::PrepareIndex(stage) => decode_prepare_index_mutation(stage)?,
-        Kind::ExpireIndexStage(expiry) => Mutation::ExpireIndexStage(rtdb_domain::typed_tables::IndexStageExpiry {
+        Kind::ActivateIndexStage(expiry) => Mutation::ActivateIndexStage(rtdb_domain::typed_tables::IndexActivation {
             table: table_name_of(expiry.table)?, name: required(expiry.name, "an expiring stage's name")?,
-            expires_at_micros: required(expiry.expires_at_micros, "a stage expiry's time")?,
+            declared_at_micros: required(expiry.declared_at_micros, "a stage expiry's time")?,
             stamp: required(expiry.stamp, "an expiring stage's stamp")?.try_into().map_err(|_| invalid("A stage stamp has 32 bytes"))?,
         }),
         Kind::DropTable(drop) => Mutation::DropTable {
@@ -1003,7 +979,8 @@ fn lineage(lineage: &Lineage) -> proto::Lineage {
                     index: Some(index_def(&stage.index)),
                     added_columns: stage.added_columns.iter().map(column_def).collect(),
                     target_expires: Some(stage.target_expires),
-                    lease: Some(stage_lease(&stage.owner, stage.expires_at_micros)),
+                    definition_digest: Some(stage.definition_digest.to_vec()), ordinal: Some(stage.ordinal),
+                    declared_at_micros: Some(stage.declared_at_micros), declared_position: Some(stage.declared_position),
                     seed: stage.seed,
                 }).collect(),
                 bounds: bounds.iter().map(|(index, position)| evolves::Bound { index: Some(index.clone()), position: Some(*position) }).collect(),
@@ -1022,12 +999,14 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
             )), BTreeMap::len, "the added columns")?;
             let adds = each_once(evolves.adds, Ok, BTreeSet::len, "the columns that a define adds")?;
             let staged = evolves.staged.into_iter().map(|stage| {
-                let StageLease { owner, expires_at_micros } = stage_lease_of(stage.lease)?;
                 Ok(StagedIndex {
                     index: index_def_of(required(stage.index, "a staged index's declaration")?)?,
                     added_columns: stage.added_columns.into_iter().map(column_def_of).collect::<Result<_>>()?,
                     target_expires: required(stage.target_expires, "a staged index's target expiry mode")?,
-                    owner, expires_at_micros, seed: stage.seed,
+                    definition_digest: required(stage.definition_digest, "a definition digest")?.try_into().map_err(|_| invalid("A definition digest has 32 bytes"))?,
+                    ordinal: required(stage.ordinal, "a declaration ordinal")?,
+                    declared_position: required(stage.declared_position, "a declaration position")?,
+                    declared_at_micros: required(stage.declared_at_micros, "a declaration time")?, seed: stage.seed,
                 })
             }).collect::<Result<Vec<_>>>()?;
             let unique_staged = staged.iter().map(|stage| &stage.index.name).collect::<BTreeSet<_>>().len();
@@ -1408,7 +1387,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_tags".into(), kind: IndexKind::Ordered { columns: vec!["tags".into()] } }],
             valid_mode: true.into(),
             expires: false,
-            place_by: Some(rtdb_typed_model::model::PlaceBy::place()),
+            primary_key: vec!["_id".into()], place_by: Some(rtdb_typed_model::model::PlaceBy::place()),
         };
         Submit {
             fence_lineage: None, blinding: None,
@@ -1420,7 +1399,7 @@ mod tests {
                 Guard::Answer { sealed: vec![7; 24], recipe: vec![2; 48] },
             ],
             ops: vec![
-                Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_place".into() } },
+                Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_key_prefix".into() } },
                 Mutation::Put { table: notes(), row: PutRow {
                     id: b"a".to_vec(), place: b"p".to_vec(), units: [b"u".to_vec()].into(),
                     valid_from: Some(Instant::CommitTime { plus_micros: 5 }), valid_to: None, expires: Some(Instant::At(7)),
@@ -1490,12 +1469,8 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_mutation_round_trips_its_target_and_lease() {
-        let Mutation::DefineGoverned { def, .. } = submit_value().ops.remove(0) else { panic!("definition") };
-        let sent = Mutation::PrepareIndex {
-            def,
-            lease: StageLease { owner: b"index-builder".to_vec(), expires_at_micros: 300 },
-        };
+    fn a_schema_declaration_round_trips() {
+        let sent = submit_value().ops.remove(0);
         let bytes = mutation(&sent).encode_to_vec();
         let decoded = mutation_of(proto::Mutation::decode(bytes.as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, sent);
@@ -1597,7 +1572,7 @@ mod definition_round_trip {
         use rtdb_typed_model::model::ValidMode;
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         def.columns = ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
@@ -1629,7 +1604,7 @@ mod definition_round_trip {
     fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
@@ -1660,7 +1635,7 @@ mod definition_round_trip {
     fn a_decimal_total_round_trips_through_the_family_message() {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         def.columns.push(ColumnDef {
             name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 4 }, nullable: false,

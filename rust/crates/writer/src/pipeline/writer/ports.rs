@@ -137,7 +137,7 @@ pub(super) enum WriterControl {
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
 pub(super) enum AfterCutControl {
-    ExpireIndexStage { permit: MaintenancePermit, reply: Reply<Receipt> },
+    ActivateIndexStage { permit: MaintenancePermit, reply: Reply<Receipt> },
     RedeemConflict {
         epoch: u64,
         conflict: rtdb_typed_model::reservation::AfterConflict,
@@ -710,7 +710,7 @@ impl AfterCutControl {
 
     async fn exec_publications(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ExpireIndexStage { permit, reply } => { let r = permit.execute(db).await; finish(db, status, reply, r); }
+            Self::ActivateIndexStage { permit, reply } => { let r = permit.execute(db).await; finish(db, status, reply, r); }
             Self::RedeemConflict { epoch, conflict, deadline, reply } => {
                 let r = db.redeem_local_conflict(epoch, conflict, deadline).await;
                 finish(db, status, reply, r);
@@ -960,10 +960,10 @@ impl WriterHandle {
         Ok(self.call_control(WriterControl::AppliedHead).await?.frontier())
     }
 
-    /// The leases of every staged index that the applied head defines ([`rtdb_writer_index::index_stages::standing_index_stages`]).
+    /// The activations pending at the applied head ([`rtdb_writer_index::index_stages::standing_index_stages`]).
     pub async fn applied_index_stages(
         &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<Vec<rtdb_domain::typed_tables::IndexStageExpiry>> {
+    ) -> Result<Vec<rtdb_domain::typed_tables::IndexActivation>> {
         let head = self.call_control(WriterControl::AppliedHead).await?;
         rtdb_writer_index::index_stages::standing_index_stages(&head, buffers, memory, head.cut()).await
     }

@@ -183,7 +183,7 @@ pub fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 pub fn define() -> Vec<u8> {
     let def = TableDef {
         table: table(), columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     change(wire::change::Change::Define(typed::definition_to_wire(&def, None)))
 }
@@ -240,13 +240,12 @@ pub fn rows(notes: &[(u8, &str)], unit: Option<&[u8]>) -> StructArray {
     }
     let units = units.finish();
     let columns: Vec<ArrayRef> = vec![
-        Arc::new(BinaryArray::from_iter_values(notes.iter().map(|(id, _)| [*id]))),
-        Arc::new(BinaryArray::from_iter_values(notes.iter().map(|_| b"one"))),
+        Arc::new(BinaryArray::from_iter_values(notes.iter().map(|(id, _)| [b'o', b'n', b'e', 0, 1, *id]))),
         Arc::new(units.clone()),
         Arc::new(StringArray::from_iter_values(notes.iter().map(|(_, text)| *text))),
     ];
     let fields = vec![
-        Field::new("_id", DataType::Binary, false), Field::new("_place", DataType::Binary, false),
+        Field::new("_id", DataType::Binary, false),
         Field::new("_units", units.data_type().clone(), false), Field::new("text", DataType::Utf8, true),
     ];
     StructArray::new(fields.into(), columns, None)

@@ -86,8 +86,10 @@ entity IndexState {
 value StagedIndex {
     name: String
     identity: Bytes
-    owner: Bytes
-    expires_at_micros: Integer
+    definition_digest: Bytes
+    declared_at_micros: Integer
+    declared_position: Integer
+    ordinal: Integer
 }
 
 value SectionCoverage {
@@ -118,7 +120,7 @@ value PurgeLine {
 -- The place owner stages the learned model and training-unit provenance with the lifecycle row in one transaction.
 -- The registry stores one versioned typed definition encoding per table identity.
 -- The writer, maintenance planner and retained row lookup share its key and decoder.
--- Each maintenance projection pass evaluates stage expiry once using its injected process clock.
+-- Each maintenance projection pass captures the declared projections at its pinned cut.
 -- The node's shared maintenance queue admits one pass per writer attachment at a time.
 -- A pass is scheduled on observed progress or retries unresolved work at the writer's current root.
 -- A clean pass leaves no deadline, and releasing the attachment cancels its scheduled work.
@@ -307,7 +309,7 @@ rule ReadTotal {
 -- A staged generation maintains and publishes its own epoch directory when a signed corpus change first touches its place.
 -- Its checkpoint follows that projection into activation, with a cold place using its own exact section corpus until publication.
 -- A record that begins to maintain a text projection forgets every checkpoint held of it, because the writes since its last maintenance changed no checkpoint.
--- Maintenance begins at a declaration, and again after a drop or after a stage whose lease ended.
+-- Maintenance begins at a declaration, and again after a drop.
 -- A record that ends the declaration of a text projection forgets every checkpoint of it too, because their addresses name places in clear and no later erase corrects them.
 -- A checkpoint leaves with the erase of the last row version that it counted, and a label in it with the last one under that label. The empty place, which names nobody, keeps its own.
 -- A version that was replaced or deleted counts nothing, and an erase cannot name one that compaction dropped before it. So a named place leaves with the erase after which it counts nothing, whatever versions its checkpoint still records.
@@ -731,96 +733,42 @@ rule PurgeIndexSurfaces {
         not retired_router implies not lines.any(l => l.surface = "index_routers")
 }
 
--- Preparing the exact active definition with a valid lease withdraws all stages of that owner on the table.
--- Other owners keep their stages, including a replacement that reused a withdrawn name.
--- Callers bind the observed definition with a catalog guard and use a distinct owner per attempt.
-rule StageIndex {
-    -- Stage projects indexes from the target definition that the committed table does not maintain.
-    -- It computes projected added columns against the committed definition.
-    -- The batch applies with its usual receipt and leaves the active definition in force.
-    -- Replay uses the ordinary applied batch and its staged index lineage.
-    -- The staged set is keyed by name and owner, with at most one live owner per name.
-    -- Restaging under that owner replaces the entry and renews its lease.
-    -- Writes and backfill share the lifecycle's exclusive history-time deadline for stage liveness.
-    -- A segment publishes a complete section only if it derived that index for every write of the table generation in the segment.
-    when: StageApplied(state, stage, time)
-    requires: stage.owner.length <= 64 and time < stage.expires_at_micros
-    requires: not state.staged.any(s => time < s.expires_at_micros and s.name = stage.name and s.owner != stage.owner)
-
+-- An accepted schema determines all pending builds for its table.
+-- New tables maintain their declared projections from their first row.
+-- On evolution, writes maintain both the standing projections and the replacements while maintenance fills the missing sections.
+-- The writer arms durable activation work for the declaration before appending, and reconstructs it on recovery or transfer.
+-- A stale activation stamp validates without changing the table.
+-- The in-memory backend can publish complete inline sections at the declaration cut.
+rule DeclareIndexes {
+    when: IndexesDeclared(state, pending)
     ensures:
-        state.staged = state.staged.filter(s => s.name != stage.name).add(stage)
+        state.staged = pending
 }
 
-rule RefuseStageHeld {
-    when: StageHeld(state, stage, held, time)
-    requires: state.staged.contains(held) and time < held.expires_at_micros
-    requires: held.name = stage.name and held.owner != stage.owner
-
+rule AwaitIndexCoverage {
+    when: MaintenanceInspected(state, coverage)
+    requires: coverage.owners = 0 or coverage.missing > 0
     ensures:
-        state.staged unchanged
-}
-
--- An append admitting a staged projection first arms its exact lease in the durable due queue.
--- A fire reads only the owning table definition and proposes removal at the deciding writer.
--- A current stage with a different lease or projection validates without removal.
--- A deciding cut earlier than the deadline refuses retryably and leaves the invitation pending.
--- The invitation follows the database through parking, takeover and pool movement.
--- After the ordered expiry settles, the writer applies the ordered definition before deciding retirement and publishes the resulting root under its current tenure.
--- An unavailable writer leaves the invitation pending.
--- A stale or retried expiry can settle detached sections without removing a different lease.
--- A catalog publication retires the exact inline or backfilled object names only while its writer can still prove that their staged projection is detached.
--- Any current stage and any retained active definition protect their projection.
--- Older roots keep their custody until their own references retire.
--- Maintenance can retire signed ordered SQL sections after the last declaration of their projection drops.
--- The writer rechecks absence at the ordered publication cut. A historical read repairs a missing section from its held declaration.
-
-rule RefuseDefineWhileBuilding {
-    -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.
-    -- Coverage, read repair and compaction select a file's advertised section runs by the same projection identity and table generation.
-    -- Coverage and read repair enumerate live segments with the same cut and generation checks and use the same overlay prefix.
-    -- Missing owner evidence refuses retryably.
-    -- An evolving definition naming a new projection needs both a matching live stage and complete coverage.
-    -- The lifecycle checks coverage and the dialect's preparation requirement using the facts projected by the decision.
-    -- An IndexBuilding refusal exposes that coverage and writes no stage, definition or row.
-    when: DefineWhileBuilding(state, name, identity, coverage, time)
-    requires: not state.staged.any(s => time < s.expires_at_micros and s.name = name and s.identity = identity) or coverage.owners = 0 or coverage.missing > 0
-
-    ensures:
-        state.active_identity != identity
+        state.active_identity unchanged
         state.staged unchanged
 }
 
 rule ApplySchema {
-    -- `Database::apply_schema` of both clients drives a table to one wanted definition through Define, PrepareIndex and Describe alone.
-    -- It has no authority of its own: every definition and every stage is judged by the rules above.
-    -- The lease owner is the digest of the wanted definition, so runs of the same definition share and renew one preparation.
-    -- It asks for the definition again only after every stage of that owner is covered, and it renews a lease that has less than half its term left.
-    -- A definition that already stands is not submitted again, unless it names a visibility column, and then only while no other owner has a live stage.
-    -- A step whose outcome is unknown is settled before another step of the table is submitted.
+    -- Clients submit the definition once and observe progress through Describe.
+    -- The digest of the wanted definition identifies a pending build across retries.
     when: SchemaApplied(table, wanted)
     ensures:
         table.definition = wanted
 }
 
 rule DescribeStages {
-    -- Describe returns the committed definition and added column positions at the selected cut.
-    -- Each live stage includes its name, projection identity, owner, lease end and section coverage at that cut.
-    -- If a missing section has a recorded backfill failure at the cut, the stage includes a diagnostic code for one such failure, a final one first.
-    -- A final failure also names the row that no build takes. Any other failure can pass, so the stage waits and is not refused.
-    -- This place-free read requires operator or kernel authority.
     when: TableDescribed(state, time, stages, coverage_at_cut)
     ensures:
-        for stage in state.staged where time < stage.expires_at_micros:
+        for stage in state.staged:
             stages.any(s => s.stage = stage and s.coverage = coverage_at_cut(stage.identity))
         for item in stages:
-            state.staged.contains(item.stage) and time < item.stage.expires_at_micros
+            state.staged.contains(item.stage)
 }
-
--- An operator may await Describe coverage for one database, table, staged projection and lease owner.
--- The selector compares the diagnostic label exactly, including the empty label, and admits at most 64 bytes.
--- The cursor advances with the contributing catalog publications even at the same commit position.
--- A watch resumes only within that scope, rechecks serving authority after capture, and completes at its wait bound or on cancellation.
--- Without a waiting call there is no coverage observer armed on a cadence.
 
 -- An incomplete live section is re-derived from the segment's events and their retained row histories before a section read nets entries.
 -- Read-time reconstruction leaves activation coverage incomplete until complete sections are published.
@@ -832,10 +780,8 @@ rule DescribeStages {
 -- Each SQL claim selects signed ranges under the canonical place keys that its admitted partition serves.
 -- A ranked vector claim uses only the committed router and calibration for its selected place and generation.
 -- The SQL score corpus admits every selected place under one visibility partition budget.
--- SQL side-index preparation takes an explicit owner and history-time lease and returns an applied receipt.
--- SQL activation of a populated generation requires the live stage for the full declaration and coverage from every owner.
--- Awaiting coverage leaves the stage, active definition and transaction effects unchanged.
--- Missing or expired owner evidence refuses.
+-- A SQL declaration enters the catalog in the same commit as the other transaction effects.
+-- The section planner fills missing projections autonomously.
 -- A write replaces each affected row's numeric source coverage from its held source images and the post-write row history.
 -- An owner of a shared place contributes its signed part of that write.
 -- If any published epoch is inadmissible, scoring uses the complete exact corpus from the same pinned partitions.
@@ -881,27 +827,22 @@ rule DescribeStages {
 -- Its place prefix precedes the declared partition values and the cover key.
 -- A non-null location without a derivable cover is retained for exact residual evaluation, with the same signed visibility as its row version.
 
--- A pinned SQL table definition holds the staged declarations that apply and backfill maintain alongside the active declarations.
+-- A pinned SQL table definition holds the declarations that apply and backfill maintain.
 -- Within a SQL transaction a drop hides the declaration on its table and a new declaration with that name on another table is visible regardless of table order.
 -- Claim providers and xt.indexes resolve active declarations as they stood at the read cut.
--- A SQL release checks every new projection's signed-section coverage at the same decision basis as its guards.
--- An uncovered projection is staged for backfill without applying the release's other changes.
--- The release remains retryable until coverage is complete, at which point its declaration and ordinary changes commit together.
 -- The registry stores one versioned typed definition encoding per table identity.
 -- The writer, maintenance planner and retained row lookup share its key and decoder.
--- Each maintenance projection pass evaluates stage expiry once using its injected process clock.
+-- Each maintenance projection pass captures the declared projections at its pinned cut.
 -- Activation requires complete section coverage and pinned admission of declarations, statistics and routers across all owners.
 -- Each owner contributes only the places it owned at the cut, and an ordered SQL claim merges the owners' streams in index order.
 -- If epochs are ineligible, unavailable or over budget, including for patterns, historical windows, inspected reads and overlays, BM25 sums the exact signed corpus at the same captured cut.
 -- Lowering the system-time cap keeps that capture's owner pins.
 
 rule ActivateStagedGeneration {
-    -- The decision reads coverage at its own basis.
-    -- Activation commits atomically with the rest of the batch.
-    -- The accepted definition ends the stages it names by activating the covered projections.
-    -- It also removes all stages whose names it omits, including when the committed definition is identical.
-    when: DefineCommitted(state, name, identity, coverage, time)
-    requires: state.staged.any(s => time < s.expires_at_micros and s.name = name and s.identity = identity)
+    -- The writer verifies every projection and bound seed at one basis before exposing the declaration in ordinal order.
+    when: MaintenanceActivated(state, name, identity, coverage, stamp_matches, seeds_complete)
+    requires: stamp_matches and seeds_complete
+    requires: state.staged.any(s => s.name = name and s.identity = identity)
     requires: coverage.owners > 0 and coverage.missing = 0
 
     ensures:
@@ -949,7 +890,7 @@ invariant DerivedEntriesNeverLogged {
         s.logged_entries.length = 0
 }
 
-invariant OneLiveStageOwner {
+invariant OnePendingBuildPerName {
     for s in IndexState:
         for first in s.staged:
             for second in s.staged where second.name = first.name:

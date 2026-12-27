@@ -38,7 +38,7 @@ fn empty_trim() -> Mutation {
 fn written() -> MemoryDatabase {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let series = Mutation::Define(TableDef {
-        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], place_by: None,
+        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(),
@@ -89,12 +89,12 @@ fn a_full_snapshot_holds_nothing_erased_except_the_keys_that_keep_the_erase_pend
     assert!(purged(&MemoryDatabase::from_snapshot_bytes(db.key, &materialized).unwrap(), &id));
 }
 
-const PLACE: &str = "person4f5g6h7j8k";
+const KEY_PREFIX: &str = "person4f5g6h7j8k";
 const ID: &str = "email3d4f5g6h7j";
 
 fn named(body: &str, unit: &[u8]) -> Mutation {
     let Mutation::Put { table, row } = put(1, body, unit) else { unreachable!() };
-    Mutation::Put { table, row: PutRow { place: PLACE.into(), id: ID.into(), ..row } }
+    Mutation::Put { table, row: PutRow { place: KEY_PREFIX.into(), id: ID.into(), ..row } }
 }
 
 /// A database whose rows have a key that names a person, with the erase of one of them as its commit 4.
@@ -115,7 +115,7 @@ fn names_the_row(db: &MemoryDatabase) -> bool {
 }
 
 fn holds_key(bytes: &[u8]) -> bool {
-    [PLACE, ID].iter().any(|part| holds(bytes, part))
+    [KEY_PREFIX, ID].iter().any(|part| holds(bytes, part))
 }
 
 fn standing_rows(db: &MemoryDatabase) -> usize {
@@ -284,7 +284,7 @@ fn an_erase_repeated_over_a_kept_key_is_not_purged_either() {
 fn an_erase_that_reached_only_samples_is_purged_in_every_member() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let series = Mutation::Define(TableDef {
-        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], place_by: None,
+        table: samples(), valid_mode: ValidMode::Instant, expires: true, indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(),

@@ -656,9 +656,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_tot
     target.indexes.push(IndexDef { name: "building".into(), kind: IndexKind::Total {
         group_by: vec![], sums: vec![], keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Drop, bound: None,
     } });
-    let stage = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::PrepareIndex {
-        def: target.clone(), lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 5_000 },
-    }]);
+    let stage = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::Define(target.clone())]);
     assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
     let head = writer.head();
     let table = definition.table.table_ref();
@@ -1355,7 +1353,6 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     use rtdb_catalog::Admission;
     use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    use rtdb_index::lifecycle::StageLease;
     use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
     use rtdb_domain::scope::ScopeTagColumn;
 
@@ -1390,10 +1387,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     cell.at(3_000);
     let mut replacement = definition.clone();
     replacement.indexes[0] = text_index(vec!["label".into()]);
-    let stage = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::PrepareIndex {
-        def: replacement.clone(),
-        lease: StageLease { owner: b"writer-test".to_vec(), expires_at_micros: 10_000 },
-    }]);
+    let stage = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
     assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
     let held = writer.head();
     let generation = held.meta.table(&definition.table.table_ref()).unwrap().generation;
@@ -1417,8 +1411,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert_eq!(before.statistics.documents, 1);
     assert_eq!(before.rare, vec![rtdb_text_epochs::epochs::RareTerm::Exact; 2]);
     cell.at(5_000);
-    let incomplete = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
-    assert!(matches!(submit(&mut writer, epoch, incomplete).await.adapter, Some(Evidence::Unrecorded(Refusal::IndexBuilding { .. }))));
+    assert!(matches!(writer.activate_pending_index().await.unwrap().adapter, Some(Evidence::Unrecorded(Refusal::OutsideWindow(_)))));
 
     let authority = writer.authority().unwrap();
     writer.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
@@ -1447,8 +1440,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert!(coverage.held > 0);
 
     cell.at(6_000);
-    let activate = submission(&cell, &writer, 6, vec![], vec![adapter::Mutation::Define(replacement)]);
-    assert!(matches!(submit(&mut writer, epoch, activate).await.adapter, Some(Evidence::Applied { .. })));
+    assert!(matches!(writer.activate_pending_index().await.unwrap().adapter, Some(Evidence::Applied { .. })));
     let held = writer.head();
     let epochs = held.meta.text_epochs(&staged, ADAPTER_PLACE).unwrap();
     let after = epochs.select(held.cut().basis.version(), 6_000, Some(allowed), &terms, 1).unwrap().unwrap();
@@ -1625,7 +1617,6 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
 /// whose retraction names a source it never counted.
 #[tokio::test]
 async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not() {
-    use rtdb_index::lifecycle::StageLease;
     use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let mut indexed = adapter_definition();
@@ -1640,13 +1631,10 @@ async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not(
         row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(text.into())));
         adapter::Mutation::Put { table, row }
     };
-    let prepare = |expires_at_micros| adapter::Mutation::PrepareIndex {
-        def: indexed.clone(), lease: StageLease { owner: b"writer-test".to_vec(), expires_at_micros },
-    };
-    // Each case names the define that starts the corpus, and the define, if any, that ends it before the lease does.
+    let declare = || adapter::Mutation::Define(indexed.clone());
     for (born, starts, ends) in [
         (indexed.clone(), None, Some(adapter::Mutation::Define(bare.clone()))),
-        (bare.clone(), Some(prepare(4_000)), None),
+        (bare.clone(), Some(declare()), Some(adapter::Mutation::Define(bare.clone()))),
     ] {
         for restages_with_a_row in [false, true] {
             let cell = Cell::new();
@@ -1674,9 +1662,9 @@ async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not(
             apply(&mut writer, 5_000, vec![document(b"changed", "owl"), document(b"added", "owl")]).await;
             assert_eq!(documents(&writer.head()), Some(2), "nothing maintains the projection");
             if restages_with_a_row {
-                apply(&mut writer, 6_000, vec![prepare(60_000), document(b"changed", "elk")]).await;
+                apply(&mut writer, 6_000, vec![declare(), document(b"changed", "elk")]).await;
             } else {
-                apply(&mut writer, 6_000, vec![prepare(60_000)]).await;
+                apply(&mut writer, 6_000, vec![declare()]).await;
                 assert_eq!(documents(&writer.head()), None, "the corpus of the earlier life is not carried into this one");
                 apply(&mut writer, 7_000, vec![document(b"changed", "elk")]).await;
             }
@@ -2396,7 +2384,7 @@ async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name(
     let columns = StructFields::from([
         ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("label".to_owned(), LogicalType::Scalar(ScalarType::Binary)),
     ]);
-    for (at, written) in [declare(5, Declaration::Schema(columns)), labelled(6, &low)].iter().enumerate() {
+    for (at, written) in [declare(5, Declaration::Schema(columns, Vec::new())), labelled(6, &low)].iter().enumerate() {
         cell.at(1_000 * (at as i64 + 5));
         assert_eq!(writer.apply_transaction(written).await.unwrap().outcome, Outcome::Then);
     }
@@ -4176,14 +4164,11 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
     while writer.bound_seed_delay().is_some() { writer.seed_bound_page().await.unwrap(); }
 
     cell.at(2_000);
-    let stage = submission(&cell, &writer, attempt + 1, vec![], vec![adapter::Mutation::PrepareIndex {
-        def: bounded.clone(), lease: rtdb_index::lifecycle::StageLease { owner: b"writer-test".to_vec(), expires_at_micros: 10_000_000 },
-    }]);
+    let stage = submission(&cell, &writer, attempt + 1, vec![], vec![adapter::Mutation::Define(bounded.clone())]);
     assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
     assert!(writer.bound_seed_delay().is_some(), "the commit that begins a seed arms its walk");
     assert!(writer.seed_bound_page().await.unwrap());
-    let early = submission(&cell, &writer, attempt + 2, vec![], vec![adapter::Mutation::Define(bounded.clone())]);
-    assert!(matches!(submit(&mut writer, epoch, early).await.adapter, Some(Evidence::Refused(Refusal::IndexBuilding { .. }))));
+    assert!(matches!(writer.activate_pending_index().await.unwrap().adapter, Some(Evidence::Unrecorded(Refusal::OutsideWindow(_)))));
 
     writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     let mut successor = cell.writer(DATABASE, 2).await;
@@ -4198,8 +4183,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
     assert_eq!(stored_table_rows_at(&successor, seeds, successor.head().cut()).await.len(), 1, "the seed row stays with its generation");
 
     cell.at(3_000);
-    let define = submission(&cell, &successor, attempt + 3, vec![], vec![adapter::Mutation::Define(bounded)]);
-    assert!(matches!(submit(&mut successor, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    assert!(matches!(successor.activate_pending_index().await.unwrap().adapter, Some(Evidence::Applied { .. })));
     let full = submission(&cell, &successor, attempt + 4, vec![], vec![seat(count)]);
     assert!(matches!(submit(&mut successor, epoch, full).await.adapter, Some(Evidence::Refused(Refusal::CapacityExceeded(_)))),
         "every row stored before the bound is counted once");
@@ -7030,7 +7014,7 @@ async fn a_visibility_that_the_catalog_refuses_is_a_typed_refusal_and_a_deletion
     let governed = |column: &str| adapter::Mutation::DefineGoverned {
         def: adapter_definition(), visibility: ScopeTagColumn { column: column.into() },
     };
-    let place = rtdb_typed_model::model::PLACE;
+    let place = rtdb_typed_model::model::KEY_PREFIX;
     let refused = |mutation| Some(Evidence::Unrecorded(Refusal::IncompatibleDefinition { mutation, table: adapter_table() }));
     let steps = [
         (vec![put_value(b"k", b"one"), governed(place)], refused(1)),
@@ -7698,7 +7682,7 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None,
+        }).into(), indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
     });
     let put = |series: &[u8], label: &[u8], unit: &[u8]| adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: series.to_vec(), label: label.to_vec(), key_payload: vec![],
@@ -7943,7 +7927,7 @@ async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
 async fn a_stage_judges_the_right_to_a_row_before_its_units() {
     use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::{model::{PLACE, TableDef, TableName}, submit::PutRow};
+    use rtdb_typed_model::{model::{KEY_PREFIX, TableDef, TableName}, submit::PutRow};
     use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
 
     let cell = Cell::new();
@@ -7951,7 +7935,7 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
     let (mut root, epoch) = writer_with_history(&cell).await;
     let table = TableName::new("app", "governed").unwrap();
     let define = adapter::Mutation::DefineGoverned {
-        def: TableDef { table: table.clone(), ..adapter_definition() }, visibility: ScopeTagColumn { column: PLACE.into() },
+        def: TableDef { table: table.clone(), ..adapter_definition() }, visibility: ScopeTagColumn { column: KEY_PREFIX.into() },
     };
     let define = submission(&cell, &root, 1, vec![], vec![define]);
     assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));

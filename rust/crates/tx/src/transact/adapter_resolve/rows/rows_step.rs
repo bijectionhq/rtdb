@@ -10,7 +10,7 @@ use vstd::prelude::*;
 verus! {
 
 pub(crate) open spec fn addressable(place_len: usize, id_len: usize) -> bool {
-    place_len <= u16::MAX && id_len > 0
+    place_len > 0 && id_len > 0
 }
 
 pub(crate) open spec fn committed(position: u64, head: u64) -> bool {
@@ -74,7 +74,7 @@ pub(crate) fn family_member<T>(split: Option<(T, usize)>) -> Option<T> {
         out <==> (addressable(place_len, id_len)),
 ))]
 pub(crate) fn row_address_valid(place_len: usize, id_len: usize) -> bool {
-    place_len <= u16::MAX as usize && id_len != 0
+    place_len != 0 && id_len != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

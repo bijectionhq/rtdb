@@ -609,7 +609,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         ],
         then: Effects {
             catalog: vec![
-                CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(StructFields::from([("a".to_owned(), LogicalType::Null)])) },
+                CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(StructFields::from([("a".to_owned(), LogicalType::Null)]), Vec::new()) },
                 CatalogEffect::Declare { table: table.clone(), change: Declaration::GroupedConstraint {
                     name: "one".into(),
                     rule: GroupedCount { column: "g".into(), prefix_bytes: Some(4), equals: [("k".to_owned(), vec![1])].into(), valid_at: None, n: 1 },
@@ -1439,7 +1439,7 @@ async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay()
     let column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None };
     let define = |columns| Mutation::Define(TableDef {
         table: table.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false,
-        place_by: Some(PlaceBy::place()),
+        primary_key: vec!["_id".into()], place_by: Some(PlaceBy::place()),
     });
     let put = Mutation::Put { table: table.clone(), row: PutRow {
         id: b"n1".to_vec(), place: b"tenant".to_vec(), units: Default::default(),
@@ -2150,7 +2150,7 @@ impl BoundedSeats {
                     bound: Some(TotalBound::new("amount".into(), 5, Vec::new())),
                 },
             }],
-            valid_mode: period.into(), expires: false, place_by: None,
+            valid_mode: period.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         });
         let append = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionScope::unrestricted()), 1, None).await?;
         assert_eq!(author.adopt_prepared(&append)?.outcome, Outcome::Then);
@@ -2384,7 +2384,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
     let none = TypedAnswer {
         def: Arc::new(TableDef {
             table: BoundedSeats::table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }),
         visibility_column: None, uncovered_fields: Default::default(), answer: Answer::Count(0), section_footprint: None,
         series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
@@ -2955,7 +2955,7 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
         def: TableDef {
             table: table.clone(),
             columns: vec![column("label", ColumnType::Binary), column("note", ColumnType::Int64), column("amount", ColumnType::Int64)],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         },
         visibility: ScopeTagColumn { column: "label".into() },
     };
@@ -3032,7 +3032,7 @@ async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_
         columns: ["amount", "note"].into_iter().map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None,
         }).collect(),
-        indexes: vec![], valid_mode: true.into(), expires: false, place_by: None,
+        indexes: vec![], valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     });
     let typed = |key, ops| BoundedSeats::request(key, ops, DecisionScope::unrestricted());
     assert_eq!(seats.adopt_and_replay(&typed(2, vec![define]), 2).await?.outcome, Outcome::Then);
@@ -3524,7 +3524,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
         table: table.clone(), valid_mode: rtdb_typed_model::model::ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None,
+        }).into(), indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
     });
     let edit = |op| Mutation::InstantSeries(Edit {
         table: table.clone(), place: key.place.clone(), series_id: key.series_id.clone(),

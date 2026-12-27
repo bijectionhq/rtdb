@@ -419,7 +419,7 @@ pub(crate) async fn unit_row_units<S: SectionSource>(
 fn unit_points(predicate: &Predicate, keys: BTreeSet<Vec<u8>>, destinations: Option<&BTreeSet<Vec<u8>>>) -> Vec<KeyRange> {
     let keys = keys.into_iter().filter(|key| {
         split_key(key).is_some_and(|(place, _)| {
-            destinations.map_or_else(|| predicate.admits_place(place), |places| places.contains(place))
+            destinations.map_or_else(|| predicate.admits_place(&place), |places| places.contains(&place))
         })
     });
     keys.map(|key| rtdb_typed_model::seek::row_point(&key)).collect()
@@ -819,8 +819,8 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
             failure = StageFailure::first(failure, next.failure);
         }
         staged.push(DescribedStage {
-            name: stage.index.name.clone(), identity, owner: stage.owner.clone(),
-            expires_at_micros: stage.expires_at_micros, coverage, failure,
+            name: stage.index.name.clone(), identity, definition_digest: stage.definition_digest,
+            declared_at_micros: stage.declared_at_micros, coverage, failure,
         });
     }
     Ok(Described { def: defined.def.clone(), uncovered_fields: defined.uncovered_fields.clone(), added: defined.added.clone(), staged })
@@ -2040,7 +2040,7 @@ async fn answer_at<S: SectionSource>(
         for (arity, entries) in probed {
             for entry in entries {
                 let row = rtdb_index::derive::entry_row(&entry, arity);
-                if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(place)) {
+                if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(&place)) {
                     named.insert(row);
                 }
             }
@@ -2052,7 +2052,7 @@ async fn answer_at<S: SectionSource>(
                 key.valid.map(|valid| (valid, expiry_at.0))).await?;
             for entry in entries {
                 let row = rtdb_index::derive::entry_row(&entry, key.arity);
-                if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(place)) {
+                if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(&place)) {
                     named.insert(row);
                 }
             }
@@ -2335,7 +2335,7 @@ impl OrderedRowWork {
 pub fn ordered_rows_admitted(predicate: &rtdb_typed_model::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
     let places = predicate.closed_places();
     let all_labelled = places.is_some_and(|places| places.iter().all(|place| !place.is_empty() && access.admits(Some(place))));
-    serves_in_order(scope_reach(access), visibility == Some(rtdb_typed_model::model::PLACE), places.is_some(), all_labelled)
+    serves_in_order(scope_reach(access), visibility == Some(rtdb_typed_model::model::KEY_PREFIX), places.is_some(), all_labelled)
 }
 
 fn scope_reach(access: RowAccess<'_>) -> ScopeReach {
@@ -2371,7 +2371,7 @@ impl<'a> RankedAccess<'a> {
     pub(crate) fn scope(
         places: BTreeSet<Vec<u8>>, visibility: Option<&str>, access: RowAccess<'a>,
     ) -> (BTreeSet<Vec<u8>>, Self) {
-        match (opens(scope_reach(access), visibility == Some(rtdb_typed_model::model::PLACE)), access) {
+        match (opens(scope_reach(access), visibility == Some(rtdb_typed_model::model::KEY_PREFIX)), access) {
             (Opens::Every, _) => (places, Self::Unrestricted),
             (Opens::AdmittedPlaces, _) =>
                 (places.into_iter().filter(|place| access.admits(Some(place))).collect(), Self::AdmittedPlaces),
@@ -3701,7 +3701,7 @@ fn require_point_groups<'a>(
     keys: impl ExactSizeIterator<Item = &'a [u8]>, groups: &[Vec<(VersionId, AdapterRow)>],
 ) -> Result<()> {
     if keys.len() != groups.len() || keys.zip(groups).any(|(key, group)| {
-        group.iter().any(|(_, (row, _))| rtdb_value::place::split_key(key) != Some((row.place.as_slice(), row.id.as_slice())))
+        group.iter().any(|(_, (row, _))| row.key().as_slice() != key)
     }) {
         return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Index histories do not match the requested points"));
     }
@@ -4782,11 +4782,11 @@ mod ranked_access_tests {
         let labels: BTreeSet<Vec<u8>> = [b"one".to_vec(), b"three".to_vec(), Vec::new()].into();
         let scope = |access, visibility| RankedAccess::scope(places.clone(), visibility, access);
         assert_eq!(scope(RowAccess::All, None), (places.clone(), RankedAccess::Unrestricted));
-        assert_eq!(scope(RowAccess::Labels(&labels), Some(rtdb_typed_model::model::PLACE)), ([b"one".to_vec()].into(), RankedAccess::AdmittedPlaces));
+        assert_eq!(scope(RowAccess::Labels(&labels), Some(rtdb_typed_model::model::KEY_PREFIX)), ([b"one".to_vec()].into(), RankedAccess::AdmittedPlaces));
         let revoked = BTreeSet::new();
-        assert_eq!(scope(RowAccess::Labels(&revoked), Some(rtdb_typed_model::model::PLACE)), (BTreeSet::new(), RankedAccess::AdmittedPlaces));
+        assert_eq!(scope(RowAccess::Labels(&revoked), Some(rtdb_typed_model::model::KEY_PREFIX)), (BTreeSet::new(), RankedAccess::AdmittedPlaces));
         assert_eq!(scope(RowAccess::Labels(&labels), Some("label")), (places.clone(), RankedAccess::Versions(&labels)));
-        assert_eq!(scope(RowAccess::Hidden, Some(rtdb_typed_model::model::PLACE)), (places.clone(), RankedAccess::Hidden));
+        assert_eq!(scope(RowAccess::Hidden, Some(rtdb_typed_model::model::KEY_PREFIX)), (places.clone(), RankedAccess::Hidden));
         assert_eq!(RankedAccess::AdmittedPlaces.rows(), RowAccess::All);
         assert_eq!(RankedAccess::Versions(&labels).rows(), RowAccess::Labels(&labels));
     }
@@ -4799,7 +4799,7 @@ mod ranked_access_tests {
             columns: ["label", "body"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: true, backfill: None,
             }).into(),
-            valid_mode: ValidMode::Period, expires: false, indexes: vec![], place_by: None,
+            valid_mode: ValidMode::Period, expires: false, indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
         };
         let row = |label| Row {
             id: vec![1], place: vec![2], valid: ValidTime { from: 4, to: Some(9) },

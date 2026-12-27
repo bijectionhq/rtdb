@@ -1323,7 +1323,6 @@ mod tests {
             Refusal::Erased { mutation: 2, unit: b"subject".to_vec() },
             Refusal::Expired { mutation: 2 },
             Refusal::IndexBuilding { mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 } },
-            Refusal::StageHeld { mutation: 1, owner: b"owner".to_vec() },
             Refusal::UnknownTable { table: rtdb_typed_model::model::TableName::new("app", "t").unwrap() },
             Refusal::IncompatibleDefinition { mutation: 2, table: rtdb_typed_model::model::TableName::new("app", "t").unwrap() },
         ] {

@@ -1,5 +1,5 @@
 //! How a typed row is stored: an ordinary row of its table, whose binary entity id is the row's `_id`, with the cells
-//! `_place` (Binary), `_units` (a list of Binary) and `_expires` (a UTC microsecond timestamp, only when set) beside one
+//! `_key_prefix` (Binary), `_units` (a list of Binary) and `_expires` (a UTC microsecond timestamp, only when set) beside one
 //! cell per non-null declared column.
 //! A null declared column is no cell.
 //! Reading a stored row back is directed by the table's definition, so a `Binary` cell of an `Id` column reads as an id.
@@ -27,7 +27,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed_model::model::{
-    ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value,
+    ColumnType, Defined, EXPIRES, F32, F64, KEY_PREFIX, Row, TableDef, TableName, UNITS, ValidTime, Value,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -116,7 +116,7 @@ fn nested_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
 /// The cells a typed row is stored with, `_id` excluded: the writer adds it from the entity id.
 pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
     let mut cells = StructFields::with_capacity(cells_step::cell_room(row.columns.len()));
-    cells.insert(PLACE.to_owned(), Stored::Binary(row.place.clone()));
+    cells.insert(KEY_PREFIX.to_owned(), Stored::Binary(row.place.clone()));
     cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(row.units.iter().map(|unit| Ok(Stored::Binary(unit.clone()))))?));
     if let Some(expires) = row.expires {
         cells.insert(EXPIRES.to_owned(), timestamp(expires));
@@ -186,7 +186,7 @@ pub fn projected_row(
     defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>,
     columns: Option<&BTreeSet<String>>, admit_default: impl FnMut(u64) -> Result<()>,
 ) -> Result<Row> {
-    let place = match cells.get(PLACE) { Some(Stored::Binary(place)) => Some(place.as_slice()), _ => None };
+    let place = match cells.get(KEY_PREFIX) { Some(Stored::Binary(place)) => Some(place.as_slice()), _ => None };
     placed_row(defined, key, valid, place, cells, columns, admit_default)
 }
 
@@ -217,8 +217,8 @@ pub fn erased_row(
     defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>, untold: &BTreeSet<String>,
 ) -> Result<Row> {
     let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
-    if !cells_step::takes_key_place(untold.contains(PLACE), place.is_some()) { return row(defined, key, valid, cells); }
-    placed_row(defined, key, valid, place, cells, None, |_| Ok(()))
+    if !cells_step::takes_key_place(untold.contains(KEY_PREFIX), place.is_some()) { return row(defined, key, valid, cells); }
+    placed_row(defined, key, valid, place.as_deref(), cells, None, |_| Ok(()))
 }
 
 pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<Row> {
@@ -226,7 +226,7 @@ pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<
         defined,
         key,
         event.header().valid_time,
-        event_binary(event, PLACE),
+        event_binary(event, KEY_PREFIX),
         || event_units(event, &defined.def.table)?.map(|unit| unit.map(<[u8]>::to_vec)).collect(),
         || columnar::event_expiry(event),
         event_written_position(event), None, |_| Ok(()),
@@ -244,7 +244,7 @@ fn read_row(
 ) -> Result<Row> {
     let def = &defined.def;
     let (keyed, id) = rtdb_value::place::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
-    if !cells_step::names_place(place, keyed) {
+    if !cells_step::names_place(place, &keyed) {
         return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table)));
     }
     let units = units()?;
@@ -360,7 +360,7 @@ mod tests {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: true,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
@@ -377,8 +377,8 @@ mod tests {
         cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(std::iter::empty()).unwrap()));
         let valid = Interval::from_micros(10, 20).unwrap();
         assert!(row(&defined, &row_of.key(), valid, &cells).is_err());
-        let untold = untold_columns(&defined, BTreeSet::from([PLACE.to_owned()]));
-        assert_eq!(untold, BTreeSet::from([PLACE.to_owned()]));
+        let untold = untold_columns(&defined, BTreeSet::from([KEY_PREFIX.to_owned()]));
+        assert_eq!(untold, BTreeSet::from([KEY_PREFIX.to_owned()]));
         assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().place, b"p");
         let untold = untold_columns(&defined, BTreeSet::from([SystemColumn::WrittenBasis.name().to_owned()]));
         assert!(untold.contains("owner") && untold.contains(rtdb_typed_model::model::WRITTEN_BASIS) && !untold.contains("at"));

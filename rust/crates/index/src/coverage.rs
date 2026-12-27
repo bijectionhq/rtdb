@@ -5,7 +5,7 @@
 //!   sections with zero base-table page fetches.
 //! - [`IndexCoveragePlan::IndexOnlyExists`]: short-circuits at the first live, non-erased, non-expired
 //!   matching index entry with zero base-table page fetches.
-//! - [`IndexCoveragePlan::IndexOnlyProject`]: reconstructs requested columns (`_id`, `_place`, `_valid_from`,
+//! - [`IndexCoveragePlan::IndexOnlyProject`]: reconstructs requested columns (`_id`, `_key_prefix`, `_valid_from`,
 //!   `_valid_to`, `_expires`, and lossless indexed columns decoded via [`crate::encoding`]) directly from index
 //!   entries with zero base-table page fetches.
 //! - [`IndexCoveragePlan::LateMaterialize`]: evaluates index predicates and [`crate::zone_map::SectionZoneMap`]
@@ -35,7 +35,6 @@ use step::{Asked, CountFault, Held, Route};
 
 /// System column names recognized by index-only coverage planning.
 pub const COL_ID: &str = "_id";
-pub const COL_PLACE: &str = "_place";
 pub const COL_UNITS: &str = "_units";
 pub const COL_VALID_FROM: &str = "_valid_from";
 pub const COL_VALID_TO: &str = "_valid_to";
@@ -45,7 +44,6 @@ pub const COL_EXPIRES: &str = "_expires";
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CoveredColumn {
     Id,
-    Place,
     ValidFrom,
     ValidTo,
     Expires,
@@ -58,7 +56,6 @@ impl CoveredColumn {
     pub fn name(&self) -> &str {
         match self {
             Self::Id => COL_ID,
-            Self::Place => COL_PLACE,
             Self::ValidFrom => COL_VALID_FROM,
             Self::ValidTo => COL_VALID_TO,
             Self::Expires => COL_EXPIRES,
@@ -137,7 +134,7 @@ pub struct IndexCoverageDescriptor {
     pub table_has_valid_time: bool,
     /// Whether the underlying table has declared expiration (`_expires`).
     pub table_has_expires: bool,
-    /// Partition columns encoded after `_place` in key order.
+    /// Partition columns encoded after `_key_prefix` in key order.
     pub partitions: Vec<IndexColumnDescriptor>,
     /// Key columns encoded after partitions in key order.
     pub key_columns: Vec<IndexColumnDescriptor>,
@@ -187,7 +184,6 @@ impl IndexCoverageDescriptor {
     pub fn resolve_covered(&self, column: &str) -> Option<CoveredColumn> {
         match column {
             COL_ID => Some(CoveredColumn::Id),
-            COL_PLACE => Some(CoveredColumn::Place),
             COL_VALID_FROM => self.held_time(self.table_has_valid_time, CoveredColumn::ValidFrom),
             COL_VALID_TO => self.held_time(self.table_has_valid_time, CoveredColumn::ValidTo),
             COL_EXPIRES => self.held_time(self.table_has_expires, CoveredColumn::Expires),
@@ -215,7 +211,7 @@ impl IndexCoverageDescriptor {
 
     /// Returns every column that this index can evaluate losslessly on an entry.
     pub fn lossless_column_names(&self) -> BTreeSet<String> {
-        [COL_ID, COL_PLACE, COL_VALID_FROM, COL_VALID_TO, COL_EXPIRES].into_iter()
+        [COL_ID, COL_VALID_FROM, COL_VALID_TO, COL_EXPIRES].into_iter()
             .chain(self.partitions.iter().chain(&self.key_columns).chain(&self.filter_columns).map(|column| column.name.as_str()))
             .filter(|name| self.resolve_covered(name).is_some()).map(str::to_owned).collect()
     }
@@ -527,7 +523,6 @@ mod tests {
             &base_request(CoverageQueryShape::Project {
                 requested_columns: vec![
                     COL_ID.into(),
-                    COL_PLACE.into(),
                     COL_VALID_FROM.into(),
                     COL_VALID_TO.into(),
                     "status".into(),
@@ -540,7 +535,6 @@ mod tests {
             IndexCoveragePlan::IndexOnlyProject {
                 covered_columns: vec![
                     CoveredColumn::Id,
-                    CoveredColumn::Place,
                     CoveredColumn::ValidFrom,
                     CoveredColumn::ValidTo,
                     CoveredColumn::Key { name: "status".into(), ordinal: 0 },

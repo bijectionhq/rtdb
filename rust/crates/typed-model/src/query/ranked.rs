@@ -125,7 +125,7 @@ fn checked_described_extras_bytes(total: u64, described: &Described) -> Option<u
     }
     for stage in &described.staged {
         let fail_len = match &stage.failure { Some(f) => f.code().len() as u64, None => 0 };
-        let extra = (stage.owner.len() as u64).checked_add(fail_len)?;
+        let extra = (stage.definition_digest.len() as u64).checked_add(fail_len)?;
         acc = ranked_step::described_item_bytes(acc, size_of::<DescribedStage>(), stage.name.len(), extra)?;
     }
     Some(acc)

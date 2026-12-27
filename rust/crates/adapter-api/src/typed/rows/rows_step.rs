@@ -49,13 +49,6 @@ pub(crate) fn system_column(rows: bool, trailing: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!id_null && !place_null),
-))]
-pub(crate) fn row_address(id_null: bool, place_null: bool) -> bool {
-    !id_null && !place_null
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match from { Some(t) => t, None => i64::MIN },
 ))]
 pub(crate) fn lower_bound(from: Option<i64>) -> i64 {

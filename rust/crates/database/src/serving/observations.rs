@@ -8,7 +8,7 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use tokio_util::sync::CancellationToken;
 use rtdb_history::archive::{Digest, Refusal};
 use rtdb_typed_model::{
-    filter::Keyset, model::{PLACE, Row, TableDef, TableName}, query::{Answer, Query}, read::{Read, TypedAnswer},
+    filter::Keyset, model::{KEY_PREFIX, Row, TableDef, TableName}, query::{Answer, Query}, read::{Read, TypedAnswer},
     replication::{observation::{Capture, Captured, ClosureBasis, HostedCapture, Request}, Frontier},
 };
 use rtdb_typed_engine::read::ReadReport;
@@ -40,7 +40,7 @@ impl ObservationCapture<'_> {
         ).await.map_err(|_| Refusal::InvalidHistory)?;
         if !observations_step::answers_once(rows.cut == cut, rows.answers.len()) { return Err(Refusal::InvalidHistory); }
         let answer = rows.answers.into_iter().next().ok_or(Refusal::InvalidHistory)?;
-        let by_place = answer.visibility_column.as_deref().map(|column| column == PLACE);
+        let by_place = answer.visibility_column.as_deref().map(|column| column == KEY_PREFIX);
         if !observations_step::shows_places(by_place, answer.def.place_by.is_some()) {
             return Err(Refusal::InvalidHistory);
         }

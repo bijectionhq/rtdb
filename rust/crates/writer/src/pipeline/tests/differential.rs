@@ -179,29 +179,29 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
     use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as CellValue};
     use rtdb_typed_model::submit::{AtomicAdd, EraseUnits, Instant, Mutation, PutRow, Submit, Term};
 
-    const PLACE: &[u8] = b"home";
+    const KEY_PREFIX: &[u8] = b"home";
     let table = TableName::new("app", "rows").unwrap();
     let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
     let ops = ops.iter().map(|op| match *op {
         Typed::Define => Mutation::Define(TableDef {
             table: table.clone(), columns: vec![column("value", ColumnType::Utf8), column("count", ColumnType::Int64)],
             indexes: vec![IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
-            valid_mode: true.into(), expires: false, place_by: None,
+            valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         }),
         Typed::Put { id, value, unit, valid } => Mutation::Put {
             table: table.clone(),
             row: PutRow {
-                id: id.as_bytes().to_vec(), place: PLACE.to_vec(),
+                id: id.as_bytes().to_vec(), place: KEY_PREFIX.to_vec(),
                 units: unit.iter().map(|unit| unit.as_bytes().to_vec()).collect(),
                 valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)), expires: None,
                 columns: [("value".to_owned(), Term::Value(CellValue::Utf8(value.into()))), ("count".to_owned(), Term::Value(CellValue::Int64(0)))].into(),
             },
         },
         Typed::Add(id, delta) => Mutation::AtomicAdd(AtomicAdd {
-            table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), column: "count".into(),
+            table: table.clone(), place: KEY_PREFIX.to_vec(), id: id.as_bytes().to_vec(), column: "count".into(),
             delta, min: Some(0), max: Some(100),
         }),
-        Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },
+        Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: KEY_PREFIX.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },
         Typed::Erase(unit) => Mutation::Erase(EraseUnits { units: [unit.as_bytes().to_vec()].into(), permit: [7; 32], requested_at: None }),
         Typed::Global(key) => Mutation::SetGlobal { key: key.as_bytes().to_vec(), value_digest: [8; 32] },
     }).collect();

@@ -23,7 +23,7 @@ pub open spec fn selected(place_in_window: Option<bool>) -> bool {
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.expiryAddress
 pub open spec fn addressable(place: usize, id: usize) -> bool {
-    place <= u16::MAX && id > 0
+    place > 0 && id > 0
 }
 
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.expiryEntry
@@ -61,10 +61,10 @@ pub(crate) fn selected_place(place_in_window: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> bytes <= u16::MAX,
+    ensures out <==> bytes > 0,
 ))]
 pub(crate) fn place_fits(bytes: usize) -> bool {
-    bytes <= u16::MAX as usize
+    bytes != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -112,7 +112,7 @@ mod tests {
         for admitted in [None, Some(false)] {
             assert_eq!(take_address(entry_plan(admitted, longest + 1, 0), 7, 9), Ok(None));
         }
-        assert_eq!(take_address(entry_plan(Some(true), longest + 1, 1), 7, 9), Err(()));
+        assert_eq!(take_address(entry_plan(Some(true), longest + 1, 1), 7, 9), Ok(Some((7, 9))));
         assert_eq!(take_address(entry_plan(Some(true), longest, 0), 7, 9), Err(()));
         assert_eq!(take_address(entry_plan(Some(true), longest, 1), 7, 9), Ok(Some((7, 9))));
         assert_eq!(decoded::<u8>(None), Err(()));

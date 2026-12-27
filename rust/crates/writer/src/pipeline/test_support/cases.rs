@@ -167,7 +167,7 @@ macro_rules! writer_case_helpers {
                 indexes: Vec::new(),
                 valid_mode: false.into(),
                 expires: false,
-                place_by: None,
+                primary_key: vec!["_id".into()], place_by: None,
             }
         }
 

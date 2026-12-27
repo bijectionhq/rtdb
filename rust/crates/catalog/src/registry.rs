@@ -300,7 +300,7 @@ impl TableCatalog {
     pub fn placement(&self, table: &TableRef) -> &PlacementClass {
         static HOME: PlacementClass = PlacementClass::Home;
         static BOUND_PARENT: std::sync::LazyLock<PlacementClass> = std::sync::LazyLock::new(|| {
-            PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() }
+            PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() }
         });
         if is_parent_table(table) {
             return &BOUND_PARENT;

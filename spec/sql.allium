@@ -7,6 +7,11 @@
 -- COPY checks write authority before accepting input and decodes the complete Transit stream before submitting documents.
 -- Prepared and raw SQL use the same syntax tree predicate to identify ERASE statements.
 -- A prepared mutation retains that fact with its source, independent of the catalog used for execution.
+-- CREATE TABLE admits one inline or table-level PRIMARY KEY over distinct declared ordered columns.
+-- A key component cannot be null and a placement column belongs to the key.
+-- The ordered scalar encodings concatenate in declaration order and their hexadecimal spelling supplies the SQL entity identity.
+-- A write that moves a key retires the prior identity across the same valid interval.
+-- The key declaration survives snapshots and is fixed for the table generation.
 ---- Statement settings
 
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.

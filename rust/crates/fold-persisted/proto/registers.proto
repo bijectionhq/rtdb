@@ -244,11 +244,6 @@ message SideIndexEntry {
   optional bytes spec = 6;
 }
 
-message SideIndexStageEntry {
-  optional SideIndexEntry declaration = 1;
-  optional bytes owner = 2;
-  optional sint64 expires_at_micros = 3;
-}
 
 message CountRangeEntry {
   reserved 5, 6, 7;
@@ -285,6 +280,7 @@ enum HistoryAccessKind {
 }
 
 message BranchTableEntry {
+  repeated string primary_key = 20;
   reserved 3;
   reserved "ranked_indexes";
   optional TableSchemaEntry schema = 1;
@@ -304,8 +300,6 @@ message BranchTableEntry {
   optional HistoryAccessKind history = 12;
   repeated SideIndexEntry side_indexes = 13;
   reserved 14;
-  reserved "staged_side_indexes";
-  repeated SideIndexStageEntry side_index_stages = 15;
   reserved 16;
   reserved "domain";
   // How many entries each of these lists has. A list that got lost is refused, and never read as an empty one.

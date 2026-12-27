@@ -18,7 +18,7 @@ use rtdb_typed_model::{
 };
 use {rtdb_value::{coord::{DatabaseId, HOME_OWNER}, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
 
-pub(super) const PLACE: &[u8] = b"home";
+pub(super) const KEY_PREFIX: &[u8] = b"home";
 pub(super) const UNIT: &[u8] = b"unit/subject-of-the-pairs";
 /// The unit of the samples, which only [`Batch::EraseSamples`] closes.
 const SAMPLED: &[u8] = b"unit/samples-of-the-pairs";
@@ -187,7 +187,7 @@ impl Batches {
         TableDef {
             table: Self::table(), columns, indexes,
             valid_mode: self.has(Feature::Period).into(), expires: self.expires(),
-            place_by: self.has(Feature::Placed).then(PlaceBy::place),
+            primary_key: vec!["_id".into()], place_by: self.has(Feature::Placed).then(PlaceBy::place),
         }
     }
 
@@ -206,7 +206,7 @@ impl Batches {
         let binary = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None };
         let series = Mutation::Define(TableDef {
             table: Self::series(), columns: vec![binary("value"), binary("label")], indexes: Vec::new(), valid_mode: ValidMode::Instant,
-            expires: true, place_by: None,
+            expires: true, primary_key: vec!["_id".into()], place_by: None,
         });
         vec![series]
     }
@@ -215,7 +215,7 @@ impl Batches {
 
     fn sample(&self, op: instant::Op) -> Mutation {
         Mutation::InstantSeries(instant::Edit {
-            table: Self::series(), place: PLACE.to_vec(), series_id: b"pairs".to_vec(), op, key_payload: Vec::new(), label: PLACE.to_vec(),
+            table: Self::series(), place: KEY_PREFIX.to_vec(), series_id: b"pairs".to_vec(), op, key_payload: Vec::new(), label: KEY_PREFIX.to_vec(),
         })
     }
 
@@ -223,7 +223,7 @@ impl Batches {
         let units = if self.samples_closed { Default::default() } else { [SAMPLED.to_vec()].into() };
         self.sample(instant::Op::Put(instant::Sample {
             at_micros, accepted_micros: None, expires_after_micros: None, expires_micros: None,
-            value: at_micros.to_be_bytes().to_vec(), label: PLACE.to_vec(), units,
+            value: at_micros.to_be_bytes().to_vec(), label: KEY_PREFIX.to_vec(), units,
         }))
     }
 
@@ -247,7 +247,7 @@ impl Batches {
             [("amount".into(), Term::Value(Value::Int64(amount))), ("note".into(), Term::Value(Value::Int64(1)))].into();
         if self.has(Feature::Text) && !first { columns.insert("body".into(), Term::Value(Value::Utf8(format!("row {id} holds {amount}")))); }
         Mutation::Put { table: Self::table(), row: PutRow {
-            id: vec![id], place: PLACE.to_vec(),
+            id: vec![id], place: KEY_PREFIX.to_vec(),
             units: if first && !self.closed && self.has(Feature::Units) { [UNIT.to_vec()].into() } else { Default::default() },
             valid_from: None, valid_to: None, expires: expires.map(rtdb_typed_model::submit::Instant::At),
             columns,
@@ -275,7 +275,7 @@ impl Batches {
     pub fn ops(&mut self, batch: Batch) -> Vec<Mutation> {
         self.drawn.push(batch);
         let table = Self::table;
-        let delete = || Mutation::Delete { table: table(), place: PLACE.to_vec(), id: vec![2], units: Default::default() };
+        let delete = || Mutation::Delete { table: table(), place: KEY_PREFIX.to_vec(), id: vec![2], units: Default::default() };
         let erase = || Self::erase(UNIT.to_vec());
         let drop = || Mutation::DropTable { table: table(), permit: [7; 32] };
         match batch {
@@ -284,24 +284,18 @@ impl Batches {
             Batch::Delete => vec![delete()],
             Batch::DeleteThenPut => vec![delete(), self.put(2, 2, 3, false)],
             Batch::Retract => vec![Mutation::Retract {
-                table: table(), place: PLACE.to_vec(), id: vec![2], from: None, to: None, units: Default::default(),
+                table: table(), place: KEY_PREFIX.to_vec(), id: vec![2], from: None, to: None, units: Default::default(),
             }],
             Batch::AtomicAdd => vec![Mutation::AtomicAdd(AtomicAdd {
-                table: table(), place: PLACE.to_vec(), id: vec![2], column: "amount".into(), delta: -1, min: None, max: None,
+                table: table(), place: KEY_PREFIX.to_vec(), id: vec![2], column: "amount".into(), delta: -1, min: None, max: None,
             })],
             Batch::Erase => vec![erase()],
             Batch::EraseThenPut => vec![erase(), self.put(2, 2, 3, false)],
             Batch::Drop => vec![drop()],
             Batch::DropThenDefine => vec![drop(), Mutation::Define(self.definition(self.has(Feature::Bound)))],
             Batch::EndBound => vec![Mutation::Define(self.definition(false))],
-            Batch::StageBound => vec![Mutation::PrepareIndex {
-                def: self.definition(true),
-                lease: rtdb_index::lifecycle::StageLease { owner: b"pairs".to_vec(), expires_at_micros: self.now + 9 * self.quarter },
-            }],
-            Batch::StageText => vec![Mutation::PrepareIndex {
-                def: self.with_staged_text(),
-                lease: rtdb_index::lifecycle::StageLease { owner: b"pairs/text".to_vec(), expires_at_micros: self.now + 40 * self.quarter },
-            }],
+            Batch::StageBound => vec![Mutation::Define(self.definition(true))],
+            Batch::StageText => vec![Mutation::Define(self.with_staged_text())],
             Batch::Global => {
                 let value_digest = [self.drawn.len() as u8; 32];
                 vec![Mutation::SetGlobal { key: b"pairs".to_vec(), value_digest }, self.put(2, 3, 3, false)]

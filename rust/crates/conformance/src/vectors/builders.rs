@@ -4,7 +4,7 @@ use vstd::prelude::*;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::{lifecycle::StageLease, total::{Overflow, TotalFrame}};
+use rtdb_index::{total::{Overflow, TotalFrame}};
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, Value},
@@ -126,23 +126,6 @@ pub(super) fn total_index(on_expire: OnExpire) -> IndexDef {
             overflow: Overflow::Refuse,
             on_expire,
             bound: None,
-        },
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Mutation::PrepareIndex { def: schema, lease } =>
-            cloned(*def, schema) && lease.owner@ == owner@ && lease.expires_at_micros == expires_at.0,
-        _ => false,
-    },
-))]
-pub(super) fn stage(def: &TableDef, owner: &[u8], expires_at: Timestamp) -> Mutation {
-    Mutation::PrepareIndex {
-        def: def.clone(),
-        lease: StageLease {
-            owner: copy_bytes(owner),
-            expires_at_micros: expires_at.0,
         },
     }
 }

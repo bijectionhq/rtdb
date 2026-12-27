@@ -572,6 +572,12 @@ impl Snapshot {
     pub fn live_ref(&self) -> &Arc<LiveIndex> { &self.visible.durable }
     pub fn trie_catalog(&self) -> &TrieCatalog { &self.visible.trie_catalog }
     pub fn trie_catalog_ref(&self) -> &Arc<TrieCatalog> { &self.visible.trie_catalog }
+    /// The declaration at the snapshot's pinned database head.
+    pub fn primary_key(&self, table: &TableRef) -> &[String] {
+        self.mask_history.as_ref().and_then(|history| history.table(table))
+            .map_or(&[], |definition| definition.primary_key.as_slice())
+    }
+
     pub fn table_catalog(&self) -> &TableCatalog { &self.visible.table_catalog }
     pub fn shared_table_catalog(&self) -> &Arc<TableCatalog> { &self.visible.table_catalog }
     /// Every side-index declaration in force in this captured snapshot.

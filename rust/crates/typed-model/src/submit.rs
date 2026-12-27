@@ -58,7 +58,7 @@ use rtdb_value::{
 };
 use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 
-use rtdb_index::lifecycle::{SectionCoverage, StageLease};
+use rtdb_index::lifecycle::SectionCoverage;
 use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_value::place::row_key;
 use crate::erase::row_ends::{Ending, VersionName, ends_taken};
@@ -270,6 +270,17 @@ pub struct PutRow {
     pub columns: BTreeMap<String, Term>,
 }
 
+impl PutRow {
+    /// Derive the address from the declared primary key before routing the write.
+    pub fn from_columns(def: &TableDef, columns: BTreeMap<String, TypedValue>) -> Result<Self, String> {
+        let (place, id) = def.primary_address(&columns)?;
+        Ok(Self {
+            id, place, units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
+            columns: columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
+        })
+    }
+}
+
 /// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.
 /// Submitted only at the root of a fork family: a database with an ancestor refuses it `InvalidMutation`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -307,12 +318,10 @@ pub struct AtomicAdd {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Mutation {
     InstantSeries(crate::instant::Edit),
-    /// Create a table or evolve its definition while keeping its rows. The accepted definition ends its stages.
+    /// Create a table or evolve its definition while keeping its rows. Maintenance builds its missing projections.
     Define(TableDef),
     DefineGoverned { def: TableDef, visibility: rtdb_domain::scope::ScopeTagColumn },
-    /// Prepare new projections or withdraw only this owner's stages by supplying the active definition.
-    PrepareIndex { def: TableDef, lease: StageLease },
-    ExpireIndexStage(rtdb_domain::typed_tables::IndexStageExpiry),
+    ActivateIndexStage(rtdb_domain::typed_tables::IndexActivation),
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
@@ -349,7 +358,7 @@ impl Mutation {
         match self {
             Self::AtomicAdd(_) | Self::RequireUnique(_) => RestsOn::Stored,
             Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
-            | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
+            | Self::ActivateIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
             | Self::Delete { .. } | Self::Retract { .. } | Self::Erase(_)
             | Self::SweepExpired(_) | Self::ReclaimBounds(_)
             | Self::SeedBound(_) | Self::Fence(_)
@@ -372,9 +381,9 @@ impl Mutation {
             Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
             Self::SetGlobal { .. } => Sort::Global,
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
-            | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
+            | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
             | Self::RequireUnique(_) | Self::AtomicAdd(_)
-            | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::ExpireIndexStage(_) => sorts::writer_sort(self.upkeep()),
+            | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::ActivateIndexStage(_) => sorts::writer_sort(self.upkeep()),
         }
     }
 
@@ -384,9 +393,9 @@ impl Mutation {
             Self::SweepExpired(_) => Some(Upkeep::Sweep),
             Self::ReclaimBounds(_) => Some(Upkeep::Reclaim),
             Self::SeedBound(_) => Some(Upkeep::Seed),
-            Self::ExpireIndexStage(_) => Some(Upkeep::ExpireStage),
+            Self::ActivateIndexStage(_) => Some(Upkeep::ActivateStage),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
-            | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
+            | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
             | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::InstantSeries(_) | Self::Erase(_)
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Fence(_) | Self::SetGlobal { .. } => None,
         }
@@ -402,8 +411,8 @@ impl Mutation {
             Self::DropTable { table, .. } => vec![(table.clone(), None)],
             Self::SweepExpired(entries) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
             Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
-            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
-            | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_)
+            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            | Self::ActivateIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_)
             | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Fence(_) | Self::SetGlobal { .. }
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => Vec::new(),
         }
@@ -412,8 +421,7 @@ impl Mutation {
     /// The table definition carried by a schema mutation.
     pub fn definition(&self) -> Option<&TableDef> {
         match self {
-            Self::Define(def) | Self::DefineGoverned { def, .. } | Self::DefineWithCoverage { def, .. }
-            | Self::PrepareIndex { def, .. } => Some(def),
+            Self::Define(def) | Self::DefineGoverned { def, .. } | Self::DefineWithCoverage { def, .. } => Some(def),
             _ => None,
         }
     }
@@ -544,8 +552,8 @@ fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
         Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
         Mutation::AtomicAdd(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
+        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         => None,
     }
@@ -562,8 +570,8 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
         }
         Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
         | Mutation::AtomicAdd(_)
-        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
+        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         => {}
     }
@@ -580,13 +588,12 @@ fn add_reclaimed_rows(nominated: &[LedgerRow], rows: &mut BTreeSet<(TableName, V
 /// The one table that `op` names. The operations that touch tables of the kernel beside it are in [`add_tables`].
 fn named_table(op: &Mutation) -> Option<&TableName> {
     match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
-        | Mutation::PrepareIndex { def, .. } => Some(&def.table),
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => Some(&def.table),
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
         | Mutation::Retract { table, .. } => Some(table),
         Mutation::AtomicAdd(d) => Some(&d.table),
         Mutation::InstantSeries(edit) => Some(&edit.table),
-        Mutation::ExpireIndexStage(expiry) => Some(&expiry.table),
+        Mutation::ActivateIndexStage(expiry) => Some(&expiry.table),
         Mutation::RequireUnique(condition) => Some(&condition.table),
         Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
@@ -603,9 +610,9 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
             tables.extend(rows.iter().map(|row| row.table.clone()));
         }
         Mutation::SeedBound(page) => tables.extend([page.table.clone(), crate::bound::bound_seeds_table().table]),
-        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::AtomicAdd(_)
-        | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_)
+        | Mutation::InstantSeries(_) | Mutation::ActivateIndexStage(_) | Mutation::RequireUnique(_)
         | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) => {}
     }
@@ -620,7 +627,7 @@ pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Ve
             Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
             Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
             Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-            | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. }
+            | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
             | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
             | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
             | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => {}
@@ -636,8 +643,8 @@ pub fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
         Mutation::InstantSeries(edit) => edit.units(),
         Mutation::Erase(erase) => Some(&erase.units),
-        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. }
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::AtomicAdd(_) => None,
@@ -859,7 +866,7 @@ impl Submit {
         self.names(Ask::Seed)
     }
 
-    pub fn expire_index_stage(database_id: [u8; 32], expiry: rtdb_domain::typed_tables::IndexStageExpiry, attempt: [u8; 32]) -> Self {
+    pub fn activate_index_stage(database_id: [u8; 32], expiry: rtdb_domain::typed_tables::IndexActivation, attempt: [u8; 32]) -> Self {
         // The exact stage check makes retries idempotent even after the first receipt has retired.
         let mut front = [0; 30];
         front.copy_from_slice(&attempt[..30]);
@@ -869,19 +876,19 @@ impl Submit {
         Self {
             fence_lineage: None, blinding: None,
             database_id, retry_key, guards: Vec::new(), within: None,
-            ops: vec![Mutation::ExpireIndexStage(expiry)],
+            ops: vec![Mutation::ActivateIndexStage(expiry)],
         }
     }
 
-    pub fn index_stage_expiry(&self) -> Option<&rtdb_domain::typed_tables::IndexStageExpiry> {
-        let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
+    pub fn index_activation(&self) -> Option<&rtdb_domain::typed_tables::IndexActivation> {
+        let [Mutation::ActivateIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
         let named = rtdb_value::codec::read_image(perpetual.payload()).is_ok_and(|key: stored::StageExpiry| key.stamp == expiry.stamp);
         submit_step::admits_stage_expiry(self.is_alone(), named).then_some(expiry)
     }
 
-    pub fn names_index_expiry(&self) -> Option<usize> {
-        self.names(Ask::ExpireStage)
+    pub fn names_index_activation(&self) -> Option<usize> {
+        self.names(Ask::ActivateStage)
     }
 
     /// The ordinal of an operation of the batch that sweeps, which only the writer's sweep carries, alone.
@@ -923,10 +930,8 @@ pub enum Refusal {
     Expired { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
     UnknownTable { table: TableName },
-    /// A define names an index that needs a live stage and complete coverage.
+    /// A uniqueness check needs a pending index whose coverage is incomplete.
     IndexBuilding { mutation: usize, coverage: SectionCoverage },
-    /// Another owner holds the live stage for an index the mutation names.
-    StageHeld { mutation: usize, owner: Vec<u8> },
     /// A guard's predicate, a put's row or a definition does not fit its table.
     InvalidMutation { mutation: usize },
     /// A definition changes a defined table in a way that would discard or reinterpret its stored values.
@@ -1402,13 +1407,13 @@ mod tests {
         let seed = BoundSeedPage {
             table: table.clone(), index: "by_id".into(), generation: 1, basis: 1, after: None, through: None, keys: Vec::new(),
         };
-        let expiry = rtdb_domain::typed_tables::IndexStageExpiry {
-            table: table.clone(), name: "by_id".into(), expires_at_micros: 1, stamp: [1; 32],
+        let expiry = rtdb_domain::typed_tables::IndexActivation {
+            table: table.clone(), name: "by_id".into(), declared_at_micros: 1, stamp: [1; 32],
         };
         assert_eq!(Mutation::SweepExpired(Vec::new()).sort(), Sort::Sweep);
         assert_eq!(Mutation::ReclaimBounds(Vec::new()).sort(), Sort::Reclaim);
         assert_eq!(Mutation::SeedBound(seed).sort(), Sort::Seed);
-        assert_eq!(Mutation::ExpireIndexStage(expiry).sort(), Sort::ExpireStage);
+        assert_eq!(Mutation::ActivateIndexStage(expiry).sort(), Sort::ActivateStage);
         assert_eq!(Mutation::DropTable { table, permit: [0; 32] }.sort(), Sort::Plain);
     }
 

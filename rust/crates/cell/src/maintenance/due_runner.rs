@@ -296,7 +296,7 @@ impl DuePlace {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum MaintenanceWork {
     Pass,
-    ExpireIndex(rtdb_domain::typed_tables::IndexStageExpiry),
+    ActivateIndex(rtdb_domain::typed_tables::IndexActivation),
     /// Finish an erase that landed and name the rows it still owes.
     /// A writer that finds none of these, and has no undecided append, has nothing to do.
     FinishErase,
@@ -873,11 +873,11 @@ impl std::fmt::Debug for CellDueReporter {
 
 
 impl DueReporter for CellDueReporter {
-    fn arm_index_stage_expiry(
-        &self, database: Uuid, expiry: rtdb_domain::typed_tables::IndexStageExpiry,
+    fn arm_index_activation(
+        &self, database: Uuid, expiry: rtdb_domain::typed_tables::IndexActivation,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let marker = DueMarker::index_expiry(self.pool.clone(), Db(database), &expiry);
+            let marker = DueMarker::index_activation(self.pool.clone(), Db(database), &expiry);
             let name = serde_json::to_string(&expiry)
                 .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, error.to_string()))?;
             self.arm(database, DatabaseDue::named(marker, &self.armed_by, name)).await

@@ -119,8 +119,8 @@ pub struct Described {
 pub struct DescribedStage {
     pub name: String,
     pub identity: [u8; 32],
-    pub owner: Vec<u8>,
-    pub expires_at_micros: i64,
+    pub definition_digest: [u8; 32],
+    pub declared_at_micros: i64,
     pub coverage: SectionCoverage,
     pub failure: Option<StageFailure>,
 }

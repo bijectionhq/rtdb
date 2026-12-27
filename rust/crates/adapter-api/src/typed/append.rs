@@ -49,10 +49,6 @@ fn schema_shape(mutation: &proto::Mutation) -> Result<(), Status> {
     use proto::mutation::Op;
     match &mutation.op {
         Some(Op::Define(def)) => table(def.table.as_ref())?,
-        Some(Op::PrepareIndex(stage)) => {
-            table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
-            require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
-        }
         Some(Op::RequireUnique(condition)) => unique(condition)?,
         Some(Op::DropTable(drop)) => {
             table(drop.table.as_ref())?;
@@ -73,7 +69,7 @@ fn row_shape(mutation: &proto::Mutation) -> Result<(), Status> {
         Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
         Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
         None | Some(
-            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::InstantSeries(_)
+            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::InstantSeries(_)
             | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
         ) => {}
     }
@@ -87,7 +83,7 @@ fn change_shape(mutation: &proto::Mutation) -> Result<(), Status> {
         Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
         Some(Op::AtomicAdd(d)) => table(d.table.as_ref())?,
         None | Some(
-            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
             | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_)
         ) => {}
     }
@@ -110,7 +106,7 @@ fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
             permit(&floor.permit_digest)?;
         }
         None | Some(
-            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
             | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
         ) => {}
     }

@@ -37,7 +37,7 @@ fn commit(session: &EmbeddedDatabase, tag: u8, ops: Vec<Mutation>) -> Version {
 fn notes(at: ReadAt) -> ReadRequest {
     let query = Query {
         predicate: Predicate {
-            table: table(), places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Rows { project: Projection::All, order: vec![], limit: 100, after: None },
         staged: Default::default(), section_after: None,

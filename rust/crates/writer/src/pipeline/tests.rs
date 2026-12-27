@@ -4163,7 +4163,6 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let mut create = request(5, CatalogEffect::Declare {
         table: table(),
         change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
-            prepare: None,
             name: "body_search".into(),
             kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"),
             columns: vec!["body".into()],
@@ -4172,27 +4171,13 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         }),
     });
     create.then.rows.extend(put_doc(5, 3, vec![("body", Value::Utf8("release".into()))]).then.rows);
-    let before = writer.head().cut();
-    assert_eq!(writer.apply_transaction(&create).await.unwrap_err().code, rtdb_tx::errors::SQL_INDEX_BUILDING);
-    assert_eq!(writer.head().cut(), before);
-    let mut prepare = create.clone();
-    prepare.key = rtdb_domain::retry_identity::RetryIdentity::perpetual([0x91; 16]).unwrap();
-    prepare.then.rows.clear();
-    let CatalogEffect::Declare { change: Declaration::SideIndex(side), .. } = &mut prepare.then.catalog[0] else { panic!("index") };
-    side.prepare = Some(rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
-    let stage = writer.apply_transaction(&prepare).await.unwrap();
-    assert_eq!(stage.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
-    let head = writer.head();
-    let definition = head.meta.table(&table()).unwrap();
-    assert!(definition.side_indexes.is_empty());
-    assert!(definition.staged_side_indexes.contains_key("body_search"));
-    assert_eq!(head.meta.census_aggregate().total().unwrap().live_keys, 2);
-    assert_eq!(writer.apply_transaction(&create).await.unwrap_err().code, rtdb_tx::errors::SQL_INDEX_BUILDING);
-    assert_eq!(writer.head().cut().basis, stage.basis);
+    let created = writer.apply_transaction(&create).await.unwrap();
+    assert_eq!(created.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
+    assert!(writer.head().meta.table(&table()).unwrap().side_indexes.contains_key("body_search"));
 
     let authority = writer.authority().unwrap();
     writer.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
-    // The two ordered indexes and the staged side index each maintain a section the flushed file was written without.
+    // The two ordered indexes and the declared side index each maintain a section the flushed file was written without.
     let cancellation = tokio_util::sync::CancellationToken::new();
     let mut backfilled = std::collections::BTreeSet::new();
     loop {
@@ -4208,13 +4193,10 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     }
     assert_eq!(backfilled.len(), 3, "by_tag, by_tag_extra and body_search");
 
-    let activated = writer.apply_transaction(&create).await.unwrap();
-    assert_eq!(activated.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
     assert!(writer.apply_transaction(&create).await.unwrap().replayed);
     let head = writer.head();
     let definition = head.meta.table(&table()).unwrap();
     assert!(definition.side_indexes.contains_key("body_search"));
-    assert!(definition.staged_side_indexes.is_empty());
     assert_eq!(head.meta.census_aggregate().total().unwrap().live_keys, 3);
     let before_drop = writer.head().cut().system_time;
     assert_recount(&writer).await;

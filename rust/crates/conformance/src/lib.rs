@@ -283,8 +283,8 @@ pub enum Expected {
 pub struct Stage {
     pub remember: Mark,
     pub name: &'static str,
-    pub owner: Vec<u8>,
-    pub expires_at: Timestamp,
+    pub definition_digest: [u8; 32],
+    pub declared_at: Timestamp,
     pub coverage: Coverage,
 }
 
@@ -431,8 +431,8 @@ impl Observations {
                     (None, []) => {}
                     (Some(stage), [actual]) => {
                         assert_eq!(actual.name, stage.name);
-                        assert_eq!(actual.owner, stage.owner);
-                        assert_eq!(actual.expires_at_micros, stage.expires_at.0);
+                        assert_eq!(actual.definition_digest, stage.definition_digest);
+                        assert_eq!(actual.declared_at_micros, stage.declared_at.0);
                         assert_ne!(actual.identity, [0; 32]);
                         assert!(actual.coverage.owners > 0);
                         if let Coverage::GrowsFrom(previous) = stage.coverage {

@@ -155,20 +155,7 @@ impl Adapter {
 
 /// The refusal that `reason` tells, at its site.
 fn refused(reason: Reason) -> Result<Decision> {
-    use wire::refusal::conflict::Standing;
-
-    let Reason::Conflict(conflict) = reason else {
-        let refusal = cause(reason)?;
-        return Ok(Decision::Refused(refusal));
-    };
-    let mutation = conflict.mutation_index.ok_or("a conflict of a submission names no mutation")? as usize;
-    match conflict.standing.ok_or("a conflict of a submission does not say what stands")? {
-        Standing::Owner(owner) => {
-            let refusal = Refusal::StageHeld { mutation, owner: owner.to_vec() };
-            return Ok(Decision::Refused(refusal));
-        }
-        other => Err(format!("unexpected submit conflict {other:?}").into()),
-    }
+    Ok(Decision::Refused(cause(reason)?))
 }
 
 fn cause(reason: Reason) -> Result<Refusal> {

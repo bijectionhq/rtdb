@@ -16,8 +16,8 @@ pub open spec fn promote(history: bool, level: u32, aged: bool) -> bool {
     history && level > 0 && aged
 }
 
-pub open spec fn archive(accelerated: bool, staged: bool, requested: bool) -> bool {
-    requested && !accelerated && !staged
+pub open spec fn archive(accelerated: bool, requested: bool) -> bool {
+    requested && !accelerated
 }
 }
 
@@ -97,8 +97,8 @@ pub(crate) fn ceiling_micros(year: i32, day: i64) -> Option<i64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> archive(accelerated, staged, requested),
 ))]
-pub(crate) fn archive_profile(accelerated: bool, staged: bool, requested: bool) -> bool {
-    !accelerated && !staged && requested
+pub(crate) fn archive_profile(accelerated: bool, requested: bool) -> bool {
+    !accelerated && requested
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

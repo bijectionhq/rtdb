@@ -14,7 +14,7 @@
 //! The simulation of a whole cell takes the same batches (`rust/crates/host/tests/sim_model.rs`).
 
 use super::*;
-use crate::transact::batches::{self, ACTOR, Batch, Batches, FENCE, Feature, ISSUER, PLACE, possible};
+use crate::transact::batches::{self, ACTOR, Batch, Batches, FENCE, Feature, ISSUER, KEY_PREFIX, possible};
 use rtdb_typed_model::{
     fence::FenceRegister,
     submit::{BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
@@ -126,7 +126,7 @@ impl Pairs {
         }
         for (name, state) in states {
             let meta = &state.head().meta;
-            for (key, epochs) in meta.text_checkpoints_at(&Batches::table().table_ref(), PLACE) {
+            for (key, epochs) in meta.text_checkpoints_at(&Batches::table().table_ref(), KEY_PREFIX) {
                 let counted = epochs.counted();
                 let versions: Vec<_> = epochs.source_iids().flat_map(move |iid| epochs.source_versions(iid)).collect();
                 told.push(format!("{name} holds {} through {}: {} rows, {} terms, {versions:?}",
@@ -243,7 +243,7 @@ impl Pairs {
         let generation = head.meta.table(&table).expect("the table is defined").generation;
         let cut = head.cut();
         let counted = |identity| rtdb_fold_persisted::read::published_text_statistics_at_clock(
-            head, head.snapshot().lineage_erasures(), &SectionKey { table: table.clone(), identity, generation }, PLACE, &[],
+            head, head.snapshot().lineage_erasures(), &SectionKey { table: table.clone(), identity, generation }, KEY_PREFIX, &[],
             rtdb_domain::scope::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
         ).expect("one place").is_some();
         def.indexes.iter().filter_map(|index| rtdb_typed_model::index_projection::projection(&def, index, &[]))
@@ -298,7 +298,7 @@ impl Pairs {
         let now = self.next().now;
         let due: Vec<_> = self.batches.expiries.iter().filter(|(_, at)| *at <= now).copied().collect();
         if !due.is_empty() {
-            let entries = due.iter().map(|&(id, expires)| ExpiryEntry { table: Batches::table(), key: row_key(PLACE, &[id]), expires }).collect();
+            let entries = due.iter().map(|&(id, expires)| ExpiryEntry { table: Batches::table(), key: row_key(KEY_PREFIX, &[id]), expires }).collect();
             let request = self.page(|database, key| Submit::sweep(database, key, entries));
             self.decide(&request).await?;
             self.batches.expiries.retain(|entry| !due.contains(entry));
@@ -320,16 +320,15 @@ impl Pairs {
         let Some(stage) = staged else { return Ok(()) };
         let page = BoundSeedPage {
             table: Batches::table(), index: stage.index.name.clone(), generation: stage.seed.expect("the stage is seeded"),
-            basis: self.position, after: None, through: None, keys: [1, 2].map(|id| row_key(PLACE, &[id])).into(),
+            basis: self.position, after: None, through: None, keys: [1, 2].map(|id| row_key(KEY_PREFIX, &[id])).into(),
         };
         let request = self.page(|database, key| Submit::seed_bound(database, key, page));
         self.decide(&request).await?;
         let put = self.next().ops(Batch::PutTwice);
         let request = self.submission(put);
         self.decide(&request).await?;
-        if rtdb_index::lifecycle::stage_live_at(self.next().now, stage.expires_at_micros) { return Ok(()); }
-        let expiry = stage.expiry(&Batches::table())?;
-        let request = self.page(|database, _| Submit::expire_index_stage(database, expiry, [9; 32]));
+        let expiry = stage.activation(&Batches::table())?;
+        let request = self.page(|database, _| Submit::activate_index_stage(database, expiry, [9; 32]));
         self.decide(&request).await?;
         Ok(())
     }
@@ -395,7 +394,7 @@ async fn a_row_with_text_is_put_again_after_the_unit_of_its_last_version_is_eras
     assert!(pairs.run(Batch::Erase).await?);
     assert!(pairs.run(Batch::Put).await?);
     let (table, meta) = (Batches::table().table_ref(), &pairs.seats.author.head().meta);
-    let counted: Vec<_> = meta.text_checkpoints_at(&table, PLACE).map(|(_, epochs)| epochs.counted().rows).collect();
+    let counted: Vec<_> = meta.text_checkpoints_at(&table, KEY_PREFIX).map(|(_, epochs)| epochs.counted().rows).collect();
     assert!(!counted.is_empty() && counted.iter().all(|rows| *rows == 2), "each index counts both rows once: {counted:?}");
     Ok(())
 }
@@ -411,7 +410,7 @@ async fn an_erase_folds_an_expired_row_that_its_batch_does_not_name() -> Result<
             Write::FoldExpired { events, .. } => Some(events.iter().map(|event| event.key.clone()).collect::<Vec<_>>()),
             _ => None,
         }).collect();
-        assert_eq!(folded, [vec![row_key(PLACE, &[1])]], "{batch:?}: {:?}", pairs.answered);
+        assert_eq!(folded, [vec![row_key(KEY_PREFIX, &[1])]], "{batch:?}: {:?}", pairs.answered);
     }
     Ok(())
 }
@@ -446,7 +445,7 @@ async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -
             pairs.seats.adopt_and_replay_prepared(append, first + part).await?;
             pairs.mask_versions(&record);
         }
-        let expected: Vec<Vec<_>> = expected.iter().map(|ids| ids.iter().map(|id| row_key(PLACE, &[*id])).collect()).collect();
+        let expected: Vec<Vec<_>> = expected.iter().map(|ids| ids.iter().map(|id| row_key(KEY_PREFIX, &[*id])).collect()).collect();
         assert_eq!(folded, expected, "a budget of {budget}");
     }
     Ok(())
@@ -475,7 +474,7 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
         assert!(pairs.ranked_by(pairs.seats.author.head()).contains(&[true, false]), "a search ranks by the new writer's counts after {log:?}");
         let table = Batches::table().table_ref();
         let meta = &pairs.seats.author.head().meta;
-        assert!(meta.text_checkpoints_at(&table, PLACE).next().is_some(), "the new writer counts the place after {log:?}");
+        assert!(meta.text_checkpoints_at(&table, KEY_PREFIX).next().is_some(), "the new writer counts the place after {log:?}");
     }
     Ok(())
 }

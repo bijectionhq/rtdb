@@ -37,7 +37,7 @@ fn check_row(key: &[u8], replacement: Option<&Row>, predicate: &Predicate, def: 
     let payload = replacement.map(|row| admission::replacement_fits(
         row.place.as_slice() == place, row.id.as_slice() == id, ValidTime::new(row.valid.from, row.valid.to).is_some(),
     ));
-    match admission::edit_issue(address, predicate.admits_place(place), payload) {
+    match admission::edit_issue(address, predicate.admits_place(&place), payload) {
         Some(EditIssue::Address) => Err("A staged key must belong to a selected place of the query's table".into()),
         Some(EditIssue::Payload) => Err("A staged row must have a valid key and valid-time range".into()),
         None => match replacement { Some(row) => row.conforms(def), None => Ok(()) },
@@ -112,12 +112,12 @@ impl Staged {
     }
 
     #[allow(clippy::expect_used, reason = "`new` writes each key from a place and an id, and `split_rows` refuses any other key.")]
-    pub fn keys(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+    pub fn keys(&self) -> impl Iterator<Item = (Vec<u8>, &[u8])> {
         self.rows.keys().map(|key| split_key(key).expect("a checked staged key has a place and an id"))
     }
 
     /// Every edit in key order, including additions that will have expired at a particular read cut.
-    pub fn changes(&self) -> impl Iterator<Item = ((&[u8], &[u8]), Option<&Row>)> {
+    pub fn changes(&self) -> impl Iterator<Item = ((Vec<u8>, &[u8]), Option<&Row>)> {
         self.keys().zip(self.rows.values().map(Option::as_deref))
     }
 
@@ -139,7 +139,7 @@ fn a_replacement_keeps_its_own_key_and_a_second_addition_refuses() {
     let key = (row.place.clone(), row.id.clone());
     let staged = Staged::new(vec![row.clone()], vec![key.clone()]).unwrap();
     assert!(staged.edits(&row.key()));
-    assert_eq!(staged.changes().next(), Some(((row.place.as_slice(), row.id.as_slice()), Some(&row))));
+    assert_eq!(staged.changes().next(), Some(((row.place.clone(), row.id.as_slice()), Some(&row))));
     assert!(Staged::new(vec![row.clone(), row], vec![key.clone()]).is_err());
     assert!(Staged::new(vec![], vec![key.clone(), key]).is_err());
 }
@@ -158,7 +158,7 @@ fn series_staging_checks_table_and_place_before_selection() {
     let table = TableName::new("app", "samples").unwrap();
     let def = TableDef {
         table: table.clone(), valid_mode: crate::model::ValidMode::Instant, expires: false,
-        indexes: vec![], place_by: None,
+        indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(),

@@ -196,11 +196,11 @@ impl<'a> FeedReader<'a> {
             return Err(missing_source());
         }
 
-        use rtdb_typed_model::model::{EXPIRES, PLACE, UNITS};
+        use rtdb_typed_model::model::{EXPIRES, KEY_PREFIX, UNITS};
         let identity_names = || std::iter::once("_id")
             .chain(unit_mask_columns(snapshot.lineage_erasures(), table).iter().copied());
         let names = || identity_names()
-            .chain([PLACE, UNITS, EXPIRES, rtdb_schema_vocab::SystemColumn::WrittenBasis.name()])
+            .chain([KEY_PREFIX, UNITS, EXPIRES, rtdb_schema_vocab::SystemColumn::WrittenBasis.name()])
             .chain(head.meta.visibility_columns(table))
             .chain(requested.into_iter().flatten().map(String::as_str));
         let add = |bytes: usize, name: &str| bytes.saturating_add(size_of::<String>()).saturating_add(name.len());
@@ -602,8 +602,8 @@ pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std:
     }
     let hi = hi.unwrap_or_default();
     let place = split_key(lo).map(|(place, _)| place);
-    if let Some(iid) = named_row(row_iids, lo, hi, place) { return iid..=iid; }
-    place.and_then(|place| place_bounds(row_iids, place, hi)).unwrap_or(Iid::MIN..=Iid::MAX)
+    if let Some(iid) = named_row(row_iids, lo, hi, place.as_deref()) { return iid..=iid; }
+    place.and_then(|place| place_bounds(row_iids, &place, hi)).unwrap_or(Iid::MIN..=Iid::MAX)
 }
 
 /// The id of the one row that bounds name by its key.

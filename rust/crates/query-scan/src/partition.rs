@@ -804,12 +804,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         use rtdb_format::zone_map::ZoneMapQuery;
         let table = &self.read.scan.table.name.table;
         let mut query = ZoneMapQuery::unrestricted();
-        if let Some((column, allowed)) = self.visibility.filter_labels() {
-            let labels = allowed.iter().filter(|label| !label.is_empty()).cloned();
-            if column == crate::page_metadata::COL_PLACE {
-                query = query.with_places(labels);
-            }
-        }
         let erasures = self.read.snapshot.lineage_erasures();
         if self.visibility.hides_redacted_assertions()
             && *table != rtdb_fold_core::temporal::time_map::receipts_table()
@@ -1847,7 +1841,7 @@ mod pruning_tests {
 
     use crate::{
         JoinFilterBuild, PointRead, PointRowRead, PointVisitor, RangeMetadata,
-        page_metadata::{COL_PLACE, COL_UNITS},
+        page_metadata::{TENANT, COL_UNITS},
     };
 
     #[derive(Clone)]
@@ -1968,7 +1962,7 @@ mod pruning_tests {
 
     fn put_event(iid: Iid, system_from: i64, valid: (i64, i64), place: &[u8], val: i64, units: &[&[u8]]) -> StoredEvent {
         let mut cells = StructFields::from([
-            (COL_PLACE.into(), Value::Binary(place.to_vec())),
+            (TENANT.into(), Value::Binary(place.to_vec())),
             ("val".into(), Value::I64(val)),
         ]);
         if !units.is_empty() {
@@ -2040,7 +2034,7 @@ mod pruning_tests {
 
     fn schema_fields(with_units: bool) -> StructFields<LogicalType> {
         let mut fields = StructFields::from([
-            (COL_PLACE.into(), LogicalType::Scalar(ScalarType::Binary)),
+            (TENANT.into(), LogicalType::Scalar(ScalarType::Binary)),
             ("val".into(), LogicalType::Scalar(ScalarType::I64)),
         ]);
         if with_units {
@@ -2206,9 +2200,9 @@ mod pruning_tests {
             let nodes: Vec<MetadataNode> = meta_file.nodes().iter().map(|node| match node {
                 MetadataNode::Leaf { data_page_index, columns } => {
                     let stripped: Vec<Value> = columns.values().unwrap().iter().map(|col| {
-                        if col.field("col-name") == Some(&Value::Utf8(COL_PLACE.into())) {
+                        if col.field("col-name") == Some(&Value::Utf8(TENANT.into())) {
                             Value::Struct(StructFields::from([
-                                ("col-name".into(), Value::Utf8(COL_PLACE.into())),
+                                ("col-name".into(), Value::Utf8(TENANT.into())),
                                 ("root-col?".into(), Value::Bool(true)),
                             ]))
                         } else {
@@ -2258,7 +2252,7 @@ mod pruning_tests {
                 data_type: LogicalType::Scalar(ScalarType::I64),
             },
             Field {
-                id: ColumnId(1), name: COL_PLACE.into(), qualifier: None, qualified_only: false, unnamed: false,
+                id: ColumnId(1), name: TENANT.into(), qualifier: None, qualified_only: false, unnamed: false,
                 data_type: LogicalType::Scalar(ScalarType::Binary),
             },
             Field {
@@ -2412,7 +2406,7 @@ mod pruning_tests {
                     put_event(make_iid(2, 1), 10, (0, 100), b"place-a", 300, &[]),
                     put_event(make_iid(2, 2), 10, (0, 100), b"place-b", 301, &[]),
                 ], false),
-                // Page 3: Unsummarized / legacy page (no bounds or bloom for _place) -> MUST NOT BE SKIPPED!
+                // Page 3: Unsummarized / legacy page (no bounds or bloom for _key_prefix) -> MUST NOT BE SKIPPED!
                 (3, vec![put_event(make_iid(3, 1), 10, (0, 100), b"place-b", 400, &[])], true),
             ];
             let mut tries = Vec::new();
@@ -2432,14 +2426,14 @@ mod pruning_tests {
                 &table, tries.clone(), fixtures.iter().map(|(k, f)| (k.clone(), PageFixture {
                     metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
                 })).collect(),
-                Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"place-a"]),
+                Some(TENANT), LineageErasures::default(), scoped_vis(&[b"place-a"]),
                 bounds, vec![], false, false,
             ).await;
             let (unpruned_rows, unpruned_decodes, _) = run_scan(
                 &table, tries.clone(), fixtures.iter().map(|(k, f)| (k.clone(), PageFixture {
                     metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
                 })).collect(),
-                Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"place-a"]),
+                Some(TENANT), LineageErasures::default(), scoped_vis(&[b"place-a"]),
                 bounds, vec![], false, true,
             ).await;
             assert_eq!(pruned_rows.unwrap(), vec![(200, None), (300, None)]);
@@ -2452,7 +2446,7 @@ mod pruning_tests {
             // Scan for place-c (present on no page): skips Pages 0, 1, 2; only unsummarized Page 3 is decoded.
             let (none_rows, none_decodes, none_counts) = run_scan(
                 &table, tries, fixtures,
-                Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"place-c"]),
+                Some(TENANT), LineageErasures::default(), scoped_vis(&[b"place-c"]),
                 bounds, vec![], false, false,
             ).await;
             assert_eq!(none_rows.unwrap(), vec![]);
@@ -2495,11 +2489,11 @@ mod pruning_tests {
             system_time: Interval::from_micros(30, 31).unwrap(),
         };
         let (pruned, decodes, _) = run_scan(
-            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"alice"]), bounds_shadow, vec![], false, false,
         ).await;
         let (unpruned, _, _) = run_scan(
-            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"alice"]), bounds_shadow, vec![], false, true,
         ).await;
         assert_eq!(pruned.unwrap(), vec![]);
@@ -2512,7 +2506,7 @@ mod pruning_tests {
             system_time: Interval::from_micros(30, 31).unwrap(),
         };
         let (pruned, decodes, counts) = run_scan(
-            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"alice"]), bounds_early, vec![], false, false,
         ).await;
         assert_eq!(pruned.unwrap(), vec![(1, None)]);
@@ -2521,11 +2515,11 @@ mod pruning_tests {
 
         // 1c. At valid=[10, 11) WITH _valid_to projected unclamped: bob [50, 100) MUST be retained to trim _valid_to to 50!
         let (pruned, decodes, _) = run_scan(
-            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"alice"]), bounds_early, vec![], true, false,
         ).await;
         let (unpruned, _, _) = run_scan(
-            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"alice"]), bounds_early, vec![], true, true,
         ).await;
         assert_eq!(pruned.unwrap(), vec![(1, Some(50))]);
@@ -2534,7 +2528,7 @@ mod pruning_tests {
 
         // 1d. Reader charlie sees neither alice nor bob -> BOTH pages skipped before decompression!
         let (pruned, decodes, counts) = run_scan(
-            &table, tries.clone(), clone_fixtures(&fixtures), Some(COL_PLACE), LineageErasures::default(),
+            &table, tries.clone(), clone_fixtures(&fixtures), Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"charlie"]), bounds_shadow, vec![], false, false,
         ).await;
         assert_eq!(pruned.unwrap(), vec![]);
@@ -2555,7 +2549,7 @@ mod pruning_tests {
         );
         let (pruned, decodes, counts) = run_scan(
             &table, vec![t_old, t_new], BTreeMap::from([(k_old, f_old), (k_new, f_new)]),
-            Some(COL_PLACE), LineageErasures::default(), scoped_vis(&[b"alice"]),
+            Some(TENANT), LineageErasures::default(), scoped_vis(&[b"alice"]),
             bounds_shadow, vec![], false, false,
         ).await;
         assert_eq!(pruned.unwrap(), vec![(20, None)]);
@@ -2576,13 +2570,13 @@ mod pruning_tests {
         let del_tries = vec![t_put, t_del];
         let del_fixtures = BTreeMap::from([(k_put, f_put), (k_del, f_del)]);
         let (alice_res, alice_decodes, _) = run_scan(
-            &table, del_tries.clone(), clone_fixtures(&del_fixtures), Some(COL_PLACE), LineageErasures::default(),
+            &table, del_tries.clone(), clone_fixtures(&del_fixtures), Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"alice"]), bounds_shadow, vec![], false, false,
         ).await;
         assert_eq!(alice_res.unwrap(), vec![]);
         assert_eq!(alice_decodes, 2, "newer delete page must be retained for alice");
         let (charlie_res, charlie_decodes, charlie_counts) = run_scan(
-            &table, del_tries, del_fixtures, Some(COL_PLACE), LineageErasures::default(),
+            &table, del_tries, del_fixtures, Some(TENANT), LineageErasures::default(),
             scoped_vis(&[b"charlie"]), bounds_shadow, vec![], false, false,
         ).await;
         assert_eq!(charlie_res.unwrap(), vec![]);
@@ -2600,7 +2594,7 @@ mod pruning_tests {
             write: BTreeSet::new(),
         }).for_decision());
         let (dec_res, dec_decodes, _) = run_scan(
-            &table, vec![t_bob], BTreeMap::from([(k_bob, f_bob)]), Some(COL_PLACE), LineageErasures::default(),
+            &table, vec![t_bob], BTreeMap::from([(k_bob, f_bob)]), Some(TENANT), LineageErasures::default(),
             decision, bounds_shadow, vec![], false, false,
         ).await;
         assert_eq!(dec_decodes, 1);
@@ -2635,7 +2629,7 @@ mod pruning_tests {
         let (t_closed, f_closed) = build_single_page_fixture(
             k_closed.clone(), 10, None,
             &[put_event(iid, 20, (0, 100), b"alice", 77, &[b"unit-closed"])],
-            true, false, Some(Some(COL_PLACE)), false, seed, &memory,
+            true, false, Some(Some(TENANT)), false, seed, &memory,
         );
         assert!(f_closed.point.as_ref().unwrap().pages.zone_maps().is_some());
 
@@ -2644,7 +2638,7 @@ mod pruning_tests {
             &table, vec![t_closed.clone()], BTreeMap::from([(k_closed.clone(), PageFixture {
                 metadata: Arc::clone(&f_closed.metadata), point: f_closed.point.clone(), batches: f_closed.batches.clone(),
             })]),
-            Some(COL_PLACE), closed_erasures.clone(), scoped_vis(&[b"alice"]),
+            Some(TENANT), closed_erasures.clone(), scoped_vis(&[b"alice"]),
             bounds, vec![], false, false,
         ).await;
         assert_eq!(restricted_res.unwrap(), vec![]);
@@ -2656,7 +2650,7 @@ mod pruning_tests {
             &table, vec![t_closed.clone()], BTreeMap::from([(k_closed.clone(), PageFixture {
                 metadata: Arc::clone(&f_closed.metadata), point: f_closed.point.clone(), batches: f_closed.batches.clone(),
             })]),
-            Some(COL_PLACE), closed_erasures.clone(), StatementScope::from(ScopeFilter::Unrestricted),
+            Some(TENANT), closed_erasures.clone(), StatementScope::from(ScopeFilter::Unrestricted),
             bounds, vec![], false, false,
         ).await;
         assert_eq!(unres_decodes, 1);
@@ -2668,18 +2662,18 @@ mod pruning_tests {
         let (t_open, f_open) = build_single_page_fixture(
             k_open.clone(), 20, None,
             &[put_event(iid, 10, (0, 100), b"alice", 55, &[b"unit-open"])],
-            true, false, Some(Some(COL_PLACE)), false, seed, &memory,
+            true, false, Some(Some(TENANT)), false, seed, &memory,
         );
         let shadow_tries = vec![t_open, t_closed];
         let shadow_fixtures = BTreeMap::from([(k_open, f_open), (k_closed, f_closed)]);
         let (pruned_shadow, decodes_shadow, _) = run_scan(
             &table, shadow_tries.clone(), clone_fixtures(&shadow_fixtures),
-            Some(COL_PLACE), closed_erasures.clone(), scoped_vis(&[b"alice"]),
+            Some(TENANT), closed_erasures.clone(), scoped_vis(&[b"alice"]),
             bounds, vec![], false, false,
         ).await;
         let (unpruned_shadow, _, _) = run_scan(
             &table, shadow_tries, shadow_fixtures,
-            Some(COL_PLACE), closed_erasures, scoped_vis(&[b"alice"]),
+            Some(TENANT), closed_erasures, scoped_vis(&[b"alice"]),
             bounds, vec![], false, true,
         ).await;
         assert_eq!(pruned_shadow.unwrap(), vec![]);
@@ -2784,11 +2778,11 @@ mod pruning_tests {
                 metadata: Arc::clone(&f.metadata), point: f.point.clone(), batches: f.batches.clone(),
             })).collect();
             let (pruned, _, counts) = run_scan(
-                &table, tries.clone(), fixtures, Some(COL_PLACE), LineageErasures::default(),
+                &table, tries.clone(), fixtures, Some(TENANT), LineageErasures::default(),
                 vis.clone(), bounds, vec![], project_valid_to, false,
             ).await;
             let (unpruned, _, _) = run_scan(
-                &table, tries, fixtures_copy, Some(COL_PLACE), LineageErasures::default(),
+                &table, tries, fixtures_copy, Some(TENANT), LineageErasures::default(),
                 vis, bounds, vec![], project_valid_to, true,
             ).await;
             assert_eq!(pruned.unwrap(), unpruned.unwrap(), "trial {trial} mismatch!");

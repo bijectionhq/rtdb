@@ -2,7 +2,7 @@
 //!
 //! An index projection itself has no generation object: a deploy stages it on the committed definition at a logged
 //! position, the writer and backfill derive its sections, and the define that names it activates it only when
-//! [`super::lifecycle::Preparation::allows_activation`] admits the coverage at its decision cut.
+//! [`super::lifecycle::SectionCoverage::complete`] admits the coverage at its decision cut.
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
 use serde::{Deserialize, Serialize};

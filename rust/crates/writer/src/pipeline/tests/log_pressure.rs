@@ -169,7 +169,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
         columns: vec![rtdb_typed_model::model::ColumnDef {
             name: "value".into(), ty: rtdb_typed_model::model::ColumnType::Binary, nullable: true, backfill: None,
         }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     let row = |id: &[u8], unit: u8| Mutation::Put {
         table: table.clone(),

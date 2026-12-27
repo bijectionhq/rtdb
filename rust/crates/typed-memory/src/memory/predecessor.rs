@@ -227,7 +227,7 @@ impl<'a> PredecessorView<'a> {
     ) {
         let table_places = noted_places.get(table);
         for key in keys {
-            if table_places.is_some_and(|places| rtdb_value::place::split_key(&key).is_some_and(|(place, _)| places.contains(place))) {
+            if table_places.is_some_and(|places| rtdb_value::place::split_key(&key).is_some_and(|(place, _)| places.contains(&place))) {
                 continue;
             }
             if let Some((stored, events)) = data.rows.get_key_value(&key)
@@ -465,7 +465,7 @@ impl<'a> PredecessorView<'a> {
         let mut candidate_keys = BTreeSet::new();
         for (_, key) in expiries.range((lower, Vec::new())..).take_while(|(expires, _)| *expires <= commit_time) {
             if pinned.as_ref().is_some_and(|keys| !keys.contains(key)) { continue; }
-            if rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)) {
+            if rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(&place)) {
                 candidate_keys.insert(key.as_slice());
             }
         }
@@ -502,7 +502,7 @@ impl<'a> PredecessorView<'a> {
 fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
     if let Some(pinned) = predicate.pinned_keys() { return pinned.contains(key); }
     let Some(places) = predicate.closed_places() else { return true };
-    rtdb_value::place::split_key(key).is_none_or(|(place, _)| places.contains(place))
+    rtdb_value::place::split_key(key).is_none_or(|(place, _)| places.contains(&place))
 }
 
 impl ErasedUnits for PredecessorView<'_> {

@@ -104,7 +104,7 @@ fn a_batch_that_the_judge_refuses_since_still_installs() {
         Mutation::Put { table, row }
     };
     let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
-    let place = rtdb_typed_model::model::PLACE;
+    let place = rtdb_typed_model::model::KEY_PREFIX;
     let request = |time, ops| Submit { retry_key: perpetual_key(time), ..submission(ops) };
     let mut db = MemoryDatabase::create([1; 16], KEY);
     apply(&mut db, 1, vec![governed("label")]);

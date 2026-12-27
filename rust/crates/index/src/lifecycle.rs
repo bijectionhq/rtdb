@@ -2,32 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{activation_step, router_rules};
-pub use crate::activation_step::Preparation;
-
-#[path = "lifecycle_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod lifecycle_step;
-
-/// Whether a preparation is before its exclusive deadline in history time.
-pub fn stage_live_at(decision_time: i64, expires_at_micros: i64) -> bool {
-    router_rules::before_deadline(decision_time, expires_at_micros)
-}
-
-/// The label and exclusive deadline supplied when preparing an index.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StageLease {
-    pub owner: Vec<u8>,
-    pub expires_at_micros: i64,
-}
-
-impl StageLease {
-    pub const MAX_OWNER_BYTES: usize = 64;
-
-    pub fn valid_at(&self, now_micros: i64) -> bool {
-        lifecycle_step::lease_holds(self.owner.len(), Self::MAX_OWNER_BYTES, stage_live_at(now_micros, self.expires_at_micros))
-    }
-}
+use crate::activation_step;
 
 /// Counts observed for a projection at the caller's selected cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,45 +16,11 @@ impl SectionCoverage {
     pub fn complete(self) -> bool { activation_step::covered(self.owners, self.missing) }
 }
 
-impl Preparation {
-    pub fn allows_activation(self, coverage: SectionCoverage) -> bool {
-        activation_step::activates(self, coverage.held, coverage.missing, coverage.owners)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preparation_deadline_is_exclusive_for_every_valid_label_length() {
-        for size in [0, 1, StageLease::MAX_OWNER_BYTES] {
-            let lease = StageLease { owner: vec![1; size], expires_at_micros: 100 };
-            assert!(lease.valid_at(99));
-            assert!(!lease.valid_at(100));
-            assert!(!lease.valid_at(101));
-        }
-        let oversized = StageLease { owner: vec![1; StageLease::MAX_OWNER_BYTES + 1], expires_at_micros: 100 };
-        assert!(!oversized.valid_at(99));
-        assert!(!stage_live_at(i64::MIN, i64::MIN));
-        assert!(stage_live_at(i64::MAX - 1, i64::MAX));
-    }
-
-    #[test]
-    fn activation_preserves_the_typed_stage_requirement_and_sql_direct_path() {
-        let empty = SectionCoverage { held: 0, missing: 0, owners: 1 };
-        let held = SectionCoverage { held: 1, ..empty };
-        let missing = SectionCoverage { missing: 1, ..empty };
-        let unanswered = SectionCoverage { owners: 0, ..empty };
-
-        assert!(Preparation::MatchingLiveStage.allows_activation(held));
-        assert!(!Preparation::TypedEvolutionWithoutStage.allows_activation(empty));
-        assert!(Preparation::SqlDeclarationWithoutStage.allows_activation(empty));
-        assert!(!Preparation::SqlDeclarationWithoutStage.allows_activation(held));
-        for coverage in [missing, unanswered] {
-            assert!(!Preparation::MatchingLiveStage.allows_activation(coverage));
-            assert!(!Preparation::TypedEvolutionWithoutStage.allows_activation(coverage));
-            assert!(!Preparation::SqlDeclarationWithoutStage.allows_activation(coverage));
-        }
-    }
+#[test]
+fn activation_requires_an_owner_and_every_section() {
+    let empty = SectionCoverage { held: 0, missing: 0, owners: 1 };
+    assert!(empty.complete());
+    assert!((SectionCoverage { held: 2, ..empty }).complete());
+    assert!(!(SectionCoverage { missing: 1, ..empty }).complete());
+    assert!(!(SectionCoverage { owners: 0, ..empty }).complete());
 }

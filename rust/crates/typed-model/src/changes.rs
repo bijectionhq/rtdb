@@ -375,7 +375,7 @@ pub fn admits_series_event(edit: &crate::instant::Edit, scope: &rtdb_domain::sco
 
 /// The label that a series edit is read under, `None` for a table without a visibility.
 pub fn series_label<'a>(edit: &'a crate::instant::Edit, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>) -> Option<&'a [u8]> {
-    visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() })
+    visibility.map(|v| if v.column == crate::model::KEY_PREFIX { edit.place.as_slice() } else { edit.label.as_slice() })
 }
 
 /// The rows that `scope` reads of a table that a label governs or not.
@@ -399,7 +399,7 @@ pub fn erase_reader(scope: &rtdb_domain::scope::ScopeFilter, governed: bool) -> 
 pub fn reads_erased_row(
     scope: &rtdb_domain::scope::ScopeFilter, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>, place: &[u8], recorded: Option<bool>,
 ) -> (bool, bool) {
-    let by_place = visibility.is_some_and(|label| label.column == crate::model::PLACE);
+    let by_place = visibility.is_some_and(|label| label.column == crate::model::KEY_PREFIX);
     let place_admitted = by_place && scope.for_table(true).admits(Some(place));
     let remains = match changes_step::erased_row_remains_tag(by_place, place_admitted, recorded) {
         RemainsTag::Place(ok) => Remains::Place(ok),
@@ -1115,7 +1115,7 @@ mod tests {
         let mut def = TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "title".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: Vec::new(), valid_mode: true.into(), expires: true, place_by: None,
+            indexes: Vec::new(), valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
         };
         let selection = Selection {
             table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
@@ -1152,7 +1152,7 @@ mod tests {
         let def = TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "title".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let selection = Selection {
             table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,

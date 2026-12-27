@@ -771,7 +771,7 @@ fn definition() -> Mutation {
             column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
         } }],
         valid_mode: false.into(), expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     })
 }
 
@@ -1311,7 +1311,7 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
         }
     };
     let follow = |db: &MemoryDatabase, place: &[u8], scope: &ScopeFilter| follow_from(db, 2, place, scope);
-    for column in ["label", rtdb_typed_model::model::PLACE] {
+    for column in ["label", rtdb_typed_model::model::KEY_PREFIX] {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
         def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
@@ -1323,7 +1323,7 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
         assert_eq!(follow(&db, b"one", &ScopeFilter::Unrestricted).unwrap(), [ChangeAction::Erased]);
         assert_eq!(follow(&db, b"one", &ScopeFilter::PublicOnly).unwrap(), []);
         assert_eq!(follow(&db, b"two", &scoped(b"one")).unwrap(), [], "the erase is outside the interest");
-        if column == rtdb_typed_model::model::PLACE {
+        if column == rtdb_typed_model::model::KEY_PREFIX {
             assert_eq!(follow(&db, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Erased]);
             assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), []);
         } else {
@@ -1451,7 +1451,7 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     let mut wider = first.clone();
     wider.columns.push(ColumnDef { name: "more".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
     apply(&mut db, 1, vec![Mutation::Define(first.clone())]);
-    apply(&mut db, 2, vec![Mutation::DefineGoverned { def: first.clone(), visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 2, vec![Mutation::DefineGoverned { def: first.clone(), visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     apply(&mut db, 3, vec![put(1, "old", b"unit/one")]);
     apply(&mut db, 4, vec![Mutation::Define(wider.clone()), put(2, "wide", b"unit/one")]);
     apply(&mut db, 5, vec![Mutation::Define(wider), Mutation::SetGlobal { key: b"cfg".to_vec(), value_digest: [1; 32] }]);
@@ -1551,7 +1551,7 @@ fn a_visibility_is_declared_before_the_first_row_and_outlives_a_drop() {
     def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
     let define = || Mutation::Define(def.clone());
     let governed = |column: &str| Mutation::DefineGoverned { def: def.clone(), visibility: ScopeTagColumn { column: column.into() } };
-    let place = rtdb_typed_model::model::PLACE;
+    let place = rtdb_typed_model::model::KEY_PREFIX;
     let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
     let submit = |db: &mut MemoryDatabase, time: u8, ops| {
         let request = Submit {
@@ -1786,7 +1786,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
     apply(&mut db, 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: names.iter().map(|name| ColumnDef { name: name.clone(), ty: ColumnType::Int64, nullable: true, backfill: None }).collect(),
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     })]);
     apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row: PutRow {
         id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
@@ -2647,7 +2647,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     let condition = Mutation::RequireUnique(UniqueCondition {
         table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
     });
@@ -2682,7 +2682,7 @@ fn many_unique_conditions_of_one_batch_each_count_the_rows_that_it_moved() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1"), put(2, "owl", b"fixture/u2")]);
     let unique = |body: &str| Mutation::RequireUnique(UniqueCondition {
         table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8(body.into())],
@@ -2715,7 +2715,7 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut current) = definition() else { unreachable!() };
     current.indexes.clear();
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def: current.clone(), visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def: current.clone(), visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1")]);
 
     let unique_of = |body: &str| Mutation::RequireUnique(UniqueCondition {
@@ -2731,15 +2731,13 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
     };
     let writer = DecisionScope::unrestricted();
 
-    // Unstaged index is rejected before PrepareIndex.
+    // Unstaged index is rejected before declaration.
     assert_eq!(submit(&mut db, 3, vec![unique_of("fox")], &writer), Err(Refusal::InvalidMutation { mutation: 0 }));
 
     // Stage `by_body` with a live lease through time 10 (covered in MemoryDatabase).
     let mut target = current;
     target.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    let stage = Mutation::PrepareIndex {
-        def: target, lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 10 },
-    };
+    let stage = Mutation::Define(target);
     assert!(matches!(apply(&mut db, 4, vec![stage]), Evidence::Applied { .. }));
 
     // Visibility enforcement applies to staged unique checks just like active indexes.
@@ -2782,9 +2780,7 @@ fn describe_reports_stage_coverage_at_the_selected_cut() {
     let mut current = target.clone();
     current.indexes.clear();
     apply(&mut db, 1, vec![Mutation::Define(current.clone()), put(1, "fox", b"unit/subject")]);
-    let stage = Mutation::PrepareIndex {
-        def: target.clone(), lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
-    };
+    let stage = Mutation::Define(target.clone());
     assert!(matches!(apply(&mut db, 2, vec![stage]), Evidence::Applied { .. }));
     apply(&mut db, 4, vec![put(2, "fox", b"unit/subject")]);
 
@@ -2796,14 +2792,10 @@ fn describe_reports_stage_coverage_at_the_selected_cut() {
         answer
     };
     let historical = at(Some(2));
-    assert_eq!(historical.def, current);
+    assert_eq!(historical.def, target);
     assert!(historical.added.is_empty());
-    assert_eq!(historical.staged, vec![read::DescribedStage {
-        name: "body".into(), identity: rtdb_typed_model::index_projection::projection(&target, &target.indexes[0], &[]).unwrap().identity(),
-        owner: b"builder".to_vec(), expires_at_micros: 4, coverage: SectionCoverage { held: 1, missing: 0, owners: 1 },
-        failure: None,
-    }]);
-    assert!(at(None).staged.is_empty());
+    assert!(historical.staged.is_empty());
+    assert_eq!(at(None).staged, historical.staged);
     assert!(complete(db.read(&[describe], None, &ScopeFilter::PublicOnly, 1 << 20, Timestamp(20), None)).is_err());
 }
 
@@ -2877,7 +2869,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
             ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "destination".into()] } }],
-        valid_mode: true.into(), expires: false, place_by: None,
+        valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     apply(&mut root, 1, vec![Mutation::Define(data), Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
     let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
@@ -3947,7 +3939,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
         name: "by_shape".into(),
         kind: IndexKind::Spatial { column: "shape".into(), filter_fields: Vec::new() },
     }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     let wgs84 = GeometrySpace::wgs84_xy();
     let ring = |w: f64, s: f64, e: f64, n: f64| vec![[w, s], [e, s], [e, n], [w, n], [w, s]];
     let polygon = |w, s, e, n| Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(w, s, e, n)]), wgs84.clone());
@@ -4130,7 +4122,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
         name: "by_shape".into(),
         kind: IndexKind::Spatial { column: "shape".into(), filter_fields: Vec::new() },
     });
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     let point = |lon: f64, lat: f64| Value::Point { lon: F64(lon), lat: F64(lat) };
     let fact = |id: u8, place: &[u8], body: &str, location: Option<&Value>| {
         let Mutation::Put { table, mut row } = put(id, body, b"unit/subject") else { unreachable!() };
@@ -4487,7 +4479,7 @@ fn vector_answer_guard(mode: rtdb_typed_model::query::Nearness, scope: ScopeFilt
     let definition = if mode == Nearness::Exact {
         Mutation::Define(def)
     } else {
-        Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }
+        Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }
     };
     apply(&mut db, 1, vec![definition]);
     let vector = |id, x, y| {
@@ -4623,7 +4615,7 @@ fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
     use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed_model::model::PLACE)]);
+    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed_model::model::KEY_PREFIX)]);
     let point = |id, vector| put_scoped_vector(scoped_vector(b"one", id, vector, "keep", b""));
     apply(&mut db, 2, vec![point(1, (0.0, 1.0)), point(2, (-1.0, 0.0))]);
     let mut query = scoped_vector_query(&[b"one"], Staged::new(vec![], vec![]).unwrap());
@@ -4658,7 +4650,7 @@ fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base(
     use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let mut definition = scoped_vector_table(rtdb_typed_model::model::PLACE);
+    let mut definition = scoped_vector_table(rtdb_typed_model::model::KEY_PREFIX);
     let Mutation::DefineGoverned { def, .. } = &mut definition else { unreachable!() };
     def.expires = true;
     apply(&mut db, 1, vec![definition]);
@@ -4699,7 +4691,7 @@ fn a_place_scoped_nearest_read_ranks_only_admitted_places_like_its_exact_referen
     use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed_model::model::PLACE)]);
+    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed_model::model::KEY_PREFIX)]);
     apply(&mut db, 2, [
         scoped_vector(b"one", 1, (1.0, 0.0), "keep", b""),
         scoped_vector(b"one", 2, (2.0, 0.0), "keep", b""),
@@ -4857,7 +4849,7 @@ fn an_approximate_request_answered_exactly_names_its_own_reason() {
     };
     let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
     for hidden in [1, 24] {
-        let (places, labels) = (world(rtdb_typed_model::model::PLACE, hidden), world("label", hidden));
+        let (places, labels) = (world(rtdb_typed_model::model::KEY_PREFIX, hidden), world("label", hidden));
         assert_eq!(reason(&places, approximate(), &ScopeFilter::Unrestricted), Some(read::ExactFallback::NoActiveRouter));
         assert_eq!(reason(&places, approximate(), &scoped), Some(read::ExactFallback::NoActiveRouter));
         assert_eq!(reason(&labels, approximate(), &scoped), Some(read::ExactFallback::ReaderScope));
@@ -4871,7 +4863,7 @@ fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, 
     use rtdb_domain::scope::ScopeGrant;
 
     let Mutation::Define(def) = definition else { unreachable!() };
-    let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } };
+    let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } };
     let world = |hidden: u8| {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![governed.clone(), row(b"one", 1), row(b"one", 2), row(b"one", 3)]);
@@ -4998,7 +4990,7 @@ fn between_places_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation
     use rtdb_domain::scope::ScopeGrant;
 
     let Mutation::Define(def) = definition else { unreachable!() };
-    let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } };
+    let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } };
     let world = |hidden: u8| {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![governed.clone(), row(b"a", 1), row(b"a", 2), row(b"c", 3), row(b"c", 4)]);
@@ -5056,7 +5048,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         indexes: ["a", "b"].map(|column| IndexDef {
             name: format!("by_{column}"), kind: IndexKind::Ordered { columns: vec![column.into()] },
         }).to_vec(),
-        valid_mode: false.into(), expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     let row = |id: u8, a: &str, b: &str| Mutation::Put { table: table(), row: PutRow {
         id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([b"unit/subject".to_vec()]),
@@ -5212,7 +5204,7 @@ fn a_column_label_count_holds_only_its_admitted_label_ranges() {
             ColumnDef { name: "kind".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_label".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "kind".into()] } }],
-        valid_mode: false.into(), expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } };
     let row = |label: &[u8], id: u8| Mutation::Put { table: table(), row: PutRow {
@@ -5482,7 +5474,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(def) = definition() else { unreachable!() };
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     apply(&mut db, 2, vec![put(1, "release", b"unit/subject"), put(2, "replaced", b"superseded"), census_put(b"other", 3, b"unit/secret")]);
     let staged = Staged::new(vec![Row {
         id: vec![2], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
@@ -6376,7 +6368,7 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
     def.valid_mode = (true).into();
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     for (time, text, unit, from, to) in [(2, "masked", &b"unit/erase"[..], 1, 20), (3, "kept", &b"unit/keep"[..], 20, 40)] {
         let Mutation::Put { table: written, mut row } = put(1, text, unit) else { panic!("a put") };
         row.valid_from = Some(Instant::At(from));
@@ -6423,7 +6415,7 @@ fn an_embedded_put_says_what_it_replaced() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(def) = definition() else { panic!("a table definition") };
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     apply(&mut db, 2, vec![put(1, "first", b"unit/erase")]);
     apply(&mut db, 3, vec![put(1, "second", b"unit/keep")]);
     apply(&mut db, 4, vec![put(1, "third", b"unit/keep")]);
@@ -6511,7 +6503,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
 
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(def) = definition() else { panic!("a table definition") };
-    apply(&mut root, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } }]);
+    apply(&mut root, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     apply(&mut root, 2, vec![put(1, "older", b"unit/keep")]);
     apply(&mut root, 3, vec![put(1, "last", b"unit/erase")]);
     let mut db = root.fork([2; 16], 3, [8; 32]).unwrap();
@@ -7514,7 +7506,7 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
             ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
-        valid_mode: false.into(), expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let selected = Predicate {
@@ -7557,7 +7549,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
             ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
-        valid_mode: false.into(), expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let member = |number| format!("tenant\0{number:03}").into_bytes();
@@ -7643,7 +7635,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
             ColumnDef { name: "member".into(), ty: ColumnType::Id, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
-        valid_mode: true.into(), expires: false, place_by: None,
+        valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
     let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
@@ -7759,7 +7751,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
             ColumnDef { name: "member".into(), ty: ColumnType::Id, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
-        valid_mode: true.into(), expires: false, place_by: None,
+        valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     })]);
     let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
         id: vec![id], place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
@@ -7979,7 +7971,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
             ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
-        valid_mode: false.into(), expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     })]);
     let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
         id: [b"grant-".as_slice(), place].concat(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
@@ -8235,7 +8227,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
 
 #[test]
 fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
-    use rtdb_typed_model::{model::{OnExpire, PLACE}, submit::Instant};
+    use rtdb_typed_model::{model::{OnExpire, KEY_PREFIX}, submit::Instant};
     use rtdb_domain::scope::ScopeGrant;
 
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), ..Default::default() });
@@ -8245,7 +8237,7 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
     def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
     } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: KEY_PREFIX.into() } }]);
     let event = |id, place: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
         row.place = place.to_vec();
@@ -8276,7 +8268,7 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
 
 #[test]
 fn a_hidden_row_in_a_new_place_of_a_family_does_not_wake_its_reader() {
-    use rtdb_typed_model::model::PLACE;
+    use rtdb_typed_model::model::KEY_PREFIX;
     use rtdb_domain::scope::ScopeGrant;
 
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"team\0a".to_vec(), b"team\0c".to_vec()].into(), ..Default::default() });
@@ -8285,7 +8277,7 @@ fn a_hidden_row_in_a_new_place_of_a_family_does_not_wake_its_reader() {
     def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None,
     } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: PLACE.into() } }]);
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: KEY_PREFIX.into() } }]);
     let event = |id, place: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
         row.place = place.to_vec();
@@ -8918,7 +8910,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         }],
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     };
     let submit = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
         let mut retry_key = [0u8; 16];
@@ -9400,9 +9392,9 @@ fn state_definitions_stay_shared_across_data_commits_and_update_on_ddl() {
             def: TableDef {
                 table: governed.clone(),
                 columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-                indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+                indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
             },
-            visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() },
+            visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() },
         },
     ]);
     let defined_cut = db.cut().basis.position();
@@ -9448,12 +9440,12 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     let other_def = TableDef {
         table: other.clone(),
         columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     let timed_def = TableDef {
         table: timed.clone(),
         columns: vec![ColumnDef { name: "tag".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
     };
     apply(&mut db, 1, vec![definition(), Mutation::Define(other_def), Mutation::Define(timed_def)]);
     apply(&mut db, 2, vec![
@@ -9612,7 +9604,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         indexes: Vec::new(),
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     })]);
 
     for seq in 1..=1_500u64 {
@@ -9719,7 +9711,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     })]);
     let hourly = |hour: i64| Mutation::Put {
         table: timeline.clone(),
@@ -9810,7 +9802,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         indexes: Vec::new(),
         valid_mode: true.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     })]);
 
     let mut step = 2u64;
@@ -9939,7 +9931,7 @@ mod costed_join_plan_stats {
             }],
             valid_mode: valid_time.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
@@ -10066,7 +10058,7 @@ mod costed_join_plan_stats {
             Mutation::Define(define_join_table("uniform", false)),
             Mutation::DefineGoverned {
                 def: define_join_table("secret", false),
-                visibility: ScopeTagColumn { column: "_place".into() },
+                visibility: ScopeTagColumn { column: "_key_prefix".into() },
             },
             Mutation::Define(define_join_table("temporal", true)),
         ]);
@@ -10396,7 +10388,7 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
         table: name.clone(), valid_mode: rtdb_typed_model::model::ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None,
+        }).into(), indexes: vec![], primary_key: vec!["_id".into()], place_by: None,
     });
     let sample = |byte, accepted_micros| Mutation::InstantSeries(Edit {
         table: name.clone(), place: vec![1], series_id: vec![2], label: vec![1], key_payload: vec![],
@@ -10856,7 +10848,7 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     ] {
         assert!(matches!(refuse(&mut db, time, ops), Refusal::ProtectedRowUnreadable));
     }
-    assert!(matches!(refuse(&mut db, 5, vec![governed("_place")]), Refusal::IncompatibleDefinition { .. }));
+    assert!(matches!(refuse(&mut db, 5, vec![governed("_key_prefix")]), Refusal::IncompatibleDefinition { .. }));
 
     let before = db.cut().basis.version();
     assert!(matches!(apply(&mut db, 6, vec![edit(1, Op::Span { from: 2, to: Some(3) }), put(2, 2)]), Evidence::Applied { .. }));
@@ -11236,7 +11228,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
         indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }],
         valid_mode: true.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     });
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
@@ -11436,7 +11428,7 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
         indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }],
         valid_mode: true.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     });
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let submit_batch = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
@@ -11617,7 +11609,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }],
         valid_mode: true.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     });
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
@@ -12002,9 +11994,7 @@ fn a_zero_vector_stands_only_where_no_index_searches_by_its_direction() {
         name: "by_vector".into(),
         kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
     }];
-    let stage = |owner: &[u8]| Mutation::PrepareIndex {
-        def: indexed.clone(), lease: rtdb_index::lifecycle::StageLease { owner: owner.to_vec(), expires_at_micros: 100 },
-    };
+    let stage = |_: &[u8]| Mutation::Define(indexed.clone());
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![Mutation::Define(plain.clone())]);
@@ -12015,11 +12005,9 @@ fn a_zero_vector_stands_only_where_no_index_searches_by_its_direction() {
     assert_eq!(refused(submit(&mut db, 4, batch)), Refusal::ZeroVector { mutation: 1 }, "put before the stage, in one batch");
     assert!(matches!(apply(&mut db, 5, vec![stage(b"builder")]), Evidence::Applied { .. }));
     assert_eq!(refused(submit(&mut db, 6, vec![vector(2, [0.0, 0.0])])), Refusal::ZeroVector { mutation: 0 }, "under a stage");
-    assert!(matches!(refused(submit(&mut db, 7, vec![Mutation::Define(indexed.clone())])),
-        Refusal::IndexBuilding { coverage: SectionCoverage { missing: 1, .. }, .. }), "the build stops at the row from before the stage");
-
+    assert_eq!(db.state.tables[&table()].def.staged.len(), 1);
     assert!(matches!(apply(&mut db, 8, vec![vector(1, [1.0, 0.0])]), Evidence::Applied { .. }));
-    assert!(matches!(apply(&mut db, 9, vec![Mutation::Define(indexed.clone())]), Evidence::Applied { .. }), "the row was put right");
+    assert_eq!(db.state.tables[&table()].def.def, indexed);
     assert_eq!(refused(submit(&mut db, 10, vec![vector(2, [-0.0, 0.0])])), Refusal::ZeroVector { mutation: 0 }, "under the index");
     assert!(matches!(apply(&mut db, 11, vec![put(2, "fox", b"unit/subject")]), Evidence::Applied { .. }), "a row without a vector");
 }

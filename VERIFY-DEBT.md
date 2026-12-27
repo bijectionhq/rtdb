@@ -12140,3 +12140,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo check --locked -p rtdb-writer -p rtdb-database -p rtdb-embedded -p rtdb-host --all-targets` and regenerate and review protocol descriptors, client bindings and the persisted-name inventory.
   Verify exact scope membership through receipt replay, fork, restore, purge and physical destruction on fresh storage.
   Replace retired binding and generation-floor proof obligations, links and controls with exact-key admission and closure checks in Lean and Verus.
+
+- feat(schema): declare composite primary keys and maintain indexes autonomously (unverified)
+  Regenerate the data and transaction protobuf bindings and check the Rust consumers, persisted names, canonical codec and crate boundaries.
+  Run `cargo test --locked -p rtdb-value place`, `cargo test --locked -p rtdb-typed-model primary_key`, `cargo test --locked -p rtdb-sql --test binding`, `cargo test --locked -p rtdb-client-api schema` and `cargo test --locked -p rtdb-tx adapter` from rust.
+  Exercise typed, Arrow and SQL key ordering, duplicate and null rejection, placement, update moves, snapshots and replay, page pruning and feed ranges.
+  Verify writer, embedded, memory and conformance cases for autonomous backfill, bound seeding, same-name replacement, failed coverage, retries, stale work, recovery and ownership transfer.
+  Reconcile the Verus and Lean models of ordered addresses, index lifecycle, admission, activation and the removed preparation paths.

@@ -12,7 +12,7 @@ use arrow_array::{
 use rtdb_arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, Fields};
 use {rtdb_frame_evidence::{audit::{AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor, ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit}, certificate::{Invalid, SealedFrame}, fence_evidence::FenceClaim}, rtdb_history::merkle::{Hash, RangeProof, TreeRoot}};
-use rtdb_typed_model::model::{EXPIRES, ID, PLACE, Row, UNITS, VALID_FROM, VALID_TO, Value};
+use rtdb_typed_model::model::{EXPIRES, ID, KEY_PREFIX, Row, UNITS, VALID_FROM, VALID_TO, Value};
 use rtdb_value::error::Result;
 
 use crate::{
@@ -357,7 +357,7 @@ fn written_columns(batch: &RecordBatch, row: usize) -> Vec<(&str, &dyn Array)> {
 /// Encodes one row of a wire `Rows.arrow_ipc` [`RecordBatch`] into `(origin_version, canonical_row_bytes)`.
 pub fn canonical_arrow_row_bytes(batch: &RecordBatch, row: usize) -> Result<(u64, Vec<u8>)> {
     let id = column::<BinaryArray>(batch, ID)?.value(row);
-    let place = column::<BinaryArray>(batch, PLACE)?.value(row);
+    let place = column::<BinaryArray>(batch, KEY_PREFIX)?.value(row);
     let row_units = column::<ListArray>(batch, UNITS)?.value(row);
     let row_units = cells::<BinaryArray>(row_units.as_ref())?;
     let units: Vec<&[u8]> = (0..row_units.len()).map(|at| row_units.value(at)).collect();
@@ -486,7 +486,7 @@ mod tests {
             valid_mode: true.into(),
             expires: true,
             indexes: Vec::new(),
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 

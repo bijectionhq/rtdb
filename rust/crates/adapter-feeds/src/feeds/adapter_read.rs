@@ -1675,7 +1675,6 @@ pub enum AdapterReadEvidence {
 struct ColumnarPut {
     key: Vec<u8>,
     place: Vec<u8>,
-    id: Vec<u8>,
     units: Vec<Vec<u8>>,
     expires: Option<i64>,
     written: Option<Basis>,
@@ -1790,7 +1789,7 @@ fn columnar_put<'a>(
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
         let (keyed_place, id) = split_key(key)
             .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A row of {} has no place in its key", defined.def.table)))?;
-        if cells::event_binary(event, rtdb_typed_model::model::PLACE) != Some(keyed_place) {
+        if cells::event_binary(event, rtdb_typed_model::model::KEY_PREFIX) != Some(keyed_place.as_slice()) {
             return Err(Anomaly::from_code(
                 rtdb_tx::errors::STORED_ROW,
                 format!("A row of {} has no place, or another than its key's", defined.def.table),
@@ -1805,7 +1804,6 @@ fn columnar_put<'a>(
         Ok(Some(ColumnarPut {
             key: key.to_vec(),
             place: keyed_place.to_vec(),
-            id: id.to_vec(),
             units,
             expires,
             written,
@@ -2215,8 +2213,7 @@ fn build_slice_header_columns(slices: &[ColumnarSlice], columns: &mut Vec<arrow_
     };
     use arrow_schema::{DataType, Field};
 
-    columns.push(Arc::new(slices.iter().map(|s| Some(s.put.id.as_slice())).collect::<BinaryArray>()));
-    columns.push(Arc::new(slices.iter().map(|s| Some(s.put.place.as_slice())).collect::<BinaryArray>()));
+    columns.push(Arc::new(slices.iter().map(|s| Some(s.put.key.as_slice())).collect::<BinaryArray>()));
     let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
     for s in slices {
         for unit in &s.put.units {
@@ -2672,7 +2669,6 @@ pub fn decode_wire_batch_to_rows(
     }
     let bad = || Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Invalid wire columnar batch");
     let ids = batch.column_by_name(ID).and_then(|c| c.as_any().downcast_ref::<BinaryArray>()).ok_or_else(bad)?;
-    let places = batch.column_by_name(rtdb_typed_model::model::PLACE).and_then(|c| c.as_any().downcast_ref::<BinaryArray>()).ok_or_else(bad)?;
     let units = batch.column_by_name(rtdb_typed_model::model::UNITS).and_then(|c| c.as_any().downcast_ref::<ListArray>()).ok_or_else(bad)?;
     let vfrom = batch.column_by_name(rtdb_typed_model::model::VALID_FROM).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
     let vto = batch.column_by_name(rtdb_typed_model::model::VALID_TO).and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>()).ok_or_else(bad)?;
@@ -2687,10 +2683,11 @@ pub fn decode_wire_batch_to_rows(
         let valid = decode_wire_valid_time(vfrom, vto, i)?;
         let columns = decode_wire_row_columns(def, batch, i)?;
         let origin = decode_wire_origin(origins.value(i), origin_dbs, i)?;
+        let (place, id) = ids.is_valid(i).then(|| ids.value(i)).and_then(rtdb_value::place::split_key).ok_or_else(bad)?;
         rows.push((
             Row {
-                id: ids.value(i).to_vec(),
-                place: places.value(i).to_vec(),
+                id: id.to_vec(),
+                place,
                 units: row_units.iter().flatten().map(<[u8]>::to_vec).collect(),
                 valid,
                 expires: (!exp.is_null(i)).then(|| exp.value(i)),
@@ -2720,7 +2717,7 @@ struct TypedCoveringPlan {
     /// True when the query is a single-place primary-ordered Rows request served via a fully-pinned
     /// ordered index (so its `resume` cursor must use the physical primary storage-key format).
     use_primary_resume: bool,
-    /// When `access` is `RowAccess::Labels` on a non-`_place` stored visibility column that is present
+    /// When `access` is `RowAccess::Labels` on a non-`_key_prefix` stored visibility column that is present
     /// in the index, holds that column name so index-only execution enforces row visibility per entry.
     indexed_visibility_column: Option<String>,
 }
@@ -2827,7 +2824,7 @@ fn projected_typed_put<'a>(
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
         let (keyed_place, id) = split_key(key)
             .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A row of {} has no place in its key", defined.def.table)))?;
-        if cells::event_binary(event, rtdb_typed_model::model::PLACE) != Some(keyed_place) {
+        if cells::event_binary(event, rtdb_typed_model::model::KEY_PREFIX) != Some(keyed_place.as_slice()) {
             return Err(Anomaly::from_code(
                 rtdb_tx::errors::STORED_ROW,
                 format!("A row of {} has no place, or another than its key's", defined.def.table),
@@ -2974,10 +2971,10 @@ fn ordered_count(defined: &Defined, query: &Query) -> Option<CoveringWalk> {
 fn covering_row_shape(
     defined: &Defined, project: &rtdb_typed_model::query::Projection, limit: u32, resumed: bool, has_fork_ancestry: bool,
 ) -> Option<rtdb_index::coverage::CoverageQueryShape> {
-    use rtdb_index::coverage::{COL_EXPIRES, COL_ID, COL_PLACE, COL_VALID_FROM, COL_VALID_TO, CoverageQueryShape};
+    use rtdb_index::coverage::{COL_EXPIRES, COL_ID, COL_VALID_FROM, COL_VALID_TO, CoverageQueryShape};
     use rtdb_typed_model::query::Projection;
 
-    let mut requested = vec![COL_ID.to_owned(), COL_PLACE.to_owned()];
+    let mut requested = vec![COL_ID.to_owned()];
     if defined.def.valid_time() {
         requested.push(COL_VALID_FROM.to_owned());
         requested.push(COL_VALID_TO.to_owned());
@@ -3029,7 +3026,7 @@ fn covering_visibility(
 ) -> (bool, Option<String>) {
     match (visibility, access) {
         (_, RowAccess::All) => (false, None),
-        (Some(vis), RowAccess::Labels(_)) if vis.column == rtdb_typed_model::model::PLACE => (!place_access, None),
+        (Some(vis), RowAccess::Labels(_)) if vis.column == rtdb_typed_model::model::KEY_PREFIX => (!place_access, None),
         (Some(vis), RowAccess::Labels(_)) => {
             let stored = defined.def.column(&vis.column).is_some_and(|col| col.has_stored_label_key());
             let (fetch, label) = adapter_read_w42_step::label_lookup(&vis.column, stored, columns.contains(&vis.column));
@@ -3400,7 +3397,7 @@ fn late_materialize_put_columns(
 ) -> Vec<String> {
     let mut cols = BTreeSet::new();
     cols.insert(ID.to_owned());
-    cols.insert(rtdb_typed_model::model::PLACE.to_owned());
+    cols.insert(rtdb_typed_model::model::KEY_PREFIX.to_owned());
     cols.insert(rtdb_typed_model::model::UNITS.to_owned());
     cols.insert(rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned());
     if defined.def.expires {
@@ -3469,7 +3466,7 @@ mod columnar_read_tests {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: true,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         def.columns.push(ColumnDef {
             name: "tier".into(),
@@ -3768,7 +3765,7 @@ mod columnar_read_tests {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -3830,7 +3827,7 @@ mod columnar_read_tests {
         let windows: [(i64, i64); 4] = [(100, 200), (300, 400), (500, 600), (700, 800)];
         let row_fields = StructFields::from([
             ("_id".into(), Value::Binary(Vec::new()).logical_type()),
-            ("_place".into(), Value::Binary(Vec::new()).logical_type()),
+            ("_key_prefix".into(), Value::Binary(Vec::new()).logical_type()),
             ("amount".into(), Value::I64(0).logical_type()),
             (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(Vec::new()).logical_type()),
         ]);
@@ -3864,7 +3861,7 @@ mod columnar_read_tests {
                         valid_time: Interval::new(Timestamp(windows[p].0), Timestamp(windows[p].1)).unwrap(),
                         operation: StoredOperation::Put(StructFields::from([
                             ("_id".into(), Value::Binary(key)),
-                            ("_place".into(), Value::Binary(place.to_vec())),
+                            ("_key_prefix".into(), Value::Binary(place.to_vec())),
                             ("amount".into(), Value::I64((p as i64) * 100 + item as i64)),
                             (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(written_basis.clone())),
                         ])),
@@ -4234,7 +4231,7 @@ mod covering_scan_tests {
             }).chain(total).collect(),
             valid_mode: true.into(),
             expires: true,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5243,7 +5240,7 @@ mod covering_scan_tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5566,7 +5563,7 @@ mod covering_scan_tests {
             }],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5973,7 +5970,7 @@ mod covering_scan_tests {
                 }],
                 valid_mode: valid_time.into(),
                 expires: false,
-                place_by: None,
+                primary_key: vec!["_id".into()], place_by: None,
             })
         };
         let defs = BTreeMap::from([
@@ -6186,7 +6183,7 @@ mod covering_scan_tests {
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -6620,7 +6617,7 @@ mod covering_scan_tests {
                             .downcast_ref::<arrow_array::BinaryArray>()
                             .unwrap();
                         for r in 0..ids.len() {
-                            collected_ids.push(ids.value(r).to_vec());
+                            collected_ids.push(rtdb_value::place::split_key(ids.value(r)).unwrap().1.to_vec());
                         }
                         col_rows.resume.clone()
                     } else {
@@ -6861,7 +6858,7 @@ mod covering_scan_tests {
             indexes: vec![],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();

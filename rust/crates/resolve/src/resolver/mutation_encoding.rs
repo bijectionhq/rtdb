@@ -24,11 +24,52 @@ pub(super) fn stage_put(
     buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, page: &FundedBatch, read_at: Option<usize>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
+    if !buffer.primary_key(table).is_empty() {
+        return stage_keyed_put(buffer, table, rows, page.as_record_batch(), read_at);
+    }
     let page = with_put_iids_funded(page, rows, memory)?;
     if rows.locality_column().is_some() && let Some(read_at) = read_at {
         stage_moves(buffer, table, page.as_record_batch(), read_at)?;
     }
     stage_put_with_iids(buffer, table, &page, memory)
+}
+
+/// Materialize the derived ID before indexing or exposing the private write.
+fn stage_keyed_put(
+    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, batch: &RecordBatch, read_at: Option<usize>,
+) -> Result<()> {
+    let from = mutation_column(batch, "_valid_from")?;
+    let to = mutation_column(batch, "_valid_to")?;
+    let previous = read_at.map(|at| OutputColumn::new(batch.schema_ref().field(at), batch.column(at).as_ref())).transpose()?;
+    let documents = batch.column_by_name("doc").ok_or_else(no_document)?;
+    let system_from = buffer.tx_key().system_time;
+    for row in 0..batch.num_rows() {
+        let (document, offset) = mutation_document(documents.as_ref(), row).ok_or_else(no_document)?;
+        let mut cells = StructFields::new();
+        for (field, array) in document.fields().iter().zip(document.columns()) {
+            let value = rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, array.as_ref(), offset)?;
+            cells.insert(field.name().clone(), value);
+        }
+        let id = rtdb_format::ordered_index_key::primary_key(buffer.primary_key(table), &cells)?;
+        if previous.is_none() && cells.contains_key("_id") {
+            return Err(Anomaly::invalid_entity_id("INSERT cannot supply a derived primary key"));
+        }
+        let locality = rows.locality_column().map(|name| super::transaction_writes::locality_value(
+            table, name, cells.get(name).cloned(),
+        )).transpose()?;
+        let iid = rows.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::invalid_entity_id("Missing key locality"))?;
+        let valid_time = interval(from.time(row, system_from)?, to.time(row, Timestamp::MAX)?)?;
+        let event = |iid, operation| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time, operation, recency: None,
+        };
+        if let Some(previous) = &previous {
+            let prior = previous.iid(row)?;
+            if prior != iid { buffer.append_to(table, event(prior, StoredOperation::DELETE))?; }
+        }
+        cells.insert("_id".into(), id.as_value());
+        buffer.append_to(table, event(iid, StoredOperation::Put(cells)))?;
+    }
+    Ok(())
 }
 
 /// Deletes, over the valid time its put covers, each row an update's put moves: one whose iid, keyed by the locality

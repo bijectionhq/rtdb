@@ -12,20 +12,20 @@ use rtdb_typed_model::{
 };
 use {rtdb_value::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
 
-const PLACE: &[u8] = b"one";
+const KEY_PREFIX: &[u8] = b"one";
 
 fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
 fn define() -> Mutation {
     Mutation::Define(TableDef {
         table: table(), columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     })
 }
 
 fn put(id: u8, text: &str) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        id: vec![id], place: PLACE.to_vec(), units: [vec![id]].into(), valid_from: None, valid_to: None, expires: None,
+        id: vec![id], place: KEY_PREFIX.to_vec(), units: [vec![id]].into(), valid_from: None, valid_to: None, expires: None,
         columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     } }
 }
@@ -57,7 +57,7 @@ fn texts(page: &ReadPage) -> Vec<String> {
 fn notes() -> ReadRequest {
     let query = Query {
         predicate: Predicate {
-            table: table(), places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+            table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
         },
         shape: Shape::Rows { project: Projection::All, order: vec![], limit: 100, after: None },
         staged: Default::default(), section_after: None,
@@ -67,7 +67,7 @@ fn notes() -> ReadRequest {
 
 fn selection() -> Selection {
     Selection {
-        table: table(), places: [PLACE.to_vec()].into(), families: Default::default(), filter: None, projection: ChangeProjection::Full,
+        table: table(), places: [KEY_PREFIX.to_vec()].into(), families: Default::default(), filter: None, projection: ChangeProjection::Full,
     }
 }
 

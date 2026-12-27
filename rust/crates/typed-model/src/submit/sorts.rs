@@ -25,20 +25,20 @@ pub(crate) enum Sort {
     Sweep,
     Reclaim,
     Seed,
-    ExpireStage,
+    ActivateStage,
 }
 
 /// Which writer-owned page the operation carries, if any.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Upkeep { Sweep, Reclaim, Seed, ExpireStage }
+pub(crate) enum Upkeep { Sweep, Reclaim, Seed, ActivateStage }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Plain) == (page is None),
     (out is Sweep) == (page == Some(Upkeep::Sweep)),
     (out is Reclaim) == (page == Some(Upkeep::Reclaim)),
     (out is Seed) == (page == Some(Upkeep::Seed)),
-    (out is ExpireStage) == (page == Some(Upkeep::ExpireStage)),
+    (out is ActivateStage) == (page == Some(Upkeep::ActivateStage)),
     is_upkeep(out) == (page is Some),
     !answered(out, Ask::Round) && !answered(out, Ask::Append),
 ))]
@@ -48,7 +48,7 @@ pub(crate) fn writer_sort(page: Option<Upkeep>) -> Sort {
         Some(Upkeep::Sweep) => Sort::Sweep,
         Some(Upkeep::Reclaim) => Sort::Reclaim,
         Some(Upkeep::Seed) => Sort::Seed,
-        Some(Upkeep::ExpireStage) => Sort::ExpireStage,
+        Some(Upkeep::ActivateStage) => Sort::ActivateStage,
     }
 }
 
@@ -72,7 +72,7 @@ pub enum Ask {
     Sweep,
     Reclaim,
     Seed,
-    ExpireStage,
+    ActivateStage,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -90,13 +90,13 @@ pub(crate) open spec fn answered(sort: Sort, ask: Ask) -> bool {
         Ask::Sweep => sort is Sweep,
         Ask::Reclaim => sort is Reclaim,
         Ask::Seed => sort is Seed,
-        Ask::ExpireStage => sort is ExpireStage,
+        Ask::ActivateStage => sort is ActivateStage,
     }
 }
 
 /// A page of the writer's upkeep.
 pub(crate) open spec fn is_upkeep(sort: Sort) -> bool {
-    answered(sort, Ask::Sweep) || answered(sort, Ask::Reclaim) || answered(sort, Ask::Seed) || answered(sort, Ask::ExpireStage)
+    answered(sort, Ask::Sweep) || answered(sort, Ask::Reclaim) || answered(sort, Ask::Seed) || answered(sort, Ask::ActivateStage)
 }
 
 /// An erase waits for its round, what an issuer stands behind is a fence, all state without a label is recorded, and a page of the
@@ -129,7 +129,7 @@ pub(crate) fn answers(sort: Sort, ask: Ask) -> bool {
         Ask::Sweep => matches!(sort, Sort::Sweep),
         Ask::Reclaim => matches!(sort, Sort::Reclaim),
         Ask::Seed => matches!(sort, Sort::Seed),
-        Ask::ExpireStage => matches!(sort, Sort::ExpireStage),
+        Ask::ActivateStage => matches!(sort, Sort::ActivateStage),
     }
 }
 
@@ -142,7 +142,7 @@ mod tests {
     fn each_page_answers_only_its_own_upkeep_request() {
         let pages = [
             (Upkeep::Sweep, Ask::Sweep), (Upkeep::Reclaim, Ask::Reclaim),
-            (Upkeep::Seed, Ask::Seed), (Upkeep::ExpireStage, Ask::ExpireStage),
+            (Upkeep::Seed, Ask::Seed), (Upkeep::ActivateStage, Ask::ActivateStage),
         ];
         for (page, expected) in pages {
             for (_, ask) in pages {

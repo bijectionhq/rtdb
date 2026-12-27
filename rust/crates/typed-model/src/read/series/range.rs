@@ -6,7 +6,7 @@ use std::sync::Arc;
 use {rtdb_value::{coord::Version, error::Result, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::RowAccess};
 use sha2::{Digest, Sha256};
 
-use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
+use super::{Address, Admission, AnswerErasure, KEY_PREFIX, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
 use crate::instant::Op;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -202,7 +202,7 @@ impl Node {
     fn policy(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>, place: &[u8],
         closed: &impl Fn(&KeyId) -> bool) -> Judged {
         let listed = matches!(access, RowAccess::Labels(_));
-        let admitted = match range_step::asked(visibility.is_some(), visibility == Some(PLACE), self.label.is_some(), listed) {
+        let admitted = match range_step::asked(visibility.is_some(), visibility == Some(KEY_PREFIX), self.label.is_some(), listed) {
             Asked::Nobody => Some(access.admits(None)),
             Asked::Place => Some(access.admits(Some(place))),
             Asked::Each => None,

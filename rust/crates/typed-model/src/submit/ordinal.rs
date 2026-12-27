@@ -71,7 +71,7 @@ fn named_mutation(cause: &mut Refusal) -> Option<&mut usize> {
         CounterBound { mutation } | CounterType { mutation } | ZeroVector { mutation }
         | Expired { mutation }
         | InvalidMutation { mutation } | IncompatibleDefinition { mutation, .. }
-        | IndexBuilding { mutation, .. } | StageHeld { mutation, .. }
+        | IndexBuilding { mutation, .. }
         | Erased { mutation, .. }
         | Duplicate { mutation: Some(mutation), .. }
         => Some(mutation),

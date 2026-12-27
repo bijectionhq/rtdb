@@ -14,7 +14,7 @@ use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed_model::model::{
-    self as typed, ColumnType, EXPIRES, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
+    self as typed, ColumnType, EXPIRES, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
 };
 use rtdb_typed_model::read::arrow_rows;
 use rtdb_typed_model::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
@@ -204,11 +204,11 @@ fn decode_with<T>(
     let mut rows = Vec::new();
     for batch in reader {
         let batch = batch.map_err(|error| unread("typed rows are not an Arrow IPC stream", &error))?;
-        let (ids, places) = (binary(&batch, ID)?, binary(&batch, PLACE)?);
+        let ids = binary(&batch, ID)?;
         let units = batch.column_by_name(UNITS).and_then(|column| column.as_any().downcast_ref::<ListArray>())
             .ok_or_else(|| invalid("typed rows lack their units"))?;
         for index in 0..batch.num_rows() {
-            let row = decode_row(def, &batch, ids, places, units, index, layout.is_some())?;
+            let row = decode_row(def, &batch, ids, units, index, layout.is_some())?;
             rows.push((row, read_extra(&batch, index, has_system_from)?));
         }
     }
@@ -242,7 +242,7 @@ fn check_read_fields(def: &TableDef, schema: &Schema, layout: ReadLayout, has_sy
 }
 
 fn check_columns(def: &TableDef, schema: &Schema) -> Result<(), Status> {
-    let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
+    let system = [ID, UNITS, VALID_FROM, VALID_TO, EXPIRES];
     let mut names = std::collections::BTreeSet::new();
     for field in schema.fields() {
         if !names.insert(field.name()) {
@@ -260,12 +260,11 @@ fn check_columns(def: &TableDef, schema: &Schema) -> Result<(), Status> {
 }
 
 fn decode_row(
-    def: &TableDef, batch: &RecordBatch, ids: &BinaryArray, places: &BinaryArray,
+    def: &TableDef, batch: &RecordBatch, ids: &BinaryArray,
     units: &ListArray, index: usize, read: bool,
 ) -> Result<Row, Status> {
-    if !rows_step::row_address(ids.is_null(index), places.is_null(index)) {
-        return Err(invalid("a typed row lacks its id or place"));
-    }
+    let (place, id) = ids.is_valid(index).then(|| ids.value(index))
+        .and_then(rtdb_value::place::split_key).ok_or_else(|| invalid("invalid typed primary key"))?;
     let valid = match (micros(batch, VALID_FROM, index)?, micros(batch, VALID_TO, index)?) {
         (None, None) => ValidTime::ALWAYS,
         (from, to) => ValidTime::new(rows_step::lower_bound(from), to).ok_or_else(|| invalid("a typed row's valid time is empty"))?,
@@ -276,8 +275,8 @@ fn decode_row(
     }
     let columns = decode_columns(def, batch, index)?;
     Ok(Row {
-        id: ids.value(index).to_vec(),
-        place: places.value(index).to_vec(),
+        id: id.to_vec(),
+        place,
         units: rtdb_typed_model::submit::columnar::row_units(units, index).map_err(invalid)?,
         valid,
         expires,

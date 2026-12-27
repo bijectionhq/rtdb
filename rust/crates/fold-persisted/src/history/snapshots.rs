@@ -777,6 +777,7 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
         spec: Some(declaration.spec.clone()),
     };
     proto::BranchTableEntry {
+        primary_key: table.primary_key.clone(),
         schema: Some(encode_table_schema(&table.schema)),
         indexes: table.indexes.iter().map(|(key, index)| proto::IndexDefinitionEntry {
             key: Some(key.clone()),
@@ -785,11 +786,6 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
             additional_columns: index.additional_columns.clone(),
         }).collect(),
         side_indexes: table.side_indexes.iter().map(encode_index).collect(),
-        side_index_stages: table.staged_side_indexes.iter().map(|(key, stage)| proto::SideIndexStageEntry {
-            declaration: Some(encode_index((key, &stage.declaration))),
-            owner: Some(stage.lease.owner.clone()),
-            expires_at_micros: Some(stage.lease.expires_at_micros),
-        }).collect(),
         ttl_micros: table.ttl_micros,
         constraints: table.constraints.iter().map(|(key, range)| folded_fields::count_message(CountRow {
             key: key.clone(),
@@ -830,15 +826,14 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
 pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTableEntry) -> Result<BranchTable> {
     let indexes = decode_table_indexes(table.indexes)?;
     let side_indexes = decode_side_indexes(table_ref, table.side_indexes)?;
-    let staged_side_indexes = decode_staged_side_indexes(table_ref, table.side_index_stages, &side_indexes, &indexes)?;
     let constraints = decode_constraints(table.constraints_count, table.constraints)?;
     let grouped_constraints = decode_grouped_constraints(table.grouped_constraints_count, table.grouped_constraints)?;
     let history = decode_history_access(SNAPSHOT.required(table.history, "a table's history access")?)?;
     Ok(BranchTable {
+        primary_key: table.primary_key,
         schema: decode_table_schema(SNAPSHOT.required(table.schema, "a table's schema")?)?,
         indexes,
         side_indexes,
-        staged_side_indexes,
         ttl_micros: table.ttl_micros,
         constraints,
         grouped_constraints,
@@ -889,32 +884,6 @@ fn decode_side_indexes(
         SNAPSHOT.once(indexes.insert(key, declaration).is_none(), "a side index")?;
     }
     Ok(indexes)
-}
-
-fn decode_staged_side_indexes(
-    table_ref: &TableRef,
-    stages: Vec<proto::SideIndexStageEntry>,
-    side_indexes: &BTreeMap<String, rtdb_schema_vocab::index_declaration::IndexDeclaration>,
-    indexes: &BTreeMap<String, IndexDefinition>,
-) -> Result<BTreeMap<String, crate::side_index_stage::SideIndexStage>> {
-    let mut staged_side_indexes = BTreeMap::new();
-    for stage in stages {
-        let owner = SNAPSHOT.required(stage.owner, "a side index stage's owner")?;
-        if !snapshots_step::stage_owner_len_valid(owner.len(), rtdb_index::lifecycle::StageLease::MAX_OWNER_BYTES) {
-            return Err(invalid("A side index stage's owner is too long"));
-        }
-        let lease = rtdb_index::lifecycle::StageLease {
-            owner, expires_at_micros: SNAPSHOT.required(stage.expires_at_micros, "a side index stage's expiry")?,
-        };
-        let entries = decode_side_indexes(table_ref, vec![SNAPSHOT.required(stage.declaration, "a side index stage's declaration")?])?;
-        for (key, declaration) in entries {
-            SNAPSHOT.once(staged_side_indexes.insert(key, crate::side_index_stage::SideIndexStage { declaration, lease: lease.clone() }).is_none(), "a side index stage")?;
-        }
-    }
-    if staged_side_indexes.keys().any(|name| side_indexes.contains_key(name) || indexes.contains_key(name)) {
-        return Err(invalid("A staged index collides with an active index"));
-    }
-    Ok(staged_side_indexes)
 }
 
 fn decode_constraints(
@@ -1497,15 +1466,7 @@ mod tests {
                 generation: 2,
                 spec: vec![1, 1, 0, 0, 0, 8],
             })].into(),
-            staged_side_indexes: [("body_search".to_owned(), crate::side_index_stage::SideIndexStage::new(rtdb_schema_vocab::index_declaration::IndexDeclaration {
-                table: TableRef::new("public", "docs"),
-                name: "body_search".into(),
-                kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND,
-                columns: vec!["body".into()],
-                partition_columns: vec![],
-                generation: 4,
-                spec: rtdb_text::spec::SearchSpec::named("simple", false).unwrap().encode(),
-            }, b"builder".to_vec(), 300))].into(),
+            primary_key: Vec::new(),
             ttl_micros: Some(5),
             constraints: [("few".to_owned(), CountRange {
                 table: TableRef::new("public", "docs"), index: "by_tag".into(), lower: Some(vec![1]), upper: None, valid_at: Some(Timestamp(7)), n: 3,

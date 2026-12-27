@@ -255,9 +255,10 @@ async fn project_change_window<A>(
             // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
             // An erased edit of a series that lost its place has the empty key as well, and so has an erase before it names its rows.
             let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample | AdapterChange::ErasedUnnamed);
-            let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (&[][..], &[][..]) } else {
+            let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (Vec::new(), &[][..]) } else {
                 rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
             };
+            let place = place.as_slice();
             let into_row = |valid, cells, budget: &mut rtdb_adapter_feeds::read_files::ReadBudget| {
                 touch.row(def.ok_or_else(incomplete)?, valid, cells, columns.as_ref(), budget)
                     .map(Arc::new).map_err(|error| {
@@ -920,7 +921,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Recording {
         async fn definition(&self, table: &TableName, _: u64, _: bool) -> Outcome<FeedDefinition> {
-            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None })))
+            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None })))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -1136,7 +1137,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
         async fn definition(&self, table: &TableName, _: u64, _: bool) -> Outcome<FeedDefinition> {
-            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None })))
+            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None })))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -1195,7 +1196,7 @@ mod tests {
         }
         for (visible, expected) in [(false, &[1][..]), (true, &[1, 2])] {
             let cells = rtdb_value::ordered::StructFields::from([(
-                rtdb_typed_model::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(b"home".to_vec()),
+                rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_value::value::Value::Binary(b"home".to_vec()),
             )]);
             let source = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None,
@@ -1220,7 +1221,7 @@ mod tests {
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
         let cells = rtdb_value::ordered::StructFields::from([(
-            rtdb_typed_model::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+            rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
         )]);
         let source = Recording(Mutex::default(), vec![
             touch(1, AdapterChange::Put { cells: cells.clone(), valid: Interval::ALL }, vec![]),
@@ -1273,7 +1274,7 @@ mod tests {
             async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
                 assert_eq!(request.columns, (!self.full).then(|| ["body".into(), "title".into()].into()));
                 let cells = StructFields::from([
-                    ("_place".into(), Stored::Binary(b"home".to_vec())),
+                    ("_key_prefix".into(), Stored::Binary(b"home".to_vec())),
                     ("body".into(), Stored::Utf8("lamp".into())),
                     ("notes".into(), Stored::Utf8("x".repeat(self.width))),
                 ]);
@@ -1483,7 +1484,7 @@ mod tests {
             columns: vec![rtdb_typed_model::model::ColumnDef {
                 name: "data".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: false, backfill: None,
             }],
-            indexes: Vec::new(), valid_mode: true.into(), expires: false, place_by: None,
+            indexes: Vec::new(), valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         }))]);
         let event = |interest, text: &str, from, to| {
             let row = |data: &str| Arc::new(Row {
@@ -1751,7 +1752,7 @@ mod tests {
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_value::ordered::StructFields::from([(
-                    rtdb_typed_model::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+                    rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
                 )]),
                 valid: Interval::ALL,
             },

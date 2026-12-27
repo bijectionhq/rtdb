@@ -1746,7 +1746,7 @@ impl Forks<'_> {
         }
         if !index_stages { return Ok(()); }
         for expiry in rtdb_writer_index::index_stages::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
-            reporter.arm_index_stage_expiry(options.database, expiry).await?;
+            reporter.arm_index_activation(options.database, expiry).await?;
         }
         Ok(())
     }

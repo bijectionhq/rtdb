@@ -41,14 +41,13 @@ impl<'a> Admitted<'a> {
 
 fn reach(op: &Mutation) -> Reach<&TableName> {
     match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
-        | Mutation::PrepareIndex { def, .. } => step::definition(&def.table),
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => step::definition(&def.table),
         Mutation::DropTable { table, .. } => step::drop_table(table),
         Mutation::Put { table, .. } => step::put(table),
         Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => step::removal(table),
         Mutation::InstantSeries(edit) => step::series(&edit.table),
         Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table, .. }) => step::counter(table),
-        Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => Reach::Maintenance,
+        Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ActivateIndexStage(_) => Reach::Maintenance,
         Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
     }
@@ -67,7 +66,7 @@ fn admits(op: &Mutation) -> bool {
 /// Admits all operations of the principal's submission. A maintenance page must stand alone and belong to the writer.
 pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal> {
     let page = submit.sweep_entries().is_some() || submit.bound_reclaim().is_some() || submit.bound_seed().is_some()
-        || submit.index_stage_expiry().is_some();
+        || submit.index_activation().is_some();
     if !may_maintain(principal == SWEEP_PRINCIPAL, page)
         && let Some(mutation) = submit.all_ops().position(|op| matches!(reach(op), Reach::Maintenance))
     {

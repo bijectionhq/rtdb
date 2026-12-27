@@ -1613,7 +1613,7 @@ impl Node {
         let declaration = define.then(|| Mutation::Define(TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "v".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: expires.is_some(), place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: expires.is_some(), primary_key: vec!["_id".into()], place_by: None,
         }));
         let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {
             table: table.clone(),
@@ -1737,7 +1737,6 @@ impl Node {
         let op = CatalogEffect::Declare {
             table: docs(),
             change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
-                prepare: None,
                 name: name.into(),
                 kind: KindId::literal("search"),
                 columns: vec!["v".into()],

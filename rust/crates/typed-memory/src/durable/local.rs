@@ -853,7 +853,7 @@ mod tests {
             ops: vec![Mutation::Define(TableDef {
                 table: TableName::new("app", "items").unwrap(),
                 columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+                indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
             })],
         }
     }
@@ -1040,7 +1040,7 @@ mod tests {
     fn collected_family_prefix_reports_its_floor_after_restart() -> io::Result<()> {
         use crate::durable::{LocalFamily, transitions as source};
         use crate::memory::LocalClock;
-        use rtdb_typed_model::{model::PLACE, submit::PutRow};
+        use rtdb_typed_model::{model::KEY_PREFIX, submit::PutRow};
         use rtdb_domain::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_local_log::Directory::new(&path);
@@ -1048,7 +1048,7 @@ mod tests {
         let mut schema = request();
         let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
         let table = def.table.clone();
-        schema.ops.push(Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: PLACE.into() } });
+        schema.ops.push(Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: KEY_PREFIX.into() } });
         let visibility = DecisionScope::unrestricted();
         family.transaction(|| Timestamp(2), |state| {
             state.create_root(ID, KEY)?;

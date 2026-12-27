@@ -82,6 +82,7 @@ fn posted_digests(row: &Row) -> impl Iterator<Item = [u8; 32]> + '_ { row.units.
 /// ([`rtdb_typed_model::submit::Write::EndExpiries`]).
 pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> Vec<Entry> {
     let Some((place, id)) = split_key(key) else { return Vec::new() };
+    let place = place.as_slice();
     expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id), place: place.to_vec() }).collect()
 }
 
@@ -137,6 +138,7 @@ pub fn remove_posted<Edit, Note: Copy, Other>(
     expiries: &BTreeSet<i64>, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
     let (place, id) = split_key(key)?;
+    let place = place.as_slice();
     let digests = digests.into_iter().map(|digest| (Index::Units.of(table), digest)).collect();
     let mut additional = row_postings::unit_postings(digests, place, key, erased);
     additional.extend(expiries.iter().map(|at| Entry::Erase {
@@ -275,9 +277,9 @@ fn aggregate_label_constraint<'a>(
     let Some((name, labels)) = labels else { return Some(None); };
     let is_count = matches!(query.shape, Shape::Count | Shape::CompleteCount);
     let ordered_ok = crate::read::ordered_rows_admitted(
-        &query.predicate, Some(rtdb_typed_model::model::PLACE), rtdb_domain::scope::RowAccess::Labels(labels),
+        &query.predicate, Some(rtdb_typed_model::model::KEY_PREFIX), rtdb_domain::scope::RowAccess::Labels(labels),
     );
-    match seek_step::place_label_count_verdict(name == rtdb_typed_model::model::PLACE, is_count, ordered_ok) {
+    match seek_step::place_label_count_verdict(name == rtdb_typed_model::model::KEY_PREFIX, is_count, ordered_ok) {
         seek_step::PlaceLabelCountVerdict::AdmittedPlaceCount => return Some(None),
         seek_step::PlaceLabelCountVerdict::Refused => return None,
         seek_step::PlaceLabelCountVerdict::PassThrough => {}
@@ -870,7 +872,7 @@ mod tests {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
             indexes: vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }],
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let field = || Column::Field("n".into());
         let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
@@ -1051,7 +1053,7 @@ mod tests {
             ],
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
@@ -1259,7 +1261,7 @@ mod tests {
     fn place_scoped_count_replays_only_explicit_admitted_places() {
         let def = parts_table();
         let admitted = BTreeSet::from([vec![], b"home".to_vec()]);
-        let labels = Some((rtdb_typed_model::model::PLACE, &admitted));
+        let labels = Some((rtdb_typed_model::model::KEY_PREFIX, &admitted));
         let mut query = Query {
             predicate: every_place(None), shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
         };

@@ -5,7 +5,7 @@ use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 
 use crate::{
     filter::{Column, Keyset, OrderKey, Predicate},
-    model::{ColumnType, EXPIRES, FieldType, ID, PLACE, TableDef, UNITS, VALID_FROM, VALID_TO, Value}, seek,
+    model::{ColumnType, EXPIRES, FieldType, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value}, seek,
 };
 
 use super::primary_cmp;
@@ -20,7 +20,7 @@ pub const ARROW_ORIGIN_DATABASE: &str = "_origin_database";
 pub const ARROW_SYSTEM_FROM: &str = "_system_from";
 
 /// A zero-copy columnar Arrow row page matching the `rtdb.data.v1` `Rows.arrow_ipc` wire schema:
-/// `_id`, `_place`, `_units`, `_valid_from`, `_valid_to`, `_expires`, all declared columns of `TableDef`,
+/// `_id`, `_key_prefix`, `_units`, `_valid_from`, `_valid_to`, `_expires`, all declared columns of `TableDef`,
 /// `_origin`, and `_origin_database`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColumnarRows {
@@ -94,9 +94,8 @@ pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
 
 /// Canonical `rtdb.data.v1` `Answer.Rows.arrow_ipc` schema for `def`.
 pub fn arrow_read_schema(def: &TableDef) -> Arc<Schema> {
-    let mut fields = Vec::with_capacity(6 + def.columns.len() + 2);
+    let mut fields = Vec::with_capacity(5 + def.columns.len() + 2);
     fields.push(Field::new(ID, DataType::Binary, false));
-    fields.push(Field::new(PLACE, DataType::Binary, false));
     fields.push(Field::new(
         UNITS,
         DataType::List(Arc::new(Field::new("item", DataType::Binary, false))),
@@ -152,7 +151,7 @@ pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, tempor
     let Some(after) = after else { return Ok(()) };
     let (key, _) = primary_cursor(after, temporal)
         .ok_or("A primary row cursor holds a binary storage key and, for valid-time tables, a valid start")?;
-    if crate::query::binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !predicate.admits_place(place)) {
+    if crate::query::binding::row_named(key, crate::model::MAX_KEY_BYTES).is_none_or(|(place, _)| !predicate.admits_place(&place)) {
         return Err("The primary row cursor must name a row key in the selected places".into());
     }
     Ok(())

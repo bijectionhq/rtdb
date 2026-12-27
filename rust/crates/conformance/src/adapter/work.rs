@@ -122,7 +122,7 @@ impl Adapter {
             base: notes.clone(),
             joins: vec![Join {
                 relation: notes, mode: Mode::Inner,
-                on: vec![JoinOn { left: TupleColumn { relation: 0, field: rtdb_typed_model::model::PLACE.into() }, right: rtdb_typed_model::model::PLACE.into() }],
+                on: vec![JoinOn { left: TupleColumn { relation: 0, field: "body".into() }, right: "body".into() }],
             }],
             output: JoinOutput::Rows(vec![id(0), id(1)]), order: vec![JoinOrder { output: 1, descending: true }], skip: 0, limit: 3,
         };
@@ -214,7 +214,7 @@ impl Adapter {
         let def = TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let batch = Batch {
             at: super::now(), retry: 1, guards: Vec::new(), within: None,

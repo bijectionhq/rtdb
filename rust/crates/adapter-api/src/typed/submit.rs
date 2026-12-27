@@ -10,7 +10,7 @@ use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain
 use rtdb_wire::status::Status;
 
 use crate::{carried, status::field_refused};
-use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
+use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, table_to_wire};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod submit_step;
@@ -118,7 +118,6 @@ pub(super) fn mutation_to_wire<'a>(
     mutation: &'a Mutation, puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
 ) -> Result<proto::Mutation, Status> {
     let op = match mutation {
-        Mutation::PrepareIndex { def, lease } => return Ok(prepare_index_to_wire(def, lease)),
         Mutation::Put { table, row } => return put_to_wire(table, row, puts),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::DropTable { .. } =>
             table_op(mutation),
@@ -127,7 +126,7 @@ pub(super) fn mutation_to_wire<'a>(
         Mutation::RequireUnique(condition) => Some(proto::mutation::Op::RequireUnique(unique_to_wire(condition))),
         Mutation::Erase(_) => checked_op(mutation)?,
         Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
-        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
+        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ActivateIndexStage(_) => None,
     };
     let op = op.ok_or_else(|| unsent(mutation))?;
     Ok(proto::Mutation { op: Some(op) })
@@ -300,7 +299,7 @@ pub(super) fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) ->
         Ok(ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None })
     }).collect::<Result<_, Status>>()?;
     let layout = TableDef {
-        table: table.clone(), columns, indexes: Vec::new(), valid_mode: true.into(), expires: true, place_by: None,
+        table: table.clone(), columns, indexes: Vec::new(), valid_mode: true.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
     };
     rows::encode_submit(&layout, puts)
 }

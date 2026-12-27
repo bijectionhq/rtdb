@@ -382,12 +382,11 @@ pub struct SideIndexDeclaration {
     pub columns: Vec<String>,
     pub partition_columns: Vec<String>,
     pub spec: Vec<u8>,
-    pub prepare: Option<rtdb_index::lifecycle::StageLease>,
 }
 
 #[derive(Clone, Debug)]
 pub enum Declaration {
-    Schema(StructFields<LogicalType>),
+    Schema(StructFields<LogicalType>, Vec<String>),
     Index(IndexDefinition),
     SideIndex(SideIndexDeclaration),
     Ttl(Option<u64>),

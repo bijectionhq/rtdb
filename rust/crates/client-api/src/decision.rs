@@ -185,7 +185,7 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
         | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. }
         | Refusal::AssertFailed { .. } | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. }
         | Refusal::Expired { .. } | Refusal::UnknownTable { .. }
-        | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. } | Refusal::InvalidMutation { .. }
+        | Refusal::IndexBuilding { .. } | Refusal::InvalidMutation { .. }
         | Refusal::IncompatibleDefinition { .. } | Refusal::KeyConflict | Refusal::Erased { .. }
         | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::InvalidPredicate { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized

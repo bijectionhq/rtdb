@@ -143,7 +143,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
     auth.verify_password("reader", "secret").await.unwrap()
 }
 
-const PLACE: &[u8] = b"home";
+const KEY_PREFIX: &[u8] = b"home";
 
 fn table() -> TableName {
     TableName::new("app", "rows").unwrap()
@@ -156,7 +156,7 @@ fn define() -> adapter::Mutation {
         indexes: Vec::new(),
         valid_mode: false.into(),
         expires: false,
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     })
 }
 
@@ -165,7 +165,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
         table: table(),
         row: adapter::PutRow {
             id: id.to_vec(),
-            place: PLACE.to_vec(),
+            place: KEY_PREFIX.to_vec(),
             units: [unit.to_vec()].into(),
             valid_from: None,
             valid_to: None,
@@ -176,7 +176,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
 }
 
 fn delete(id: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Delete { table: table(), place: PLACE.to_vec(), id: id.to_vec(), units: Default::default() }
+    adapter::Mutation::Delete { table: table(), place: KEY_PREFIX.to_vec(), id: id.to_vec(), units: Default::default() }
 }
 
 fn erase(unit: &[u8]) -> adapter::Mutation {
@@ -186,7 +186,7 @@ fn erase(unit: &[u8]) -> adapter::Mutation {
 /// Each event of the page as (position, id, kind).
 fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
     page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
-        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_) | Event::ErasedAddress(_))) { &[][..] } else { PLACE });
+        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_) | Event::ErasedAddress(_))) { &[][..] } else { KEY_PREFIX });
         let kind = match event.event {
             Some(Event::Put(_)) => "put",
             Some(Event::Delete(_)) => "delete",
@@ -241,7 +241,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
             id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                places: vec![Bytes::from_static(PLACE)],
+                places: vec![Bytes::from_static(KEY_PREFIX)],
                 ..Default::default()
             })),
         }],
@@ -1276,7 +1276,7 @@ fn count_at(db: Db, at: u64) -> proto::ReadRequest {
         queries: vec![proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                places: vec![Bytes::from_static(PLACE)],
+                places: vec![Bytes::from_static(KEY_PREFIX)],
                 valid: Some(proto::ValidSelect { select: Some(proto::valid_select::Select::All(Empty {})) }),
                 ..Default::default()
             }),
@@ -1326,7 +1326,7 @@ async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place(
     let (running, mut client) = serve_pool(Arc::new(UnplacedIngress), heads, &[
         ("full", rtdb_auth::PolicyGrant::rights(read)),
         ("home", rtdb_auth::PolicyGrant::scoped(read, rtdb_domain::scope::ScopeGrant {
-            read: [PLACE.to_vec()].into(), ..Default::default()
+            read: [KEY_PREFIX.to_vec()].into(), ..Default::default()
         })),
     ]).await;
     let exact = proto::ReadRequest { database: "orders".into(), report_work: false, ..count_at(db, at) };
@@ -1405,7 +1405,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         table: registry.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![IndexDef { name: "members".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
-        valid_mode: false.into(), expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     })]).await;
     let opening = write(2, vec![grant(old)]).await;
     let first = write(3, vec![data(b"first", old)]).await;

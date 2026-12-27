@@ -16,7 +16,7 @@ use rtdb_columnar::{page::{fixed_span, row_span}, parts::{page, texts}};
 
 use crate::model::{
     charge,
-    ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, TableDef, TableName,
+    ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, TableDef, TableName,
     UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
 };
 use super::{Instant, PutRow, Term};
@@ -36,7 +36,7 @@ use placed::placed;
 /// Metadata key marking columns whose Arrow data type alone does not distinguish their RTDB type.
 pub use crate::read::ARROW_TYPED_KEY as TYPED_KEY;
 
-const SYSTEM_COLUMNS: [&str; 6] = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
+const SYSTEM_COLUMNS: [&str; 5] = [ID, UNITS, VALID_FROM, VALID_TO, EXPIRES];
 
 /// A validated sequence of Arrow [`RecordBatch`]es representing submitted rows for one table,
 /// stored in native columnar form without materializing per-row `BTreeMap`s.
@@ -46,7 +46,7 @@ pub struct ColumnarSubmitBatch {
     batches: Vec<RecordBatch>,
     /// Prefix row offsets (`offsets.len() == batches.len() + 1`, `offsets[0] == 0`).
     offsets: Vec<usize>,
-    /// Column indices into each batch's schema for `(id, place, units, valid_from, valid_to, expires)`.
+    /// Column indices into each batch's schema for `(key, units, valid_from, valid_to, expires)`.
     sys: SystemIndices,
     /// `(declared_column_index, arrow_column_index)` for each declared column in `layout.columns`.
     declared_indices: Vec<usize>,
@@ -55,7 +55,6 @@ pub struct ColumnarSubmitBatch {
 #[derive(Clone, Copy, Debug)]
 struct SystemIndices {
     id: usize,
-    place: usize,
     units: usize,
     valid_from: Option<usize>,
     valid_to: Option<usize>,
@@ -91,7 +90,7 @@ impl ColumnarSubmitBatch {
             indexes: Vec::new(),
             valid_mode: true.into(),
             expires: true,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         })
     }
 
@@ -160,8 +159,9 @@ impl ColumnarSubmitBatch {
     /// without allocating a `Row`, `BTreeMap`, or `Value`.
     pub fn row_charged_bytes(&self, index: usize) -> Option<usize> {
         let (batch, row) = self.locate(index)?;
-        let key = |column: usize| bytes_at(batch.column(column).as_any().downcast_ref::<BinaryArray>()?, row).map(<[u8]>::len);
-        let (id, place) = (key(self.sys.id)?, key(self.sys.place)?);
+        let key = |column: usize| bytes_at(batch.column(column).as_any().downcast_ref::<BinaryArray>()?, row);
+        let (prefix, suffix) = rtdb_value::place::split_key(key(self.sys.id)?)?;
+        let (id, place) = (suffix.len(), charge::prefix(&prefix));
         let units = unit_items(batch.column(self.sys.units).as_any().downcast_ref::<ListArray>()?, row).ok()?;
         let units = charge::distinct(&items_of(&units).ok()?);
         let expires = timestamp_at(batch, self.sys.expires, row).ok()?.is_some();
@@ -188,8 +188,9 @@ impl ColumnarSubmitBatch {
             .locate(index)
             .ok_or("a put names a missing typed row")?;
         let key = |column: usize| batch.column(column).as_any().downcast_ref::<BinaryArray>()
-            .and_then(|keys| bytes_at(keys, row)).map(<[u8]>::to_vec).ok_or("typed rows lack a binary system column");
-        let (id, place) = (key(self.sys.id)?, key(self.sys.place)?);
+            .and_then(|keys| bytes_at(keys, row)).ok_or("typed rows lack a binary system column");
+        let (place, id) = rtdb_value::place::split_key(key(self.sys.id)?).ok_or("invalid typed primary key")?;
+        let id = id.to_vec();
         let units_arr = batch
             .column(self.sys.units)
             .as_any()
@@ -236,7 +237,6 @@ fn resolve_system_indices(schema: &Schema, has_batches: bool) -> Result<SystemIn
     let needed = |name: &str, missing: &'static str| step::needed_column(found(name), has_batches).ok_or(missing);
     Ok(SystemIndices {
         id: needed(ID, "typed rows lack a binary system column")?,
-        place: needed(PLACE, "typed rows lack a binary system column")?,
         units: needed(UNITS, "typed rows lack their units")?,
         valid_from: found(VALID_FROM),
         valid_to: found(VALID_TO),
@@ -273,14 +273,14 @@ fn validate_batch(
     Ok(())
 }
 
-/// Refuses a batch whose key columns have another type, or a row without its id or place. The units of its rows.
+/// Checks the encoded primary keys before returning the batch’s units.
 fn validate_keys(batch: &RecordBatch, sys: SystemIndices) -> Result<&ListArray, &'static str> {
     let key = |column: usize| batch.column(column).as_any().downcast_ref::<BinaryArray>()
         .ok_or("typed rows lack a binary system column");
-    let (ids, places) = (key(sys.id)?, key(sys.place)?);
+    let ids = key(sys.id)?;
     let units = batch.column(sys.units).as_any().downcast_ref::<ListArray>().ok_or("typed rows lack their units")?;
-    if !step::keys_whole(ids.null_count(), places.null_count()) {
-        return Err("a typed row lacks its id or place");
+    if !step::keys_whole(ids.null_count()) || ids.iter().flatten().any(|key| rtdb_value::place::split_key(key).is_none()) {
+        return Err("a typed row lacks a valid primary key");
     }
     Ok(units)
 }

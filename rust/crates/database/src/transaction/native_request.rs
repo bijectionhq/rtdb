@@ -83,11 +83,11 @@ fn row(row: wire::Row) -> tx::Row {
 fn declaration(change: wire::Declaration) -> tx::Declaration {
     use wire::Declaration as D;
     match change {
-        D::Schema(columns) => tx::Declaration::Schema(columns),
+        D::Schema(columns) => tx::Declaration::Schema(columns, Vec::new()),
         D::Index { name, column, additional_columns } =>
             tx::Declaration::Index(meta::IndexDefinition { name, column, additional_columns }),
         D::SideIndex { name, kind, columns, partition_columns, spec } =>
-            tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec, prepare: None }),
+            tx::Declaration::SideIndex(tx::SideIndexDeclaration { name, kind, columns, partition_columns, spec }),
         D::Constraint { name, range } => tx::Declaration::Constraint { name, range: range.map(count_range) },
         D::GroupedConstraint { name, rule } => {
             let wire::GroupedCount { column, prefix_bytes, equals, valid_at, n } = rule;

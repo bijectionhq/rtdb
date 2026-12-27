@@ -10,7 +10,7 @@ mod place_step;
 
 pub use key::{row_key_into, split_key};
 #[cfg(verus_keep_ghost)]
-pub use key::{is_at, row_key_spec};
+pub use key::{is_at, one_row, row_key_spec};
 
 #[allow(clippy::indexing_slicing, reason = "The range index stays below the length of the slice.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,8 +28,7 @@ pub use selector::{MAX_SELECTOR_PLACES, Selector, family_of};
 #[cfg(verus_keep_ghost)]
 pub use selector::{in_family, one_family};
 
-/// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places
-/// names two rows. The key is the place's length (two bytes, big-endian), the place, then the id.
+/// Concatenating the ordered leading component with its suffix preserves tuple order.
 pub fn row_key(place: &[u8], id: &[u8]) -> Vec<u8> {
     place_step::owned_key(place, id)
 }
@@ -76,7 +75,7 @@ mod tests {
             with_row_key(b"q", b"", |inner| assert_eq!(inner, row_key(b"q", b"")));
             assert_eq!(outer, row_key(b"p\0m", b"id"));
         });
-        with_row_key(b"", b"x", |key| assert_eq!(key, &[0, 0, b'x']));
+        with_row_key(b"", b"x", |key| assert_eq!(key, &[0, 1, b'x']));
     }
 
     #[test]
@@ -139,9 +138,16 @@ mod tests {
 
 
     #[test]
+    fn tuple_order_compares_component_bytes_before_length_and_escapes_zeros() {
+        assert!(row_key(b"aa", b"z") < row_key(b"b", b"a"));
+        assert!(row_key(b"a", b"\xff") < row_key(b"a\0", b""));
+        assert!(split_key(b"a\0\x02").is_none());
+    }
+
+    #[test]
     fn a_row_key_splits_back_into_its_place_and_id() {
         let key = row_key(b"acct\0eu", b"id");
-        assert_eq!(split_key(&key), Some((b"acct\0eu".as_slice(), b"id".as_slice())));
+        assert_eq!(split_key(&key), Some((b"acct\0eu".to_vec(), b"id".as_slice())));
         assert_eq!(split_key(&[0, 9, 1]), None);
     }
 }

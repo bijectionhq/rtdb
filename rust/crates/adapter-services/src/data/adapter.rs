@@ -1930,7 +1930,7 @@ mod tests {
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
                         table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                         visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-                        placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+                        primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                     })),
                 }],
                 within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
@@ -1983,7 +1983,7 @@ mod tests {
                 indexes: vec![IndexDef { name: "words".into(), kind: IndexKind::Text {
                     column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
-                valid_mode: false.into(), expires: false, place_by: None,
+                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
             });
             let submit = typed::Submit {
                 fence_lineage: None, blinding: None,
@@ -2070,12 +2070,12 @@ mod tests {
                 }, IndexDef { name: "words".into(), kind: IndexKind::Text {
                     column: "category".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
-                valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
+                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: Some(PlaceBy::place()),
             }), typed::Mutation::Define(TableDef {
                 table: registry.clone(),
                 columns: vec![column("member", ColumnType::Binary)],
                 indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
-                valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
+                valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: Some(PlaceBy::place()),
             })], Vec::new()).await.unwrap();
             let membership = |member: &[u8]| IndexedMembership {
                 registry: MembershipRegistry {
@@ -2334,7 +2334,7 @@ mod tests {
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
                 valid_mode: false.into(), expires: false,
-                place_by: None,
+                primary_key: vec!["_id".into()], place_by: None,
             })), None::<typed::Guard>).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {
@@ -2450,7 +2450,7 @@ mod tests {
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
                 valid_mode: false.into(), expires: false,
-                place_by: None,
+                primary_key: vec!["_id".into()], place_by: None,
             });
             decide(1, define(None)).await;
             let query = proto::Query {
@@ -2845,7 +2845,7 @@ mod tests {
                 }
             };
             let define = |table| typed::Mutation::Define(TableDef {
-                table, columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+                table, columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
             });
             let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;
             let port = feed(&writer).await;
@@ -2961,8 +2961,8 @@ mod tests {
                         table: Some(typed_wire::table_to_wire(&table)),
                         valid_mode: Some(proto::ValidMode::None as i32),
                         expires: Some(false),
-                        visible_by: Some(proto::table_def::VisibleBy::Visibility(proto::table_def::Visibility { column: "_place".into() })),
-                        placement: Some(proto::table_def::Placement::Home(proto::Empty {})),
+                        visible_by: Some(proto::table_def::VisibleBy::Visibility(proto::table_def::Visibility { column: "_key_prefix".into() })),
+                        primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})),
                         ..Default::default()
                     })),
                 }],
@@ -3027,7 +3027,7 @@ mod tests {
                     let reply = read.next().await.unwrap().unwrap();
                     assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
                     assert!(matches!(&reply.definitions[0].visible_by,
-                        Some(proto::table_def::VisibleBy::Visibility(label)) if label.column == "_place"));
+                        Some(proto::table_def::VisibleBy::Visibility(label)) if label.column == "_key_prefix"));
                 }
                 let bound = make_call(rights).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
                 let port = FeedPort::new(bound, None);

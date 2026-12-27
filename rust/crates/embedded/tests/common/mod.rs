@@ -13,7 +13,7 @@ use {rtdb_value::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{retry
 pub const ID: [u8; 16] = [7; 16];
 pub const KEY: [u8; 32] = [9; 32];
 pub const PRINCIPAL: Digest = [4; 32];
-pub const PLACE: &[u8] = b"one";
+pub const KEY_PREFIX: &[u8] = b"one";
 
 pub const SECOND: i64 = 1_000_000;
 pub const MINUTE: i64 = 60 * SECOND;
@@ -54,13 +54,13 @@ pub fn define() -> Mutation {
     Mutation::Define(TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], place_by: None,
     })
 }
 
 pub fn row(id: u8, text: &str) -> PutRow {
     PutRow {
-        id: vec![id], place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+        id: vec![id], place: KEY_PREFIX.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
         columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     }
 }

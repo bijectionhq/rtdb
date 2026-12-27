@@ -9,7 +9,7 @@ fn count() -> (Query, proto::ReadPage) {
     let def = TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: ValidMode::None, expires: false, place_by: None,
+        indexes: vec![], valid_mode: ValidMode::None, expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     let answer = proto::Answer {
         answer: Some(Wire::Count(2)),
@@ -154,7 +154,7 @@ fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
     let def = TableDef {
         table: query.predicate.table.clone(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Point, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: ValidMode::None, expires: false, place_by: None,
+        indexes: vec![], valid_mode: ValidMode::None, expires: false, primary_key: vec!["_id".into()], place_by: None,
     };
     page.definitions = vec![crate::typed::definition_to_wire(&def, None)];
     admit(&query, &page, false, None).unwrap();

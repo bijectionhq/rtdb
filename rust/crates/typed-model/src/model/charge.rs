@@ -47,6 +47,11 @@ pub(crate) fn plus(sum: usize, part: usize) -> usize {
     }
 }
 
+/// Encoded bytes before the tuple terminator.
+pub(crate) fn prefix(bytes: &[u8]) -> usize {
+    bytes.len().saturating_add(bytes.iter().filter(|&&b| b == 0).count())
+}
+
 /// A row with a key of `place` and `id`, units and columns of these bytes, and its two times or three.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == capped(place + id + 2 + units + 16 + (if expires { 8int } else { 0int }) + columns),

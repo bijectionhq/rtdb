@@ -1,14 +1,9 @@
-//! The tables that an application wants, and the way there.
-//!
-//! [`apply`] is the whole of it: it defines what is missing, prepares the indexes that a table with rows needs first, holds and
-//! renews their leases while the database builds them, and defines the table once they are whole. Every step is judged by the
-//! database, so a run that stops anywhere leaves nothing to repair, and the next run goes on from what stands. Two runs of one
-//! schema share their preparations, because the owner of a lease is the digest of the definition that it prepares.
+//! Submit the desired schema once and observe the database's autonomous builds.
 use rtdb_value::error::public;
 use std::{collections::BTreeSet, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_index::lifecycle::{SectionCoverage, StageLease};
+use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
     model::{TableDef, TableName}, query::Answer, read::{Described, DescribedStage, Read, StageFailure},
     submit::{Mutation, Refusal, Submit}, view::ViewDef,
@@ -18,12 +13,8 @@ use {rtdb_value::{coord::LogId, error::{Anomaly, Retry}, timestamp::Timestamp}, 
 use crate::{Database, Decision, ReadRequest, Settlement, SubmitError};
 
 mod schema_step;
-use schema_step::{Next, Rest};
+use schema_step::Rest;
 
-/// How long a lease is taken for. The database keeps an abandoned preparation for no longer.
-const LEASE_MICROS: i64 = 10 * 60 * 1_000_000;
-/// A lease with less left is taken again.
-const RENEW_MICROS: i64 = LEASE_MICROS / 2;
 /// How long the answer of one step may be asked for.
 const KEY_MICROS: i64 = 60 * 60 * 1_000_000;
 const FIRST_PAUSE_MILLIS: u64 = 100;
@@ -40,6 +31,12 @@ pub struct TableSchema {
 }
 
 impl TableSchema {
+    /// Build a routed write from the declared primary key.
+    pub fn put(&self, columns: std::collections::BTreeMap<String, rtdb_typed_model::model::Value>) -> Result<Mutation, Anomaly> {
+        let row = rtdb_typed_model::submit::PutRow::from_columns(&self.def, columns).map_err(|detail| crate::invalid(&detail))?;
+        Ok(Mutation::Put { table: self.def.table.clone(), row })
+    }
+
     /// The table that also keeps `views`. Each takes the name of an index, and a name that is taken is refused.
     pub fn with_views(mut self, views: &[ViewDef]) -> Result<Self, Anomaly> {
         for view in views {
@@ -84,9 +81,9 @@ pub enum TableState {
     /// The table stands as it is wanted. Whether its rows have the wanted label column is not told.
     Standing,
     Absent,
-    /// The table has another definition, and [`Database::apply_schema`] prepares nothing for this one.
+    /// The table has another definition, with no matching build.
     Differs,
-    /// The table has another definition until these are whole. [`Database::apply_schema`] prepares them.
+    /// The table has another definition until these are whole. Maintenance builds them.
     Building(Vec<IndexBuild>),
     /// The wanted definition would discard or reinterpret stored values of the one that stands.
     Incompatible(String),
@@ -165,7 +162,7 @@ pub async fn status<D: Database + ?Sized>(database: &D, schema: &Schema) -> Resu
 
 /// Takes every table of `schema` to its definition, and returns once all of them stand.
 ///
-/// A future that is dropped leaves preparations whose leases end by themselves.
+/// Dropping the future does not interrupt an admitted build.
 pub async fn apply<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, schema: &Schema) -> Result<SchemaStatus, SchemaError> {
     let mut waiting: Vec<&TableSchema> = schema.0.iter().collect();
     let mut waits = Waits::new();
@@ -244,46 +241,29 @@ enum Step {
     Builds,
 }
 
-/// The preparations that stand beside a table.
-struct Stages<'a> {
-    own: Vec<&'a DescribedStage>,
-    /// Another definition prepares an index on the table.
-    contested: bool,
-}
-
-impl<'a> Stages<'a> {
-    fn of(described: Option<&'a Described>, owner: &[u8; 32]) -> Self {
-        let (own, others): (Vec<&DescribedStage>, Vec<&DescribedStage>) =
-            described.into_iter().flat_map(|described| &described.staged).partition(|stage| stage.owner == owner);
-        Self { own, contested: !others.is_empty() }
-    }
-
-    /// The build that no later step can finish.
-    fn blocked(&self) -> Option<IndexBuild> {
-        self.own.iter().find(|stage| matches!(stage.failure, Some(StageFailure::Final { .. }))).map(|stage| build(stage))
-    }
-
-    /// How long the own preparations are held for and whether they are whole, where there are any.
-    fn held(&self, now: Timestamp) -> Option<(i64, bool)> {
-        let end = self.own.iter().map(|stage| stage.expires_at_micros).min()?;
-        Some((schema_step::left_until(end, now.0), self.own.iter().all(|stage| stage.coverage.complete())))
-    }
-}
-
 async fn step<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted: &TableSchema) -> Result<Step, SchemaError> {
     let table = &wanted.def.table;
     let described = describe(database, table).await?;
-    let owner = wanted.def.digest()?;
-    let stages = Stages::of(described.as_ref(), &owner);
-    if let Some(build) = stages.blocked() { return Err(SchemaError::Blocked { table: table.clone(), build }); }
+    match state(&wanted.def, &wanted.def.digest()?, described.as_ref()) {
+        TableState::Standing if wanted.visibility.is_none() => return Ok(Step::Stands),
+        TableState::Building(builds) => {
+            if let Some(build) = builds.into_iter().find(|build| matches!(build.failure, Some(StageFailure::Final { .. }))) {
+                return Err(SchemaError::Blocked { table: table.clone(), build });
+            }
+            return Ok(Step::Builds);
+        }
+        _ => {}
+    }
     let now = database.witnessed_time().await?;
-    let held = stages.held(now);
-    let standing = state(&wanted.def, &owner, described.as_ref()) == TableState::Standing;
-    match schema_step::next(standing, wanted.visibility.is_some(), stages.contested, held, RENEW_MICROS) {
-        Next::Nothing => Ok(Step::Stands),
-        Next::Wait => Ok(Step::Builds),
-        Next::Prepare => prepare(database, host, wanted, owner, now).await,
-        Next::Define => define(database, host, wanted, owner, now, held).await,
+    match submit(database, host, definition(wanted), now).await? {
+        None => Ok(Step::Again),
+        Some(Decision::Applied(_) | Decision::Validated { .. }) => {
+            let after = describe(database, table).await?;
+            Ok(if state(&wanted.def, &wanted.def.digest()?, after.as_ref()) == TableState::Standing {
+                Step::Stands
+            } else { Step::Again })
+        }
+        Some(Decision::Refused { refusal, .. }) => Err(SchemaError::Refused { table: table.clone(), refusal }),
     }
 }
 
@@ -292,36 +272,6 @@ fn definition(wanted: &TableSchema) -> Mutation {
     match &wanted.visibility {
         Some(visibility) => Mutation::DefineGoverned { def: wanted.def.clone(), visibility: visibility.clone() },
         None => Mutation::Define(wanted.def.clone()),
-    }
-}
-
-async fn define<D: Database + ?Sized>(
-    database: &D, host: &dyn SchemaHost, wanted: &TableSchema, owner: [u8; 32], now: Timestamp, held: Option<(i64, bool)>,
-) -> Result<Step, SchemaError> {
-    match submit(database, host, definition(wanted), now).await? {
-        None => Ok(Step::Again),
-        Some(Decision::Applied(_) | Decision::Validated { .. }) => Ok(Step::Stands),
-        Some(Decision::Refused { refusal, .. }) => {
-            if !matches!(refusal, Refusal::IndexBuilding { .. }) {
-                return Err(SchemaError::Refused { table: wanted.def.table.clone(), refusal });
-            }
-            if schema_step::keeps(held, RENEW_MICROS) { return Ok(Step::Builds); }
-            prepare(database, host, wanted, owner, now).await
-        }
-    }
-}
-
-async fn prepare<D: Database + ?Sized>(
-    database: &D, host: &dyn SchemaHost, wanted: &TableSchema, owner: [u8; 32], now: Timestamp,
-) -> Result<Step, SchemaError> {
-    let lease = StageLease { owner: owner.to_vec(), expires_at_micros: schema_step::ends_at(now.0, LEASE_MICROS) };
-    match submit(database, host, Mutation::PrepareIndex { def: wanted.def.clone(), lease }, now).await? {
-        None | Some(Decision::Applied(_) | Decision::Validated { .. }) => Ok(Step::Again),
-        Some(Decision::Refused { refusal, .. }) => {
-            // Another definition prepares an index of this name. Its lease ends, or its table is defined.
-            if matches!(refusal, Refusal::StageHeld { .. }) { return Ok(Step::Builds); }
-            Err(SchemaError::Refused { table: wanted.def.table.clone(), refusal })
-        }
     }
 }
 
@@ -369,13 +319,13 @@ async fn describe<D: Database + ?Sized>(database: &D, table: &TableName) -> Resu
     }
 }
 
-fn state(wanted: &TableDef, owner: &[u8; 32], described: Option<&Described>) -> TableState {
+fn state(wanted: &TableDef, digest: &[u8; 32], described: Option<&Described>) -> TableState {
     let Some(described) = described else { return TableState::Absent };
     match wanted.evolution(&described.def) {
         Err(reason) => TableState::Incompatible(reason),
-        Ok(next) if next == described.def => TableState::Standing,
+        Ok(next) if next == described.def && described.staged.is_empty() => TableState::Standing,
         Ok(next) => {
-            let builds: Vec<IndexBuild> = described.staged.iter().filter(|stage| stage.owner == owner).map(build).collect();
+            let builds: Vec<IndexBuild> = described.staged.iter().filter(|stage| &stage.definition_digest == digest).map(build).collect();
             if builds.is_empty() { TableState::Differs } else { TableState::Building(builds) }
         }
     }

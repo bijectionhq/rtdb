@@ -4,7 +4,6 @@
 
 use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteUpdates}};
 use rtdb_history::admission::SchemaAdmitted;
-use rtdb_index::lifecycle::StageLease;
 use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as Typed},
     submit::{Mutation, PutRow, Term},
@@ -84,14 +83,14 @@ impl Docs {
         } };
         TableDef {
             table: Self::name(), columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: indexed.then_some(index).into_iter().collect(), valid_mode: false.into(), expires: false, place_by: None,
+            indexes: indexed.then_some(index).into_iter().collect(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
-    fn index(prepare: Option<StageLease>) -> Declaration {
+    fn index() -> Declaration {
         Declaration::SideIndex(SideIndexDeclaration {
             name: "by_body".into(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, columns: vec!["body".into()],
-            partition_columns: Vec::new(), spec: b"\x01\x01\x06simple".to_vec(), prepare,
+            partition_columns: Vec::new(), spec: b"\x01\x01\x06simple".to_vec(),
         })
     }
 
@@ -103,15 +102,14 @@ impl Docs {
     async fn create(&mut self, indexed: bool) -> Result<()> {
         let schema = Declaration::Schema(StructFields::from([
             ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("body".to_owned(), LogicalType::Scalar(ScalarType::Utf8)),
-        ]));
-        let index = indexed.then(|| Self::index(None));
+        ]), Vec::new());
+        let index = indexed.then(|| Self::index());
         self.declare(Mutation::Define(Self::definition(indexed)), [schema].into_iter().chain(index).collect()).await
     }
 
     /// Declares the index over the rows that the table has: from then on each write maintains it.
     async fn stage(&mut self) -> Result<()> {
-        let lease = StageLease { owner: b"builder".to_vec(), expires_at_micros: 1 << 40 };
-        self.declare(Mutation::PrepareIndex { def: Self::definition(true), lease: lease.clone() }, vec![Self::index(Some(lease))]).await
+        self.declare(Mutation::Define(Self::definition(true)), vec![Self::index()]).await
     }
 
     async fn drop_index(&mut self) -> Result<()> {

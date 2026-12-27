@@ -11,7 +11,7 @@ use rtdb_recovery_proof::replaced::ReplacedRegion;
 use rtdb_log::{DatabaseLog, KeeperTime, log_error};
 use rtdb_maintenance::jobs::{PlanningTurns, ReceiptWork};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_domain::typed_tables::IndexStageExpiry;
+use rtdb_domain::typed_tables::IndexActivation;
 use rtdb_typed_model::submit::{Evidence, Refusal, WindowSide};
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::UploadTag;
@@ -108,7 +108,7 @@ impl DutyRunner {
                 Ok(status.expiry_invitation.fired(status.row_expiry_due, self.dues.now()).map_or(Left::Nothing, Left::At))
             }
             Duty::HoldClose => self.held.seated()?.writer.settle_left_family_hold().await.map(|()| Left::Nothing),
-            Duty::IndexStage(expiry) => self.expire_index_stage(expiry).await,
+            Duty::IndexStage(expiry) => self.activate_index_stage(expiry).await,
             Duty::AfterErase(AfterErase { position, database, purpose }) => match purpose {
                 AfterErasePurpose::ReviewArchive { turn } => self.review_archive(*position, *turn).await,
                 AfterErasePurpose::RouterRetirement => self.retire_routers(*position).await,
@@ -205,9 +205,9 @@ impl DutyRunner {
         })
     }
 
-    async fn expire_index_stage(&self, expiry: &IndexStageExpiry) -> Result<Left> {
+    async fn activate_index_stage(&self, expiry: &IndexActivation) -> Result<Left> {
         let seated = self.held.seated()?;
-        let receipt = seated.writer.expire_index_stage(expiry.clone()).await?;
+        let receipt = seated.writer.activate_index_stage(expiry.clone()).await?;
         match receipt.adapter {
             Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {
                 seated.writer.flush().await?;

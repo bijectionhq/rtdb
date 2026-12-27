@@ -42,7 +42,7 @@ fn declared_schema(columns: &StructFields<LogicalType>) -> StructFields<LogicalT
 fn table_effects(created: &SqlTable) -> impl Iterator<Item = CatalogEffect> + use<> {
     let (placed, stated) = step::declared(created.placement.is_home(), created.columns.is_empty());
     let place = placed.then(|| Declaration::Place(created.placement.clone()));
-    let schema = stated.then(|| Declaration::Schema(declared_schema(&created.columns)));
+    let schema = stated.then(|| Declaration::Schema(declared_schema(&created.columns), created.primary_key.clone()));
     let table = created.table.clone();
     place.into_iter().chain(schema).map(move |change| CatalogEffect::Declare { table: table.clone(), change })
 }
@@ -104,21 +104,12 @@ fn index_edit(name: &str, change: &SqlIndexEdit) -> Result<Declaration> {
             })
         }
         SqlIndexEdit::Install(decl) => Declaration::SideIndex(SideIndexDeclaration {
-            prepare: None,
             name: decl.name.clone(),
             kind: decl.kind.clone(),
             columns: decl.columns.clone(),
             partition_columns: decl.partition_columns.clone(),
             spec: decl.spec.clone(),
         }),
-        SqlIndexEdit::Prepare(stage) => {
-            let decl = &stage.declaration;
-            Declaration::SideIndex(SideIndexDeclaration {
-                name: decl.name.clone(), kind: decl.kind.clone(), columns: decl.columns.clone(),
-                partition_columns: decl.partition_columns.clone(), spec: decl.spec.clone(),
-                prepare: Some(stage.lease.clone()),
-            })
-        }
         SqlIndexEdit::Drop => Declaration::DropIndex(name.to_owned()),
     })
 }
@@ -320,11 +311,11 @@ mod tests {
         let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
         let mut buffer = buffer(now);
         buffer.declare_table(orders.clone(), ["_id".to_owned(), "customer".to_owned()]).unwrap();
-        buffer.create_sql_table(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)], class.clone()).unwrap();
+        buffer.create_sql_table(&orders, &[("customer".into(), rtdb_value::logical::LogicalType::Nothing)], Vec::new(), class.clone()).unwrap();
         let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
         buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
         let (catalog, ops) = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
-        let [CatalogEffect::Declare { change: Declaration::Place(placed), .. }, CatalogEffect::Declare { change: Declaration::Schema(_), .. }] = catalog.as_slice()
+        let [CatalogEffect::Declare { change: Declaration::Place(placed), .. }, CatalogEffect::Declare { change: Declaration::Schema(..), .. }] = catalog.as_slice()
         else { panic!("{catalog:?}") };
         let [RowEffect::Put { rows, .. }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!(placed, &class);
@@ -424,7 +415,6 @@ mod tests {
         let CatalogEffect::Declare { table, change: Declaration::SideIndex(side) } = &ops[0] else { panic!("{ops:?}") };
         assert_eq!(table, &docs());
         assert_eq!(side, &SideIndexDeclaration {
-            prepare: None,
             name: "body_text".into(),
             kind: KindId::literal("search"),
             columns: vec!["body".into()],
@@ -459,14 +449,14 @@ mod tests {
         let made = TableRef::new("public", "made");
         let columns = [("_id".to_owned(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))];
         dropping.declare_table(made.clone(), ["_id".to_owned()]).unwrap();
-        dropping.create_sql_table(&made, &columns, Default::default()).unwrap();
+        dropping.create_sql_table(&made, &columns, Vec::new(), Default::default()).unwrap();
         dropping.declare_index(IndexDeclaration {
             table: made.clone(), name: "made_key".into(), kind: ORDERED_KIND, columns: vec!["_id".into()],
             partition_columns: Vec::new(), generation: 0, spec: vec![1],
         }).unwrap();
         let (ops, _) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert!(matches!(&ops[2..], [
-            CatalogEffect::Declare { table: created, change: Declaration::Schema(_) },
+            CatalogEffect::Declare { table: created, change: Declaration::Schema(..) },
             CatalogEffect::Declare { table: indexed, change: Declaration::Index(_) },
         ] if *created == made && *indexed == made), "a table is created before the index that follows it: {ops:?}");
     }

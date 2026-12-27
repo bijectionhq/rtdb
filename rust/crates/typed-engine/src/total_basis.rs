@@ -4,7 +4,7 @@
 
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect, WitnessSelection}, index_projection::section_keys,
-    model::{IndexKind, OnExpire, PLACE, Row, TableDef}, summary_witness::SummaryWitness, total_rule::{self, Carry},
+    model::{IndexKind, OnExpire, KEY_PREFIX, Row, TableDef}, summary_witness::SummaryWitness, total_rule::{self, Carry},
 };
 use std::collections::BTreeSet;
 
@@ -43,7 +43,7 @@ impl<'a> TotalBasis<'a> {
             (valid, _) => valid,
         };
         Some(Self {
-            predicate, members, access, place_is_label: visibility == Some(PLACE), folds,
+            predicate, members, access, place_is_label: visibility == Some(KEY_PREFIX), folds,
             carry: total_rule::carry(folds, *keeps_erased, total_basis_step::is_measured(group_by.len(), sums.len())),
             valid, live_at,
         })
@@ -113,7 +113,7 @@ mod tests {
         let basis = |on_expire, visibility| TotalBasis::new(
             &total(on_expire), &predicate, None, None, Timestamp(9), RowAccess::Labels(&read), Some(visibility),
         ).unwrap();
-        let by_place = basis(OnExpire::Fold, PLACE);
+        let by_place = basis(OnExpire::Fold, KEY_PREFIX);
         assert!(by_place.counts(&row(b"one", Some(5))) && by_place.carries_at(b"one"));
         assert!(!by_place.counts(&row(b"two", None)) && !by_place.carries_at(b"two"));
         let by_column = basis(OnExpire::Fold, "label");

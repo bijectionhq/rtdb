@@ -14,7 +14,7 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Asked {
     Pass,
-    ExpireIndex,
+    ActivateIndex,
     FinishErase,
     DamagedRoot,
     PruneHistory,
@@ -42,7 +42,7 @@ pub(crate) enum Slot {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum AskedBy {
     Maintenance,
-    IndexExpiry,
+    IndexActivation,
     FinishErase,
     Collect,
     Awake,
@@ -53,11 +53,11 @@ pub(crate) enum AskedBy {
 verus! {
 
 /// The works that run catalog jobs, and so would cancel each other's.
-pub(crate) open spec fn runs_jobs(asked: Asked) -> bool { asked is Pass || asked is ExpireIndex }
+pub(crate) open spec fn runs_jobs(asked: Asked) -> bool { asked is Pass || asked is ActivateIndex }
 
 pub(crate) open spec fn slot(asked: Asked) -> Slot {
     match asked {
-        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,
+        Asked::Pass | Asked::ActivateIndex => Slot::Jobs,
         Asked::FinishErase => Slot::FinishErase,
         Asked::DamagedRoot => Slot::DamagedRoot,
         Asked::PruneHistory => Slot::PruneHistory,
@@ -69,7 +69,7 @@ pub(crate) open spec fn slot(asked: Asked) -> Slot {
 pub(crate) open spec fn asker(asked: Asked) -> AskedBy {
     match asked {
         Asked::Pass => AskedBy::Maintenance,
-        Asked::ExpireIndex => AskedBy::IndexExpiry,
+        Asked::ActivateIndex => AskedBy::IndexActivation,
         Asked::FinishErase => AskedBy::FinishErase,
         Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,
         Asked::HoldLease => AskedBy::Awake,
@@ -89,7 +89,7 @@ pub open spec fn kept(age: Option<u128>, limit: u128) -> bool {
 ))]
 pub(crate) fn slot_of(asked: Asked) -> Slot {
     match asked {
-        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,
+        Asked::Pass | Asked::ActivateIndex => Slot::Jobs,
         Asked::FinishErase => Slot::FinishErase,
         Asked::DamagedRoot => Slot::DamagedRoot,
         Asked::PruneHistory => Slot::PruneHistory,
@@ -102,7 +102,7 @@ pub(crate) fn slot_of(asked: Asked) -> Slot {
 pub(crate) fn asker_of(asked: Asked) -> AskedBy {
     match asked {
         Asked::Pass => AskedBy::Maintenance,
-        Asked::ExpireIndex => AskedBy::IndexExpiry,
+        Asked::ActivateIndex => AskedBy::IndexActivation,
         Asked::FinishErase => AskedBy::FinishErase,
         Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,
         Asked::HoldLease => AskedBy::Awake,

@@ -81,14 +81,13 @@ struct NewIndex {
     partition: Vec<String>,
     options: BTreeMap<String, Value>,
     if_not_exists: bool,
-    prepare: Option<rtdb_plan::PrepareIndexLease>,
 }
 
 impl NewIndex {
     fn new(
         of: &'static IndexKind, table: rtdb_plan::QualifiedTable, name: String, columns: Vec<String>, options: BTreeMap<String, Value>,
     ) -> Self {
-        Self { of, table, name, columns, partition: Vec::new(), options, if_not_exists: false, prepare: None }
+        Self { of, table, name, columns, partition: Vec::new(), options, if_not_exists: false }
     }
 }
 
@@ -301,19 +300,19 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     /// Stages a catalog statement in the transaction, which its later statements read.
     fn declare(&mut self, ddl: Ddl) -> Result<()> {
         match ddl {
-            Ddl::CreateTable { table, columns, placement } => {
+            Ddl::CreateTable { table, columns, primary_key, placement } => {
                 let table = table.table;
                 for (name, _) in &columns { rtdb_value::key_id::require_application_column(name)?; }
                 self.writes.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
-                self.writes.buffer.create_sql_table(&table, &columns, placement)
+                self.writes.buffer.create_sql_table(&table, &columns, primary_key, placement)
             }
-            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists, prepare } => self.create_index(
-                NewIndex { if_not_exists, prepare, ..NewIndex::new(&SEARCH_INDEX, table, name, columns, search_options(analyzer.name(), history)) }),
+            Ddl::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => self.create_index(
+                NewIndex { if_not_exists, ..NewIndex::new(&SEARCH_INDEX, table, name, columns, search_options(analyzer.name(), history)) }),
             Ddl::CreateOrderedIndex { name, table, columns, if_not_exists } => self.create_index(
                 NewIndex { if_not_exists, ..NewIndex::new(&ORDERED_INDEX, table, name, columns, BTreeMap::new()) }),
-            Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists, prepare } => {
+            Ddl::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
                 let options = vector_options(dimensions, &method, recall);
-                self.create_index(NewIndex { partition, if_not_exists, prepare, ..NewIndex::new(&VECTOR_INDEX, table, name, vec![column], options) })
+                self.create_index(NewIndex { partition, if_not_exists, ..NewIndex::new(&VECTOR_INDEX, table, name, vec![column], options) })
             }
             Ddl::DropSearchIndex { name } => self.drop_index(&SEARCH_INDEX, name),
             Ddl::DropOrderedIndex { name } => self.drop_index(&ORDERED_INDEX, name),
@@ -326,13 +325,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         check_table(&index.table.table)?;
         rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&index.name)?;
         if !self.index_is_new(&index)? { return Ok(()); }
-        let (prepare, declaration) = self.index_declaration(index)?;
-        match prepare {
-            Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::side_index_stage::SideIndexStage::new(
-                declaration, lease.owner, lease.expires_at_micros,
-            )),
-            None => self.writes.buffer.declare_index(declaration),
-        }
+        let declaration = self.index_declaration(index)?;
+        self.writes.buffer.declare_index(declaration)
     }
 
     /// Whether `index` is to be declared, or stays as it is. The buffer judges a search index that already exists.
@@ -346,16 +340,16 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         }
     }
 
-    fn index_declaration(&self, index: NewIndex) -> Result<(Option<rtdb_plan::PrepareIndexLease>, rtdb_schema_vocab::index_declaration::IndexDeclaration)> {
-        let NewIndex { of, table, name, columns, partition, options, prepare, if_not_exists: _ } = index;
+    fn index_declaration(&self, index: NewIndex) -> Result<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
+        let NewIndex { of, table, name, columns, partition, options, if_not_exists: _ } = index;
         let kind = rtdb_schema_vocab::index_declaration::KindId::literal(of.kind);
         let codec = self.reads.context.side_indexes.spec(&kind)
             .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_KIND, of.unknown))?;
         let spec = codec.validate(&table.table, &name, &columns, &partition, &options)?;
         let generation = transaction_sql_step::index_generation(self.writes.tx_key().tx_id.0);
-        Ok((prepare, rtdb_schema_vocab::index_declaration::IndexDeclaration {
+        Ok(rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: table.table, name, kind, columns, partition_columns: partition, generation, spec,
-        }))
+        })
     }
 
     fn drop_index(&mut self, of: &IndexKind, name: String) -> Result<()> {

@@ -140,7 +140,7 @@ pub(super) fn quantity(bound: &TotalBound, row: &Row) -> i128 {
 /// does not tell when it was written can be of an earlier table of the name, whose ledger was another one. So it takes nothing
 /// from the ledger that stands.
 fn is_untold(bound: &TotalBound, lacks: &BTreeSet<String>) -> bool {
-    lacks.contains(rtdb_typed_model::model::WRITTEN_BASIS) || lacks.contains(&bound.sum) || bound.scope.iter().any(|column| column != rtdb_typed_model::model::PLACE && lacks.contains(column))
+    lacks.contains(rtdb_typed_model::model::WRITTEN_BASIS) || lacks.contains(&bound.sum) || bound.scope.iter().any(|column| column != rtdb_typed_model::model::KEY_PREFIX && lacks.contains(column))
 }
 
 /// The bounds of a table that stay charged for good for a row that is erased and does not tell its columns `lacks`. Taking a

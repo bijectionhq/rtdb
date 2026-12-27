@@ -43,16 +43,10 @@ impl Dml {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PrepareIndexLease {
-    pub owner: Vec<u8>,
-    pub expires_at_micros: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Ddl {
     /// `placement` is Home unless the statement placed the table (SHARD-v1 §7).
     CreateTable {
-        table: QualifiedTable, columns: Vec<(String, LogicalType)>,
+        table: QualifiedTable, columns: Vec<(String, LogicalType)>, primary_key: Vec<String>,
         #[serde(default)]
         placement: rtdb_value::id::PlacementClass,
     },
@@ -61,13 +55,13 @@ pub enum Ddl {
         name: String, table: QualifiedTable, columns: Vec<String>,
         #[serde(with = "crate::relation::analyzer_name")]
         analyzer: rtdb_text::Analyzer,
-        history: bool, if_not_exists: bool, prepare: Option<PrepareIndexLease>,
+        history: bool, if_not_exists: bool,
     },
     DropSearchIndex { name: String },
     CreateOrderedIndex { name: String, table: QualifiedTable, columns: Vec<String>, if_not_exists: bool },
     DropOrderedIndex { name: String },
     /// An approximate nearest-neighbour index over one vector column, partitioned by `partition` (vector.allium: VectorIndexDefinition).
-    CreateVectorIndex { name: String, table: QualifiedTable, column: String, partition: Vec<String>, dimensions: i64, method: String, recall: f64, if_not_exists: bool, prepare: Option<PrepareIndexLease> },
+    CreateVectorIndex { name: String, table: QualifiedTable, column: String, partition: Vec<String>, dimensions: i64, method: String, recall: f64, if_not_exists: bool },
     DropVectorIndex { name: String },
 }
 

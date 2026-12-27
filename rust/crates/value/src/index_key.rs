@@ -49,6 +49,10 @@ pub use field::{signed_spec, signed_words, splits, words_split};
 pub use fields::{WideField, skip_ordered_field, split_wide_field};
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};
+#[cfg(verus_keep_ghost)]
+pub use ordered::ordered_spec;
+#[cfg(verus_keep_ghost)]
+pub use place::place_read_back;
 pub use place::{skip_ordered_place, split_ordered_place, split_ordered_place_cow};
 pub use ranges::KeyRanges;
 pub use span::{KeySpan, intersection};

@@ -9,7 +9,7 @@
 
 use rtdb_typed_model::{
     errors::{INVALID_PREDICATE, JOIN_STATE}, filter::{Keyset, Predicate},
-    model::{ColumnType, EXPIRES, ID, PLACE, Row, TableDef, VALID_FROM, VALID_TO, Value},
+    model::{ColumnType, EXPIRES, ID, Row, TableDef, VALID_FROM, VALID_TO, Value},
     query::{
         equijoin::{JoinedRow, KeyEquality, Mode}, join_chain::{self, TupleColumn},
         join_read::{invalid, join_read_step, Join, JoinAnswer, JoinMeasure, JoinOrder, JoinOutput, JoinQuery},
@@ -54,7 +54,6 @@ pub trait JoinPages: Send {
 fn column_type(def: &TableDef, field: &str) -> Option<ColumnType> {
     match field {
         ID => Some(ColumnType::Id),
-        PLACE => Some(ColumnType::Binary),
         VALID_FROM | VALID_TO => def.valid_time().then_some(ColumnType::Timestamp),
         EXPIRES => def.expires.then_some(ColumnType::Timestamp),
         declared => def.readable_type(declared).cloned(),
@@ -66,7 +65,6 @@ fn system_value(row: &Row, field: &str) -> Option<Value> {
     let instant = |at: Option<i64>| at.map_or(Value::Null, Value::Timestamp);
     match field {
         ID => Some(Value::Id(row.id.clone())),
-        PLACE => Some(Value::Binary(row.place.clone())),
         VALID_FROM => Some(Value::Timestamp(row.valid.from)),
         VALID_TO => Some(instant(row.valid.to)),
         EXPIRES => Some(instant(row.expires)),
@@ -74,7 +72,7 @@ fn system_value(row: &Row, field: &str) -> Option<Value> {
     }
 }
 
-fn is_system(field: &str) -> bool { matches!(field, ID | PLACE | VALID_FROM | VALID_TO | EXPIRES) }
+fn is_system(field: &str) -> bool { matches!(field, ID | VALID_FROM | VALID_TO | EXPIRES) }
 
 /// The scan of one relation, with the columns that the join reads of it.
 struct Scan<'a> {

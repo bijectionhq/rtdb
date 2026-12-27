@@ -127,14 +127,6 @@ message DropTable {
   bytes permit_digest = 2;
 }
 
-message PrepareIndex {
-  reserved 1;
-  reserved "table";
-  TableDef def = 2;
-  bytes owner = 3;
-  // Exclusive lease end in history-time microseconds. The owner is at most 64 bytes.
-  optional sint64 expires_at_micros = 4;
-}
 
 // Requires at most one live row at this exact ordered-index tuple in the final overlay.
 message UniqueCondition {
@@ -145,6 +137,7 @@ message UniqueCondition {
 }
 
 message Mutation {
+  reserved 10;
   reserved 4, 13 to 17, 19, 20, 23, 24, 25, 27;
   reserved "delete", "raise_generation_floor", "escrow_tenure", "set_global", "set_tenancy", "add_owner_counter";
   reserved "settle_owner_counter", "operator_seal_fence_range", "raise_fence", "seal_fence_range", "confirm_fences", "lineage_stamp";
@@ -157,7 +150,6 @@ message Mutation {
     EraseUnits erase = 6;
     Floor floor = 7;
     Retract retract = 9;
-    PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
     Delete delete_row = 28;
     InstantSeriesEdit instant_series = 29;

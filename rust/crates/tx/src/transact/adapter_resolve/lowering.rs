@@ -112,7 +112,7 @@ pub(in crate::transact) fn closed_units(ops: &[adapter::Mutation]) -> BTreeSet<V
 ///
 /// A table placed by its key's place (SHARD-v2) declares that placement, the one SQL `PLACE BY` declares, for itself and
 /// each of its index tables ahead of its storage, and every row and index entry of it is keyed at its place: a put
-/// carries the `_place` cell its locality is read from, and a delete or erase names the place as its row's locality value
+/// carries the `_key_prefix` cell its locality is read from, and a delete or erase names the place as its row's locality value
 /// ([`LoweredOp::Delete`], [`RowEffect::ErasePlaced`]). `placed` says which tables the head already places; a table
 /// the batch defines placed is placed from its define on. A table that is not placed lowers exactly as before.
 pub(in crate::transact) fn lower(
@@ -179,7 +179,7 @@ impl Lowering<'_> {
             TablePlacement::Unplaced => None,
             TablePlacement::Home => Some(rtdb_value::id::PlacementClass::Home),
             TablePlacement::ByKey => Some(rtdb_value::id::PlacementClass::PlaceBy {
-                column: rtdb_value::id::KEY_PLACE_COLUMN.into(),
+                column: rtdb_value::id::KEY_PREFIX_COLUMN.into(),
             }),
         }
     }
@@ -304,7 +304,7 @@ fn row_op(table: &TableName, key: &[u8], edit: RowEdit, is_placed: bool) -> Lowe
         RowEdit::Put { valid, cells } => LoweredOp::Put { table: table.table_ref(), id: entity_id(key), valid, cells },
         RowEdit::Delete { valid, units } => LoweredOp::Delete {
             table: table.table_ref(), id: entity_id(key),
-            locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(place)),
+            locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),
             valid, units,
         },
         RowEdit::Erase { versions, permit_digest, ends_visible } =>
@@ -332,7 +332,7 @@ fn entry_op(entry: rtdb_typed_engine::seek::Entry, note: Placing) -> Result<Lowe
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
     let put_entry = |index, key: Vec<u8>, row, place| {
         let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
-        if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
+        if placed { cells.insert(typed::KEY_PREFIX.to_owned(), Value::Binary(place)); }
         Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
     };
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
@@ -472,7 +472,7 @@ fn refusal_delete(
 
 /// The system columns every typed table declares, which redeclare a dropped table.
 fn system_schema() -> StructFields<LogicalType> {
-    StructFields::from([(typed::PLACE.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
+    StructFields::from([(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
 }
 
 /// The columns of an index table's entries: the storage key of the row each names, and, where the table is placed, the
@@ -480,7 +480,7 @@ fn system_schema() -> StructFields<LogicalType> {
 fn index_schema(placed: bool) -> StructFields<LogicalType> {
     let mut schema = StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
     if placed {
-        schema.insert(typed::PLACE.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary));
+        schema.insert(typed::KEY_PREFIX.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary));
     }
     schema
 }

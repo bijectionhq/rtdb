@@ -1,6 +1,6 @@
 //! The typed table model the adapter serves (`dev/doc/typed-tables.adoc`): table definitions, typed values and rows.
 //!
-//! A typed table is an ordinary table whose rows carry the system cells `_id` (the binary entity id), `_place`,
+//! A typed table is an ordinary table whose rows carry the system cells `_id` (the binary entity id), `_key_prefix`,
 //! `_units` and, where declared, `_expires`, beside one cell per declared column.
 //! Valid time is the table's native valid time.
 //! Every value has one total order: `Null` first, then by variant, then by contents, with floats ordering signed
@@ -52,7 +52,7 @@ pub use rtdb_value::MAX_ANSWER_ROWS;
 pub const MAX_QUERIES: usize = 64;
 
 /// The system cells of a typed row.
-pub const PLACE: &str = "_place";
+pub const KEY_PREFIX: &str = rtdb_value::id::KEY_PREFIX_COLUMN;
 pub use rtdb_domain::liveness::EXPIRES;
 pub use rtdb_value::key_id::UNITS;
 /// The column that holds the amount of a counter row.
@@ -498,10 +498,10 @@ pub enum OnExpire {
     Fold,
 }
 
-/// What an index serves. `_place` leads every index, so every lookup stays inside the places a read names.
+/// What an index serves. `_key_prefix` leads every index, so every lookup stays inside the places a read names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IndexKind {
-    /// An ordered index over `(_place, columns…, _id)`.
+    /// An ordered index over `(_key_prefix, columns…, _id)`.
     Ordered { columns: Vec<String> },
     /// A ranked full-text index over one `Utf8` column, scored using corpus statistics from the selected places.
     Text {
@@ -625,28 +625,30 @@ pub struct StagedIndex {
     pub index: IndexDef,
     pub added_columns: Vec<ColumnDef>,
     pub target_expires: bool,
-    pub owner: Vec<u8>,
-    pub expires_at_micros: i64,
+    pub definition_digest: [u8; 32],
+    pub declared_at_micros: i64,
+    pub declared_position: u64,
+    pub ordinal: u32,
     /// The generation this stage began for a bound the table does not yet declare: the log position of the stage. Its ledger counts
-    /// the table's rows while the stage stands, whether or not the lease is live ([`crate::bound::SeedRow`]).
+    /// the table's rows while the build is pending ([`crate::bound::SeedRow`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
 }
 
-use rtdb_domain::typed_tables::IndexStageExpiry;
+use rtdb_domain::typed_tables::IndexActivation;
 
 impl StagedIndex {
     pub fn bound(&self) -> Option<&TotalBound> { self.index.bound() }
 
-    pub fn expiry(&self, table: &TableName) -> rtdb_value::error::Result<IndexStageExpiry> {
+    pub fn activation(&self, table: &TableName) -> rtdb_value::error::Result<IndexActivation> {
         use sha2::{Digest, Sha256};
 
         let encoded = serde_json::to_vec(&(table, self)).map_err(|error| {
             rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, error.to_string())
         })?;
-        let stamp = Sha256::new_with_prefix(b"rtdb.index-stage-expiry/v1\0").chain_update(encoded).finalize().into();
-        Ok(IndexStageExpiry {
-            table: table.clone(), name: self.index.name.clone(), expires_at_micros: self.expires_at_micros, stamp,
+        let stamp = Sha256::new_with_prefix(b"rtdb.index-activation/v1\0").chain_update(encoded).finalize().into();
+        Ok(IndexActivation {
+            table: table.clone(), name: self.index.name.clone(), declared_at_micros: self.declared_at_micros, stamp,
         })
     }
 }
@@ -699,6 +701,8 @@ impl TryFrom<i32> for ValidMode {
 /// `IncompatibleDefinition`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableDef {
+    /// Ordered, distinct key columns. A sole `_id` denotes an opaque address.
+    pub primary_key: Vec<String>,
     pub table: TableName,
     pub columns: Vec<ColumnDef>,
     pub indexes: Vec<IndexDef>,
@@ -729,12 +733,15 @@ impl TableDef {
     /// Whether a reader of the rows sees the same under either definition of the table. An index and a
     /// placement change how rows are stored and found, and no row that a reader is shown.
     pub fn shows_rows_as(&self, other: &TableDef) -> bool {
-        let TableDef { table, columns, indexes: _, valid_mode, expires, place_by: _ } = self;
-        *table == other.table && *columns == other.columns && *valid_mode == other.valid_mode && *expires == other.expires
+        let TableDef { primary_key, table, columns, indexes: _, valid_mode, expires, place_by: _ } = self;
+        *primary_key == other.primary_key && *table == other.table && *columns == other.columns && *valid_mode == other.valid_mode && *expires == other.expires
     }
 
     fn check_evolution_header(&self, current: &TableDef) -> Result<(), String> {
         let table = &self.table;
+        if self.primary_key != current.primary_key {
+            return Err(format!("Table {table} cannot change its primary key"));
+        }
         if self.place_by != current.place_by {
             return Err(format!("Table {table} cannot change how it is placed"));
         }
@@ -944,10 +951,40 @@ impl TableDef {
         Ok(())
     }
 
+    fn validate_primary_key(&self) -> Result<(), String> {
+        if self.primary_key == ["_id"] { return Ok(()); }
+        let mut seen = BTreeSet::new();
+        if self.primary_key.is_empty() || !self.primary_key.iter().all(|name| {
+            seen.insert(name) && self.column(name).is_some_and(|c| !c.nullable && c.ty.ordered())
+        }) {
+            return Err(format!("Table {} needs distinct, non-null, ordered primary key columns", self.table));
+        }
+        Ok(())
+    }
+
+    /// The first component routes the row. The remaining fields form a self-delimiting sort key.
+    pub fn primary_address(&self, columns: &BTreeMap<String, Value>) -> Result<(Vec<u8>, Vec<u8>), String> {
+        self.validate_primary_key()?;
+        let mut prefix = Vec::new();
+        let mut suffix = Vec::new();
+        for (i, name) in self.primary_key.iter().enumerate() {
+            let column = self.column(name).ok_or_else(|| format!("{} requires an explicit address", self.table))?;
+            let value = columns.get(name).ok_or_else(|| format!("Missing primary key column {name}"))?;
+            let part = if i == 0 { &mut prefix } else { &mut suffix };
+            if matches!(value, Value::Null) || !column.ty.admits(value)
+                || !rtdb_value::index_key::ordered_field(&value.field(), part) {
+                return Err(format!("Invalid primary key column {name}"));
+            }
+        }
+        if suffix.is_empty() { suffix.push(0); }
+        Ok((prefix, suffix))
+    }
+
     /// Distinct names, valid types, and indexes over existing columns of a fitting type.
     pub fn validate(&self) -> Result<(), String> {
         self.validate_instant_series()?;
         self.validate_columns_and_names()?;
+        self.validate_primary_key()?;
         for index in &self.indexes {
             self.validate_index(index)?;
         }
@@ -960,7 +997,7 @@ impl TableDef {
 /// A version of the table written before that position predates the column and reads its backfill; one written at or
 /// after it reads what it was put with, null included.
 /// A column the table was defined with has no position: no version of the table's generation predates it.
-/// A live staged index is maintained and backfilled until its lease expires or a define removes it from the staged set.
+/// A staged index is maintained until activation or a superseding declaration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Defined {
     pub def: TableDef,
@@ -975,8 +1012,21 @@ pub struct Defined {
 }
 
 impl Defined {
-    pub fn live_staged(&self, now_micros: i64) -> impl Iterator<Item = &StagedIndex> {
-        self.staged.iter().filter(move |stage| rtdb_index::lifecycle::stage_live_at(now_micros, stage.expires_at_micros))
+    pub fn live_staged(&self, _now_micros: i64) -> impl Iterator<Item = &StagedIndex> {
+        self.staged.iter()
+    }
+
+    /// Reassemble the ordered declaration after all its projections have been built.
+    pub fn activated_definition(&self) -> Option<TableDef> {
+        let mut def = self.def.clone();
+        for stage in &self.staged {
+            def.indexes.retain(|index| index.name != stage.index.name);
+            let ordinal = stage.ordinal as usize;
+            if ordinal > def.indexes.len() { return None; }
+            def.indexes.insert(ordinal, stage.index.clone());
+        }
+        def.validate().ok()?;
+        Some(def)
     }
 
     /// A table defined anew, every column with it.
@@ -1032,7 +1082,7 @@ impl Row {
 
     /// The logical label of this row under a checked visibility declaration.
     pub fn scope_label(&self, column: &str) -> Option<&[u8]> {
-        if column == PLACE { return Some(&self.place); }
+        if column == KEY_PREFIX { return Some(&self.place); }
         match self.columns.get(column) {
             Some(Value::Binary(label)) => Some(label),
             _ => None,
@@ -1057,7 +1107,7 @@ impl Row {
     pub fn charged_bytes(&self) -> usize {
         let units = self.units.iter().fold(0, |bytes, unit| charge::plus(bytes, unit.len()));
         let columns = self.columns.iter().fold(0, |bytes, (name, value)| charge::named(bytes, name.len(), value.charged_bytes()));
-        charge::row(self.place.len(), self.id.len(), units, self.expires.is_some(), columns)
+        charge::row(charge::prefix(&self.place), self.id.len(), units, self.expires.is_some(), columns)
     }
 
     fn check_row_identity(&self, table: &TableName) -> Result<(), String> {
@@ -1084,6 +1134,12 @@ impl Row {
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         self.check_row_identity(&def.table)?;
+        if def.primary_key != ["_id"] {
+            let (prefix, suffix) = def.primary_address(&self.columns)?;
+            if self.place != prefix || self.id != suffix {
+                return Err(format!("Row address disagrees with the primary key of {}", def.table));
+            }
+        }
         def.check_row_times(self.valid, self.expires)?;
         if let Some(name) = self.columns.keys().find(|name| def.column(name).is_none()) {
             return Err(format!("Table {} has no column {name}", def.table));
@@ -1160,7 +1216,7 @@ mod tests {
 
     #[test]
     fn a_table_declares_no_system_column() {
-        for name in ["_span", "_written", UNITS, PLACE] {
+        for name in ["_span", "_written", UNITS, KEY_PREFIX] {
             let mut def = placed(None);
             def.columns.push(ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: true, backfill: None });
             assert!(def.validate().is_err(), "{name}");
@@ -1176,7 +1232,7 @@ mod tests {
     fn backfilled(backfill: Option<Value>) -> TableDef {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         def.table = TableName::new("app", "t").unwrap();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: true, backfill });
@@ -1191,10 +1247,43 @@ mod tests {
         assert_eq!(backfilled(Some(Value::Int64(0))).evolution(&current).unwrap(), current);
     }
 
+    #[test]
+    fn primary_key_orders_each_component_and_binds_the_address() {
+        let mut def = placed(None);
+        def.primary_key = vec!["tenant".into(), "sequence".into(), "tag".into()];
+        def.columns = def.primary_key.iter().zip([ColumnType::Binary, ColumnType::Int64, ColumnType::Utf8])
+            .map(|(name, ty)| ColumnDef { name: name.clone(), ty, nullable: false, backfill: None }).collect();
+        def.validate().unwrap();
+        let row = |tenant: &[u8], sequence, tag: &str| {
+            let columns = BTreeMap::from([
+                ("tenant".into(), Value::Binary(tenant.to_vec())), ("sequence".into(), Value::Int64(sequence)),
+                ("tag".into(), Value::Utf8(tag.into())),
+            ]);
+            let (place, id) = def.primary_address(&columns).unwrap();
+            Row { id, place, columns, valid: ValidTime::ALWAYS, expires: None, units: [b"unit".to_vec()].into() }
+        };
+        let mut first = row(b"a\0", -1, "z");
+        first.conforms(&def).unwrap();
+        assert!(first.key() < row(b"a\0", 0, "a").key());
+        assert!(first.key() < row(b"b", -2, "a").key());
+        assert!(first.key() < row(b"a\0", -1, "z\0").key());
+        first.id.push(0);
+        assert!(first.conforms(&def).is_err());
+        first.columns.remove("tag");
+        assert!(def.primary_address(&first.columns).is_err());
+        let mut changed = def.clone();
+        changed.primary_key.swap(1, 2);
+        assert!(changed.evolution(&def).is_err());
+        changed.primary_key.push("tag".into());
+        assert!(changed.validate().is_err());
+        def.columns[0].nullable = true;
+        assert!(def.validate().is_err());
+    }
+
     fn placed(place_by: Option<PlaceBy>) -> TableDef {
         let mut def = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         def.table = TableName::new("app", "t").unwrap();
         def.place_by = place_by;
@@ -1246,7 +1335,7 @@ mod tests {
     fn an_added_required_column_needs_a_backfill() {
         let current = TableDef {
             table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let mut next = current.clone();
         next.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None });

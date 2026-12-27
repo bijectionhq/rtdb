@@ -107,6 +107,7 @@
 -- Clients reading columnar buffers separately admit the same footprint, corpus,
 -- index generation and vector route disclosures as clients decoding row answers.
 -- Ranked and ordinary Arrow answers have the same row schema and value admission.
+-- Arrow _id carries the complete ordered primary key and determines the routing prefix and suffix.
 -- A ranked answer adds one finite nonnegative score per row.
 -- No missing page or null value excuses a different declaration or typed marker.
 -- Only reachable children of composite values contribute to the answer.

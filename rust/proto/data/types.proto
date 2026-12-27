@@ -3,7 +3,7 @@ syntax = "proto3";
 package rtdb.data.v1;
 
 // Typed rows (TableRows.arrow_ipc). Every typed row carries the system columns
-//   _id: Binary (non-null), _place: Binary (non-null),
+//   _id: Binary (non-null ordered primary key),
 //   _units: List<Binary> (non-null), _valid_from, _valid_to, _expires:
 //   Timestamp(Microsecond, "UTC") (nullable)
 // then one nullable column per declared column it carries:
@@ -178,7 +178,7 @@ enum VectorRouter {
   VECTOR_ROUTER_LEARNED_PER_PLACE = 1;
 }
 
-// _place leads every index.
+// _key_prefix leads every index.
 message IndexDef {
   message Ordered { repeated string columns = 1; }
   message Total {
@@ -254,7 +254,7 @@ message IndexDef {
   repeated string spatial_filter_fields = 12;
 }
 
-// A typed table's whole definition. An accepted definition clears its staged indexes.
+// A typed table's whole definition. An accepted definition determines its pending index builds.
 // A definition that evolves the defined one keeps its rows:
 // it keeps every column with its type and backfill, relaxes columns to
 // nullable, adds nullable or backfilled columns, adds a lifetime or changes
@@ -276,11 +276,10 @@ enum ValidMode {
 
 // A submit defines tables in any schema that RTDB does not reserve.
 message TableDef {
+  // Nonempty, ordered, distinct key columns. The intrinsic _id names an opaque address.
+  repeated string primary_key = 13;
   message Visibility { string column = 1; }
-  // Places each row of the table, and of its index tables, across owners by the `_place` component of the
-  // row's key (SHARD-v2), so a row's place is fixed by its key.
-  // The message names no column: a string that accepted only `_place` would make an illegal state representable.
-  // `column = 1` was never adopted and is withdrawn (hard cutover).
+  // Route rows and index entries by the first component of their ordered key.
   message PlaceBy {
     reserved 1;
     reserved "column";
@@ -299,10 +298,10 @@ message TableDef {
   // receipt. To have a value gone, erase its unit.
   // Required, false as well.
   optional bool expires = 5;
-  // The Binary label column, including intrinsic _place.
+  // The Binary label column, including intrinsic _key_prefix.
   // A label must not hold personal data. The labels of erased rows stay stored
   // after the erase, because they decide which readers are told of it. Where
-  // _place is the label column, this holds for every place of the table.
+  // _key_prefix is the label column, this holds for every place of the table.
   // A definition can establish a stable visibility column before the table has rows.
   // Required. `none_named` keeps the column that the table has, and a first definition with it has none.
   // A definition that says neither is refused: every reader sees the rows of a table without a label column.

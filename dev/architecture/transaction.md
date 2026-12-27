@@ -454,7 +454,7 @@ Settlement writes the nodes that the same operations moved.
 No check compares a timeline with the rows that it charges: neither the reclaim, nor a seeding page, nor an operator order does it.
 A build that read a deleted node as present could store a root with amounts of rows that are gone, and such a root stays wrong.
 It shows where a writer is refused although its scope has room: the headroom that `CapacityExceeded` gives is below the maximum less the greatest sum of the scope's stored rows over the refused interval.
-Defining the bound anew repairs it: a `Define` without the bound ends the generation, and `PrepareIndex` begins another that counts the stored rows afresh.
+Defining the bound anew repairs it: a `Define` without the bound ends the generation, and `Define` begins another that counts the stored rows afresh.
 A family erase settles the erased slices through the same function, each over its whole visible interval.
 A bound's generation is the log position of the define that began it, retained as `Defined.bounds` and in `Lineage.Evolves.bounds`.
 Every ledger key contains the generation, so a bound declared again reads nothing an earlier declaration left.
@@ -464,7 +464,7 @@ A page reads at most 63 keys and runs only while nothing else is ready for the w
 The judge deletes a nominated row only while the end of its generation is stored, and the end row goes with the last page.
 The walk is in memory, so an opened writer reads `rtdb.bound_ends` once from the start.
 An embedded database keeps the rows of ended generations.
-A bound begins on an existing table through `PrepareIndex` (transaction.allium `SeedBound`).
+A bound begins on an existing table through `Define` (transaction.allium `SeedBound`).
 The stage begins the generation, retained as `StagedIndex.seed`, and writes one `rtdb.bound_seeds` row that has counted no row.
 The writer counts the stored rows in storage key order, 256 keys a page (`writer/src/pipeline/bound_seed.rs`, `Mutation::SeedBound`), and each page's commit moves the seed row past the rows it charged.
 A page that fits no record or no memory is halved. A seed whose next row alone does not fit is passed for a minute and told as an incident, so it holds up no other seed, and its bound stays unready.

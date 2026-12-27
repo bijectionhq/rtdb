@@ -279,7 +279,7 @@ fn define_plain(name: &str) -> proto::Mutation {
     let op = proto::mutation::Op::Define(proto::TableDef {
         table: Some(proto::Table { schema: "app".into(), name: name.into() }), valid_mode: Some(proto::ValidMode::None as i32),
         expires: Some(false), visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-        placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+        primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
     });
     proto::Mutation { op: Some(op) }
 }
@@ -588,7 +588,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         None, DecisionScope::unrestricted(),
     );
     let after = submit(1, Mutation::Define(TableDef {
-        table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+        table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
     })).await.unwrap().0.basis.position();
     let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
         id: b"one".to_vec(), place: b"orders".to_vec(), columns: Default::default(), units: Default::default(),
@@ -1513,7 +1513,7 @@ mod writer_scope {
                 op: Some(proto::mutation::Op::Define(proto::TableDef {
                     table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                     visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-                    placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+                    primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                 })),
             }],
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
@@ -1686,7 +1686,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     use super::{Data, DecisionScope, FlightServer, Seat};
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
-    const PLACE: &[u8] = b"tenant";
+    const KEY_PREFIX: &[u8] = b"tenant";
 
     const ERASED_UNIT: &[u8] = b"erased";
     const KEPT_UNIT: &[u8] = b"kept";
@@ -1700,7 +1700,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             indexes: Vec::new(),
             valid_mode: false.into(),
             expires: false,
-            place_by: None,
+            primary_key: vec!["_id".into()], place_by: None,
         }
     }
 
@@ -1711,7 +1711,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     fn row(id: &[u8], unit: &[u8]) -> Row {
         Row {
             id: id.to_vec(),
-            place: PLACE.to_vec(),
+            place: KEY_PREFIX.to_vec(),
             units: [unit.to_vec()].into(),
             valid: ValidTime::ALWAYS,
             expires: None,
@@ -1781,7 +1781,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     /// How many rows of `app.notes` read at `at`, the head when `None`.
     async fn count(client: &mut Data, at: Option<u64>) -> u64 {
         let query = proto::Query {
-            predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
+            predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(KEY_PREFIX)], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
             staged: None,
             section_after: None,
@@ -2345,7 +2345,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
         let mut mixed = erase(10, &[ERASED_UNIT]);
         mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(table()), id: b"b".to_vec().into(), place: PLACE.to_vec().into(),
+            table: Some(table()), id: b"b".to_vec().into(), place: KEY_PREFIX.to_vec().into(),
         }), scope_keys: Vec::new() })) });
         match send(&mut client, mixed).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {

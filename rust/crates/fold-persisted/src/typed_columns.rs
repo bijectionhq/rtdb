@@ -14,7 +14,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 use rtdb_format::event::{StoredEvent, StoredOperation, written_basis};
 use rtdb_schema_vocab::{SystemColumn, relation_types::Backfill};
 use rtdb_typed_model::{
-    client_write::{gate::Owner, owner}, model::{ColumnType, Defined, EXPIRES, PLACE, TableName, UNITS},
+    client_write::{gate::Owner, owner}, model::{ColumnType, Defined, EXPIRES, KEY_PREFIX, TableName, UNITS},
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
@@ -138,7 +138,7 @@ fn columns(defined: &Defined, generation: u64) -> Result<DefinedColumns> {
     let units = ColumnType::List(Box::new(ColumnType::Binary));
     let mut types = StructFields::from([
         (SystemColumn::Id.name().to_owned(), stored_type(&ColumnType::Binary)),
-        (PLACE.to_owned(), stored_type(&ColumnType::Binary)), (UNITS.to_owned(), stored_type(&units)),
+        (KEY_PREFIX.to_owned(), stored_type(&ColumnType::Binary)), (UNITS.to_owned(), stored_type(&units)),
     ]);
     if defined.def.expires { types.insert(EXPIRES.to_owned(), stored_type(&ColumnType::Timestamp).maybe()); }
     let mut backfills = BTreeMap::new();
@@ -234,7 +234,7 @@ mod tests {
         let mut defined = Defined::fresh(TableDef {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![column("born", true, Some(Typed::Int64(1))), column("late", nullable, Some(Typed::Int64(7))), column("bare", true, None)],
-            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         });
         defined.added = [("late".to_owned(), added), ("bare".to_owned(), added)].into();
         defined
@@ -354,7 +354,7 @@ mod tests {
         let mut narrow = defined(5, true);
         narrow.def.columns.pop();
         let types = columns(&narrow, 0).unwrap().types;
-        assert_eq!(types.keys().collect::<Vec<_>>(), ["_id", PLACE, UNITS, "born", "late"]);
+        assert_eq!(types.keys().collect::<Vec<_>>(), ["_id", KEY_PREFIX, UNITS, "born", "late"]);
         assert!(!types["_id"].nullable());
         assert!(columns(&defined(5, false), 0).unwrap().types["late"].nullable(), "a version before the definition has no cell");
         narrow.def.expires = true;

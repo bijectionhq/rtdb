@@ -90,9 +90,9 @@ pub fn unit_columns(_table: &TableRef) -> &'static [&'static str] { &[UNITS] }
 
 /// A one-shot expiry nomination. Its stamp binds the full staged projection and its lease.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct IndexStageExpiry {
+pub struct IndexActivation {
     pub table: TableName,
     pub name: String,
-    pub expires_at_micros: i64,
+    pub declared_at_micros: i64,
     pub stamp: [u8; 32],
 }

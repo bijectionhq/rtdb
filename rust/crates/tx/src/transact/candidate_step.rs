@@ -18,20 +18,6 @@ pub enum PlacementTransition {
     RefuseImmutable,
 }
 
-/// Decision for declaring or staging a side index.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SideIndexAction {
-    IdempotentNoOp,
-    RefuseActiveConflict,
-    RefuseInvalidPrepare,
-    RefuseOtherOwnerStage,
-    Stage,
-    RefuseStagedMismatch,
-    Activate,
-}
-
 /// Decision for declaring a visibility column on a non-builtin table.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -115,52 +101,6 @@ pub fn side_index_columns_valid(raw_len: usize, unique_len: usize) -> bool {
     raw_len >= 1 && raw_len <= 16 && unique_len == raw_len
 }
 
-/// Decides the side-index declaration action from existing active and staged state.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is RefuseActiveConflict <==> (has_prior && (is_prepare || !prior_same)),
-        out is IdempotentNoOp <==> (has_prior && !is_prepare && prior_same),
-        out is RefuseInvalidPrepare <==> (!has_prior && is_prepare && (!lease_valid || !kind_maintained)),
-        out is RefuseOtherOwnerStage <==> (
-            !has_prior && is_prepare && lease_valid && kind_maintained && has_live_stage && !stage_owner_matches
-        ),
-        out is Stage <==> (
-            !has_prior && is_prepare && lease_valid && kind_maintained && (!has_live_stage || stage_owner_matches)
-        ),
-        out is RefuseStagedMismatch <==> (!has_prior && !is_prepare && has_live_stage && !stage_def_same),
-        out is Activate <==> (!has_prior && !is_prepare && (!has_live_stage || stage_def_same)),
-))]
-pub fn side_index_action(
-    has_prior: bool,
-    prior_same: bool,
-    is_prepare: bool,
-    lease_valid: bool,
-    kind_maintained: bool,
-    has_live_stage: bool,
-    stage_owner_matches: bool,
-    stage_def_same: bool,
-) -> SideIndexAction {
-    if has_prior {
-        if is_prepare || !prior_same {
-            SideIndexAction::RefuseActiveConflict
-        } else {
-            SideIndexAction::IdempotentNoOp
-        }
-    } else if is_prepare {
-        if !lease_valid || !kind_maintained {
-            SideIndexAction::RefuseInvalidPrepare
-        } else if has_live_stage && !stage_owner_matches {
-            SideIndexAction::RefuseOtherOwnerStage
-        } else {
-            SideIndexAction::Stage
-        }
-    } else if has_live_stage && !stage_def_same {
-        SideIndexAction::RefuseStagedMismatch
-    } else {
-        SideIndexAction::Activate
-    }
-}
-
 /// A table cannot carry both a visibility column and a TTL.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -213,17 +153,16 @@ pub fn visibility_declare_action(
     }
 }
 
-/// Dropping an index succeeds iff at least one primary, side, or staged entry was removed.
+/// Dropping an index succeeds iff at least one primary or side entry was removed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (removed_primary || removed_side || removed_staged),
+        out == (removed_primary || removed_side),
 ))]
 pub fn drop_index_removed(
     removed_primary: bool,
     removed_side: bool,
-    removed_staged: bool,
 ) -> bool {
-    removed_primary || removed_side || removed_staged
+    removed_primary || removed_side
 }
 
 /// Judges enabling `SingleScopePerTx` on a table.

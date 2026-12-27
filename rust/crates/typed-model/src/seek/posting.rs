@@ -131,7 +131,7 @@ verus! {
 /// its length, so the key names this row alone. Lean `RTDB.Core.ChangePosting.ChangeOf`.
 // lean-link: change_posting = RTDB.Core.ChangePosting.ChangeOf
 pub open spec fn change_of(key: Seq<u8>, position: u64, posted: Seq<u8>) -> bool {
-    exists|place: Seq<u8>, id: Seq<u8>| place.len() <= 65535 && key == #[trigger] row_key_spec(place, id)
+    exists|place: Seq<u8>, id: Seq<u8>| key == #[trigger] row_key_spec(place, id)
         && posted == changes_key_spec(place, position, id)
 }
 
@@ -348,15 +348,15 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
             let mut row = Vec::with_capacity(key.len());
             row.extend_from_slice(&key);
             let mut at_place = Vec::with_capacity(place.len());
-            at_place.extend_from_slice(place);
-            let posted = changes_key(place, position, id);
+            at_place.extend_from_slice(&place);
+            let posted = changes_key(&place, position, id);
             #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 saved_id = id@;
                 assert(row@ =~= orig_key);
                 assert(at_place@ =~= place@);
                 assert(published_spec(changes, at_place@, position, saved_id, orig_key, changes, posted@, row@, at_place@));
-                assert(orig_key == row_key_spec(place@, saved_id) && place@.len() <= 65535);
+                assert(orig_key == row_key_spec(place@, saved_id));
                 assert(change_of(orig_key, position, posted@));
             }
             let entry = Entry::Put { index: changes, key: posted, row, place: at_place };

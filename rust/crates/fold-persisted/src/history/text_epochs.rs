@@ -954,9 +954,8 @@ mod tests {
     /// ended.
     #[test]
     fn a_search_index_maintained_again_starts_without_the_statistics_of_its_earlier_life() -> Result<()> {
-        use crate::{index::sql::maintained_targets, meta::BranchTable, side_index_stage::SideIndexStage};
+        use crate::{index::sql::maintained_targets, meta::BranchTable};
         use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-        use rtdb_index::lifecycle::StageLease;
 
         let table = TableRef::new("public", "docs");
         let declaration = IndexDeclaration {
@@ -965,21 +964,12 @@ mod tests {
         };
         let bare = BranchTable::default();
         let active = BranchTable { side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]), ..BranchTable::default() };
-        let staged = |expires_at_micros| BranchTable {
-            staged_side_indexes: BTreeMap::from([(declaration.name.clone(), SideIndexStage {
-                declaration: declaration.clone(), lease: StageLease { owner: b"owner".to_vec(), expires_at_micros },
-            })]),
-            ..BranchTable::default()
-        };
         let key = maintained_targets(&table, &active, 0)?.remove(0).key;
         let at = |position: u64| TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(position as i64 * 10) };
         // Each case: the definition at 10, the one at 20, the one at 30, and whether the statistics held at 10 are held at 30.
         for (first, second, third, kept) in [
             (&active, &active, &active, true),
             (&active, &bare, &active, false),
-            (&active, &bare, &staged(100), false),
-            (&staged(25), &staged(100), &active, true),
-            (&staged(25), &staged(25), &staged(100), false),
         ] {
             let mut head = DbHead::genesis([1; 16]).advance(at(1))?.define(table.clone(), first.clone(), Timestamp::MIN)?;
             head.install_text_epochs(key.clone(), b"".to_vec(), PlaceEpochs::from_corpus(Version(1), CorpusDelta::default())?);

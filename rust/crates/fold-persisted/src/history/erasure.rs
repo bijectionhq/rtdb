@@ -588,7 +588,7 @@ mod tests {
         let section = |on_expire, keeps_erased| {
             let def = TableDef {
                 table: TableName::new("app", "events").unwrap(), columns: Vec::new(), valid_mode: false.into(),
-                place_by: None, expires: true,
+                primary_key: vec!["_id".into()], place_by: None, expires: true,
                 indexes: vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
                     group_by: Vec::new(), sums: Vec::new(), overflow: Default::default(), keeps_erased, on_expire, bound: None,
                 } }],

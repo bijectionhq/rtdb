@@ -16,7 +16,6 @@ use rtdb_catalog::ForkCap;
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use super::{fold_meta_step, key_bounds};
-use crate::side_index_stage::SideIndexStage;
 use crate::history::{
     Absence, Addresses, DbHead, DefinitionLine, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
     RestoreCoverage, Retention, TableSchema, goes_on, keeps_group_counts,
@@ -153,10 +152,10 @@ impl GroupedCount {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BranchTable {
+    pub primary_key: Vec<String>,
     pub schema: TableSchema,
     pub indexes: BTreeMap<String, IndexDefinition>,
     pub side_indexes: BTreeMap<String, rtdb_schema_vocab::index_declaration::IndexDeclaration>,
-    pub staged_side_indexes: BTreeMap<String, SideIndexStage>,
     pub ttl_micros: Option<u64>,
     pub constraints: BTreeMap<String, CountRange>,
     pub grouped_constraints: BTreeMap<String, GroupedCount>,
@@ -171,10 +170,9 @@ pub struct BranchTable {
 }
 
 impl BranchTable {
-    /// SQL declarations the writer and backfill maintain, including those hidden from query binding.
-    pub fn maintained_sql_indexes(&self, time: i64) -> impl Iterator<Item = &rtdb_schema_vocab::index_declaration::IndexDeclaration> {
-        self.side_indexes.values().chain(self.staged_side_indexes.values()
-            .filter(move |stage| stage.lease.valid_at(time)).map(|stage| &stage.declaration))
+    /// SQL declarations the writer and backfill maintain, from the declaration cut.
+    pub fn maintained_sql_indexes(&self, _time: i64) -> impl Iterator<Item = &rtdb_schema_vocab::index_declaration::IndexDeclaration> {
+        self.side_indexes.values()
     }
 }
 

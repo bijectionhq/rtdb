@@ -12,16 +12,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Admission verdict for `PrepareIndex` mutation decoding.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PrepareIndexGate {
-    Admit,
-    RejectVisibilityOrCoverage,
-    OwnerTooLong,
-}
-
 /// Decoded shape of a described stage's optional stall code and failed row.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -76,37 +66,6 @@ pub enum ChangeProjectionKind {
     Ids,
     Columns,
     Invalid,
-}
-
-/// Checks `PrepareIndex` constraints: no custom visibility/uncovered fields and bounded lease owner.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is RejectVisibilityOrCoverage <==> (has_visibility || !uncovered_empty),
-        out is OwnerTooLong <==> (!has_visibility && uncovered_empty && owner_len > max_owner_bytes),
-        out is Admit <==> (!has_visibility && uncovered_empty && owner_len <= max_owner_bytes),
-))]
-pub fn prepare_index_admitted(
-    has_visibility: bool,
-    uncovered_empty: bool,
-    owner_len: usize,
-    max_owner_bytes: usize,
-) -> PrepareIndexGate {
-    if has_visibility || !uncovered_empty {
-        PrepareIndexGate::RejectVisibilityOrCoverage
-    } else if owner_len > max_owner_bytes {
-        PrepareIndexGate::OwnerTooLong
-    } else {
-        PrepareIndexGate::Admit
-    }
-}
-
-/// Whether a stage lease owner byte slice fits within `max_owner_bytes`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (owner_len <= max_owner_bytes),
-))]
-pub fn stage_owner_len_valid(owner_len: usize, max_owner_bytes: usize) -> bool {
-    owner_len <= max_owner_bytes
 }
 
 /// Classifies the `(stall_code, stall_row)` pair of a described staged index.

@@ -103,11 +103,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::IndexBuilding { mutation, coverage } => naming(mutation, Unnamed::Request, |mutation_index| {
             Reason::IndexBuilding(refusal::IndexBuilding { mutation_index, coverage: Some(typed_wire::coverage_to_wire(coverage)) })
         }),
-        tx::Refusal::StageHeld { mutation, ref owner } => naming(mutation, Unnamed::Request, |mutation_index| {
-            Reason::Conflict(refusal::Conflict {
-                mutation_index: Some(mutation_index), standing: Some(Standing::Owner(Bytes::copy_from_slice(owner))),
-            })
-        }),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
                 position: position.0,
@@ -312,10 +307,6 @@ fn definition_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
 fn hold_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
     let index = submit_refusal_w37_step::index;
     Ok(Some(match reason {
-        Reason::Conflict(cause) => {
-            let (Some(mutation), Some(Standing::Owner(owner))) = (cause.mutation_index, &cause.standing) else { return Ok(None) };
-            tx::Refusal::StageHeld { mutation: index(mutation), owner: owner.to_vec() }
-        }
         Reason::Erased(cause) => {
             let Some(mutation) = cause.mutation_index else { return Ok(None) };
             tx::Refusal::Erased { mutation: index(mutation), unit: cause.unit.to_vec() }
@@ -430,7 +421,7 @@ mod tests {
             Refusal::BasisRetired { guard: 1, floor: Version(9) }, Refusal::BasisAfterPredecessor { guard: 0, predecessor: Version(2) },
             Refusal::AssertFailed { guard: 2, competitor: Some(8) }, Refusal::CounterBound { mutation: 3 }, Refusal::Expired { mutation: 0 },
             Refusal::InvalidReadWitness { guard: 1, answer_floor: Some(Version(6)) }, Refusal::UnknownTable { table: table.clone() },
-            Refusal::IncompatibleDefinition { mutation: 1, table: table.clone() }, Refusal::StageHeld { mutation: 1, owner: vec![5] },
+            Refusal::IncompatibleDefinition { mutation: 1, table: table.clone() },
             Refusal::RetryUnverifiable { position: Version(4) }, Refusal::KeyConflict, Refusal::KeyExpired, Refusal::Unauthorized,
             Refusal::Erased { mutation: 0, unit: vec![7; 16] }, Refusal::Duplicate { table, index: "by_name".into(), mutation: Some(1) },
             Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None })),

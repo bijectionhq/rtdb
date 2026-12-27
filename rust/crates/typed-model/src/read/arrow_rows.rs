@@ -19,13 +19,12 @@ use super::{
     ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, AdapterOrigin, AdapterRow, arrow_answer::SCORE, arrow_field,
     primary::{arrow_point_fields, arrow_struct_fields, arrow_timestamp_type},
 };
-use crate::model::{ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
+use crate::model::{ColumnDef, ColumnType, EXPIRES, F32, F64, FieldType, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
 
 /// The columns that every stream of typed rows begins with.
 pub fn system_fields() -> Vec<Field> {
     vec![
         Field::new(ID, DataType::Binary, false),
-        Field::new(PLACE, DataType::Binary, false),
         Field::new(UNITS, DataType::List(Arc::new(Field::new("item", DataType::Binary, false))), false),
         Field::new(VALID_FROM, arrow_timestamp_type(), true),
         Field::new(VALID_TO, arrow_timestamp_type(), true),
@@ -282,8 +281,7 @@ pub fn built<'d, 'r>(
 ) -> Result<RecordBatch, &'static str> {
     let mut fields = system_fields();
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + declared.size_hint().0 + 3);
-    columns.push(Arc::new(rows.clone().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
-    columns.push(Arc::new(rows.clone().map(|row| Some(row.place.as_slice())).collect::<BinaryArray>()));
+    columns.push(Arc::new(rows.clone().map(|row| Some(row.key())).collect::<BinaryArray>()));
     let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
     for row in rows.clone() {
         for unit in &row.units { units.values().append_value(unit); }

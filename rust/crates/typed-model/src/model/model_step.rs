@@ -15,7 +15,7 @@ use vstd::prelude::*;
 pub const MAX_COLUMNS: usize = 1024;
 /// Maximum declared indexes per typed table (matches `model::MAX_INDEXES`).
 pub const MAX_INDEXES: usize = 64;
-/// Maximum byte length of `_id`, `_place`, or a row unit (matches `model::MAX_KEY_BYTES`).
+/// Maximum byte length of `_id`, `_key_prefix`, or a row unit (matches `model::MAX_KEY_BYTES`).
 pub const MAX_KEY_BYTES: usize = 1024;
 /// Maximum stored geometry WKB length in bytes (matches `model::MAX_GEOMETRY_BYTES`).
 pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
@@ -299,7 +299,7 @@ pub fn column_predates_version(added_at: Option<u64>, written: Option<u64>) -> b
     }
 }
 
-/// Checks whether a row's `_id` and `_place` lengths are non-empty and within `MAX_KEY_BYTES`.
+/// Checks whether a row's `_id` and `_key_prefix` lengths are non-empty and within `MAX_KEY_BYTES`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (

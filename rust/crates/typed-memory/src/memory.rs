@@ -473,7 +473,7 @@ struct TableExpiries {
 impl TableExpiries {
     fn posting((at, key): &(i64, Vec<u8>)) -> Vec<u8> {
         let (place, id) = rtdb_value::place::split_key(key).expect("a typed expiry names a row");
-        rtdb_typed_model::seek::expires_key(place, *at, id)
+        rtdb_typed_model::seek::expires_key(&place, *at, id)
     }
 
     fn insert(&mut self, entry: (i64, Vec<u8>)) {
@@ -1074,8 +1074,8 @@ impl ErasedAddresses {
             let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
             addresses.iter().filter_map(move |(key, _)| {
                 let (place, _) = rtdb_value::place::split_key(key)?;
-                if rows.is_some_and(|rows| !rows.admits_place(place)) { return None; }
-                let (reads, may_read) = self.reads_row(table, visibility, place, scope);
+                if rows.is_some_and(|rows| !rows.admits_place(&place)) { return None; }
+                let (reads, may_read) = self.reads_row(table, visibility, &place, scope);
                 Some(IntervalErase { at, reads, may_read })
             })
         }).collect()
@@ -1128,7 +1128,7 @@ impl ErasedAddresses {
     fn hid_row(&self, table: &TableName, state: &State, scope: &ScopeFilter, reads: impl Fn(&[u8]) -> bool) -> bool {
         let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
         self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
-            .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place, Some(self.names(table, scope)))))
+            .is_none_or(|(place, _)| reads(&place) && may_hold_erased(scope, visibility, &place, Some(self.names(table, scope)))))
     }
 }
 
@@ -2769,9 +2769,8 @@ impl StoredChange {
     fn ends_feed(&self, scope: &ScopeFilter, ended: &ErasedAddresses, starts_empty: bool) -> bool {
         let (_, may_read) = ended.reads_row(&self.change.table, self.visibility.as_ref(), &self.change.place, scope);
         matches!(self.change.action, ChangeAction::Erased)
-            && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed_model::model::PLACE)
-            && ended.of(&self.change.table).any(|(key, _)| rtdb_value::place::split_key(key)
-                == Some((self.change.place.as_slice(), self.change.id.as_slice())))
+            && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed_model::model::KEY_PREFIX)
+            && ended.of(&self.change.table).any(|(key, _)| *key == rtdb_value::place::row_key(&self.change.place, &self.change.id))
             && erase_notice(ErasedRow { reads: false, may_read, named: true, starts_empty }) == EraseNotice::End
     }
 
@@ -2821,7 +2820,7 @@ impl StoredChange {
     /// Whether the label of the rows is their place, and the reader reads this one.
     fn admits_place(&self, access: RowAccess<'_>) -> bool {
         self.visibility.as_ref()
-            .is_some_and(|label| label.column == rtdb_typed_model::model::PLACE && access.admits(Some(&self.change.place)))
+            .is_some_and(|label| label.column == rtdb_typed_model::model::KEY_PREFIX && access.admits(Some(&self.change.place)))
     }
 
     /// Whether this is a put that an erase hides. It is told by the images that it ended alone, as a put of a label that the
@@ -3157,7 +3156,7 @@ impl Table {
     /// Lists the place of a row, unless a row before it did.
     fn list_place(&mut self, key: &[u8]) {
         if let Some((place, _)) = rtdb_value::place::split_key(key) {
-            self.place_directory.entry(rtdb_typed_model::seek::places_key(place))
+            self.place_directory.entry(rtdb_typed_model::seek::places_key(&place))
                 .or_insert_with(|| place.to_vec());
         }
     }

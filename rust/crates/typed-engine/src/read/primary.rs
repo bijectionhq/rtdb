@@ -1,6 +1,6 @@
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate}, key_walk::{self, KeyIs, WindowEnd},
-    model::{ColumnType, Defined, ID, PLACE, Row, TableDef, VALID_FROM, Value},
+    model::{ColumnType, Defined, ID, Row, TableDef, VALID_FROM, Value},
     query::{effective_limit, Answer, Projection, Query, Shape},
     read::{
         arrow_read_schema, arrow_read_schema_with_system_from, page_bytes::PageBytes,
@@ -65,6 +65,9 @@ fn compare_or_in_vectorized(column: &Column, values: &[Value], def: &TableDef) -
 
 fn filter_leaf_vectorized(filter: &Filter, def: &TableDef) -> bool {
     match filter {
+        // Logical id operands compare the suffix, while Arrow stores the entire key.
+        Filter::Compare { column: Column::Id, .. } | Filter::In { column: Column::Id, .. }
+        | Filter::Prefix { column: Column::Id, .. } => false,
         Filter::Compare { column, value, .. } => compare_or_in_vectorized(column, std::slice::from_ref(value), def),
         Filter::In { column, values } => compare_or_in_vectorized(column, values, def),
         Filter::Prefix { column, prefix } => prefix_supports_vectorized(column, prefix, def),
@@ -296,11 +299,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
             .column_by_name(ID)
             .and_then(|c| c.as_any().downcast_ref::<BinaryArray>())
             .ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Missing _id column"))?;
-        let places = batch
-            .column_by_name(PLACE)
-            .and_then(|c| c.as_any().downcast_ref::<BinaryArray>())
-            .ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Missing _place column"))?;
-        let key = row_key(places.value(index), ids.value(index));
+        let key = ids.value(index).to_vec();
         let start = if self.defined.def.valid_time() {
             let valid_from = batch
                 .column_by_name(VALID_FROM)
@@ -1111,7 +1110,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         valid_mode: true.into(),
         expires: true,
         indexes: Vec::new(),
-        place_by: None,
+        primary_key: vec!["_id".into()], place_by: None,
     };
     let schema = arrow_read_schema(&def);
     let mut units_builder = ListBuilder::new(BinaryBuilder::new())
@@ -1210,19 +1209,19 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let filtered = filter_columnar_batch(&batch, &def, &f1).unwrap().unwrap();
     assert_eq!(filtered.num_rows(), 2);
     let ids = filtered.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
-    assert_eq!(ids.value(0), b"b");
-    assert_eq!(ids.value(1), b"d");
+    assert_eq!(ids.value(0), row_key(b"p", b"b"));
+    assert_eq!(ids.value(1), row_key(b"p", b"d"));
 
     // RTDB total order for Float64: -0.0 < +0.0 < NaN, NaN == NaN
     let f_neg = Filter::Compare { column: Column::Field("f".into()), op: Compare::Lt, value: Value::Float64(F64(0.0)) };
     let r_neg = filter_columnar_batch(&batch, &def, &f_neg).unwrap().unwrap();
     assert_eq!(r_neg.num_rows(), 1);
-    assert_eq!(r_neg.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), b"a");
+    assert_eq!(r_neg.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), row_key(b"p", b"a"));
 
     let f_nan = Filter::Compare { column: Column::Field("f".into()), op: Compare::Eq, value: Value::Float64(F64(f64::NAN)) };
     let r_nan = filter_columnar_batch(&batch, &def, &f_nan).unwrap().unwrap();
     assert_eq!(r_nan.num_rows(), 1);
-    assert_eq!(r_nan.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), b"c");
+    assert_eq!(r_nan.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), row_key(b"p", b"c"));
 
     // Prefix on Utf8 + ValidFrom (NULL -> i64::MIN)
     let f_pref = Filter::Prefix { column: Column::Field("s".into()), prefix: Value::Utf8("alp".into()) };
@@ -1231,7 +1230,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let f_vf = Filter::Compare { column: Column::ValidFrom, op: Compare::Eq, value: Value::Timestamp(i64::MIN) };
     let r_vf = filter_columnar_batch(&batch, &def, &f_vf).unwrap().unwrap();
     assert_eq!(r_vf.num_rows(), 1);
-    assert_eq!(r_vf.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), b"a");
+    assert_eq!(r_vf.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), row_key(b"p", b"a"));
 
     let exclude = Filter::Not(Box::new(Filter::Contains {
         column: Column::Units, value: Value::Binary(b"u".to_vec()),

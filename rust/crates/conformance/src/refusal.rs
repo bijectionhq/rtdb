@@ -20,7 +20,6 @@ pub enum RefusalKind {
     Expired,
     UnknownTable,
     IndexBuilding,
-    StageHeld,
     InvalidMutation,
     IncompatibleDefinition,
     RetryUnverifiable,
@@ -64,7 +63,6 @@ impl From<&Refusal> for RefusalKind {
             Refusal::Expired { .. } => Self::Expired,
             Refusal::UnknownTable { .. } => Self::UnknownTable,
             Refusal::IndexBuilding { .. } => Self::IndexBuilding,
-            Refusal::StageHeld { .. } => Self::StageHeld,
             Refusal::InvalidMutation { .. } => Self::InvalidMutation,
             Refusal::IncompatibleDefinition { .. } => Self::IncompatibleDefinition,
             Refusal::RetryUnverifiable { .. } => Self::RetryUnverifiable,
@@ -158,13 +156,6 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
                     missing: 1,
                     owners: 2,
                 },
-            },
-        ),
-        (
-            Kind::StageHeld,
-            Refusal::StageHeld {
-                mutation: 2,
-                owner: b"builder".to_vec(),
             },
         ),
         (

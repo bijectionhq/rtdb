@@ -286,6 +286,18 @@ impl State {
         for (key, entries) in delta.iter() {
             self.sections.entry(key.clone()).or_default().apply(entries);
         }
+        // This backend materializes complete sections inline, including the predecessor's rows.
+        for name in changes.keys() {
+            let Some(table) = self.tables.get_mut(name) else { continue };
+            if table.def.staged.is_empty() || !table.def.staged.iter().all(|stage| {
+                stage.seed.is_none() && rtdb_typed_model::index_projection::staged_projections(&table.def.def, stage)
+                    .all(|projection| table.coverage(&projection.identity(), time, erased).complete())
+            }) { continue; }
+            let table = Arc::make_mut(table);
+            table.def.def = table.def.activated_definition().ok_or(Refusal::EvidenceUnavailable)?;
+            table.def.staged.clear();
+            Arc::make_mut(&mut self.definitions).insert(name.clone(), table.def.clone());
+        }
         Ok(())
     }
 

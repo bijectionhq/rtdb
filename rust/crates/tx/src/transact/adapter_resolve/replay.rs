@@ -189,15 +189,12 @@ pub(in crate::transact) fn check_record(
     ) {
         return Err(invalid_record());
     }
-    if submit.names_index_expiry().is_some() && (
-        !adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry| {
-            !rtdb_index::lifecycle::stage_live_at(receipt.system_time.0, expiry.expires_at_micros)
-        })
-        || !matches!(frame.outcome(), BatchOutcome::Writes { writes, .. }
+    if submit.names_index_activation().is_some() && (
+        !matches!(frame.outcome(), BatchOutcome::Writes { writes, .. }
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
             }, ends @ ..] if adds.is_empty() && ends.iter().all(|write| matches!(write, adapter::Write::Put { table, .. }
-                if *table == rtdb_typed_model::bound::bound_ends_table().table)) && adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
+                if *table == rtdb_typed_model::bound::bound_ends_table().table)) && adapter.maintenance().and_then(adapter::Submit::index_activation).is_some_and(|expiry|
                 expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))))
     ) {
         return Err(invalid_record());
@@ -407,7 +404,7 @@ pub(in crate::transact) fn check_record(
                     }
                     LoweredOp::Delete { table, id, locality, valid, units } => {
                         let interval = replay_interval(valid, from_commit)?;
-                        let cells = locality.map(|locality| StructFields::from([(typed::PLACE.to_owned(), locality.as_value())]));
+                        let cells = locality.map(|locality| StructFields::from([(typed::KEY_PREFIX.to_owned(), locality.as_value())]));
                         let iid = delete_iid(&table, &id, cells.as_ref())?;
                         check_delete(rows.next(), &table, &id, iid, interval, &units)?;
                     }
@@ -421,7 +418,7 @@ pub(in crate::transact) fn check_record(
                     LoweredOp::Row(RowEffect::DeletePlaced { table, rows: placed_rows, valid }) => {
                         let interval = replay_interval(valid, from_commit)?;
                         for row in placed_rows {
-                            let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
+                            let cells = StructFields::from([(typed::KEY_PREFIX.to_owned(), row.locality.as_value())]);
                             let iid = delete_iid(&table, &row.id, Some(&cells))?;
                             check_delete(rows.next(), &table, &row.id, iid, interval, &BTreeSet::new())?;
                         }
@@ -435,7 +432,7 @@ pub(in crate::transact) fn check_record(
                     }
                     LoweredOp::Row(RowEffect::ErasePlaced { table, rows: placed_rows, .. }) => {
                         for row in placed_rows {
-                            let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
+                            let cells = StructFields::from([(typed::KEY_PREFIX.to_owned(), row.locality.as_value())]);
                             let iid = delete_iid(&table, &row.id, Some(&cells))?.ok_or_else(invalid_record)?;
                             if rows.next() != Some(&Effect::EraseIid { table: table.clone(), id: row.id, iid }) {
                                 return Err(invalid_record());

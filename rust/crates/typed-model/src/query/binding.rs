@@ -195,15 +195,15 @@ pub fn ranking(seal: [u8; 32], as_asked: [u8; 32], approximate: Option<[u8; 32]>
     ensures
         out matches Some(row) ==> key@ == row_key_spec(row.0@, row.1@) && may_name(row.0@, most) && may_name(row.1@, most),
         // No page is refused its own last row.
-        out is None ==> forall|place: Seq<u8>, id: Seq<u8>| may_name(place, most) && may_name(id, most) && place.len() <= 65535
+        out is None ==> forall|place: Seq<u8>, id: Seq<u8>| may_name(place, most) && may_name(id, most)
             ==> key@ != #[trigger] row_key_spec(place, id),
 ))]
-pub(crate) fn row_named(key: &[u8], most: usize) -> Option<(&[u8], &[u8])> {
+pub(crate) fn row_named(key: &[u8], most: usize) -> Option<(Vec<u8>, &[u8])> {
     let row = split_key(key)?;
     if row.0.len() == 0 || row.0.len() > most || row.1.len() == 0 || row.1.len() > most {
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|place: Seq<u8>, id: Seq<u8>| may_name(place, most) && may_name(id, most) && place.len() <= 65535
+            assert forall|place: Seq<u8>, id: Seq<u8>| may_name(place, most) && may_name(id, most)
                 implies key@ != #[trigger] row_key_spec(place, id) by {
                 if key@ == row_key_spec(place, id) { one_key_names_one_row(row.0@, row.1@, place, id); }
             }
@@ -216,18 +216,10 @@ pub(crate) fn row_named(key: &[u8], most: usize) -> Option<(&[u8], &[u8])> {
 #[cfg(verus_keep_ghost)]
 verus! {
 proof fn one_key_names_one_row(place: Seq<u8>, id: Seq<u8>, other: Seq<u8>, named: Seq<u8>)
-    requires place.len() <= 65535, other.len() <= 65535, row_key_spec(place, id) == row_key_spec(other, named),
+    requires row_key_spec(place, id) == row_key_spec(other, named),
     ensures place == other, id == named,
 {
-    let (a, b) = (row_key_spec(place, id), row_key_spec(other, named));
-    let (m, n) = (place.len(), other.len());
-    assert(a[0] == (m / 256) as u8 && a[1] == (m % 256) as u8);
-    assert(b[0] == (n / 256) as u8 && b[1] == (n % 256) as u8);
-    assert(m / 256 == n / 256 && m % 256 == n % 256);
-    assert(m == n);
-    assert(a.subrange(2, a.len() as int) =~= place + id);
-    assert(b.subrange(2, b.len() as int) =~= other + named);
-    a_joined_text_gives_its_parts(place, id, other, named);
+    rtdb_value::place::one_row(place, id, other, named);
 }
 }
 
@@ -254,7 +246,7 @@ mod tests {
     #[test]
     fn a_key_names_a_row_only_within_the_length_of_a_key() {
         let key = rtdb_value::place::row_key(b"p", b"id");
-        assert_eq!(row_named(&key, 4), Some((b"p".as_slice(), b"id".as_slice())));
+        assert_eq!(row_named(&key, 4), Some((b"p".to_vec(), b"id".as_slice())));
         assert_eq!(row_named(&key, 1), None);
         assert_eq!(row_named(&rtdb_value::place::row_key(b"p", b""), 4), None);
         assert_eq!(row_named(b"\0", 4), None);

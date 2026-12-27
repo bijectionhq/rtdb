@@ -36,7 +36,7 @@ pub struct ValidTimeRange {
 pub enum ScopeDomain {
     /// Matches any page summary regardless of `FLAG_PLACE_LABELS` (used by direct callers & time-series blocks).
     Any,
-    /// Matches only summaries built over `_place` (`FLAG_PLACE_LABELS` set); others conservatively match.
+    /// Matches only summaries built over `_key_prefix` (`FLAG_PLACE_LABELS` set); others conservatively match.
     Place,
     /// Matches only summaries built over a declared visibility column (`FLAG_PLACE_LABELS` clear); others conservatively match.
     ScopeColumn,
@@ -313,7 +313,7 @@ impl ZoneMapQuery {
     }
 
     /// Derives the sound pruning query for history-coverage resolution (Pass 2):
-    /// - Retains `ScopeDomain::Place` (an entity's `_place` is immutable across all its versions).
+    /// - Retains `ScopeDomain::Place` (an entity's `_key_prefix` is immutable across all its versions).
     /// - Drops `valid_range`: a newer version outside the range covers no instant of it, but still ends or starts the
     ///   slice an older version shows there, and that slice is answered with its whole extent.
     /// - Drops `ScopeDomain::ScopeColumn`, `closed_unit_digests` and `erasure_epoch` so newer higher-label, unit-redacted or
