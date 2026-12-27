@@ -59,6 +59,12 @@ impl CellRange {
         }
     }
 
+    /// A range constructed from raw bounds still needs to contain at least one cell.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.stands()))]
+    pub(super) fn is_nonempty(&self) -> bool {
+        u128::from(self.start) < self.end_wide()
+    }
+
     /// The canonical (place, coordinate) pair of the end: `(p, 2^32)` is `(p + 1, 0)`, and the top of the space is
     /// `(2^32, 0)`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 * 0x1_0000_0000 + out.1 == end_of(self.end)))]

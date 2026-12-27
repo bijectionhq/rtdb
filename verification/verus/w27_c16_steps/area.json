@@ -24,6 +24,7 @@
     "proof::keeper_probes_step::fraction": "rust/crates/cell/src/peer/keeper_probes_step.rs",
     "proof::keeper_probes_step::nanos": "rust/crates/cell/src/peer/keeper_probes_step.rs",
     "proof::keeper_probes_step::age": "rust/crates/cell/src/peer/keeper_probes_step.rs",
+    "proof::cell_bound_step::valid_coordinate": "rust/crates/domain/src/cell_bound_step.rs",
     "proof::cell_bound_step::first": "rust/crates/domain/src/cell_bound_step.rs",
     "proof::cell_bound_step::on_boundary": "rust/crates/domain/src/cell_bound_step.rs",
     "proof::cell_bound_step::is_last": "rust/crates/domain/src/cell_bound_step.rs",
@@ -78,6 +79,23 @@
     "proof::laws::a_deferred_disposal_preserves_its_hold": "verification/verus/w27_c16_steps/laws.rs"
   },
   "controls": {
+    "cell_valid_coordinate_boundary": {
+      "defect": "The last exclusive boundary of a place is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "find": "coordinate <= WIDTH",
+          "replace": "coordinate < WIDTH"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell_bound_step.rs",
+          "function": "valid_coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c16_keeper_probes_at_rank": {
       "defect": "Asks the preceding peer.",
       "mutate": [

@@ -74,6 +74,12 @@ pub(crate) fn inside(place: u32, coordinate: u64) -> u64 {
     first(place) + coordinate
 }
 
+/// The exclusive end may reach the next place, but cannot go past it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> coordinate <= 0x1_0000_0000))]
+pub(crate) fn valid_coordinate(coordinate: u64) -> bool {
+    coordinate <= WIDTH
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires coordinate <= 0x1_0000_0000,
     ensures wide(out) == bound(place, coordinate),

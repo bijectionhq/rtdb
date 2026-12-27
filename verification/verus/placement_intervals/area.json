@@ -17,6 +17,7 @@
     "proof::row_address::is_stated": "rust/crates/value/src/id/row_address.rs",
     "proof::laws::route_round_trip": "verification/verus/placement_intervals/laws.rs",
     "proof::laws::a_stated_row_routes_to_its_own_place": "verification/verus/placement_intervals/laws.rs",
+    "proof::interval::CellRange::is_nonempty": "rust/crates/domain/src/cell/interval.rs",
     "proof::interval::CellRange::wide": "rust/crates/domain/src/cell/interval.rs",
     "proof::interval::CellRange::narrow": "rust/crates/domain/src/cell/interval.rs",
     "proof::interval::CellRange::end_wide": "rust/crates/domain/src/cell/interval.rs",
@@ -34,6 +35,23 @@
     "proof::laws::lifting_preserves_membership": "verification/verus/placement_intervals/laws.rs"
   },
   "controls": {
+    "cell_is_nonempty_boundary": {
+      "defect": "Equal endpoints admit an empty range.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/cell/interval.rs",
+          "find": "u128::from(self.start) < self.end_wide()",
+          "replace": "u128::from(self.start) <= self.end_wide()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/cell/interval.rs",
+          "function": "is_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_placed_cell_is_home": {
       "defect": "A routed coordinate loses its prefix and goes to Home.",
       "mutate": [{"file":"rust/crates/domain/src/cell/routing.rs", "find":"Self::At(number::joined(prefix, coordinate))", "replace":"Self::Home"}],

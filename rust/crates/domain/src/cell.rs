@@ -104,7 +104,7 @@ impl CellRange {
     ))]
     fn checked(start: u64, end: Option<u64>) -> Result<Self> {
         let range = Self { start, end };
-        if range.end_wide() <= u128::from(start) {
+        if !range.is_nonempty() {
             return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell range ends after it starts"));
         }
         Ok(range)
@@ -116,7 +116,7 @@ impl CellRange {
         out matches Err(error) ==> error.raised_by(rtdb_value::errors::INVALID_CELL_RANGE),
     ))]
     fn checked_end(place: u32, coordinate: u64) -> Result<Option<u64>> {
-        if coordinate > PLACE_CELLS {
+        if !cell_bound_step::valid_coordinate(coordinate) {
             return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell coordinate is at most 2^32"));
         }
         Ok(cell_bound_step::canonical(place, coordinate))
