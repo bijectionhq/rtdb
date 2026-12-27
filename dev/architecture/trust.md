@@ -85,9 +85,9 @@ So a caller whose account was withdrawn can come back with the chain alone where
 A held leaf then lasts at most five minutes.
 The holder of a delegated key signs new leaves until the earliest delegation of the chain ends, and RTDB sets no upper limit for a delegation.
 [Chains that need their account](account-bound-chains-proposal.md) is a proposal to close this, and nothing in it is built.
-Trust owns the byte encoding of receipt namespaces.
-Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
-A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_namespace::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
+A receipt namespace is an opaque `rtdb_trust::receipt_namespace::OwnerId`, and neither Trust nor the ledger knows which account, subject or key it stands for.
+Authentication (`rtdb_auth::receipt_owner`) encodes the configured identity or the verified capability into that id and keeps it stable for retained receipts.
+A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_owner::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
 `TenantSelector::Local`, `TenantMember::Local` and `PermitOrigin::Development` carry that incarnation too, so tenant audiences, fence lineages, permit provenance and Control birth-binding owners name the person and never the name.
 Every decoder requires it and none falls back to the name; a local name without an incarnation is no tenant member and no stable actor.
 `AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids, and refuses a grant to a name the configuration does not list. A node outside a cell refuses it when it decodes its configuration.
@@ -374,7 +374,7 @@ It records one digest for good, and each check compares its own kind of digest:
 
 | Digest | Made by | What is refused |
 |---|---|---|
-| Submit principal ID | `receipt_namespace::of` | Typed submissions that write or claim a fence |
+| Submit principal ID | `rtdb_auth::receipt_owner::owner_id` | Typed submissions that write or claim a fence |
 | Actor | `actor::digest(TerminalRevocation)` | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the reactions to events that it wrote |
 | Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the reactions to events written under it |
 | Operator | `OperatorActor::revocation_principal` | Every call of that operator |

@@ -28,7 +28,7 @@ Production correspondence:
 - `Selector.moved`: `TenantSelector::rebased` in `domain/src/tenant.rs`, whose decision is `tenant/renaming.rs::rename`
   (Verus area `audience_renaming`).
 - `submit`: `Admission::admit_database`, whose `check_attachment` runs before the write reaches the writer, and
-  `receipt_namespace::of`.
+  `ReceiptNamespace::of`.
 
 The registers' create-only writes, the durability of the disposal completion and the verification of the delegation
 chain are inputs. So is collision resistance, as the hypothesis `free` of `expected_audience`. The statement is opaque:

@@ -9397,6 +9397,9 @@
       }
     },
     "rust/crates/auth": {
+      "areas_only": [
+        "rust/crates/auth/src/receipt_owner/layout.rs"
+      ],
       "required": {
         "rtdb_auth::auth_step::account_policy_kind": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
@@ -103481,8 +103484,7 @@
         }
       },
       "areas_only": [
-        "rust/crates/trust/src/actor/layout.rs",
-        "rust/crates/trust/src/receipt_namespace/owner.rs"
+        "rust/crates/trust/src/actor/layout.rs"
       ]
     },
     "rust/crates/tx": {

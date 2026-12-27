@@ -158,8 +158,8 @@ impl<'a> ReplyVerifier<'a> {
     /// Verifies that the request `principal` sent was decided with exactly
     /// the outcome `applied` states.
     ///
-    /// Use [`DecisionRequest`] over the original request, including the proof it requires, and `principal` from
-    /// [`rtdb_trust::receipt_namespace::of`] its own stable identity. A decision of another request under the same key, and
+    /// Use [`DecisionRequest`] over the original request, including the proof it requires, and as `principal`
+    /// the bytes of the caller's own [`rtdb_trust::receipt_namespace::OwnerId`]. A decision of another request under the same key, and
     /// one of another principal, are refused.
     ///
     /// The certified writer signed the cut, its time and a commitment to the receipt key, the chosen arm, the batch digest,

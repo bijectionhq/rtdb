@@ -363,6 +363,7 @@ rust/crates/auth/src/oidc/proof_step.rs	rust/crates/auth	kernel+test	9	6	0	0	0	0
 rust/crates/auth/src/password.rs	rust/crates/auth	kernel+test	30	0	0	0	0	0	1	19	9	1	0	0	-
 rust/crates/auth/src/password/password_step.rs	rust/crates/auth	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w18_c02_steps
 rust/crates/auth/src/policy_step.rs	rust/crates/auth	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	configured_grant
+rust/crates/auth/src/receipt_owner/layout.rs	rust/crates/auth	kernel	2	1	0	0	0	0	0	0	0	1	1	0	reply_inputs
 rust/crates/auth/src/test_issuer.rs	rust/crates/auth	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/auth/tests/authentication.rs	rust/crates/auth	test	14	0	0	0	0	0	0	0	14	0	0	0	-
 rust/crates/auth/tests/oidc.rs	rust/crates/auth	test	38	0	0	0	0	0	0	0	38	0	0	0	-
@@ -4174,7 +4175,6 @@ rust/crates/trust/src/receipt_namespace/f2.rs	rust/crates/trust	kernel	8	0	0	0	0
 rust/crates/trust/src/receipt_namespace/f2/birth_step.rs	rust/crates/trust	kernel	5	4	0	0	0	0	0	0	0	1	4	0	receipt_birth
 rust/crates/trust/src/receipt_namespace/f2/preimage.rs	rust/crates/trust	kernel	2	2	0	0	0	0	0	0	0	0	2	0	receipt_f2
 rust/crates/trust/src/receipt_namespace/f2/tests.rs	rust/crates/trust	test	4	0	0	0	0	0	0	0	4	0	0	0	-
-rust/crates/trust/src/receipt_namespace/owner.rs	rust/crates/trust	kernel	2	1	0	0	0	0	0	0	0	1	1	0	reply_inputs
 rust/crates/trust/src/release.rs	rust/crates/trust	kernel+test	10	0	0	5	0	0	0	2	3	0	0	0	-
 rust/crates/trust/src/rights.rs	rust/crates/trust	kernel+test	12	0	0	1	0	0	0	4	7	0	0	0	-
 rust/crates/trust/src/rights/grant_step.rs	rust/crates/trust	kernel	2	1	0	0	0	0	0	0	0	1	1	0	capability_chain;capability_narrowing;configured_grant;leaf_rights;write_rights

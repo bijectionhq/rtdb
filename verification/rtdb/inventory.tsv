@@ -534,6 +534,8 @@ rust/crates/auth/src/oidc/proof_step.rs	provider_proof	verus	keep	r-w10-system	w
 rust/crates/auth/src/password.rs	w18_c02_steps	verus	keep	r-w1-core	W18-C02: Pure decisions for typed cells, definition histories, signed recovery payloads, restores, password logins and spatial postings. (w18_c02_steps)	inferred	active
 rust/crates/auth/src/password/password_step.rs	w18_c02_steps	verus	keep	r-w1-core	W18-C02: Pure decisions for typed cells, definition histories, signed recovery payloads, restores, password logins and spatial postings. (w18_c02_steps)	design	active
 rust/crates/auth/src/policy_step.rs	configured_grant	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+rust/crates/auth/src/receipt_owner.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
+rust/crates/auth/src/receipt_owner/layout.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and namespace_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/azure/src/blob_store.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
 rust/crates/blob/src/contract.rs	w28_c06_steps	verus	keep	r-w1-core	W28-C06: Pure decisions for the digest of a drop order, the answers to an abort, columnar calls with a NULL operand, and the shipped search for a receipt. (w28_c06_steps)	inferred	active
 rust/crates/blob/src/contract_step.rs	w28_c06_steps	verus	keep	r-w1-core	W28-C06: Pure decisions for the digest of a drop order, the answers to an abort, columnar calls with a NULL operand, and the shipped search for a receipt. (w28_c06_steps)	design	active
@@ -7571,11 +7573,9 @@ rust/crates/trust/src/capability/versions.rs	capability_chain	verus	keep	r-w4-qu
 rust/crates/trust/src/capability/versions.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
 rust/crates/trust/src/operator.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
 rust/crates/trust/src/operator_step.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
-rust/crates/trust/src/receipt_namespace.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
 rust/crates/trust/src/receipt_namespace/f2.rs	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
 rust/crates/trust/src/receipt_namespace/f2/birth_step.rs	receipt_birth	verus	keep	r-w10-system	a receipt names a whole birth [rtdb-trust]	design	active
 rust/crates/trust/src/receipt_namespace/f2/preimage.rs	receipt_f2	verus	keep	eg-w8-access	Candidate preimage commits authority and exact birth coordinates [rtdb-trust]	design	active
-rust/crates/trust/src/receipt_namespace/owner.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and namespace_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/trust/src/rights.rs	write_rights	verus	keep	r-w10-system	RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	inferred	active
 rust/crates/trust/src/rights/grant_step.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/trust/src/rights/grant_step.rs	capability_narrowing	verus	keep	r-w10-system	Shared input of capability_narrowing: the answer of a configured grant, which the set of rights names	design	active

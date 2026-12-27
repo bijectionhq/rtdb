@@ -13,7 +13,7 @@ area `decision_encoding` equates its layouts with the definitions here.
 | Lean | Rust |
 | --- | --- |
 | `receiptBytes`, `lead` | `RetryIdentity::receipt` in `value/src/retry_identity/receipt.rs`, called by `rtdb_typed::submit::receipt_key` |
-| `account`, `oidc`, `member`, `credential` | `receipt_namespace::owner::digest` in `trust/src/receipt_namespace/owner.rs` |
+| `account`, `oidc`, `member`, `credential` | `receipt_owner::layout::digest` in `auth/src/receipt_owner/layout.rs` |
 | `messageBytes` | `domain_hash::of` in `value/src/domain_hash.rs`, called by `submit_digest`, `publish_digest` and the frame commitment |
 | `commitBytes` | `plain_commitment::of` in `history/src/frame_header/plain_commitment.rs`, called by `FrameHeader::commitment` |
 -/

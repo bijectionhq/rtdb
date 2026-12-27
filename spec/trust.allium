@@ -265,7 +265,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A refused renewal ends the answer, and an issuer that gives no answer never releases a page.
 -- A watch keeps a ready page back for at most two minutes while the issuer gives no answer, asks once a second, and then ends Unavailable.
 -- Everybody who waited for one renewal of a login takes its answer, and that answer says nothing of another login.
--- Trust derives receipt namespace bytes from the authenticated principal's stable actor alone: a local account's name and the incarnation its configuration assigns, an issuer-qualified OIDC subject, or a capability's stable member key in its cell.
+-- Trust takes the owner of a receipt namespace as one opaque id and never interprets it.
+-- Authentication derives that id from the authenticated principal's stable actor alone: a local account's name and the incarnation its configuration assigns, an issuer-qualified OIDC subject, or a capability's stable member key in its cell.
 -- A configured account named without proof owns its account's namespace, and a capability that names no stable member, such as a pool-signed ticket, owns the namespace of its issuing root and subject key.
 -- Native, SQL and Data adapter writes of one actor share one key space and distinct actors never share one.
 -- The whole stable actor, a local account's incarnation included, keys its Control birth bindings and fence lineages, so a later incarnation of a name meets none of its predecessor's; a binding also records the namespace that made it, and a mismatch answers unknown with prior use unknown.

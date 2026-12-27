@@ -14,6 +14,7 @@ mod oidc;
 mod password;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod policy_step;
+mod receipt_owner;
 pub mod chain;
 pub mod errors;
 #[cfg(any(test, feature = "test-support"))]
@@ -29,7 +30,6 @@ use rtdb_crypto::{ConnectionProof, KeyDigest};
 use bijection_effects::{Monotonic, WallTime};
 use rtdb_trust::{
     capability::{Chain, RootVersions},
-    receipt_namespace,
     rights::Grant,
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
@@ -1279,7 +1279,8 @@ impl Authority {
     /// named without proof is that account), or, for a capability that names no stable member, its root and subject
     /// key. No right, label, grant, credential or database enters it.
     fn receipt_namespace(&self) -> ReceiptNamespace {
-        use receipt_namespace::Owner;
+        use receipt_owner::{Owner, owner_id};
+
         let owner = match self {
             Self::Configured { account, .. }
             | Self::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => match account {
@@ -1292,7 +1293,7 @@ impl Authority {
                 None => Owner::Credential { root: capability.root(), subject_key: capability.subject_key() },
             },
         };
-        receipt_namespace::of(owner)
+        ReceiptNamespace::of(owner_id(owner))
     }
 }
 

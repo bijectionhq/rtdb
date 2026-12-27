@@ -2835,6 +2835,7 @@ rust/crates/auth/src/password.rs	simulation_salt	shell	fills a salt from the sou
 rust/crates/auth/src/password.rs	verification_bytes	shell	reads the parameters of an Argon2id hash; password_step::memory_bytes counts the memory
 rust/crates/auth/src/password.rs	verify	shell	the hash libraries judge the password, and password_step::accepts reads the answer of bcrypt
 rust/crates/auth/src/password.rs	with_cache	shell	password_step::turns_of, costlier and room_for decide the memory that logins share
+rust/crates/auth/src/receipt_owner.rs	owner_id	shell	projects Owner variants and delegates to verified layout::digest
 rust/crates/blob/src/contract.rs	abort_seen	shell	names the variant of an abort answer; contract_step says which answers hold
 rust/crates/blob/src/contract.rs	aborts_for_good	shell	contract suite: stages and aborts an upload; contract_step judges both abort answers
 rust/crates/blob/src/contract.rs	completes_once	shell	contract suite: asserts that one completed upload publishes and its later abort tells of it
@@ -32080,7 +32081,7 @@ rust/crates/trust/src/operator.rs	operator_grant	shell	exhaustive match over Ope
 rust/crates/trust/src/operator.rs	principal	shell	formats stable operator lifecycle principal string
 rust/crates/trust/src/operator.rs	require_live	shell	delegates certificate cutoff check to verified operator_step::is_live
 rust/crates/trust/src/operator.rs	revocation_principal	shell	hashes cell and operator name with Sha256 under operator domain
-rust/crates/trust/src/receipt_namespace.rs	of	shell	projects Owner variants and delegates to verified owner::digest
+rust/crates/trust/src/receipt_namespace.rs	of	shell	gives back what it holds
 rust/crates/trust/src/receipt_namespace/f2.rs	address	shell	hashes field digests and verified preimage::encode output with Sha256
 rust/crates/trust/src/receipt_namespace/f2.rs	candidate_for_capability	shell	checks verified birth_step::is_exact and is_at_birth_pool, encodes CBOR authority/coverage, and hashes via address
 rust/crates/trust/src/receipt_namespace/f2.rs	candidate_for_configured	shell	checks verified birth_step::is_exact and raw_labels.valid, encodes CBOR origin/coverage, and hashes via address
